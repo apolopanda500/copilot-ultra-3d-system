@@ -258,6 +258,16 @@ def mt5_clear(x_token: str = Header(None)):
     return {"status": "FILA_LIMPA", "ordens_descartadas": descartadas}
 
 
+@app.get("/health")
+def health():
+    return {
+        "status": "ONLINE",
+        "emergency_stop": EMERGENCY_STOP,
+        "fila_mt5": len(fila_ordens_online),
+        "memorias": len(memorias_nuvem),
+    }
+
+
 @app.get("/mt5/pull")
 def mt5_pull(x_token: str = Header(None)):
     _validar_token(x_token)
