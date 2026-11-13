@@ -59,7 +59,6 @@ class MascotVisualEngine(
     private fun configureGpuCpuPipeline() {
         sceneView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         sceneView.setBackgroundColor(Color.TRANSPARENT)
-        sceneView.isOpaque = false
     }
 
     // Carregamento assíncrono de corpo inteiro (thread IO -> main para a cena)
@@ -79,7 +78,7 @@ class MascotVisualEngine(
                         rotation = Rotation(0f, 0f, 0f)
                     }
                     sceneView.addChildNode(newNode)
-                    newNode.playAnimation(0, loop = true)
+                    newNode.playAnimation("Idle", loop = true)
                     activeNode = newNode
                     onLoaded?.invoke()
                 } else {
@@ -174,16 +173,26 @@ class MascotVisualEngine(
         Handler(Looper.getMainLooper()).postDelayed({
             node.rotation = Rotation(0f, 0f, 0f)
             node.position = Position(0f, -0.55f, 0f)
-            node.playAnimation(0, loop = true)
+            node.playAnimation("Idle", loop = true)
         }, 900L)
     }
 
     private fun playAnimationSafe(index: Int) {
         val node = activeNode ?: return
+        val clip = when (index) {
+            1 -> "Wave"
+            2 -> "Listen"
+            3 -> "Jump"
+            else -> "Idle"
+        }
         try {
-            node.playAnimation(index, loop = false)
+            node.playAnimation(clip, loop = false)
         } catch (_: Exception) {
-            // Clip indisponível neste modelo: mantém idle
+            try {
+                node.playAnimation("Idle", loop = false)
+            } catch (_: Exception) {
+                // Clip indisponível neste modelo: mantém idle
+            }
         }
     }
 }

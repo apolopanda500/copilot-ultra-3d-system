@@ -77,7 +77,6 @@ class MascotOverlayService : Service() {
         rootContainer = FrameLayout(this)
         sceneView = SceneView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            isOpaque = false
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -180,7 +179,7 @@ class MascotOverlayService : Service() {
 
     // --- Lip-Sync: chamado durante a fala ---
     fun setTalkingState(falando: Boolean) {
-        visualEngine.activeNode?.playAnimation(if (falando) 1 else 0, loop = falando)
+        visualEngine.activeNode?.playAnimation(if (falando) "Talk" else "Idle", loop = falando)
     }
 
     fun isSkeletalReady(): Boolean = skeletalAnimator != null

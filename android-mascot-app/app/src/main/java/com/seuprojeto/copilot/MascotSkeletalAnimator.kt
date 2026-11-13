@@ -1,8 +1,6 @@
 package com.seuprojeto.copilot
 
 import android.animation.ValueAnimator
-import android.os.Handler
-import android.os.Looper
 import android.view.animation.AccelerateDecelerateInterpolator
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.node.ModelNode
@@ -12,22 +10,21 @@ class MascotSkeletalAnimator(private val modelNode: ModelNode) {
 
     private var activeProceduralLoop: ValueAnimator? = null
 
-    // 1. Pose de voo (usa o clip de animação do GLB se existir)
+    // 1. Pose de voo (usa o clip de animacao do GLB se existir)
     fun animateFlyingPose(directionX: Float) {
         stopProceduralLoop()
-        playClipByNameOrIndex(listOf("Fly", "Jump", "Fall"), fallbackIndex = 1, loop = true)
+        playClipByNameOrIndex(listOf("Fly", "Jump", "Fall"), loop = true)
         val leanAngle = (directionX * 0.08f).coerceIn(-25f, 25f)
         modelNode.rotation = Rotation(18f, leanAngle, -leanAngle * 0.5f)
     }
 
-    // 2. Ação de tocar/clicar (estende o braço no clip do GLB; dispara o clique no ápice)
+    // 2. Acao de tocar/clicar (clip do GLB; dispara o clique no apice)
     fun animateTouchAction(targetX: Float, currentWinX: Float, onImpactFrame: () -> Unit) {
         stopProceduralLoop()
-        playClipByNameOrIndex(listOf("Point", "Touch", "Punch", "Click"), fallbackIndex = 2, loop = false)
+        playClipByNameOrIndex(listOf("Point", "Touch", "Punch", "Click"), loop = false)
 
         val isRight = targetX >= currentWinX
         val side = if (isRight) 1f else -1f
-        // Inclina o tronco para o lado do alvo
         modelNode.rotation = Rotation(10f, 20f * side, 0f)
 
         var impactFired = false
@@ -46,12 +43,11 @@ class MascotSkeletalAnimator(private val modelNode: ModelNode) {
         }
     }
 
-    // 3. Loop de "trabalhando" (analise/operacao - clip alternado de digitacao)
+    // 3. Loop de "trabalhando" (clip alternado de digitacao)
     fun animateWorkingLoop() {
         stopProceduralLoop()
-        playClipByNameOrIndex(listOf("Typing", "Work", "Think", "Talk"), fallbackIndex = 3, loop = true)
+        playClipByNameOrIndex(listOf("Typing", "Work", "Think", "Talk"), loop = true)
 
-        // Balanco leve do tronco como feedback de "pensando/operando"
         activeProceduralLoop = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
             duration = 1200L
             repeatCount = ValueAnimator.INFINITE
@@ -67,14 +63,11 @@ class MascotSkeletalAnimator(private val modelNode: ModelNode) {
         }
     }
 
-    // 4. Retorno suave à postura natural (Idle)
+    // 4. Retorno suave a postura natural (Idle)
     fun resetToIdlePose() {
         stopProceduralLoop()
         modelNode.rotation = Rotation(0f, 0f, 0f)
-        try {
-            modelNode.playAnimation(0, loop = true)
-        } catch (_: Exception) {
-        }
+        playClipByNameOrIndex(listOf("Idle", "idle", "Idle_A", "Breathing Idle"), loop = true)
     }
 
     private fun stopProceduralLoop() {
@@ -82,23 +75,13 @@ class MascotSkeletalAnimator(private val modelNode: ModelNode) {
         activeProceduralLoop = null
     }
 
-    private fun playClipByNameOrIndex(names: List<String>, fallbackIndex: Int, loop: Boolean) {
+    // SceneView 2.2.1: playAnimation(animationName: String, speed: Float, loop: Boolean)
+    // Nao ha animationIndex(name); o loader retorna animacoes por nome.
+    private fun playClipByNameOrIndex(names: List<String>, loop: Boolean) {
         for (name in names) {
             try {
-                val idx = modelNode.animationIndex(name)
-                if (idx != null && idx >= 0) {
-                    modelNode.playAnimation(idx, loop = loop)
-                    return
-                }
-            } catch (_: Exception) {
-            }
-        }
-        try {
-            modelNode.playAnimation(fallbackIndex, loop = loop)
-        } catch (_: Exception) {
-            // Clip não disponível: mantém o primeiro clip disponível (0)
-            try {
-                modelNode.playAnimation(0, loop = loop)
+                modelNode.playAnimation(name, loop = loop)
+                return
             } catch (_: Exception) {
             }
         }

@@ -107,8 +107,8 @@ class MascotInteractionController(
                         // Toque no canto inferior esquerdo: verifica o gatilho secreto progressivo (4-5-6-7-8)
                         secretController.registerTouch(
                             event = event,
-                            windowX = params.x,
-                            windowY = params.y,
+                            winX = params.x,
+                            winY = params.y,
                             width = params.width,
                             height = params.height
                         )
