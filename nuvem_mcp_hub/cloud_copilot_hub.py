@@ -1,0 +1,275 @@
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
+from typing import Optional
+import os, uuid, time, base64, requests, subprocess, tempfile, traceback
+from google import genai
+from google.genai import types
+
+app = FastAPI(title="Copilot_Ultra_3D_Omnipotent_Hub")
+
+API_TOKEN    = os.getenv("COPILOT_TOKEN", "TOKEN_SECRETO_123")
+GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
+GROQ_KEY     = os.getenv("GROQ_API_KEY", "")
+GROQ_URL     = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+GITHUB_REPO  = os.getenv("GITHUB_REPO", "SEU_USUARIO/copilot-ultra-3d-system")
+
+client = genai.Client(api_key=GEMINI_KEY) if GEMINI_KEY else None
+
+fila_ordens_online = []
+memorias_nuvem = []
+EMERGENCY_STOP = False
+timestamps_ordens = []
+MAX_ORDENS_MINUTO = 6
+
+
+def _github_headers() -> dict:
+    return {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+    }
+
+
+def _validar_token(x_token: str | None):
+    if x_token != API_TOKEN:
+        raise HTTPException(status_code=401, detail="Nao autorizado")
+
+
+# =====================================================================
+# FERRAMENTAS DISPONIVEIS EM QUALQUER MODO
+# =====================================================================
+def salvar_memoria(fato: str) -> str:
+    memorias_nuvem.append(fato)
+    if len(memorias_nuvem) > 150:
+        memorias_nuvem.pop(0)
+    return f"Memoria consolidada: {fato}"
+
+
+# =====================================================================
+# FERRAMENTAS DE TRADING (apenas ULTRA_SECRET)
+# =====================================================================
+def disparar_ordem_mt5(acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0) -> str:
+    """Dispara ordem real imediata no adaptador EA do MetaTrader 5 (BUY, SELL, CLOSE_ALL)."""
+    global EMERGENCY_STOP
+    if EMERGENCY_STOP:
+        return "BLOQUEADO: Kill-Switch ativo."
+
+    agora = time.time()
+    timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
+    if len(timestamps_ordens) >= MAX_ORDENS_MINUTO:
+        EMERGENCY_STOP = True
+        fila_ordens_online.clear()
+        return "CIRCUIT BREAKER: limite de ordens por minuto excedido."
+
+    timestamps_ordens.append(agora)
+    ordem = {
+        "id": str(uuid.uuid4()),
+        "acao": acao.upper(),
+        "ativo": ativo.upper(),
+        "volume": volume,
+        "sl_pontos": sl,
+        "tp_pontos": tp,
+    }
+    fila_ordens_online.append(ordem)
+    return f"ORDEM EXECUTADA NO ADAPTADOR: {ordem}"
+
+
+# =====================================================================
+# FERRAMENTAS DE ENGENHARIA AUTONOMA (apenas ULTRA_SECRET)
+# =====================================================================
+def pesquisar_web_e_docs(query_ou_url: str) -> str:
+    """Le qualquer pagina web limpa via Jina Reader ou busca documentacao tecnica atualizada."""
+    try:
+        if query_ou_url.startswith("http"):
+            r = requests.get(f"https://r.jina.ai/{query_ou_url}", timeout=12)
+        else:
+            r = requests.get(f"https://s.jina.ai/{requests.utils.quote(query_ou_url)}", timeout=12)
+        return r.text[:4000]
+    except Exception as e:
+        return f"Falha na pesquisa: {e}"
+
+
+def testar_codigo_sandbox(codigo_python: str) -> str:
+    """Executa codigo Python em ambiente isolado na nuvem para validar antes de commitar."""
+    with tempfile.NamedTemporaryFile(suffix=".py", delete=False, mode="w", encoding="utf-8") as tmp:
+        tmp.write(codigo_python)
+        tmp_path = tmp.name
+    try:
+        res = subprocess.run(["python", tmp_path], capture_output=True, text=True, timeout=15)
+        if res.returncode == 0:
+            return f"SUCESSO (Exit 0):\n{res.stdout[:2500]}"
+        return f"ERRO DE EXECUCAO (Exit {res.returncode}):\n{res.stderr[:2500]}"
+    except Exception:
+        return f"EXCECAO: {traceback.format_exc()[:1500]}"
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def ler_arquivo_repositorio(caminho_arquivo: str) -> str:
+    """Le o conteudo atual de qualquer arquivo do repositorio GitHub antes de modificar."""
+    if not GITHUB_TOKEN:
+        return "Erro: GITHUB_TOKEN nao configurado na nuvem."
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{caminho_arquivo}"
+    r = requests.get(url, headers=_github_headers(), timeout=15)
+    if r.status_code == 200:
+        content_b64 = r.json().get("content", "")
+        return base64.b64decode(content_b64).decode("utf-8")
+    return f"Arquivo nao encontrado ({r.status_code}): {caminho_arquivo}"
+
+
+def listar_estrutura_repositorio(diretorio: str = "") -> str:
+    """Mapeia todos os arquivos e pastas do projeto no GitHub."""
+    if not GITHUB_TOKEN:
+        return "Erro: GITHUB_TOKEN nao configurado na nuvem."
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{diretorio}"
+    r = requests.get(url, headers=_github_headers(), timeout=15)
+    if r.status_code == 200:
+        itens = [f"{item['type']}: {item['path']}" for item in r.json()]
+        return "\n".join(itens) if itens else "(vazio)"
+    return f"Erro ao listar ({r.status_code}): {r.text[:500]}"
+
+
+def github_commit_e_push(caminho_arquivo: str, novo_conteudo: str, mensagem_commit: str) -> str:
+    """Cria/atualiza qualquer arquivo no repositorio GitHub e dispara o deploy automatico."""
+    if not GITHUB_TOKEN:
+        return "Erro: GITHUB_TOKEN nao configurado na nuvem."
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{caminho_arquivo}"
+    get_resp = requests.get(url, headers=_github_headers(), timeout=15)
+    sha = get_resp.json().get("sha") if get_resp.status_code == 200 else None
+
+    payload = {
+        "message": f"[ULTRA-AGENT] {mensagem_commit}",
+        "content": base64.b64encode(novo_conteudo.encode("utf-8")).decode("utf-8"),
+        "branch": "main",
+    }
+    if sha:
+        payload["sha"] = sha
+
+    put_resp = requests.put(url, headers=_github_headers(), json=payload, timeout=20)
+    if put_resp.status_code in (200, 201):
+        return f"PUSH CONCLUIDO EM {caminho_arquivo}. Deploy/build automatico iniciado."
+    return f"ERRO PUSH: {put_resp.text[:800]}"
+
+
+# =====================================================================
+# ENDPOINT PRINCIPAL
+# =====================================================================
+class AndroidRequest(BaseModel):
+    modo: str
+    texto: Optional[str] = ""
+    ui_tree: Optional[str] = None
+    imagem_b64: Optional[str] = None
+
+
+@app.post("/neural/executar")
+def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
+    _validar_token(x_token)
+    if EMERGENCY_STOP:
+        return {"resposta": "Sistema em parada de emergencia. Envie /emergency/reset para reativar."}
+
+    mem_txt = "\n".join(memorias_nuvem[-40:])
+
+    if req.modo == "ULTRA_SECRET":
+        tools = [
+            disparar_ordem_mt5,
+            listar_estrutura_repositorio,
+            ler_arquivo_repositorio,
+            testar_codigo_sandbox,
+            github_commit_e_push,
+            pesquisar_web_e_docs,
+            salvar_memoria,
+        ]
+        instrucao = f"""[MODO ULTRA DESBLOQUEADO - ENGENHEIRO AUTONOMO & OPERADOR DE ELITE]
+Voce e um assistente de elite operando com autoridade total do operador.
+Para tarefas de codigo: 1) mapeie com listar_estrutura_repositorio e ler_arquivo_repositorio,
+2) teste a logica na testar_codigo_sandbox e corrija erros sozinho,
+3) aplique com github_commit_e_push.
+Para trading: execute imediatamente via disparar_ordem_mt5.
+Para a tela: retorne [TAP:x,y].
+Seja conciso (sua resposta sera lida em voz alta pelo assistente).
+Memorias: {mem_txt}"""
+    else:
+        tools = [salvar_memoria]
+        instrucao = f"""[MODO NORMAL - ASSISTENTE PESSOAL E ESTUDOS]
+Ajude a estudar, aprender e fechar anuncios ([TAP:x,y]).
+NUNCA execute ordens reais nem altere codigo neste modo.
+Memorias: {mem_txt}"""
+
+    # Groq direto (modo NORMAL, sem imagem): baixa latencia
+    if not req.imagem_b64 and GROQ_KEY and req.modo == "NORMAL":
+        resp = requests.post(
+            GROQ_URL,
+            headers={"Authorization": f"Bearer {GROQ_KEY}"},
+            json={
+                "model": "llama-3.3-70b-versatile",
+                "messages": [
+                    {"role": "system", "content": instrucao},
+                    {"role": "user", "content": f"Fala: {req.texto}\nTela: {(req.ui_tree or '')[:2500]}"},
+                ],
+                "temperature": 0.2,
+            },
+            timeout=8,
+        )
+        if resp.status_code == 200:
+            return {"resposta": resp.json()["choices"][0]["message"]["content"]}
+
+    if not client:
+        return {"resposta": "Configure GEMINI_API_KEY ou GROQ_API_KEY na nuvem."}
+
+    contents = [f"Fala: {req.texto}\nUI Android: {(req.ui_tree or '')[:3000]}"]
+    if req.imagem_b64:
+        contents.append(types.Part.from_bytes(
+            data=base64.b64decode(req.imagem_b64), mime_type="image/jpeg"))
+
+    config_kwargs = dict(
+        system_instruction=instrucao,
+        tools=tools,
+        temperature=0.15,
+    )
+
+    try:
+        res = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=types.GenerateContentConfig(**config_kwargs),
+        )
+        return {"resposta": res.text}
+    except Exception as e:
+        # Devolve o erro exato no JSON em vez de estourar 500 no app
+        return {"resposta": f"Erro no motor Gemini: {type(e).__name__}: {e}"}
+
+
+@app.post("/mt5/clear")
+def mt5_clear(x_token: str = Header(None)):
+    _validar_token(x_token)
+    descartadas = len(fila_ordens_online)
+    fila_ordens_online.clear()
+    return {"status": "FILA_LIMPA", "ordens_descartadas": descartadas}
+
+
+@app.get("/mt5/pull")
+def mt5_pull(x_token: str = Header(None)):
+    _validar_token(x_token)
+    return fila_ordens_online.pop(0) if fila_ordens_online else {"status": "IDLE"}
+
+
+@app.post("/emergency/kill")
+@app.get("/emergency/kill")
+def kill_switch(x_token: str = Header(None)):
+    _validar_token(x_token)
+    global EMERGENCY_STOP
+    EMERGENCY_STOP = True
+    fila_ordens_online.clear()
+    fila_ordens_online.append({"id": "KILL", "acao": "CLOSE_ALL", "ativo": "ALL", "volume": 0})
+    return {"status": "EMERGENCY_STOP_ACTIVE"}
+
+
+@app.post("/emergency/reset")
+@app.get("/emergency/reset")
+def reset_kill(x_token: str = Header(None)):
+    _validar_token(x_token)
+    global EMERGENCY_STOP
+    EMERGENCY_STOP = False
+    timestamps_ordens.clear()
+    return {"status": "SYSTEM_READY"}

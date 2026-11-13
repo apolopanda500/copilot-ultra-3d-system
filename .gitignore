@@ -1,0 +1,20 @@
+# Segredos e Ambientes Virtuais
+.env
+*.db
+*.sqlite
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Android Studio / Gradle
+android-mascot-app/.gradle/
+android-mascot-app/build/
+android-mascot-app/app/build/
+android-mascot-app/.idea/
+android-mascot-app/local.properties
+*.iml
+
+# Logs e temporarios
+*.log
+.env.test
