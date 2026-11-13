@@ -104,8 +104,10 @@ class MascotVisualEngine(
 
     private fun trySkyboxNull() {
         try {
-            val f = sceneView.javaClass.getMethod("setSkybox", io.github.sceneview.node.Skybox::class.java)
-            f.invoke(sceneView, null as io.github.sceneview.node.Skybox?)
+            val m = sceneView.javaClass.methods.firstOrNull {
+                it.name == "setSkybox" && it.parameterCount == 1
+            } ?: return
+            m.invoke(sceneView, arrayOfNulls<Any>(1))
         } catch (_: Exception) {
         }
     }
