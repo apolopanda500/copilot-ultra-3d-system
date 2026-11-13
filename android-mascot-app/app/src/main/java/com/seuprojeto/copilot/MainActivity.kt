@@ -184,6 +184,22 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(txtConsoleLog)
         mainContainer.addView(logCard)
 
+        // --- CARD 6: DESENVOLVEDOR & AUTORIA ---
+        val devCard = createCardLayout()
+        devCard.addView(createSectionTitle("👨‍💻 DESENVOLVEDOR & PROPRIEDADE INTELECTUAL"))
+        val txtDevInfo = TextView(this).apply {
+            text = "Desenvolvido por: Henrique De Carvalho\n" +
+                "Contato: +55 (21) 98315-8911\n" +
+                "E-mail: rickjax123@gmail.com\n" +
+                "Versao: 1.0.0-HC (Arquitetura Propria)\n" +
+                "Repositorio: apolopanda500/copilot-ultra-3d-system"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setLineSpacing(6f, 1.0f)
+        }
+        devCard.addView(txtDevInfo)
+        mainContainer.addView(devCard)
+
         rootScroll.addView(mainContainer)
         setContentView(rootScroll)
     }

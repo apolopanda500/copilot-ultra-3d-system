@@ -1,3 +1,13 @@
+"""
+============================================================================
+PROJETO: Copilot Ultra 3D System (Cloud MCP Hub)
+DESENVOLVEDOR & AUTOR: Henrique De Carvalho
+CONTATO / WHATSAPP: +55 (21) 98315-8911
+E-MAIL: rickjax123@gmail.com
+PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+============================================================================
+"""
+
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional

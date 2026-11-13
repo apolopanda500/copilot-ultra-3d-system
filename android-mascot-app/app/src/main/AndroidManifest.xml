@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.seuprojeto.copilot">
 
+    <!-- Permissoes de Sobreposicao, Rede, Voz, Bateria 24/7 e Vibracao -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -15,23 +16,34 @@
 
     <application
         android:allowBackup="true"
-        android:label="Copilot Ultra 3D"
+        android:icon="@drawable/ic_launcher_custom"
+        android:roundIcon="@drawable/ic_launcher_custom"
+        android:label="Copilot Ultra 3D • HC"
+        android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
 
+        <!-- Tela Inicial / Dashboard Nativo Completo -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
+        <!-- Servico Flutuante 3D Imortal (24/7) -->
         <service
             android:name=".MascotOverlayService"
             android:foregroundServiceType="specialUse|microphone"
-            android:exported="false" />
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Flutuante 3D assistente pessoal e automacao de interface" />
+        </service>
 
+        <!-- Servico de Olhos, Maos (Anti-Anuncio) e Kill-Switch de Volume -->
         <service
             android:name=".CopilotAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
@@ -44,13 +56,16 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Ressurreicao Automatica ao Ligar/Reiniciar o Celular -->
         <receiver
             android:name=".BootReceiver"
+            android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
     </application>
 </manifest>

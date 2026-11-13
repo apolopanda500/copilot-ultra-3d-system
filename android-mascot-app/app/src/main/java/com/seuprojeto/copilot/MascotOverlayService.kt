@@ -1,3 +1,13 @@
+/**
+ * ============================================================================
+ * PROJETO: Copilot Ultra 3D System
+ * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
+ * CONTATO / WHATSAPP: +55 (21) 98315-8911
+ * E-MAIL: rickjax123@gmail.com
+ * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * ============================================================================
+ */
+
 package com.seuprojeto.copilot
 
 import android.app.NotificationChannel
@@ -46,6 +56,8 @@ class MascotOverlayService : Service() {
     private lateinit var presenceController: MascotPresenceController
     private lateinit var secretController: SecretUnlockController
     private lateinit var audioEngine: SmartAudioCopilotEngine
+    private lateinit var hudView: MascotReactionHudView
+    private lateinit var memoryDb: NeuralMemoryDatabase
     private var skeletalAnimator: MascotSkeletalAnimator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null

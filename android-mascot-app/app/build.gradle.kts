@@ -5,13 +5,43 @@ plugins {
 android {
     namespace = "com.seuprojeto.copilot"
     compileSdk = 34
+
+    // Assinatura Release: lida de variaveis de ambiente no processo de build.
+    // NUNCA comitar henrique_release.jks nem a senha.
+    // Para build local: HC_KEYSTORE_PATH, HC_KEYSTORE_PASSWORD, HC_KEY_ALIAS
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("HC_KEYSTORE_PATH") ?: ""
+            val ksPass = System.getenv("HC_KEYSTORE_PASSWORD") ?: ""
+            val alias = System.getenv("HC_KEY_ALIAS") ?: "copilot_hc"
+            if (ksPath.isNotBlank() && ksPass.isNotBlank()) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = alias
+                keyPassword = ksPass
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.seuprojeto.copilot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.0.0-HC"
+        resValue("string", "developer_name", "Henrique De Carvalho")
+        resValue("string", "developer_contact", "+55 (21) 98315-8911 | rickjax123@gmail.com")
     }
+    buildTypes {
+        getByName("release") {
+            // Só assina se as variáveis vierem do ambiente; nunca falha o build Debug.
+            if (System.getenv("HC_KEYSTORE_PATH")?.isNotBlank() == true) {
+                signingConfig = signingConfigs.getByName("release")
+                isMinifyEnabled = false
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
