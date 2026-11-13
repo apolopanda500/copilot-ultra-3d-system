@@ -96,6 +96,16 @@ class MascotOverlayService : Service() {
         }
         rootContainer.addView(sceneView)
 
+        // Banco de memoria local (SQLite) + HUD de particulas de energia
+        memoryDb = NeuralMemoryDatabase(this)
+        hudView = MascotReactionHudView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        rootContainer.addView(hudView)
+
         visualEngine = MascotVisualEngine(this, rootContainer, sceneView)
 
         // Motor de audio unificado: wake-word offline + TTS anti-eco + convivencia com outros apps
@@ -178,20 +188,24 @@ class MascotOverlayService : Service() {
 
     fun onWakeWordAlert() {
         visualEngine.spawnEmojiReaction("\uD83D\uDC42") // ouvido
+        hudView.burstParticles(14)
     }
 
     fun wakeUpAndRoam() {
         presenceController.enterFreeRoamingMode(visualEngine.activeNode)
         visualEngine.spawnEmojiReaction("\u26A1")
+        hudView.burstParticles(24)
     }
 
     fun dockToEdge() {
         presenceController.enterDockedSentinelMode(visualEngine.activeNode)
+        hudView.setVoiceActivity(false)
     }
 
     // --- Lip-Sync: chamado durante a fala ---
     fun setTalkingState(falando: Boolean) {
         visualEngine.activeNode?.playAnimation(if (falando) "Talk" else "Idle", loop = falando)
+        hudView.setVoiceActivity(falando)
     }
 
     fun isSkeletalReady(): Boolean = skeletalAnimator != null
