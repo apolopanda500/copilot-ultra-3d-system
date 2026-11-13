@@ -118,7 +118,7 @@ class MascotOverlayService : Service() {
             )
         }
         audioEngine.onSpeakingStateChanged = { falando -> setTalkingState(falando) }
-        audioEngine.startAlwaysOn() // escuta continua em segundo plano
+        // NAO inicia escuta continua: o microfone so abre quando o usuario toca no mascote para falar (Push-to-Talk)
 
         secretController = SecretUnlockController(
             context = this,
@@ -145,7 +145,7 @@ class MascotOverlayService : Service() {
             visualEngine = visualEngine,
             secretController = secretController,
             presenceController = presenceController,
-            onActivateVoice = { wakeUpAndRoam() },
+            onActivateVoice = { wakeUpAndRoam(); audioEngine.listenOnce() },
             onSkinAnnounce = { msg -> audioEngine.speak(msg) }
         )
         interactionController.attachToView()
@@ -315,7 +315,7 @@ class MascotOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 1001, notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             )
         } else {
             startForeground(1001, notif)

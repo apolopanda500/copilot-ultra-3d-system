@@ -43,8 +43,92 @@ class MascotVisualEngine(
     }
 
     private fun configureGpuCpuPipeline() {
+        // Camada de hardware + fundo translucida (cor principal do mascote sobre a tela)
         sceneView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         sceneView.setBackgroundColor(Color.TRANSPARENT)
+
+        // Transparencia real do SurfaceView do Filament (via reflexao: a API exata
+        // depende da versao do sceneview e nao queremos quebrar o build por isso)
+        trySetFloatCall("setZOrderOnTop", true)
+        trySetIntCall("holder.setFormat", android.graphics.PixelFormat.TRANSLUCENT)
+        trySkyboxNull()
+
+        // Enquadramento inicial da camera (aproxima o corpo do personagem)
+        tryCameraFrame()
+
+        // Luz principal do Filament (via reflexao: a assinatura exata varia entre versoes)
+        tryAddMainLight()
+    }
+
+    private fun tryAddMainLight() {
+        try {
+            val lightManagerClass = Class.forName("com.google.android.filament.LightManager")
+            val typeDirectional = lightManagerClass.getField("TYPE_DIRECTIONAL").getInt(null)
+            val lightNodeClass = Class.forName("io.github.sceneview.node.LightNode")
+            val filamentEngineClass = Class.forName("com.google.android.filament.Engine")
+            val engine = sceneView.javaClass.getMethod("getEngine").invoke(sceneView) ?: return
+            val lightNode = lightNodeClass.getConstructor(filamentEngineClass, Int::class.javaPrimitiveType)
+                .newInstance(engine, typeDirectional)
+            // addChildNode: encontra o metodo aceitando o tipo base de no (Node/ModelNode/SceneviewNode)
+            val addChild = sceneView.javaClass.methods.firstOrNull {
+                it.name == "addChildNode" && it.parameterCount == 1
+            } ?: return
+            addChild.invoke(sceneView, lightNode)
+        } catch (_: Exception) {
+            // O sceneview ja tem iluminacao interna; se a API diferir, o build nao quebra
+        }
+    }
+
+    // --- Helpers de reflexao: aplicam apenas se a API existir na versao usada ---
+    private fun trySetFloatCall(methodName: String, value: Boolean) {
+        try {
+            val m = sceneView.javaClass.getMethod(methodName, Boolean::class.javaPrimitiveType)
+            m.invoke(sceneView, value)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun trySetIntCall(path: String, value: Int) {
+        try {
+            val parts = path.split(".")
+            var target: Any = sceneView
+            for (i in 0 until parts.size - 1) {
+                val g = target.javaClass.getMethod("get" + parts[i].replaceFirstChar { it.uppercase() })
+                target = g.invoke(target) ?: return
+            }
+            val m = target.javaClass.getMethod(parts.last(), Int::class.javaPrimitiveType)
+            m.invoke(target, value)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun trySkyboxNull() {
+        try {
+            val f = sceneView.javaClass.getMethod("setSkybox", io.github.sceneview.node.Skybox::class.java)
+            f.invoke(sceneView, null as io.github.sceneview.node.Skybox?)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun tryCameraFrame() {
+        try {
+            val camera = sceneView.javaClass.getMethod("getCameraNode").invoke(sceneView) ?: return
+            val positionClass = io.github.sceneview.math.Position::class.java
+            try {
+                camera.javaClass
+                    .getMethod("setPosition", positionClass)
+                    .invoke(camera, io.github.sceneview.math.Position(0f, 0.2f, 2.2f))
+            } catch (_: Exception) {
+            }
+            // lookAt: tenta o metodo case exista
+            try {
+                camera.javaClass
+                    .getMethod("lookAt", positionClass)
+                    .invoke(camera, io.github.sceneview.math.Position(0f, 0.0f, 0f))
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun applySkin(skin: RpgMascotSkin, onLoaded: (() -> Unit)? = null) {

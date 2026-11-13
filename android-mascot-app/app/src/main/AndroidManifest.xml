@@ -36,7 +36,7 @@
         <!-- Servico Flutuante 3D Imortal (24/7) -->
         <service
             android:name=".MascotOverlayService"
-            android:foregroundServiceType="specialUse|microphone"
+            android:foregroundServiceType="specialUse"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
