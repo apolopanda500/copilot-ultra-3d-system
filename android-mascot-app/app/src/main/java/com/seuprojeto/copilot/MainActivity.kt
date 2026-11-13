@@ -1,7 +1,6 @@
 package com.seuprojeto.copilot
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
