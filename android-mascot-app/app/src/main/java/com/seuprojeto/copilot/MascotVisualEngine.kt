@@ -47,9 +47,8 @@ class MascotVisualEngine(
         sceneView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         sceneView.setBackgroundColor(Color.TRANSPARENT)
 
-        // Transparencia real do SurfaceView do Filament (via reflexao: a API exata
-        // depende da versao do sceneview e nao queremos quebrar o build por isso)
-        trySetFloatCall("setZOrderOnTop", true)
+        // O SurfaceView do Filament deve ficar SOB os nos filhos, nao acima de tudo
+        tryZOrderMediaOverlay()
         trySetIntCall("holder.setFormat", android.graphics.PixelFormat.TRANSLUCENT)
         trySkyboxNull()
 
@@ -58,6 +57,16 @@ class MascotVisualEngine(
 
         // Luz principal do Filament (via reflexao: a assinatura exata varia entre versoes)
         tryAddMainLight()
+    }
+
+    // zOrderMediaOverlay coloca o SurfaceView POR CIMA das janelas normais MAS ABAIXO de outros
+    // SurfaceViews da mesma janela - permitindo que os nos 3D do sceneview renderizem por cima.
+    private fun tryZOrderMediaOverlay() {
+        try {
+            val m = sceneView.javaClass.getMethod("setZOrderMediaOverlay", Boolean::class.javaPrimitiveType)
+            m.invoke(sceneView, true)
+        } catch (_: Exception) {
+        }
     }
 
     private fun tryAddMainLight() {
@@ -119,14 +128,13 @@ class MascotVisualEngine(
             try {
                 camera.javaClass
                     .getMethod("setPosition", positionClass)
-                    .invoke(camera, io.github.sceneview.math.Position(0f, 0.2f, 2.2f))
+                    .invoke(camera, io.github.sceneview.math.Position(0f, 0.8f, 3.6f))
             } catch (_: Exception) {
             }
-            // lookAt: tenta o metodo case exista
             try {
                 camera.javaClass
                     .getMethod("lookAt", positionClass)
-                    .invoke(camera, io.github.sceneview.math.Position(0f, 0.0f, 0f))
+                    .invoke(camera, io.github.sceneview.math.Position(0f, 0f, 0f))
             } catch (_: Exception) {
             }
         } catch (_: Exception) {
@@ -141,11 +149,18 @@ class MascotVisualEngine(
             withContext(Dispatchers.Main) {
                 oldNode?.let { sceneView.removeChildNode(it) }
                 if (instance != null) {
+                    // Enquadra o modelo na camera (se a API existir nesta versao)
+                    try {
+                        val ttuc = instance.javaClass.methods.firstOrNull { it.name == "transformToUnitCube" }
+                        ttuc?.invoke(instance)
+                    } catch (_: Exception) {
+                    }
+
                     val newNode = ModelNode(
                         modelInstance = instance,
                         scaleToUnits = skin.scale
                     ).apply {
-                        position = Position(0f, -0.55f, 0f)
+                        position = Position(0f, 0f, 0f)
                         rotation = Rotation(0f, 0f, 0f)
                         scale = Scale(skin.scale, skin.scale, skin.scale)
                     }
@@ -242,7 +257,7 @@ class MascotVisualEngine(
 
         Handler(Looper.getMainLooper()).postDelayed({
             node.rotation = Rotation(0f, 0f, 0f)
-            node.position = Position(0f, -0.55f, 0f)
+            node.position = Position(0f, 0f, 0f)
             node.playAnimation("Idle", loop = true)
         }, 900L)
     }

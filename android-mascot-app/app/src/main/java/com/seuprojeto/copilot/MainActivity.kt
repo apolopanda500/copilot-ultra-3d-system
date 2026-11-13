@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -28,6 +29,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtConsoleLog: TextView
     private lateinit var editHubUrl: EditText
     private lateinit var editApiToken: EditText
+    private lateinit var advancedLayout: LinearLayout
+    private lateinit var btnToggleAdvanced: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,154 +42,174 @@ class MainActivity : AppCompatActivity() {
 
         val mainContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 60, 40, 60)
+            setPadding(36, 56, 36, 60)
         }
 
-        // --- CABEÇALHO ---
-        val headerTitle = TextView(this).apply {
-            text = "COPILOT ULTRA 3D"
-            textSize = 24f
+        // =====================================================
+        // 1) HERO CARD — foco total no mascote
+        // =====================================================
+        val heroCard = createCardLayout(
+            padding = 40,
+            stroke = Color.parseColor("#38BDF8")
+        )
+
+        heroCard.addView(TextView(this).apply {
+            text = "👋 OLÁ, HENRIQUE"
+            textSize = 13f
             setTextColor(Color.parseColor("#38BDF8"))
             typeface = Typeface.DEFAULT_BOLD
-        }
-        val headerSub = TextView(this).apply {
-            text = "Nucleo Autonomo - Visao, Voz & Execucao MT5"
-            textSize = 13f
+            setPadding(0, 0, 0, 6)
+        })
+        heroCard.addView(TextView(this).apply {
+            text = "O SEU COMPANHEIRO DE IA ESTÁ PRONTO"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, 4)
+        })
+        heroCard.addView(TextView(this).apply {
+            text = "Flutua sobre os seus apps, fecha anúncios,"
+            textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 4, 0, 32)
+        })
+        heroCard.addView(TextView(this).apply {
+            text = "responde a voz e opera junto com você."
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, 22)
+        })
+
+        val btnHero = createStyledButton("🚀 INVOCAR MASCOTE NA TELA", "#0284C7", height = 150) {
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
+                return@createStyledButton
+            }
+            val i = Intent(this, MascotOverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(i)
+            } else {
+                startService(i)
+            }
+            atualizarStatusPainel()
         }
-        mainContainer.addView(headerTitle)
-        mainContainer.addView(headerSub)
+        val btnRecolher = createStyledButton("Recolher mascote", "#334155", height = 100) {
+            stopService(Intent(this, MascotOverlayService::class.java))
+            atualizarStatusPainel()
+        }
 
-        // --- CARD 1: TELEMETRIA ---
-        val statusCard = createCardLayout()
-        statusCard.addView(createSectionTitle("📡 TELEMETRIA DO SISTEMA"))
-        txtStatusOverlay = createStatusRow("Verificando sobreposicao...")
-        txtStatusAccess = createStatusRow("Verificando acessibilidade...")
-        txtStatusMode = createStatusRow("Verificando modo...")
-        statusCard.addView(txtStatusOverlay)
-        statusCard.addView(txtStatusAccess)
-        statusCard.addView(txtStatusMode)
-        mainContainer.addView(statusCard)
+        heroCard.addView(btnHero)
+        heroCard.addView(btnRecolher)
 
-        // --- CARD RPG: SELECAO DE GENERO / PERSONAGEM ---
+        // Chips de status (tetris: 3 pequenos)
+        txtStatusOverlay = createChip("Sobreposição: verificando…")
+        txtStatusAccess = createChip("Acessibilidade: verificando…")
+        txtStatusMode = createChip("Modo: verificando…")
+
+        val chipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        chipsRow.addView(txtStatusOverlay, chipParams(1.2f))
+        chipsRow.addView(txtStatusAccess, chipParams(1.2f))
+        chipsRow.addView(txtStatusMode, chipParams(1.0f))
+        heroCard.addView(chipsRow)
+
+        mainContainer.addView(heroCard)
+
+        // =====================================================
+        // 2) GUIA DE GESTOS (compacto)
+        // =====================================================
+        val gestureCard = createCardLayout()
+        gestureCard.addView(createSectionTitle("✋ GESTO DO MASCOTE"))
+        gestureCard.addView(createGestureRow("1 toque", "Para/continua no canto (Estacionado vivo)"))
+        gestureCard.addView(createGestureRow("Arrastar", "Mover livremente pela tela"))
+        gestureCard.addView(createGestureRow("Dizer \"Mascote…\"", "Comando de voz (sem tocar na tela)"))
+        gestureCard.addView(createGestureRow("Canto inferior esquerdo + 8 toques", "Entra/sai do Modo Ultra"))
+        mainContainer.addView(gestureCard)
+
+        // =====================================================
+        // 3) RPG — SELEÇÃO DE PERSONAGEM
+        // =====================================================
         val rpgCard = createCardLayout()
-        rpgCard.addView(createSectionTitle("⚔️ SELEÇÃO DE PERSONAGEM RPG"))
+        rpgCard.addView(createSectionTitle("⚔️ PERSONAGEM DO MASCOTE"))
 
         val genderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
         }
-
-        val btnMasc = Button(this).apply {
-            text = "♂️ MASCULINO"
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D4ED8"))
-                cornerRadius = 14f
-            }
-            layoutParams = LinearLayout.LayoutParams(0, 105, 1f).apply {
-                setMargins(0, 0, 10, 0)
-            }
-            setOnClickListener {
-                MascotRpgEngine.setGender(this@MainActivity, MascotGender.MASCULINE)
-                log("Gênero selecionado: MASCULINO (Aprendiz Urbano / Cavaleiro Titânio)")
-                atualizarStatusPainel()
-            }
+        val btnMasc = createHalfButton("♂️ MASCULINO", "#1D4ED8") {
+            MascotRpgEngine.setGender(this@MainActivity, MascotGender.MASCULINE)
         }
-
-        val btnFem = Button(this).apply {
-            text = "♀️ FEMININO"
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#BE185D"))
-                cornerRadius = 14f
-            }
-            layoutParams = LinearLayout.LayoutParams(0, 105, 1f).apply {
-                setMargins(10, 0, 0, 0)
-            }
-            setOnClickListener {
-                MascotRpgEngine.setGender(this@MainActivity, MascotGender.FEMININE)
-                log("Gênero selecionado: FEMININO (Exploradora Tech / Valquíria Obsidian)")
-                atualizarStatusPainel()
-            }
+        val btnFem = createHalfButton("♀️ FEMININO", "#BE185D") {
+            MascotRpgEngine.setGender(this@MainActivity, MascotGender.FEMININE)
         }
-
         genderRow.addView(btnMasc)
         genderRow.addView(btnFem)
         rpgCard.addView(genderRow)
         mainContainer.addView(rpgCard)
 
-        // --- CARD 2: CONTROLE DO MASCOTE ---
-        val controlCard = createCardLayout()
-        controlCard.addView(createSectionTitle("🤖 CONTROLE DO MASCOTE 3D"))
-
-        val btnInvocar = createStyledButton("🚀 INVOCAR MASCOTE NA TELA", "#0284C7") {
-            if (!Settings.canDrawOverlays(this)) {
-                log("ERRO: Libere a permissao 'Aparecer sobre outros' primeiro.")
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-                return@createStyledButton
+        // =====================================================
+        // 4) TOGGLE — CONFIGURAÇÕES AVANÇADAS
+        // =====================================================
+        btnToggleAdvanced = Button(this).apply {
+            text = "⚙️ Configurações avançadas"
+            textSize = 13f
+            setTextColor(Color.parseColor("#94A3B8"))
+            isAllCaps = false
+            background = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                advancedLayout.visibility = if (advancedLayout.visibility == View.VISIBLE) {
+                    text = "⚙️ Configurações avançadas"
+                    View.GONE
+                } else {
+                    text = "⚙️ Ocultar configurações avançadas"
+                    View.VISIBLE
+                }
             }
-            val i = Intent(this, MascotOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-            log("Mascote 3D invocado e ativo sobre a tela.")
-            atualizarStatusPainel()
+        }
+        mainContainer.addView(btnToggleAdvanced)
+
+        advancedLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
         }
 
-        val btnPararMascote = createStyledButton("🛑 RECOLHER MASCOTE (PARAR SERVIÇO)", "#334155") {
-            stopService(Intent(this, MascotOverlayService::class.java))
-            log("Mascote 3D recolhido da tela.")
-            atualizarStatusPainel()
-        }
-
-        controlCard.addView(btnInvocar)
-        controlCard.addView(btnPararMascote)
-        mainContainer.addView(controlCard)
-
-        // --- CARD 3: PERMISSÕES ---
+        // --- Permissões ---
         val permCard = createCardLayout()
-        permCard.addView(createSectionTitle("🛡️ PERMISSÕES & PERSISTÊNCIA 24/7"))
+        permCard.addView(createSectionTitle("🛡️ PERMISSÕES & BATERIA"))
 
-        val btnPermBase = createStyledButton("1. Liberar Voz, Sobreposição & Bateria", "#1E293B") {
+        permCard.addView(createStyledButton("1. Liberar Voz, Sobreposição & Bateria", "#1E293B") {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 10)
             if (!Settings.canDrawOverlays(this)) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
+                startActivity(Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                ))
             }
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:$packageName")
-                    )
-                )
+                startActivity(Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                ))
             }
-            log("Solicitacao de permissoes base enviada.")
-        }
-
-        val btnPermAccess = createStyledButton("2. Ativar Acessibilidade (Anti-Anúncio/Volume)", "#1E293B") {
+            log("Solicitação de permissões base enviada.")
+        })
+        permCard.addView(createStyledButton("2. Ativar Acessibilidade (Anti-Anúncio)", "#1E293B") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            log("Abrindo menu de Acessibilidade do sistema.")
-        }
+        })
+        advancedLayout.addView(permCard)
 
-        permCard.addView(btnPermBase)
-        permCard.addView(btnPermAccess)
-        mainContainer.addView(permCard)
-
-        // --- CARD 4: CONEXÃO NUVEM ---
+        // --- Conexão nuvem ---
         val prefs = getSharedPreferences("copilot_cloud_prefs", Context.MODE_PRIVATE)
         val cloudCard = createCardLayout()
-        cloudCard.addView(createSectionTitle("☁️ CONEXÃO NUVEM MCP & MT5"))
+        cloudCard.addView(createSectionTitle("☁️ CONEXÃO NUVEM (MCP / MT5)"))
 
         editHubUrl = createStyledInput(
             "URL do Servidor (ex: https://koyeb.app)",
@@ -197,56 +220,49 @@ class MainActivity : AppCompatActivity() {
             prefs.getString("token", "") ?: ""
         )
 
-        val btnSalvarConfig = createStyledButton("💾 SALVAR CONEXÃO DIRETO NO APP", "#059669") {
+        cloudCard.addView(editHubUrl)
+        cloudCard.addView(editApiToken)
+        cloudCard.addView(createStyledButton("Salvar conexão", "#059669") {
             prefs.edit()
                 .putString("url", editHubUrl.text.toString().trim())
                 .putString("token", editApiToken.text.toString().trim())
                 .apply()
-            log("Credenciais da nuvem salvas internamente com sucesso.")
-        }
+            log("Credenciais salvas.")
+        })
+        advancedLayout.addView(cloudCard)
 
-        cloudCard.addView(editHubUrl)
-        cloudCard.addView(editApiToken)
-        cloudCard.addView(btnSalvarConfig)
-        mainContainer.addView(cloudCard)
-
-        // --- CARD 5: KILL-SWITCH ---
-        val btnKill = createStyledButton("⚠️ PARADA DE EMERGÊNCIA (KILL-SWITCH)", "#DC2626") {
+        // --- Kill-switch ---
+        advancedLayout.addView(createStyledButton("⚠️ PARADA DE EMERGÊNCIA (KILL-SWITCH)", "#DC2626") {
             CopilotCoreState.currentMode = CopilotMode.NORMAL
             CopilotCoreState.isSystemPaused = true
             stopService(Intent(this, MascotOverlayService::class.java))
-            log("KILL-SWITCH ACIONADO: sistema pausado em Modo Normal.")
             atualizarStatusPainel()
-        }
-        mainContainer.addView(btnKill)
+        })
 
-        // --- CONSOLE ---
+        // --- Console ---
         val logCard = createCardLayout()
-        logCard.addView(createSectionTitle("📟 CONSOLE DE ATIVIDADE"))
+        logCard.addView(createSectionTitle("📟 CONSOLE"))
         txtConsoleLog = TextView(this).apply {
-            text = "> Sistema inicializado. Aguardando comandos..."
-            textSize = 12f
+            text = "> Sistema inicializado."
+            textSize = 11f
             setTextColor(Color.parseColor("#4ADE80"))
             typeface = Typeface.MONOSPACE
         }
         logCard.addView(txtConsoleLog)
-        mainContainer.addView(logCard)
+        advancedLayout.addView(logCard)
 
-        // --- CARD 6: DESENVOLVEDOR & AUTORIA ---
+        // --- Desenvolvedor ---
         val devCard = createCardLayout()
-        devCard.addView(createSectionTitle("👨‍💻 DESENVOLVEDOR & PROPRIEDADE INTELECTUAL"))
-        val txtDevInfo = TextView(this).apply {
-            text = "Desenvolvido por: Henrique De Carvalho\n" +
-                "Contato: +55 (21) 98315-8911\n" +
-                "E-mail: rickjax123@gmail.com\n" +
-                "Versao: 1.0.0-HC (Arquitetura Propria)\n" +
-                "Repositorio: apolopanda500/copilot-ultra-3d-system"
-            textSize = 13f
+        devCard.addView(createSectionTitle("👨‍💻 DESENVOLVEDOR"))
+        devCard.addView(TextView(this).apply {
+            text = "Henrique De Carvalho\n+55 (21) 98315-8911\nrickjax123@gmail.com\n\nversão 1.0.0-HC"
+            textSize = 12f
             setTextColor(Color.parseColor("#E2E8F0"))
-            setLineSpacing(6f, 1.0f)
-        }
-        devCard.addView(txtDevInfo)
-        mainContainer.addView(devCard)
+            setLineSpacing(4f, 1.0f)
+        })
+        advancedLayout.addView(devCard)
+
+        mainContainer.addView(advancedLayout)
 
         rootScroll.addView(mainContainer)
         setContentView(rootScroll)
@@ -259,34 +275,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun atualizarStatusPainel() {
         val overlayOk = Settings.canDrawOverlays(this)
-        txtStatusOverlay.text = if (overlayOk) {
-            "✅ Sobreposicao Flutuante: LIBERADA"
-        } else {
-            "❌ Sobreposicao Flutuante: PENDENTE"
-        }
-        txtStatusOverlay.setTextColor(
-            if (overlayOk) Color.parseColor("#4ADE80") else Color.parseColor("#F87171")
-        )
+        paintChip(txtStatusOverlay, overlayOk, "Sobreposição", "✅ ON", "❌ OFF")
 
         val accessOk = isAccessibilityEnabled()
-        txtStatusAccess.text = if (accessOk) {
-            "✅ Acessibilidade (Olhos/Maos): ATIVA"
-        } else {
-            "❌ Acessibilidade (Olhos/Maos): INATIVA"
-        }
-        txtStatusAccess.setTextColor(
-            if (accessOk) Color.parseColor("#4ADE80") else Color.parseColor("#F87171")
-        )
+        paintChip(txtStatusAccess, accessOk, "Acessibilidade", "✅ ON", "❌ OFF")
 
         val isUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-        txtStatusMode.text = if (isUltra) {
-            "🔥 Modo Ativo: ULTRA DESBLOQUEADO"
-        } else {
-            "🛡️ Modo Ativo: NORMAL (Seguro)"
-        }
-        txtStatusMode.setTextColor(
-            if (isUltra) Color.parseColor("#FBBF24") else Color.parseColor("#38BDF8")
-        )
+        txtStatusMode.text = if (isUltra) "🔥 ULTRA" else "🛡️ NORMAL"
+        txtStatusMode.setTextColor(if (isUltra) Color.parseColor("#FBBF24") else Color.parseColor("#38BDF8"))
+    }
+
+    private fun paintChip(view: TextView, ok: Boolean, none: String, on: String, off: String) {
+        view.text = if (ok) on else off
+        view.setTextColor(if (ok) Color.parseColor("#4ADE80") else Color.parseColor("#F87171"))
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -298,24 +299,65 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun log(msg: String) {
-        txtConsoleLog.append("\n> $msg")
+        if (::txtConsoleLog.isInitialized) {
+            txtConsoleLog.append("\n> $msg")
+        }
     }
 
-    private fun createCardLayout(): LinearLayout {
+    private fun chipParams(weight: Float) = LinearLayout.LayoutParams(
+        0,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        weight
+    ).apply { setMargins(0, 0, 8, 0) }
+
+    private fun createChip(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            setPadding(12, 10, 12, 10)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F172A"))
+                cornerRadius = 12f
+                setStroke(2, Color.parseColor("#1E293B"))
+            }
+        }
+    }
+
+    private fun createGestureRow(gesture: String, desc: String): LinearLayout {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(TextView(this).apply {
+            text = gesture
+            textSize = 12f
+            setTextColor(Color.parseColor("#38BDF8"))
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f)
+        })
+        row.addView(TextView(this).apply {
+            text = desc
+            textSize = 12f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2.0f)
+        })
+        row.setPadding(0, 6, 0, 6)
+        return row
+    }
+
+    private fun createCardLayout(
+        padding: Int = 32,
+        stroke: Int = Color.parseColor("#1E293B")
+    ): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 28, 32, 28)
+            setPadding(padding, padding, padding, padding)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#161E2E"))
                 cornerRadius = 24f
-                setStroke(2, Color.parseColor("#1E293B"))
+                setStroke(2, stroke)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 0, 0, 28)
-            }
+            ).apply { setMargins(0, 0, 0, 24) }
         }
     }
 
@@ -325,20 +367,16 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 14)
         }
     }
 
-    private fun createStatusRow(label: String): TextView {
-        return TextView(this).apply {
-            text = label
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(0, 6, 0, 6)
-        }
-    }
-
-    private fun createStyledButton(label: String, hexColor: String, onClick: () -> Unit): Button {
+    private fun createStyledButton(
+        label: String,
+        hexColor: String,
+        height: Int = 115,
+        onClick: () -> Unit
+    ): Button {
         return Button(this).apply {
             text = label
             textSize = 13f
@@ -351,10 +389,28 @@ class MainActivity : AppCompatActivity() {
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                115
-            ).apply {
-                setMargins(0, 8, 0, 12)
+                height
+            ).apply { setMargins(0, 8, 0, 12) }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun createHalfButton(label: String, hexColor: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 12f
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(hexColor))
+                cornerRadius = 14f
             }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                105,
+                1f
+            ).apply { setMargins(6, 6, 6, 6) }
             setOnClickListener { onClick() }
         }
     }
@@ -366,7 +422,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(Color.parseColor("#64748B"))
             setTextColor(Color.WHITE)
             textSize = 13f
-            setPadding(24, 20, 24, 20)
+            setPadding(22, 18, 22, 18)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#0F172A"))
                 cornerRadius = 12f
@@ -375,9 +431,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 6, 0, 14)
-            }
+            ).apply { setMargins(0, 6, 0, 12) }
         }
     }
 }

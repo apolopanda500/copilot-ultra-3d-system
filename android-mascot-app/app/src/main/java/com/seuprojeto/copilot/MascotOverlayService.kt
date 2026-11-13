@@ -43,6 +43,15 @@ import java.util.regex.Pattern
 
 class MascotOverlayService : Service() {
 
+    // Lifecycle artificial para o sceneview renderizar dentro de um Service (sem Activity)
+    private object ServiceLifecycleOwner : androidx.lifecycle.LifecycleOwner {
+        private val registry = androidx.lifecycle.LifecycleRegistry(this).apply {
+            currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+        }
+        override val lifecycle: androidx.lifecycle.Lifecycle
+            get() = registry
+    }
+
     companion object {
         var instance: MascotOverlayService? = null
     }
@@ -86,13 +95,28 @@ class MascotOverlayService : Service() {
         }
 
         // Container raiz: SceneView (mascote) + camada de emojis
-        rootContainer = FrameLayout(this)
+        rootContainer = FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = false
+        }
         sceneView = SceneView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            // Aplica o LifecycleOwner artificial via reflexao (Sceneview aceita lifecycleOwner)
+            try {
+                val f = javaClass.methods.firstOrNull {
+                    it.name == "setLifecycleOwner" && it.parameterCount == 1
+                }
+                if (f != null) {
+                    f.invoke(this, ServiceLifecycleOwner)
+                } else {
+                    javaClass.getField("lifecycleOwner").set(this, ServiceLifecycleOwner)
+                }
+            } catch (_: Exception) {
+            }
         }
         rootContainer.addView(sceneView)
 
