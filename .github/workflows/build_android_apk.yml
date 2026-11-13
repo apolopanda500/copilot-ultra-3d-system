@@ -20,7 +20,7 @@ jobs:
           pip install -r nuvem_mcp_hub/requirements.txt
           python -c "import sys; sys.path.append('nuvem_mcp_hub'); import cloud_copilot_hub; print('HUB OK')"
 
-  build-android-apk:
+  build-android-release:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -40,11 +40,29 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Compilar APK Debug
-        run: gradle assembleDebug
+      - name: Decodificar keystore (se configurado nos Secrets)
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.RELEASE_KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.RELEASE_KEYSTORE_B64 }}" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            echo "keystore_ok=true" >> "$GITHUB_ENV"
+            echo "HC_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Keystore decodificado (Release oficial)."
+          else
+            echo "keystore_ok=false" >> "$GITHUB_ENV"
+            echo "Secrets de keystore ausentes - build Release usa o keystore debug como fallback."
+          fi
 
-      - name: Publicar APK para download
+      - name: Compilar APK Release
+        shell: bash
+        env:
+          HC_KEYSTORE_PATH: ${{ env.HC_KEYSTORE_PATH }}
+          HC_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          HC_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: gradle assembleRelease
+
+      - name: Publicar APK Release para download
         uses: actions/upload-artifact@v4
         with:
-          name: Copilot-Mascot-3D-APK
-          path: android-mascot-app/app/build/outputs/apk/debug/app-debug.apk
+          name: Copilot-Mascot-3D-Release
+          path: android-mascot-app/app/build/outputs/apk/release/app-release*.apk

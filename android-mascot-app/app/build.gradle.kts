@@ -34,11 +34,14 @@ android {
     }
     buildTypes {
         getByName("release") {
-            // Só assina se as variáveis vierem do ambiente; nunca falha o build Debug.
+            // Sem as variaveis de ambiente, o Release usa o keystore debug padrao do AGP
+            // (nunca falha o build). Com as variaveis, assina com o keystore oficial.
             if (System.getenv("HC_KEYSTORE_PATH")?.isNotBlank() == true) {
                 signingConfig = signingConfigs.getByName("release")
-                isMinifyEnabled = false
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
             }
+            isMinifyEnabled = false
         }
     }
 
