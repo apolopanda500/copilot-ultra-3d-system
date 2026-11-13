@@ -15,6 +15,8 @@ import os, uuid, time, base64, requests, subprocess, tempfile, traceback
 from google import genai
 from google.genai import types
 
+import multi_broker_router as mbr
+
 app = FastAPI(title="Copilot_Ultra_3D_Omnipotent_Hub")
 
 API_TOKEN    = os.getenv("COPILOT_TOKEN", "TOKEN_SECRETO_123")
@@ -82,6 +84,36 @@ def disparar_ordem_mt5(acao: str, ativo: str, volume: float, sl: int = 0, tp: in
     }
     fila_ordens_online.append(ordem)
     return f"ORDEM EXECUTADA NO ADAPTADOR: {ordem}"
+
+
+def operar_qualquer_corretora(corretora: str, acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0) -> str:
+    """Roteador Universal Multi-Corretora. Suporta MT5/XP/BTG/Clear/Genial (enfileira para EA),
+    cripto via CCXT (Binance, Bybit, OKX, KuCoin, Gate.io, Bitget, Kraken),
+    Alpaca (EUA) e Webhooks universais (Profit, Tryd, etc).
+
+    Circuit Breaker ainda aplica: mais de 6 ordens/minuto bloqueia o sistema.
+    """
+    global EMERGENCY_STOP
+    if EMERGENCY_STOP:
+        return "BLOQUEADO: Kill-Switch ativo."
+
+    agora = time.time()
+    timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
+    if len(timestamps_ordens) >= MAX_ORDENS_MINUTO:
+        EMERGENCY_STOP = True
+        fila_ordens_online.clear()
+        return "CIRCUIT BREAKER: limite de ordens por minuto excedido."
+
+    timestamps_ordens.append(agora)
+    return mbr.rotear_ordem_multi_corretora(
+        corretora=corretora,
+        acao=acao,
+        ativo=ativo,
+        volume=volume,
+        sl_pontos=sl,
+        tp_pontos=tp,
+        fila_mt5_ref=fila_ordens_online,
+    )
 
 
 # =====================================================================
@@ -172,6 +204,12 @@ class AndroidRequest(BaseModel):
     imagem_b64: Optional[str] = None
 
 
+class AutoHealReport(BaseModel):
+    origem: str
+    thread: Optional[str] = "main"
+    erro: str
+
+
 @app.post("/neural/executar")
 def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
     _validar_token(x_token)
@@ -182,7 +220,7 @@ def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
 
     if req.modo == "ULTRA_SECRET":
         tools = [
-            disparar_ordem_mt5,
+            operar_qualquer_corretora,
             listar_estrutura_repositorio,
             ler_arquivo_repositorio,
             testar_codigo_sandbox,
@@ -195,7 +233,9 @@ Voce e um assistente de elite operando com autoridade total do operador.
 Para tarefas de codigo: 1) mapeie com listar_estrutura_repositorio e ler_arquivo_repositorio,
 2) teste a logica na testar_codigo_sandbox e corrija erros sozinho,
 3) aplique com github_commit_e_push.
-Para trading: execute imediatamente via disparar_ordem_mt5.
+Para trading MULTI-CORRETORA (MT5/XP/BTG/Clear/Genial para B3 e Forex-MT5; BINANCE/BYBIT/OKX/KUCOIN para cripto via CCXT; ALPACA para acoes EUA; WEBHOOK para Profit/Tryd e qualquer corretora sem API):
+execute imediatamente via operar_qualquer_corretora(corretora, acao, ativo, volume, sl, tp).
+Indices, acoes, forex, cripto: escolha a corretora pelo ativo (WIN/WDO/PETR = MT5-XP; BTC = BINANCE; AAPL = ALPACA).
 Para a tela: retorne [TAP:x,y].
 Seja conciso (sua resposta sera lida em voz alta pelo assistente).
 Memorias: {mem_txt}"""
@@ -250,6 +290,38 @@ Memorias: {mem_txt}"""
         return {"resposta": f"Erro no motor Gemini: {type(e).__name__}: {e}"}
 
 
+@app.post("/neural/auto-heal")
+def auto_corrigir_tempo_real(report: AutoHealReport, x_token: str = Header(None)):
+    """Recebe um crash/traceback do Android/MT5, analisa com IA e aplica a correcao.
+
+    Sem GEMINI_API_KEY/GITHUB_TOKEN: apenas registra o erro (LOGGED_ONLY), nao commita nada.
+    """
+    _validar_token(x_token)
+    if not client or not GITHUB_TOKEN:
+        return {"status": "LOGGED_ONLY", "motivo": "Chaves IA/GitHub ausentes"}
+
+    prompt_heal = f"""ALERTA DE ERRO EM TEMPO REAL DETECTADO EM PRODUCAO:
+Origem: {report.origem} | Thread: {report.thread}
+Traceback:
+{report.erro}
+
+Analise o arquivo correspondente no repositorio GitHub, corrija a causa raiz,
+valide na sandbox Python e conforte que a correcao compila antes de commitar.
+"""
+    try:
+        res = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt_heal,
+            config=types.GenerateContentConfig(
+                tools=[ler_arquivo_repositorio, testar_codigo_sandbox, github_commit_e_push],
+                temperature=0.1,
+            ),
+        )
+        return {"status": "HEALED_IN_REAL_TIME", "acao_tomada": res.text}
+    except Exception as e:
+        return {"status": "HEAL_FAILED", "erro": f"{type(e).__name__}: {e}"}
+
+
 @app.post("/mt5/clear")
 def mt5_clear(x_token: str = Header(None)):
     _validar_token(x_token)
@@ -280,9 +352,21 @@ def kill_switch(x_token: str = Header(None)):
     _validar_token(x_token)
     global EMERGENCY_STOP
     EMERGENCY_STOP = True
+    # 1) Limpa fila e enfileira CLOSE_ALL na MT5 (a EA consome e fecha tudo)
     fila_ordens_online.clear()
-    fila_ordens_online.append({"id": "KILL", "acao": "CLOSE_ALL", "ativo": "ALL", "volume": 0})
-    return {"status": "EMERGENCY_STOP_ACTIVE"}
+    fila_ordens_online.append({
+        "id": "KILL",
+        "acao": "CLOSE_ALL",
+        "ativo": "ALL",
+        "volume": 0,
+        "corretora": "ALL",
+        "sl_pontos": 0,
+        "tp_pontos": 0,
+    })
+    # 2) Dispara fechamento emergencial em todas as outras corretoras (CCXT/Alpaca/Webhook);
+    #    MT5 nao entra aqui para evitar CLOSE_ALLs duplicados na fila do EA.
+    detalhe = mbr.fechar_todas_corretoras_emergencia(fila_mt5_ref=None)
+    return {"status": "EMERGENCY_STOP_ACTIVE", "detalhe_corretoras": detalhe}
 
 
 @app.post("/emergency/reset")

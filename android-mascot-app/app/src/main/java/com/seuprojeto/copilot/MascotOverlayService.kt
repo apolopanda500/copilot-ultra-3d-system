@@ -73,6 +73,7 @@ class MascotOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        RealTimeSelfHealing.installGlobalCrashShield(this)
         instance = this
         startImmortalNotification()
         DynamicEndpointManager.syncFromCloud(this)

@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RealTimeSelfHealing.installGlobalCrashShield(this)
 
         val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0B0F19"))

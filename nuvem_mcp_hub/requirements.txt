@@ -4,3 +4,4 @@ google-genai
 groq
 requests
 pydantic
+ccxt>=4.4.0
