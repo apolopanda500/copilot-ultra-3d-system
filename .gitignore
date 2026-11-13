@@ -21,3 +21,5 @@ android-mascot-app/local.properties
 *.jks
 *.pfx
 *.keystore
+/*.bat
+/*.txt
