@@ -23,41 +23,18 @@ import android.widget.TextView
 import io.github.sceneview.SceneView
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
 import io.github.sceneview.node.ModelNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class MascotSkin(
-    val fileName: String,
-    val displayName: String,
-    val scale: Float,
-    val isUltraOnly: Boolean,
-    val signatureEmoji: String
-) {
-    // --- GUARDA-ROUPA MODO NORMAL (aparências leves, amigáveis) ---
-    NORMAL_CASUAL("mascote_normal_casual.glb", "Casual Dia a Dia", 1.20f, false, "😊"),
-    NORMAL_ESTUDO("mascote_normal_estudo.glb", "Visual Estudo & Foco", 1.20f, false, "📚"),
-    NORMAL_SPORT("mascote_normal_sport.glb", "Visual Leve Esportivo", 1.20f, false, "✨"),
-
-    // --- GUARDA-ROUPA MODO ULTRA (aparências pesadas, imponentes) ---
-    ULTRA_ARMORED("mascote_ultra_armadura.glb", "Armadura Titânio Pesada", 1.38f, true, "🛡️"),
-    ULTRA_CYBER("mascote_ultra_ciborgue.glb", "Exoesqueleto Cyber Neon", 1.40f, true, "⚡"),
-    ULTRA_OVERLORD("mascote_ultra_soberano.glb", "Soberano Black & Gold", 1.42f, true, "🔥")
-}
-
 class MascotVisualEngine(
     private val context: Context,
     private val container: FrameLayout,
     private val sceneView: SceneView
 ) {
-    private var normalIndex = 0
-    private var ultraIndex = 0
-
-    private val normalWardrobe = MascotSkin.values().filter { !it.isUltraOnly }
-    private val ultraWardrobe = MascotSkin.values().filter { it.isUltraOnly }
-
     var activeNode: ModelNode? = null
         private set
 
@@ -65,14 +42,12 @@ class MascotVisualEngine(
         configureGpuCpuPipeline()
     }
 
-    // Otimização GPU: camada de hardware + fundo transparente
     private fun configureGpuCpuPipeline() {
         sceneView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         sceneView.setBackgroundColor(Color.TRANSPARENT)
     }
 
-    // Carregamento assíncrono de corpo inteiro (thread IO -> main para a cena)
-    fun applySkin(skin: MascotSkin, onLoaded: (() -> Unit)? = null) {
+    fun applySkin(skin: RpgMascotSkin, onLoaded: (() -> Unit)? = null) {
         CoroutineScope(Dispatchers.IO).launch {
             val oldNode = activeNode
             val instance = sceneView.modelLoader.loadModelInstance(skin.fileName)
@@ -86,42 +61,41 @@ class MascotVisualEngine(
                     ).apply {
                         position = Position(0f, -0.55f, 0f)
                         rotation = Rotation(0f, 0f, 0f)
+                        scale = Scale(skin.scale, skin.scale, skin.scale)
                     }
                     sceneView.addChildNode(newNode)
                     newNode.playAnimation("Idle", loop = true)
                     activeNode = newNode
+                    spawnEmojiReaction(skin.powerEmoji)
                     onLoaded?.invoke()
                 } else {
-                    spawnEmojiReaction("⚠️")
+                    spawnEmojiReaction("\u26A0\uFE0F")
                 }
             }
         }
     }
 
-    // Sincroniza o traje com o modo atual (chamado pelo gatilho secreto)
+    // Sincroniza a skin com o modo atual (chamado pelos 8 toques)
     fun syncSkinWithCurrentMode(mode: CopilotMode) {
-        val targetSkin = if (mode == CopilotMode.ULTRA_SECRET) {
-            ultraWardrobe[ultraIndex]
-        } else {
-            normalWardrobe[normalIndex]
-        }
-        applySkin(targetSkin) { spawnEmojiReaction(targetSkin.signatureEmoji) }
+        val skin = MascotRpgEngine.getCurrentSkin(context, mode)
+        applySkin(skin) { spawnEmojiReaction(skin.powerEmoji) }
     }
 
-    // Duplo toque: troca apenas dentro do modo atual
-    fun cycleNextSkinInCurrentMode(): MascotSkin {
-        return if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) {
-            ultraIndex = (ultraIndex + 1) % ultraWardrobe.size
-            val next = ultraWardrobe[ultraIndex]
-            applySkin(next) { spawnEmojiReaction(next.signatureEmoji) }
-            next
-        } else {
-            normalIndex = (normalIndex + 1) % normalWardrobe.size
-            val next = normalWardrobe[normalIndex]
-            applySkin(next) { spawnEmojiReaction(next.signatureEmoji) }
-            next
-        }
+    // Troca a roupa dentro do modo atual (duplo toque)
+    fun cycleNextSkinInCurrentMode(): RpgMascotSkin {
+        val mode = CopilotCoreState.currentMode
+        val skin = MascotRpgEngine.nextSkinInTier(context, mode)
+        applySkin(skin) { spawnEmojiReaction(skin.powerEmoji) }
+        return skin
     }
+
+    fun syncGender(gender: MascotGender) {
+        MascotRpgEngine.setGender(context, gender)
+        syncSkinWithCurrentMode(CopilotCoreState.currentMode)
+    }
+
+    // Compatibilidade com codigo existente
+    fun cycleNextNormalSkin(): String = cycleNextSkinInCurrentMode().title
 
     fun spawnEmojiReaction(emoji: String) {
         if (container.width == 0 || container.height == 0) return
@@ -159,22 +133,22 @@ class MascotVisualEngine(
         }
     }
 
-    // Reações corporais: cabeça=❤️, tronco=🎙️, pés=⚡
+    // Reações corporais: cabeça, tronco, pes
     fun reactToBodyTouch(relativeY: Float) {
         val node = activeNode ?: return
         when {
             relativeY < 0.35f -> {
-                spawnEmojiReaction("❤️")
+                spawnEmojiReaction("\u2764\uFE0F")
                 node.rotation = Rotation(10f, 20f, 0f)
                 playAnimationSafe(1)
             }
             relativeY <= 0.70f -> {
-                spawnEmojiReaction("🎙️")
+                spawnEmojiReaction("\uD83C\uDF99\uFE0F")
                 node.rotation = Rotation(0f, -15f, 0f)
                 playAnimationSafe(2)
             }
             else -> {
-                spawnEmojiReaction("⚡")
+                spawnEmojiReaction("\u26A1")
                 node.position = Position(0f, -0.35f, 0f)
                 playAnimationSafe(3)
             }
@@ -200,9 +174,7 @@ class MascotVisualEngine(
         } catch (_: Exception) {
             try {
                 node.playAnimation("Idle", loop = false)
-            } catch (_: Exception) {
-                // Clip indisponível neste modelo: mantém idle
-            }
+            } catch (_: Exception) {}
         }
     }
 }

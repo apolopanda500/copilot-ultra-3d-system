@@ -69,6 +69,54 @@ class MainActivity : AppCompatActivity() {
         statusCard.addView(txtStatusMode)
         mainContainer.addView(statusCard)
 
+        // --- CARD RPG: SELECAO DE GENERO / PERSONAGEM ---
+        val rpgCard = createCardLayout()
+        rpgCard.addView(createSectionTitle("⚔️ SELEÇÃO DE PERSONAGEM RPG"))
+
+        val genderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+        }
+
+        val btnMasc = Button(this).apply {
+            text = "♂️ MASCULINO"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1D4ED8"))
+                cornerRadius = 14f
+            }
+            layoutParams = LinearLayout.LayoutParams(0, 105, 1f).apply {
+                setMargins(0, 0, 10, 0)
+            }
+            setOnClickListener {
+                MascotRpgEngine.setGender(this@MainActivity, MascotGender.MASCULINE)
+                log("Gênero selecionado: MASCULINO (Aprendiz Urbano / Cavaleiro Titânio)")
+                atualizarStatusPainel()
+            }
+        }
+
+        val btnFem = Button(this).apply {
+            text = "♀️ FEMININO"
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#BE185D"))
+                cornerRadius = 14f
+            }
+            layoutParams = LinearLayout.LayoutParams(0, 105, 1f).apply {
+                setMargins(10, 0, 0, 0)
+            }
+            setOnClickListener {
+                MascotRpgEngine.setGender(this@MainActivity, MascotGender.FEMININE)
+                log("Gênero selecionado: FEMININO (Exploradora Tech / Valquíria Obsidian)")
+                atualizarStatusPainel()
+            }
+        }
+
+        genderRow.addView(btnMasc)
+        genderRow.addView(btnFem)
+        rpgCard.addView(genderRow)
+        mainContainer.addView(rpgCard)
+
         // --- CARD 2: CONTROLE DO MASCOTE ---
         val controlCard = createCardLayout()
         controlCard.addView(createSectionTitle("🤖 CONTROLE DO MASCOTE 3D"))

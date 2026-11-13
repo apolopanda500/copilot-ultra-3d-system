@@ -56,9 +56,9 @@ class MascotInteractionController(
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            // Duplo toque: troca a roupa/aparencia dentro do modo atual
+            // Duplo toque: troca a roupa/aparência dentro do modo atual
             val newSkin = visualEngine.cycleNextSkinInCurrentMode()
-            onSkinAnnounce("Aparencia alterada para ${newSkin.displayName}")
+            onSkinAnnounce("Aparência: ${newSkin.title}")
             return true
         }
 

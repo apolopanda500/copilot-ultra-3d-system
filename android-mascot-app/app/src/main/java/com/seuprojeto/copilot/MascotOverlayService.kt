@@ -153,8 +153,7 @@ class MascotOverlayService : Service() {
         // Carrega a skin inicial do modo Normal
         CoroutineScope(Dispatchers.Main).launch {
             visualEngine.applySkin(
-                if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) MascotSkin.ULTRA_ARMORED
-                else MascotSkin.NORMAL_CASUAL
+                MascotRpgEngine.getCurrentSkin(this, CopilotCoreState.currentMode)
             ) {
                 visualEngine.activeNode?.let {
                     skeletalAnimator = MascotSkeletalAnimator(it)
