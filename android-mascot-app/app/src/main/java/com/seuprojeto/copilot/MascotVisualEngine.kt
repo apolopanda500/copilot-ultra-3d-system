@@ -42,7 +42,7 @@ class MascotVisualEngine(
     val activeNode: MascotPose = avatarView.pose
 
     /** Escala de referencia da arte (1.0 = arte no tamanho natural). */
-    val baseScale: Float = 1f
+    val baseScale: Float = 0.75f
 
     private val mainHandler = Handler(Looper.getMainLooper())
 

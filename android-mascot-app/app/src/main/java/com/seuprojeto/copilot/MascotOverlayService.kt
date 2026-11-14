@@ -105,8 +105,8 @@ class MascotOverlayService : Service() {
 
         // Janela compacta: envolve apenas a silhueta do corpo do mascote
         params = WindowManager.LayoutParams(
+            260,
             340,
-            440,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
