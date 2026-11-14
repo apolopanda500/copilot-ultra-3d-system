@@ -22,7 +22,21 @@ VERSION = "1.0.0-HC"
 
 app = FastAPI(title="Copilot_Ultra_3D_Omnipotent_Hub")
 
-API_TOKEN    = os.getenv("COPILOT_TOKEN", "TOKEN_SECRETO_123")
+_FALLBACK_TOKEN = "TOKEN_SECRETO_123"
+_API_TOKEN_ENV  = os.getenv("COPILOT_TOKEN", "").strip()
+_NA_NUVEM       = bool(os.getenv("RENDER") or os.getenv("KOYEB_APP_NAME") or os.getenv("KOYEB_SERVICE_NAME"))
+
+if not _API_TOKEN_ENV or _API_TOKEN_ENV == _FALLBACK_TOKEN:
+    # Em producao (Render/Koyeb) o Hub se recusa a subir sem token real:
+    # o token de fallback e publico e permitiria disparar ordens em conta real.
+    if _NA_NUVEM:
+        raise RuntimeError(
+            "COPILOT_TOKEN ausente ou igual ao token de fallback. "
+            "Defina um segredo forte nas variaveis de ambiente do Render/Koyeb."
+        )
+    _API_TOKEN_ENV = _FALLBACK_TOKEN  # apenas desenvolvimento local
+
+API_TOKEN    = _API_TOKEN_ENV
 GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
 GROQ_KEY     = os.getenv("GROQ_API_KEY", "")
 GROQ_URL     = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
