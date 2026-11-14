@@ -32,10 +32,55 @@ class CopilotAccessibilityService : AccessibilityService() {
 
     private var volDownCount = 0
     private var lastVolTime = 0L
+    private var lastSoMMap: SoMVisualTagger.TagMap? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+    }
+
+    // Reconstrói o mapa de tags sob demanda (chamado pelo mascote antes de voltar a agir)
+    fun rebuildSoMMap(): String {
+        val root: AccessibilityNodeInfo = rootInActiveWindow ?: return ""
+        val map = SoMVisualTagger.buildInteractiveTagMap(root)
+        lastSoMMap = map
+        return map.description
+    }
+
+    fun currentTagMap(): SoMVisualTagger.TagMap? = lastSoMMap
+
+    // Swipe de cima para baixo (rolar a tela para baixo)
+    fun performSwipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 300L) {
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        dispatchGesture(gesture, null, null)
+    }
+
+    // Executa clique exato na posição do elemento com a tag [id]
+    fun clickByTagId(tagId: Int): Boolean {
+        val nodeInfo = lastSoMMap?.nodes?.get(tagId) ?: return false
+        val rect = Rect()
+        nodeInfo.getBoundsInScreen(rect)
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        performPhysicalTap(rect.centerX().toFloat(), rect.centerY().toFloat())
+        return true
+    }
+
+    // Digita texto em um campo editável identificado pela tag [id]
+    fun setTextOnTag(tagId: Int, text: String): Boolean {
+        val nodeInfo = lastSoMMap?.nodes?.get(tagId) ?: return false
+        if (!nodeInfo.isEditable) return false
+        val args = android.os.Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                text
+            )
+        }
+        return nodeInfo.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

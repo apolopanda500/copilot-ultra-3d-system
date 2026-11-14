@@ -25,6 +25,14 @@ class NeuralMemoryDatabase(context: Context) :
                 "content TEXT, " +
                 "created_at INTEGER)"
         )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS procedural_skills (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "trigger_phrase TEXT, " +
+                "app_package TEXT, " +
+                "action_sequence TEXT, " +
+                "created_at INTEGER)"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -39,6 +47,33 @@ class NeuralMemoryDatabase(context: Context) :
             put("created_at", System.currentTimeMillis())
         }
         writableDatabase.insert("memories", null, values)
+    }
+
+    // --- Memória Procedimental: receitas de cliques para automatizar sem IA ---
+
+    fun storeProceduralSkill(triggerPhrase: String, appPackage: String, actionSequence: String) {
+        val values = ContentValues().apply {
+            put("trigger_phrase", triggerPhrase)
+            put("app_package", appPackage)
+            put("action_sequence", actionSequence)
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insert("procedural_skills", null, values)
+    }
+
+    fun getProceduralSkills(limit: Int = 10): List<String> {
+        val list = mutableListOf<String>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT trigger_phrase, app_package, action_sequence " +
+                "FROM procedural_skills ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString())
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add("[${it.getString(1)}] ${it.getString(0)} -> ${it.getString(2)}")
+            }
+        }
+        return list
     }
 
     fun getRecentMemories(limit: Int = 25): List<String> {

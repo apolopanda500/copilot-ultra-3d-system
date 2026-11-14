@@ -36,6 +36,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
+        val onboarded = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+            .getBoolean("onboarding_completed", false)
+        if (!onboarded || !Settings.canDrawOverlays(this)) {
+            val i = Intent(this, OnboardingWizardActivity::class.java)
+            startActivity(i)
+            finish()
+            return
+        }
+
         val rootScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#0B0F19"))
             isFillViewport = true
@@ -175,6 +184,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mainContainer.addView(btnToggleAdvanced)
+
+        // Botao discreto para reabrir o tutorial (sempre visivel)
+        val btnReview = Button(this).apply {
+            text = "❓ Rever Tutorial & Permissões"
+            textSize = 11f
+            setTextColor(Color.parseColor("#64748B"))
+            isAllCaps = false
+            background = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, OnboardingWizardActivity::class.java))
+            }
+        }
+        mainContainer.addView(btnReview)
 
         advancedLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

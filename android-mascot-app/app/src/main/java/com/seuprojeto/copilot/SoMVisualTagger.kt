@@ -20,11 +20,18 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 object SoMVisualTagger {
 
-    // Extrai todos os elementos interativos visíveis e atribui um ID numérico único [1..N]
-    fun buildInteractiveTagMap(rootNode: AccessibilityNodeInfo?): Pair<String, Map<Int, PointF>> {
-        val tagMap = mutableMapOf<Int, PointF>()
+    // Resultado completo: descrição textual, pontos centrais e nós de acessibilidade
+    data class TagMap(
+        val description: String,
+        val points: Map<Int, PointF>,
+        val nodes: Map<Int, AccessibilityNodeInfo>
+    )
+
+    fun buildInteractiveTagMap(rootNode: AccessibilityNodeInfo?): TagMap {
+        val points = mutableMapOf<Int, PointF>()
+        val nodes = mutableMapOf<Int, AccessibilityNodeInfo>()
         val descriptionBuilder = StringBuilder()
-        if (rootNode == null) return Pair("", tagMap)
+        if (rootNode == null) return TagMap("", points, nodes)
 
         var currentId = 1
         fun traverse(node: AccessibilityNodeInfo?) {
@@ -40,7 +47,8 @@ object SoMVisualTagger {
                     ?: node.className?.toString()?.substringAfterLast('.')
                     ?: "Elemento"
 
-                tagMap[currentId] = PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
+                points[currentId] = PointF(rect.centerX().toFloat(), rect.centerY().toFloat())
+                nodes[currentId] = node
                 descriptionBuilder.append("[$currentId] $label (${rect.centerX()},${rect.centerY()})\n")
                 currentId++
             }
@@ -50,7 +58,7 @@ object SoMVisualTagger {
         }
 
         traverse(rootNode)
-        return Pair(descriptionBuilder.toString(), tagMap)
+        return TagMap(descriptionBuilder.toString(), points, nodes)
     }
 
     // Desenha as etiquetas numeradas sobre o screenshot antes de enviar para o Gemini Vision

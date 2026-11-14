@@ -283,11 +283,15 @@ class MascotOverlayService : Service() {
         // Pose "trabalhando" enquanto a IA processa
         skeletalAnimator?.animateWorkingLoop()
 
+        // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
+        val tagMapDescription = CopilotAccessibilityService.instance?.rebuildSoMMap().orEmpty()
+
         val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
         val token = DynamicEndpointManager.getToken(this)
         val payload = JSONObject().apply {
             put("modo", CopilotCoreState.currentMode.name)
             put("texto", texto)
+            put("ui_tree", tagMapDescription)
         }
         val req = Request.Builder().url(url)
             .addHeader("x-token", token)
@@ -301,26 +305,83 @@ class MascotOverlayService : Service() {
             override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
                 response.use {
                     val resp = JSONObject(response.body?.string() ?: "{}").optString("resposta", "")
-
-                    val m = Pattern.compile("\\[TAP:(\\d+),(\\d+)\\]").matcher(resp)
-                    if (m.find()) {
-                        val tx = m.group(1)!!.toFloat()
-                        val ty = m.group(2)!!.toFloat()
-                        Handler(Looper.getMainLooper()).post {
-                            flyToAndTouch(tx, ty) {
-                                CopilotAccessibilityService.instance?.performPhysicalTap(tx, ty)
-                            }
-                        }
-                    }
-
-                    val fala = resp.replace(Regex("\\[TAP:\\d+,\\d+\\]"), "").trim()
-                    if (fala.isNotEmpty()) audioEngine.speak(fala)
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        skeletalAnimator?.resetToIdlePose()
-                    }, 500L)
+                    processarRespostaDaNuvem(resp)
                 }
             }
         })
+    }
+
+    // Processa as tags de acao devolvidas pela nuvem e executa uma a uma
+    private fun processarRespostaDaNuvem(resp: String) {
+        val clickPattern = Regex("\\[CLICK_TAG:(\\d+)\\]")
+        val typePattern = Regex("\\[TYPE_TAG:(\\d+):([^\\]]*)\\]")
+        val scrollPattern = Regex("\\[SCROLL_DOWN\\]")
+        val donePattern = Regex("\\[DONE\\]")
+
+        // 1) [TAP:x,y] - toque direto antigo (fallback)
+        val m = Pattern.compile("\\[TAP:(\\d+),(\\d+)\\]").matcher(resp)
+        if (m.find()) {
+            val tx = m.group(1)!!.toFloat()
+            val ty = m.group(2)!!.toFloat()
+            Handler(Looper.getMainLooper()).post {
+                flyToAndTouch(tx, ty) {
+                    CopilotAccessibilityService.instance?.performPhysicalTap(tx, ty)
+                }
+            }
+        }
+
+        // 2) [CLICK_TAG:id] - clique exato pelo mapa Set-of-Mark
+        for (match in clickPattern.findAll(resp)) {
+            val tagId = match.groupValues[1].toIntOrNull() ?: continue
+            Handler(Looper.getMainLooper()).post {
+                CopilotAccessibilityService.instance?.clickByTagId(tagId)
+            }
+        }
+
+        // 3) [TYPE_TAG:id:texto] - digitacao automatica em campo editavel
+        for (match in typePattern.findAll(resp)) {
+            val tagId = match.groupValues[1].toIntOrNull() ?: continue
+            val text = match.groupValues[2]
+            Handler(Looper.getMainLooper()).post {
+                CopilotAccessibilityService.instance?.setTextOnTag(tagId, text)
+            }
+        }
+
+        // 4) [SCROLL_DOWN] - rolar para baixo
+        if (scrollPattern.containsMatchIn(resp)) {
+            Handler(Looper.getMainLooper()).post {
+                val sw = resources.displayMetrics.widthPixels
+                val sh = resources.displayMetrics.heightPixels
+                CopilotAccessibilityService.instance?.performSwipe(
+                    startX = sw / 2f,
+                    startY = sh * 0.8f,
+                    endX = sw / 2f,
+                    endY = sh * 0.2f,
+                    durationMs = 300L
+                )
+            }
+        }
+
+        // 5) [DONE] - marcou a tarefa como concluida, cancela estado de trabalho
+        if (donePattern.containsMatchIn(resp)) {
+            Handler(Looper.getMainLooper()).post {
+                skeletalAnimator?.resetToIdlePose()
+            }
+        }
+
+        // Limpa todas as tags de acao do texto e fala o restante
+        var fala = resp
+            .replace(Regex("\\[TAP:\\d+,\\d+\\]"), "")
+            .replace(Regex("\\[CLICK_TAG:\\d+\\]"), "")
+            .replace(Regex("\\[TYPE_TAG:\\d+:[^\\]]*\\]"), "")
+            .replace(Regex("\\[SCROLL_DOWN\\]"), "")
+            .replace(Regex("\\[DONE\\]"), "")
+            .trim()
+        if (fala.isNotEmpty()) audioEngine.speak(fala)
+
+        Handler(Looper.getMainLooper()).postDelayed({
+            skeletalAnimator?.resetToIdlePose()
+        }, 500L)
     }
 
     private fun startImmortalNotification() {
