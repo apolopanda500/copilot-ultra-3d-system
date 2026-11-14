@@ -40,10 +40,64 @@ API_TOKEN    = _API_TOKEN_ENV
 GEMINI_KEY   = os.getenv("GEMINI_API_KEY", "")
 GROQ_KEY     = os.getenv("GROQ_API_KEY", "")
 GROQ_URL     = os.getenv("GROQ_URL", "https://api.groq.com/openai/v1/chat/completions")
+
+# Modelos configuraveis. Os nomes hardcoded antigos (gemini-2.5-flash e
+# llama-3.3-70b-versatile) foram aposentados pelos provedores, entao tentamos
+# uma cadeia de fallback em vez de quebrar a resposta inteira.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GROQ_MODEL   = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+
+GEMINI_MODELOS_FALLBACK = [
+    GEMINI_MODEL, "gemini-flash-latest", "gemini-3.6-flash", "gemini-2.5-flash",
+]
+GROQ_MODELOS_FALLBACK = [
+    GROQ_MODEL, "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct",
+]
+
+
+def _modelos_unicos(lista: list) -> list:
+    vistos, saida = set(), []
+    for m in lista:
+        if m and m not in vistos:
+            vistos.add(m)
+            saida.append(m)
+    return saida
+
+
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_REPO  = os.getenv("GITHUB_REPO", "SEU_USUARIO/copilot-ultra-3d-system")
 
 client = genai.Client(api_key=GEMINI_KEY) if GEMINI_KEY else None
+
+
+def _gerar_gemini(contents, **config_kwargs):
+    """Chama o Gemini percorrendo a cadeia de modelos ate um responder.
+
+    Retorna (texto, erro). Se o modelo foi aposentado (404), tenta o proximo;
+    em erro real (chave invalida, cota, rede) para e devolve o erro.
+    """
+    ultimo_erro = "nenhum modelo Gemini disponivel"
+    for modelo in _modelos_unicos(GEMINI_MODELOS_FALLBACK):
+        try:
+            res = client.models.generate_content(
+                model=modelo,
+                contents=contents,
+                config=types.GenerateContentConfig(**config_kwargs),
+            )
+        except Exception as e:
+            ultimo_erro = f"{type(e).__name__}: {e}"
+            marca = str(e).upper()
+            recuparavel = ("404" in marca or "NOT_FOUND" in marca
+                           or "NO LONGER AVAILABLE" in marca
+                           or "503" in marca or "UNAVAILABLE" in marca
+                           or "429" in marca or "RESOURCE_EXHAUSTED" in marca)
+            if recuparavel:
+                continue  # modelo aposentado ou sobrecarregado: tenta o proximo
+            break         # erro real (chave invalida/permissao): trocar de modelo nao resolve
+        if res.text:
+            return res.text, None
+        ultimo_erro = "resposta vazia (possivel bloqueio de seguranca)"
+    return None, ultimo_erro
 
 fila_ordens_online = []
 memorias_nuvem = []
@@ -307,21 +361,28 @@ Memorias: {mem_txt}"""
 
     # Groq direto (modo NORMAL, sem imagem): baixa latencia
     if not req.imagem_b64 and GROQ_KEY and req.modo == "NORMAL":
-        resp = requests.post(
-            GROQ_URL,
-            headers={"Authorization": f"Bearer {GROQ_KEY}"},
-            json={
-                "model": "llama-3.3-70b-versatile",
-                "messages": [
-                    {"role": "system", "content": instrucao},
-                    {"role": "user", "content": f"Fala: {req.texto}\nTela: {(req.ui_tree or '')[:2500]}"},
-                ],
-                "temperature": 0.2,
-            },
-            timeout=8,
-        )
-        if resp.status_code == 200:
-            return {"resposta": resp.json()["choices"][0]["message"]["content"]}
+        for modelo_groq in _modelos_unicos(GROQ_MODELOS_FALLBACK):
+            try:
+                resp = requests.post(
+                    GROQ_URL,
+                    headers={"Authorization": f"Bearer {GROQ_KEY}"},
+                    json={
+                        "model": modelo_groq,
+                        "messages": [
+                            {"role": "system", "content": instrucao},
+                            {"role": "user", "content": f"Fala: {req.texto}\nTela: {(req.ui_tree or '')[:2500]}"},
+                        ],
+                        "temperature": 0.2,
+                    },
+                    timeout=8,
+                )
+            except Exception:
+                continue  # rede/timeout: tenta o proximo modelo
+            if resp.status_code == 200:
+                return {"resposta": resp.json()["choices"][0]["message"]["content"]}
+            # 404/400 = modelo aposentado ou invalido; 429 = cota. Cai no proximo.
+            if resp.status_code not in (400, 404, 429):
+                break
 
     if not client:
         return {"resposta": "Configure GEMINI_API_KEY ou GROQ_API_KEY na nuvem."}
@@ -337,16 +398,11 @@ Memorias: {mem_txt}"""
         temperature=0.15,
     )
 
-    try:
-        res = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=contents,
-            config=types.GenerateContentConfig(**config_kwargs),
-        )
-        return {"resposta": res.text}
-    except Exception as e:
-        # Devolve o erro exato no JSON em vez de estourar 500 no app
-        return {"resposta": f"Erro no motor Gemini: {type(e).__name__}: {e}"}
+    texto, erro = _gerar_gemini(contents, **config_kwargs)
+    if texto:
+        return {"resposta": texto}
+    # Devolve o erro exato no JSON em vez de estourar 500 no app
+    return {"resposta": f"Erro no motor Gemini: {erro}"}
 
 
 @app.post("/neural/auto-heal")
