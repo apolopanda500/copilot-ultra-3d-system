@@ -42,7 +42,7 @@ class MascotVisualEngine(
     val activeNode: MascotPose = avatarView.pose
 
     /** Escala de referencia da arte (1.0 = arte no tamanho natural). */
-    val baseScale: Float = 0.75f
+    val baseScale: Float = 0.68f
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -69,16 +69,28 @@ class MascotVisualEngine(
 
     fun scaled(factor: Float): Scale = Scale(factor, factor, factor)
 
+    @Suppress("UNUSED_PARAMETER")
     fun syncSkinWithCurrentMode(mode: CopilotMode) {
-        val skin = MascotRpgEngine.getCurrentSkin(context, mode)
-        applySkin(skin) { spawnEmojiReaction(skin.powerEmoji) }
+        // A arte Canvas e a fonte de verdade para tipo/paleta (tipoIndex/paletaIndex).
+        avatarView.aplicarAparenciaSalva()
+        avatarView.olhosFechados = false
+        avatarView.humor = "neutro"
     }
 
+    /**
+     * Troca o traje/aparencia REAL do mascote: avanca o tipo Canvas
+     * (Robo > Gata > Dragao > Alien > Astronauta > Coruja > Fenix > Pirata > Coelho),
+     * ajusta o genero e redesenha. Usado pelo botao TRAJE e pelo duplo toque.
+     */
     fun cycleNextSkinInCurrentMode(): RpgMascotSkin {
-        val mode = CopilotCoreState.currentMode
-        val skin = MascotRpgEngine.nextSkinInTier(context, mode)
-        applySkin(skin) { spawnEmojiReaction(skin.powerEmoji) }
-        return skin
+        CopilotSettings.init(context)
+        val tipos = TiposMascote.values()
+        val novo = (CopilotSettings.tipoIndex + 1).mod(tipos.size)
+        CopilotSettings.tipoIndex = novo
+        if (tipos[novo] == TiposMascote.GATA) CopilotSettings.genero = "feminino"
+        avatarView.aplicarAparenciaSalva()
+        spawnEmojiReaction("👕")
+        return MascotRpgEngine.getCurrentSkin(context, CopilotCoreState.currentMode)
     }
 
     fun syncGender(gender: MascotGender) {

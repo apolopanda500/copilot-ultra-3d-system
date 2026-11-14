@@ -29,6 +29,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -38,6 +41,27 @@ import org.json.JSONObject
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
+    // Mensagens tecnicas/genéricas do dashboard (escondidas por padrão).
+    // Mude para true se quiser rever as telas de desenvolvimento.
+    private val MOSTRAR_EXTRAS = false
+
+    private val IDEIAS = listOf(
+        "Ideia: grave um audio de 10s explicando seu projeto para o Copilot.",
+        "Ideia: peça ao Copilot 3 melhorias no app que você usa mais.",
+        "Ideia: organize suas tarefas de hoje em 3 prioridades.",
+        "Ideia: salve seus links importantes no seu Gist pessoal.",
+        "Ideia: peça uma revisão rápida no seu código mais complexo.",
+        "Ideia: registre suas despesas desta semana em uma planilha.",
+        "Ideia: teste sua meta de hoje no simulador antes de executar.",
+        "Ideia: peça ao Copilot um plano de 7 dias para destravar seu objetivo."
+    )
+
+    /** Mini-avaliadora de expressoes aritméticas (ex.: 2 + 3 * 4). */
+    private fun calcularLocal(expr: String): Double? {
+        val tokens = Regex("\\d+(\\.\\d+)?|[+\\-*/()]").findAll(expr).map { it.value }.toList()
+        if (tokens.isEmpty()) return null
+        return CalcParser(tokens).parse()
+    }
 
     private var currentTab: Int = 0
 
@@ -58,8 +82,18 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var chatLog: TextView
 
+    /** Tela cheia immersive sticky: esconde a status bar e a navigation bar. */
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
         CopilotSettings.init(this)
         HumanIdleWatcher.configure(packageName)
@@ -98,6 +132,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        enableImmersiveFullscreen()
         atualizarStatusPainel()
     }
 
@@ -371,7 +406,7 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(chatInput)
         inputRow.addView(btnSend)
         chatCard.addView(inputRow)
-        v.addView(chatCard)
+        if (MOSTRAR_EXTRAS) v.addView(chatCard)
 
         scroll.addView(v)
         return scroll
@@ -451,9 +486,9 @@ class MainActivity : AppCompatActivity() {
             MascotOverlayService.instance?.aplicarConfiguracoes()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 80), 1f))
         genderCard.addView(genderRow)
-        v.addView(genderCard)
+        if (MOSTRAR_EXTRAS) v.addView(genderCard)
 
-        // Aparência: tipo de corpo (robô, gata, dragão...) e paleta de cores
+        // Aparência: traje 3D real, tipo Canvas e paleta (SEMPRE visível)
         val aparenciaCard = CopilotDesignSystem.createCard(this)
         aparenciaCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎨 APARÊNCIA"))
         val aparenciaRow = LinearLayout(this).apply {
@@ -461,15 +496,12 @@ class MainActivity : AppCompatActivity() {
             weightSum = 2f
         }
         aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "🧬 TIPO", Color.parseColor("#0EA5E9")
+            this, "👕 TRAJE", Color.parseColor("#A855F7")
         ) {
-            val tipos = TiposMascote.values()
-            val atual = CopilotSettings.tipoIndex
-            CopilotSettings.tipoIndex = (atual + 1).coerceAtMost(tipos.size - 1).let {
-                if (atual >= tipos.size - 1) 0 else it
-            }
-            CopilotSettings.genero = if (tipos[CopilotSettings.tipoIndex] == TiposMascote.GATA) "feminino" else CopilotSettings.genero
+            // Troca o traje REAL do mascote (tipo Canvas + paleta aplicada na hora)
+            MascotOverlayService.instance?.cycleSkin()
             MascotOverlayService.instance?.aplicarConfiguracoes()
+            recarregarAbaAjustes()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(0, 0, 6, 0) })
         aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
             this, "🌈 PALETA", Color.parseColor("#8B5CF6")
@@ -477,6 +509,7 @@ class MainActivity : AppCompatActivity() {
             val total = MascoteArte.PALETAS.size
             CopilotSettings.paletaIndex = (CopilotSettings.paletaIndex + 1).mod(total)
             MascotOverlayService.instance?.aplicarConfiguracoes()
+            recarregarAbaAjustes()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(6, 0, 0, 0) })
         aparenciaCard.addView(aparenciaRow)
         v.addView(aparenciaCard)
@@ -495,7 +528,7 @@ class MainActivity : AppCompatActivity() {
                 "🎯 Precisão" to "${MascotGamerProgression.getStats(this).statPrecisao}",
             )
         ))
-        v.addView(attrsCard)
+        if (MOSTRAR_EXTRAS) v.addView(attrsCard)
 
         // Habilidades (tabela)
         val skillsCard = CopilotDesignSystem.createCard(this)
@@ -517,7 +550,7 @@ class MainActivity : AppCompatActivity() {
             // Ganho de XP simulado localmente (persistência via NeuralMemoryDatabase)
             NeuralMemoryDatabase(this).storeMemory("XP_GAIN", "+40 XP por estudo de setup de trading")
         })
-        v.addView(skillsCard)
+        if (MOSTRAR_EXTRAS) v.addView(skillsCard)
 
         scroll.addView(v)
         return scroll
@@ -563,7 +596,7 @@ class MainActivity : AppCompatActivity() {
                 "Profit / Tryd" to "Webhook universal",
             )
         ))
-        v.addView(brokersCard)
+        if (MOSTRAR_EXTRAS) v.addView(brokersCard)
 
         val cloudCard = CopilotDesignSystem.createCard(this)
         cloudCard.addView(CopilotDesignSystem.createSectionTitle(this, "☁️ COFRE CLOUD SAVE"))
@@ -606,7 +639,7 @@ class MainActivity : AppCompatActivity() {
             setMargins(CopilotDesignSystem.dp(this@MainActivity, 6), 0, 0, 0)
         })
         cloudCard.addView(btnRow)
-        v.addView(cloudCard)
+        if (MOSTRAR_EXTRAS) v.addView(cloudCard)
 
         val killCard = CopilotDesignSystem.createCard(this)
         killCard.addView(CopilotDesignSystem.createSectionTitle(this, "EMERGÊNCIA GLOBAL"))
@@ -681,7 +714,7 @@ class MainActivity : AppCompatActivity() {
                 .putString("token", tokenEdit.text.toString().trim())
                 .apply()
         })
-        v.addView(serverCard)
+        if (MOSTRAR_EXTRAS) v.addView(serverCard)
 
         val voiceCard = CopilotDesignSystem.createCard(this)
         voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎙️ VOZ DO COPILOT"))
@@ -790,7 +823,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             startActivity(Intent(this, OnboardingWizardActivity::class.java))
         })
-        v.addView(tutorialCard)
+        if (MOSTRAR_EXTRAS) v.addView(tutorialCard)
 
         // --- CARTAO DE BATERIA & 24/7 ---
         val batteryCard = CopilotDesignSystem.createCard(this)
@@ -845,7 +878,60 @@ class MainActivity : AppCompatActivity() {
             // Re-render da aba Ajustes para refletir estado
             recarregarAbaAjustes()
         })
-        v.addView(batteryCard)
+        if (MOSTRAR_EXTRAS) v.addView(batteryCard)
+
+        // --- CARTAO: CALCULO RAPIDO ---
+        val calcCard = CopilotDesignSystem.createCard(this)
+        calcCard.addView(CopilotDesignSystem.createSectionTitle(this, "CALCULO RAPIDO"))
+        val calcEdit = EditText(this).apply {
+            hint = "2 + 3 * 4"
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setPadding(28, 18, 28, 18)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F172A"))
+                cornerRadius = 10f
+                setStroke(1, Color.parseColor("#334155"))
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 8) }
+        }
+        val calcResult = TextView(this).apply {
+            text = "Resultado: —"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 16f
+            setPadding(22, 10, 22, 10)
+        }
+        calcCard.addView(calcEdit)
+        calcCard.addView(calcResult)
+        calcCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "CALCULAR", Color.parseColor("#22C55E")
+        ) {
+            val expr = calcEdit.text?.toString().orEmpty()
+            val r = calcularLocal(expr)
+            calcResult.text = if (r != null) "Resultado: $r" else "Expressao invalida"
+        })
+        v.addView(calcCard)
+
+        // --- CARTAO: IDEIA DO DIA ---
+        val ideaCard = CopilotDesignSystem.createCard(this)
+        ideaCard.addView(CopilotDesignSystem.createSectionTitle(this, "IDEIA & INSPIRACAO"))
+        val ideaText = TextView(this).apply {
+            text = "Toque no botao e seu Copilot te da uma ideia na hora."
+            setTextColor(Color.parseColor("#C4B5FD"))
+            textSize = 13f
+            setPadding(22, 10, 22, 10)
+        }
+        ideaCard.addView(ideaText)
+        ideaCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "ME DE UMA IDEIA", Color.parseColor("#A855F7")
+        ) {
+            val ideia = IDEIAS.random()
+            ideaText.text = ideia
+            MascotOverlayService.instance?.falar(ideia)
+        })
+        v.addView(ideaCard)
 
         val devCard = CopilotDesignSystem.createCard(this)
         devCard.addView(CopilotDesignSystem.createSectionTitle(this, "👤 DESENVOLVIDOR"))
@@ -911,7 +997,7 @@ class MainActivity : AppCompatActivity() {
         parent.removeView(tabAjustes)
         parent.addView(novo)
         tabAjustes = novo
-        selectTab(3)
+        selectTab(currentTab) // mantem o foco na aba em que o usuario estava
     }
 
     // =====================================================================
@@ -940,5 +1026,50 @@ class MainActivity : AppCompatActivity() {
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
         return enabledServices.contains(packageName)
+    }
+}
+
+/** Mini-parser de expressoes aritmeticas: 2 + 3 * 4, (1+2) * 3, etc. */
+private class CalcParser(private val tokens: List<String>) {
+    private var pos = 0
+
+    private fun peek(): String? = tokens.getOrNull(pos)
+    private fun next(): String? = tokens.getOrNull(pos++)
+
+    fun parse(): Double? {
+        val v = parseExpr()
+        return if (pos == tokens.size) v else null
+    }
+
+    private fun parseExpr(): Double? {
+        var v = parseTerm() ?: return null
+        while (true) {
+            when (peek()) {
+                "+" -> { next(); val r = parseTerm() ?: return null; v += r }
+                "-" -> { next(); val r = parseTerm() ?: return null; v -= r }
+                else -> return v
+            }
+        }
+    }
+
+    private fun parseTerm(): Double? {
+        var v = parseFactor() ?: return null
+        while (true) {
+            when (peek()) {
+                "*" -> { next(); val r = parseFactor() ?: return null; v *= r }
+                "/" -> { next(); val r = parseFactor() ?: return null; if (r == 0.0) return null; v /= r }
+                else -> return v
+            }
+        }
+    }
+
+    private fun parseFactor(): Double? {
+        val t = next() ?: return null
+        return when (t) {
+            "(" -> { val v = parseExpr(); if (next() == ")") v else null }
+            "+" -> parseFactor()
+            "-" -> parseFactor()?.let { -it }
+            else -> t.toDoubleOrNull()
+        }
     }
 }

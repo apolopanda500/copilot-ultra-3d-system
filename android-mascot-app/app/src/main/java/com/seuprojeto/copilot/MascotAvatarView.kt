@@ -18,11 +18,14 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Mascote desenhado em Canvas (mesma arte do Copilot antigo: robo com visor,
@@ -44,8 +47,35 @@ class MascotAvatarView(context: Context) : View(context) {
     /** Fator que normaliza a escala pedida pelos controladores (0.85 / 1.0 / 1.18...). */
     var baseScale: Float = 1f
 
+    /** Modo minimizado: desenha apenas o rosto do mascote (espiao do canto). */
+    var minimalMode: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    /** Canto da bolha quando minimizado (0=sup-esq, 1=sup-dir, 2=inf-esq, 3=inf-dir). */
+    var minimalCorner: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     private var phase = 0f
     private var animator: ValueAnimator? = null
+
+    // --- "Vida" do mascote ---
+    private val blinkHandler = Handler(Looper.getMainLooper())
+    private var blinkRunnable: Runnable? = null
+
+    /** Escala elastica (squash & stretch) aplicada aos toques/arrasto. */
+    private var squashX = 1f
+    private var squashY = 1f
+    private var squashOn = false
 
     private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -62,6 +92,51 @@ class MascotAvatarView(context: Context) : View(context) {
         // Aplica a aparencia salva (tipo, paleta, genero e tamanho)
         aplicarAparenciaSalva()
         startLifeLoop()
+        startBlinkLoop()
+    }
+
+    /** Pisca os olhos periodicamente para parecer vivo. */
+    private fun startBlinkLoop() {
+        blinkRunnable?.let { blinkHandler.removeCallbacks(it) }
+        val r = object : Runnable {
+            override fun run() {
+                olhosFechados = true
+                invalidate()
+                blinkHandler.postDelayed({
+                    olhosFechados = false
+                    invalidate()
+                }, 130L)
+                blinkHandler.postDelayed(this, 2400L + Random.nextLong(2000L))
+            }
+        }
+        blinkRunnable = r
+        blinkHandler.postDelayed(r, 900L)
+    }
+
+    /** Elasticidade squash & stretch: o mascote "sente" cada toque. */
+    fun squashAndStretch() {
+        if (squashOn) return
+        squashOn = true
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 460L
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val p = anim.animatedFraction
+                val amp = kotlin.math.sin(p * Math.PI).toFloat()
+                squashX = 1f + amp * 0.17f
+                squashY = 1f - amp * 0.15f
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    squashOn = false
+                    squashX = 1f
+                    squashY = 1f
+                    invalidate()
+                }
+            })
+            start()
+        }
     }
 
     /** Le tipo/paleta/genero do armazenamento e redesenha. */
@@ -108,6 +183,8 @@ class MascotAvatarView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         animator?.cancel()
         animator = null
+        blinkRunnable?.let { blinkHandler.removeCallbacks(it) }
+        blinkRunnable = null
         super.onDetachedFromWindow()
     }
 
@@ -128,6 +205,11 @@ class MascotAvatarView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
 
+        if (minimalMode) {
+            drawMinimalFace(canvas)
+            return
+        }
+
         val breath = 1f + sin(phase) * 0.025f
         val factor = if (baseScale > 0f) pose.scale.x / baseScale else 1f
         val tilt = pose.rotation.y
@@ -135,9 +217,14 @@ class MascotAvatarView(context: Context) : View(context) {
 
         val cx = width / 2f
         val cy = height * 0.54f
+        // Deriva organica 4D/5D: o mascote flutua no espaco (parallax)
+        val driftX = sin(phase * 0.35f) * 4f
+        val driftY = cos(phase * 0.28f) * 3f
         // Tamanho escolhido pelo usuario (Pequeno / Padrao / Grande).
         val sizeFactor = CopilotSettings.mascotSize.fator
         val r = min(width, height) * 0.30f * factor * sizeFactor
+
+        canvas.translate(driftX, driftY)
 
         // Aura de energia atras do corpo.
         // O raio NUNCA pode passar das bordas da view: se passar, o gradiente e
@@ -154,8 +241,9 @@ class MascotAvatarView(context: Context) : View(context) {
         auraPaint.shader = null
 
         canvas.save()
-        canvas.rotate(tilt * 0.35f + tiltZ, cx, cy)
-        canvas.scale(1f, breath, cx, cy + r)
+        // Balanço organico constante (sway) + tilt do usuário
+        canvas.rotate(tilt * 0.35f + tiltZ + sin(phase * 0.5f) * 4f, cx, cy)
+        canvas.scale(squashX, breath * squashY, cx, cy + r)
 
         // Personagem
         MascoteArte.desenhar(
@@ -163,6 +251,19 @@ class MascotAvatarView(context: Context) : View(context) {
             tipo, genero, olhosFechados, humor, paleta,
             if (olhosFechados) 1f else 1.06f
         )
+
+        // Brilho especular 4D: reflexo deslizante no rosto
+        val specAlpha = (90 + sin(phase * 0.7f + 1.2f) * 45).toInt().coerceIn(40, 135)
+        val spec = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx - r * 0.28f, cy - r * 0.42f, r * 0.55f,
+                intArrayOf(Color.argb(specAlpha, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, spec)
+        spec.shader = null
 
         // Anel de energia na base
         val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
@@ -184,6 +285,67 @@ class MascotAvatarView(context: Context) : View(context) {
         auraPaint.color = withAlpha(paleta.olho, 230)
         canvas.drawCircle(dotX, dotY, r * 0.055f, auraPaint)
 
+        // Orbita de particulas 5D (energia viva ao redor do mascote)
+        for (i in 0 until 3) {
+            val a = phase * 0.9f + i * (Math.PI.toFloat() * 2f / 3f)
+            val px = cx + cos(a) * r * 1.85f
+            val py = cy + sin(a * 1.3f) * r * 1.4f + r * 0.35f
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    px, py, r * 0.075f,
+                    intArrayOf(Color.WHITE, withAlpha(paleta.olho, 220), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(px, py, r * 0.075f, glow)
+            glow.shader = null
+        }
+
+        canvas.restore()
+    }
+
+    /**
+     * Desenha METADE do rosto colada no canto (espiar de fora):
+     * - Cantos SUPERIORES: mostra só a parte de CIMA do rosto.
+     * - Cantos INFERIORES: mostra só a parte de BAIXO do rosto.
+     * O resto do corpo fica fora da janela.
+     */
+    private fun drawMinimalFace(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val hr = min(w, h) * 0.60f
+        val r = hr / 0.62f
+        val fx = if (minimalCorner == 1 || minimalCorner == 3) w - hr * 0.38f else hr * 0.38f
+        val headY = h * 0.5f
+        val cy = headY + r * 0.42f // cabecaY = cy - r*0.42f
+
+        canvas.save()
+        if (minimalCorner == 0 || minimalCorner == 1) {
+            // Cantos superiores: esconde a parte de baixo (ombros/corpo)
+            canvas.clipRect(0f, 0f, w, h * 0.58f)
+        } else {
+            // Cantos inferiores: esconde a parte de cima
+            canvas.clipRect(0f, h * 0.42f, w, h)
+        }
+
+        // Halo escuro suave atras do rosto (contrasta em qualquer app)
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                fx, headY, hr * 1.15f,
+                intArrayOf(Color.parseColor("#DD141B2E"), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(fx, headY, hr * 1.15f, halo)
+        halo.shader = null
+
+        MascoteArte.desenhar(
+            canvas, fx, cy, r,
+            tipo, genero, olhosFechados, humor, paleta,
+            1f + sin(phase) * 0.02f
+        )
         canvas.restore()
     }
 

@@ -31,7 +31,10 @@ class MascotInteractionController(
     private val presenceController: MascotPresenceController,
     private val onActivateVoice: () -> Unit,
     private val onSkinAnnounce: (String) -> Unit,
-    private val onGrab: () -> Unit = {}
+    private val onGrab: () -> Unit = {},
+    private val isMinimized: () -> Boolean = { false },
+    private val onRestoreFromCorner: () -> Unit = {},
+    private val onMinimizeToCorner: (Int) -> Unit = {}
 ) {
     private var initialX = 0
     private var initialY = 0
@@ -68,12 +71,31 @@ class MascotInteractionController(
         return y.coerceIn(0, (sh - height).coerceAtLeast(0))
     }
 
+    /** Sempre devolve um canto valido (o mais proximo), para ATERRAR o mascote no canto ao soltar. */
+    private fun nearestCorner(): Int {
+        val (sw, sh) = screenBounds()
+        val left = (params.x + params.width / 2) < sw / 2
+        val top = (params.y + params.height / 2) < sh / 2
+        return when {
+            left && top -> 0
+            !left && top -> 1
+            left && !top -> 2
+            else -> 3
+        }
+    }
+
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            // Bolha de rosto (minimizado): um toque devolve o mascote para a tela.
+            if (isMinimized()) {
+                onRestoreFromCorner()
+                return true
+            }
             // Altura relativa do toque no corpo (0.0 = topo da cabeca, 1.0 = pes)
             val relativeY = (e.y / params.height.toFloat()).coerceIn(0f, 1f)
             visualEngine.reactToBodyTouch(relativeY)
+            visualEngine.avatarView.squashAndStretch()
 
             if (relativeY in 0.35f..0.70f) {
                 // Tronco: ativa o microfone para conversar
@@ -146,18 +168,20 @@ class MascotInteractionController(
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
-                        // Toque no canto inferior esquerdo: verifica o gatilho secreto progressivo (4-5-6-7-8)
-                        secretController.registerTouch(
-                            event = event,
-                            winX = params.x,
-                            winY = params.y,
-                            width = params.width,
-                            height = params.height
-                        )
+                        // Bolha de rosto (minimizado): toque NAO dispara o gatilho secreto
+                        if (!isMinimized()) {
+                            // Toque no canto inferior esquerdo: verifica o gatilho secreto progressivo (4-5-6-7-8)
+                            secretController.registerTouch(
+                                event = event,
+                                winX = params.x,
+                                winY = params.y,
+                                width = params.width,
+                                height = params.height
+                            )
+                        }
                     } else {
-                        // Volta a rotacao frontal com inercia elastica
-                        visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
-                        smoothBounceStabilize()
+                        // Soltou: o mascote sempre ATERRISSA no canto mais proximo (metade do rosto)
+                        onMinimizeToCorner(nearestCorner())
                     }
                     true
                 }

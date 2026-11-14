@@ -66,6 +66,11 @@ class MascotOverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: FrameLayout
     private lateinit var avatarView: MascotAvatarView
+    private var minimized = false
+    private var beforeMinWidth = 260
+    private var beforeMinHeight = 340
+    private var beforeMinX = 80
+    private var beforeMinY = 260
     private lateinit var visualEngine: MascotVisualEngine
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
@@ -190,7 +195,10 @@ class MascotOverlayService : Service() {
             presenceController = presenceController,
             onActivateVoice = { wakeUpAndRoam(); audioEngine.listenOnce() },
             onSkinAnnounce = { msg -> audioEngine.speak(msg) },
-            onGrab = { cancelFlight() }
+            onGrab = { cancelFlight() },
+            isMinimized = { minimized },
+            onRestoreFromCorner = { restoreFromCorner() },
+            onMinimizeToCorner = { corner -> minimizeToCorner(corner) }
         )
         interactionController.attachToView()
 
@@ -437,6 +445,13 @@ class MascotOverlayService : Service() {
 
     fun isSkeletalReady(): Boolean = skeletalAnimator != null
 
+    /** Avança o traje 3D visível do mascote (usado pelo botão de trocar aparência). */
+    fun cycleSkin(): String? = try {
+        visualEngine.cycleNextNormalSkin()
+    } catch (_: Exception) {
+        null
+    }
+
     /** Reaplica aparencia/voz/tamanho escolhidos nos Ajustes (sem reiniciar). */
     fun aplicarConfiguracoes() {
         try {
@@ -446,6 +461,58 @@ class MascotOverlayService : Service() {
         } catch (_: Exception) {
         }
     }
+
+    /** Minimiza o mascote para a bolha de rosto no canto informado (0=sup-esq, 1=sup-dir, 2=inf-esq, 3=inf-dir). */
+    fun minimizeToCorner(corner: Int) {
+        if (minimized) return
+        minimized = true
+        beforeMinWidth = params.width
+        beforeMinHeight = params.height
+        beforeMinX = params.x
+        beforeMinY = params.y
+
+        val density = resources.displayMetrics.density
+        val face = (72f * density).toInt().coerceAtLeast(96)
+        val sw = realScreenWidth()
+        val sh = realScreenHeight()
+        params.width = face
+        params.height = face
+        params.x = when (corner) {
+            1, 3 -> sw - face
+            else -> 0
+        }
+        params.y = when (corner) {
+            2, 3 -> sh - face
+            else -> 0
+        }
+        avatarView.minimalCorner = corner
+        avatarView.minimalMode = true
+        try {
+            visualEngine.spawnEmojiReaction("\uD83D\uDE0E")
+        } catch (_: Exception) {
+        }
+        wm.updateViewLayout(rootContainer, params)
+    }
+
+    /** Devolve o mascote do canto para a tela no tamanho e posição anteriores. */
+    fun restoreFromCorner() {
+        if (!minimized) return
+        minimized = false
+        avatarView.minimalMode = false
+        params.width = beforeMinWidth
+        params.height = beforeMinHeight
+        val sw = realScreenWidth()
+        val sh = realScreenHeight()
+        params.x = beforeMinX.coerceIn(0, (sw - params.width).coerceAtLeast(0))
+        params.y = beforeMinY.coerceIn(0, (sh - params.height).coerceAtLeast(0))
+        try {
+            visualEngine.spawnEmojiReaction("\uD83D\uDC4B")
+        } catch (_: Exception) {
+        }
+        wm.updateViewLayout(rootContainer, params)
+    }
+
+    fun isMinimized(): Boolean = minimized
 
     /** Fala uma frase (usado pelos botoes de voz dos Ajustes). */
     fun falar(texto: String) {
@@ -559,13 +626,18 @@ class MascotOverlayService : Service() {
             .build()
         OkHttpClient().newCall(req).enqueue(object : Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
-                skeletalAnimator?.resetToIdlePose()
-                audioEngine.speak("Erro de rede na nuvem.")
+                Handler(Looper.getMainLooper()).post {
+                    skeletalAnimator?.resetToIdlePose()
+                    audioEngine.speak("Erro de rede na nuvem.")
+                }
             }
             override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                response.use {
-                    val resp = JSONObject(response.body?.string() ?: "{}").optString("resposta", "")
-                    processarRespostaDaNuvem(resp)
+                // Animators/TTS so podem rodar na thread principal — nunca na thread do OkHttp
+                Handler(Looper.getMainLooper()).post {
+                    response.use { res ->
+                        val resp = JSONObject(res.body?.string() ?: "{}").optString("resposta", "")
+                        processarRespostaDaNuvem(resp)
+                    }
                 }
             }
         })
@@ -655,7 +727,7 @@ class MascotOverlayService : Service() {
         val notif = NotificationCompat.Builder(this, chId)
             .setContentTitle("Copilot 3D Ativo")
             .setContentText("Diga 'Mascote' a qualquer hora | Volume (-) 3x = parada de emergencia")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_launcher_custom)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(

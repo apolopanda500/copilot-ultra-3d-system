@@ -30,8 +30,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class OnboardingWizardActivity : AppCompatActivity() {
+    // Mensagens tecnicas/genéricas escondidas por padrão (Cloud Save etc.).
+    private val MOSTRAR_EXTRAS = false
 
     private var stepIndex = 0
     private lateinit var container: LinearLayout
@@ -48,8 +53,18 @@ class OnboardingWizardActivity : AppCompatActivity() {
             return perms.toTypedArray()
         }
 
+    /** Tela cheia immersive sticky: esconde a status bar e a navigation bar. */
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
         val scroll = ScrollView(this).apply {
@@ -130,7 +145,7 @@ class OnboardingWizardActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
         }
-        container.addView(operator)
+        if (MOSTRAR_EXTRAS) container.addView(operator)
 
         val edit = android.widget.EditText(this).apply {
             id = 1001
@@ -151,7 +166,7 @@ class OnboardingWizardActivity : AppCompatActivity() {
         edit.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(0, 8, 0, 18)
         }
-        container.addView(edit)
+        if (MOSTRAR_EXTRAS) container.addView(edit)
 
         val genderLabel = TextView(this).apply {
             text = "Escolha seu mascote:"

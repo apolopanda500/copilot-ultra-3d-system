@@ -39,9 +39,9 @@ enum class VoicePersona(
  * Tamanho do mascote na tela (multiplicador da arte).
  */
 enum class MascotSize(val id: String, val rotulo: String, val fator: Float) {
-    PEQUENO("pequeno", "Pequeno", 0.72f),
-    PADRAO("padrao", "Padrão", 0.88f),
-    GRANDE("grande", "Grande", 1.10f);
+    PEQUENO("pequeno", "Pequeno", 0.58f),
+    PADRAO("padrao", "Padrão", 0.72f),
+    GRANDE("grande", "Grande", 0.94f);
 
     companion object {
         fun porId(id: String?): MascotSize = values().firstOrNull { it.id == id } ?: PADRAO
@@ -58,14 +58,27 @@ object CopilotSettings {
 
     private const val PREFS = "copilot_settings"
     private var prefs: SharedPreferences? = null
+    private var appContext: Context? = null
 
     fun init(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
         if (prefs == null) {
-            prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs = appContext!!.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         }
     }
 
-    private fun p(): SharedPreferences = prefs!!
+    /** Ultima linha de defesa: inicializa com qualquer contexto ja visto; nunca estoura NPE. */
+    private fun p(): SharedPreferences {
+        prefs?.let { return it }
+        val ctx = appContext
+        if (ctx != null) {
+            val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs = s
+            return s
+        }
+        // Nunca inicializado: retorna SharedPreferences em memoria (read-only default)
+        return InMemoryPrefs
+    }
 
     // ---------------- VOZ ----------------
     var voicePersona: VoicePersona
@@ -123,4 +136,48 @@ object CopilotSettings {
     var modoUltra: Boolean
         get() = p().getBoolean("modo_ultra", false)
         set(v) = p().edit().putBoolean("modo_ultra", v).apply()
+}
+
+/** Compartilhamento em memoria - somente ultimo recurso de seguranca se o app nao inicializar as prefs. */
+private object InMemoryPrefs : SharedPreferences {
+    private val map = HashMap<String, Any?>()
+
+    override fun contains(key: String): Boolean = map.containsKey(key)
+
+    override fun getAll(): MutableMap<String, *> = HashMap(map)
+
+    override fun edit(): SharedPreferences.Editor = DummyEditor(HashMap(map))
+
+    override fun getBoolean(key: String, defValue: Boolean): Boolean = map[key] as? Boolean ?: defValue
+
+    override fun getFloat(key: String, defValue: Float): Float = map[key] as? Float ?: defValue
+
+    override fun getInt(key: String, defValue: Int): Int = map[key] as? Int ?: defValue
+
+    override fun getLong(key: String, defValue: Long): Long = map[key] as? Long ?: defValue
+
+    override fun getString(key: String, defValue: String?): String? = map[key] as? String ?: defValue
+
+    override fun getStringSet(key: String, defValue: MutableSet<String>?): MutableSet<String>? =
+        (map[key] as? Set<*>)?.filterIsInstance<String>()?.toMutableSet() ?: defValue
+
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+    private class DummyEditor(private val data: HashMap<String, Any?>) : SharedPreferences.Editor {
+        override fun clear(): SharedPreferences.Editor = apply { data.clear() }
+        override fun remove(key: String): SharedPreferences.Editor = apply { data.remove(key) }
+        override fun putBoolean(key: String, value: Boolean): SharedPreferences.Editor = apply { data[key] = value }
+        override fun putFloat(key: String, value: Float): SharedPreferences.Editor = apply { data[key] = value }
+        override fun putInt(key: String, value: Int): SharedPreferences.Editor = apply { data[key] = value }
+        override fun putLong(key: String, value: Long): SharedPreferences.Editor = apply { data[key] = value }
+        override fun putString(key: String, value: String?): SharedPreferences.Editor = apply { data[key] = value }
+        override fun putStringSet(key: String, values: MutableSet<String>?): SharedPreferences.Editor = apply { data[key] = values }
+        override fun commit(): Boolean = true
+        override fun apply() {
+            map.clear()
+            map.putAll(data)
+        }
+    }
 }

@@ -54,7 +54,7 @@ object MascotRpgEngine {
 
     fun setGender(context: Context, gender: MascotGender) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString("gender", gender.name).putInt("skin_index", 0).apply()
+        prefs.edit().putString("gender", gender.name).putInt("skin_index", 0).remove("skin_override").apply()
     }
 
     fun getCurrentSkin(context: Context, mode: CopilotMode): RpgMascotSkin {
@@ -63,13 +63,29 @@ object MascotRpgEngine {
         val level = MascotGamerProgression.getStats(context).level.coerceIn(MIN_LEVEL, MAX_LEVEL)
 
         val pool = RpgMascotSkin.values().filter { it.gender == gender && it.isUltraTier == isUltra }
+        // Se o usuario escolheu um traje manualmente (botoes/gesto de troca),
+        // respeita a escolha. Caso contrario, interpola pelo nivel 01->10.
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val override = prefs.getInt("skin_override", -1)
+        if (override in 0 until pool.size) return pool[override]
         // Interpola idx por nivel (0..3 dentro do pool de 2)
         val idxConfidence = ((level - 1).toFloat() / (MAX_LEVEL - 1).toFloat())
         val idx = (idxConfidence * (pool.size - 1)).toInt().coerceIn(0, pool.size - 1)
         return pool[idx]
     }
 
-    fun nextSkinInTier(context: Context, mode: CopilotMode): RpgMascotSkin = getCurrentSkin(context, mode)
+    fun nextSkinInTier(context: Context, mode: CopilotMode): RpgMascotSkin {
+        val gender = getSelectedGender(context)
+        val isUltra = (mode == CopilotMode.ULTRA_SECRET)
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.isUltraTier == isUltra }
+        if (pool.isEmpty()) return getCurrentSkin(context, mode)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val atual = getCurrentSkin(context, mode)
+        val atualIdx = pool.indexOf(atual).coerceAtLeast(0)
+        val proximo = (atualIdx + 1) % pool.size
+        prefs.edit().putInt("skin_override", proximo).apply()
+        return pool[proximo]
+    }
 
     fun getLevelSuffix(context: Context): String {
         val level = MascotGamerProgression.getStats(context).level

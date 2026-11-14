@@ -37,6 +37,8 @@ class CopilotAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // Garante que o AdSweeper/Ads nao chamem CopilotSettings sem init (NPE)
+        CopilotSettings.init(applicationContext)
     }
 
     // Reconstrói o mapa de tags sob demanda (chamado pelo mascote antes de voltar a agir)
