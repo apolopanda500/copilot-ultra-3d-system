@@ -1,4 +1,4 @@
-plugins {
+import java.util.Properties
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
