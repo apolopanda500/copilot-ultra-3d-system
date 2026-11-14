@@ -10,7 +10,7 @@ android {
 
     // Segredos de acesso ao Hub: lidos de local.properties (nao versionado) ou
     // de variaveis de ambiente. NUNCA ficam no codigo-fonte nem no APK.
-    val localProps = java.util.Properties().apply {
+    val localProps = Properties().apply {
         val f = rootProject.file("local.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }
