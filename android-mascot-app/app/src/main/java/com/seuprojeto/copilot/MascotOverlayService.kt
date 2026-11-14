@@ -55,6 +55,7 @@ class MascotOverlayService : Service() {
 
     companion object {
         var instance: MascotOverlayService? = null
+        const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
     }
 
     private lateinit var wm: WindowManager
@@ -84,10 +85,6 @@ class MascotOverlayService : Service() {
             return START_NOT_STICKY
         }
         return START_STICKY
-    }
-
-    companion object {
-        const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
     }
 
     override fun onCreate() {
