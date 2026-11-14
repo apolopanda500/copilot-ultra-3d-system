@@ -124,6 +124,31 @@ class MascotVisualEngine(
         }
     }
 
+    // Movimento vivo (importado do mascote-copilot): curva de Bezier + tremor + sway.
+    // Modo OPCIONAL: ativado via CopilotCoreState.motionStyle = "bezier". Nao substitui o movimento atual.
+    fun moveToBezier(targetX: Float, targetY: Float, onEnd: (() -> Unit)? = null) {
+        val view = avatarView
+        val path = android.graphics.Path().apply {
+            moveTo(view.x, view.y)
+            quadTo(
+                (view.x + targetX) / 2f,
+                view.y - 120f,
+                targetX,
+                targetY
+            )
+        }
+        val anim = ObjectAnimator.ofFloat(view, android.view.View.X, android.view.View.Y, path).apply {
+            duration = 420L
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    onEnd?.invoke()
+                }
+            })
+        }
+        anim.start()
+    }
+
     // Reacoes corporais: cabeca, tronco, pes
     fun reactToBodyTouch(relativeY: Float) {
         when {

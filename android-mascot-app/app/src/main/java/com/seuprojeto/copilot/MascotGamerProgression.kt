@@ -85,6 +85,15 @@ object MascotGamerProgression {
         )
     }
 
+    // XP validado (importado do mascote-copilot): so concede quando ha aprendizado validado.
+    fun addValidatedXp(context: Context, xpGained: Int, validated: Boolean, attributeType: String = "INT"): Pair<Boolean, MascotStats> {
+        if (!validated) return Pair(false, getStats(context))
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val validatedCount = prefs.getInt("validated_count", 0) + 1
+        prefs.edit().putInt("validated_count", validatedCount).apply()
+        return addXp(context, xpGained, attributeType)
+    }
+
     fun getUnlockedSkills(context: Context): List<Pair<String, Int>> {
         val level = getStats(context).level
         return listOf(

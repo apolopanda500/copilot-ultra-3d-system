@@ -56,6 +56,10 @@ class MascotOverlayService : Service() {
     companion object {
         var instance: MascotOverlayService? = null
         const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
+        // Interruptor compartilhado (importado do mascote-copilot): watchdog desarmavel.
+        @Volatile var watchdogArmed: Boolean = true
+        fun disarmWatchdog() { watchdogArmed = false }
+        fun armWatchdog() { watchdogArmed = true }
     }
 
     private lateinit var wm: WindowManager

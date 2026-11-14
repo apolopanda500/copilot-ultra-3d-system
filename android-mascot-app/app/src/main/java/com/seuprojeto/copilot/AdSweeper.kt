@@ -151,6 +151,15 @@ object AdSweeper {
         return melhor.texto
     }
 
+    // Escudo financeiro (importado do mascote-copilot): nunca age em ambientes sensiveis.
+    private val SENSIVEIS = listOf(
+        "com.android.settings", "com.google.android.apps.walletnfcrel",
+        "com.nu.production", "com.itau", "com.bradesco", "com.santander",
+        "com.bb.android", "com.caixa", "com.mercadopago", "com.picpay"
+    )
+    fun ehAmbienteSensivel(pkg: String?): Boolean =
+        SENSIVEIS.any { pkg.orEmpty().startsWith(it) }
+
     /** Chamado quando a tela NÃO mudou depois do toque: X mentiroso. */
     fun registrarFalha(rotulo: String, x: Int, y: Int) {
         falhas["${rotulo.lowercase()}|$x|$y"] = System.currentTimeMillis()
