@@ -6,7 +6,7 @@ plugins {
 }
 android {
     namespace = "com.seuprojeto.copilot"
-    compileSdk = 34
+    compileSdk = 35
 
     // Segredos de acesso ao Hub: lidos de local.properties (nao versionado) ou
     // de variaveis de ambiente. NUNCA ficam no codigo-fonte nem no APK.
@@ -42,9 +42,9 @@ android {
     defaultConfig {
         applicationId = "com.seuprojeto.copilot"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.0-HC"
+        targetSdk = 35
+        versionCode = 3
+        versionName = "1.1.0-HC"
         resValue("string", "developer_name", "Henrique De Carvalho")
         resValue("string", "developer_contact", "+55 (21) 98315-8911 | rickjax123@gmail.com")
         buildConfigField("String", "CLOUD_HUB_URL", "\"$hubUrl\"")
