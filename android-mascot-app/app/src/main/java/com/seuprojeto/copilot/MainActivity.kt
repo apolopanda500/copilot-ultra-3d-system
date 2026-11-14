@@ -670,6 +670,16 @@ class MainActivity : AppCompatActivity() {
         val optOk = AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(this)
         val ecoOn = AdaptiveBatteryGovernor.isEcoModeEnabled(this)
         val lvl = AdaptiveBatteryGovernor.getBatteryLevel(this)
+        val currentFps = MascotOverlayService.instance?.getCurrentTargetFps()
+        val fpsLabel = if (currentFps == null) {
+            if (ecoOn) "🔋 Modo Eco: 15 FPS" else "⚡ Renderização: 120 FPS Ultra-Smooth"
+        } else if (currentFps <= 15f) {
+            "🔋 Modo Eco: 15 FPS"
+        } else if (currentFps >= 120f) {
+            "⚡ Renderização: 120 FPS Ultra-Smooth"
+        } else {
+            "⚡ Renderização: ${currentFps.toInt()} FPS"
+        }
 
         batteryCard.addView(CopilotDesignSystem.createStructuredTable(
             this,
@@ -677,6 +687,7 @@ class MainActivity : AppCompatActivity() {
                 "Nível da bateria" to (if (lvl >= 0) "$lvl%" else "Desconhecido"),
                 "Otimização de bateria" to if (optOk) "✅Sem restrições" else "⚠️ Otimizada",
                 "Modo Economia" to if (ecoOn) "🔋 Ativado (15 FPS)" else "⚡ Modo normal",
+                "Renderização (motor 3D)" to fpsLabel,
             )
         ))
 

@@ -68,6 +68,7 @@ class MascotOverlayService : Service() {
     private lateinit var hudView: MascotReactionHudView
     private lateinit var memoryDb: NeuralMemoryDatabase
     private var skeletalAnimator: MascotSkeletalAnimator? = null
+    private var currentTargetFps: Float = 60f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -79,6 +80,9 @@ class MascotOverlayService : Service() {
         DynamicEndpointManager.syncFromCloud(this)
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        // Descobre a maior taxa de atualizacao suportada pela tela (ate 120Hz)
+        val maxRefreshRate = discoverMaxRefreshRate()
 
         // Janela compacta: envolve apenas a silhueta do corpo do mascote
         params = WindowManager.LayoutParams(
@@ -93,6 +97,10 @@ class MascotOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = 60
             y = 400
+            // Desbloqueia 120 FPS reais (ou o maximo da tela)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                preferredRefreshRate = maxRefreshRate
+            }
         }
 
         // Container raiz: SceneView (mascote) + camada de emojis
@@ -192,16 +200,79 @@ class MascotOverlayService : Service() {
 
     // --- Ghost Mode: toques atravessam o mascote e vao para o app de fundo ---
 
+    // Captura a maior taxa de atualizacao suportada pelo display
+    private fun discoverMaxRefreshRate(): Float {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val wmDisplay = display ?: return 60f
+                val modes = wmDisplay.supportedModes
+                if (modes.isNullOrEmpty()) return 60f
+                modes.maxOfOrNull { it.refreshRate } ?: 60f
+            } else {
+                60f
+            }
+        } catch (_: Exception) {
+            60f
+        }
+    }
+
     // --- Modo Economia de Bateria: reduz FPS e reduz renderizacao ---
     private var isEco = false
 
     fun setEcoMode(enabled: Boolean) {
         isEco = enabled
-        // Reduz FPS ajustando alpha e desabilitando efeitos visuais
+        currentTargetFps = if (enabled) 15f else if (AdaptiveBatteryGovernor.isEcoModeEnabled(this)) 15f else 60f
         try {
             rootContainer.alpha = if (enabled) 0.75f else 1.0f
         } catch (_: Exception) {
         }
+        applySurfaceFrameRate(currentTargetFps)
+    }
+
+    fun getCurrentTargetFps(): Float = currentTargetFps
+
+    fun setTargetFps(fps: Float) {
+        currentTargetFps = fps.coerceIn(15f, 120f)
+        applySurfaceFrameRate(currentTargetFps)
+    }
+
+    private fun applySurfaceFrameRate(fps: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // O sceneview 2.x expõe Surface via camada Filament nativa; tentamos varios caminhos
+        try {
+            val surface = getSceneSurfaceReflective() ?: return
+            surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        } catch (_: Exception) {
+            // Versao do sceneview nao expoe a Surface publica — ignorar silenciosamente
+        }
+    }
+
+    private fun getSceneSurfaceReflective(): android.view.Surface? {
+        // 1) Tenta sceneView.holder.surface (SurfaceView direto)
+        try {
+            val holder = sceneView.javaClass.getMethod("getHolder").invoke(sceneView) ?: return null
+            return holder.javaClass.getMethod("getSurface").invoke(holder) as? android.view.Surface
+        } catch (_: Exception) { }
+
+        // 2) Tenta sceneView.surface diretamente
+        try {
+            return sceneView.javaClass.getMethod("getSurface").invoke(sceneView) as? android.view.Surface
+        } catch (_: Exception) { }
+
+        // 3) Tenta encontrar um SurfaceView filho
+        try {
+            val findChildSurfaceView = sceneView.javaClass.methods.firstOrNull {
+                it.name == "getSurfaceView" || it.name == "getScene" || it.name == "getSurface"
+            }
+            if (findChildSurfaceView != null) {
+                val child = findChildSurfaceView.invoke(sceneView) ?: return null
+                val findSub = child.javaClass.methods.firstOrNull { it.name == "getHolder" } ?: return null
+                val holder2 = findSub.invoke(child) ?: return null
+                return holder2.javaClass.getMethod("getSurface").invoke(holder2) as? android.view.Surface
+            }
+        } catch (_: Exception) { }
+
+        return null
     }
 
     fun isEcoMode(): Boolean = isEco
@@ -231,12 +302,14 @@ class MascotOverlayService : Service() {
 
     fun wakeUpAndRoam() {
         presenceController.enterFreeRoamingMode(visualEngine.activeNode)
-        visualEngine.spawnEmojiReaction("\u26A1")
+        setTargetFps(60f)
+        visualEngine.spawnEmojiReaction("⚡")
         hudView.burstParticles(24)
     }
 
     fun dockToEdge() {
         presenceController.enterDockedSentinelMode(visualEngine.activeNode)
+        setTargetFps(30f)
         hudView.setVoiceActivity(false)
     }
 
@@ -251,6 +324,9 @@ class MascotOverlayService : Service() {
     fun flyToAndTouch(tx: Float, ty: Float, onArrive: () -> Unit) {
         val destX = (tx - params.width / 2).coerceAtLeast(0f)
         val destY = (ty - params.height / 2).coerceAtLeast(0f)
+
+        // 120 FPS durante o voo (zero ghosting)
+        setTargetFps(120f)
 
         // Pose de voo durante o deslocamento
         skeletalAnimator?.animateFlyingPose(tx - params.x)
@@ -278,14 +354,19 @@ class MascotOverlayService : Service() {
                     skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
                         setTouchPassThrough(true)
                         onArrive()
+                        // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
                         Handler(Looper.getMainLooper()).postDelayed({
                             setTouchPassThrough(false)
                             skeletalAnimator?.resetToIdlePose()
-                        }, 150L)
+                            setTargetFps(60f)
+                        }, 250L)
                     } ?: run {
                         setTouchPassThrough(true)
                         onArrive()
-                        Handler(Looper.getMainLooper()).postDelayed({ setTouchPassThrough(false) }, 150L)
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            setTouchPassThrough(false)
+                            setTargetFps(60f)
+                        }, 150L)
                     }
                 }
             }
