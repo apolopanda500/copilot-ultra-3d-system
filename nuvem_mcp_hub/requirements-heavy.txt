@@ -1,4 +1,6 @@
-# Dependencias pesadas de computacao quantica (PennyLane / numpy).
-# Separadas para agilizar o Dependency Graph do GitHub sem perder estes pacotes no build.
+# Dependencias pesadas de trading/computacao (ccxt + PennyLane + numpy).
+# Separadas para agilizar o Dependency Graph do GitHub.
+# O Dockerfile instala requirements.txt + requirements-heavy.txt.
+ccxt>=4.4.0
 numpy>=1.26.0
 pennylane>=0.38.0
