@@ -173,10 +173,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#0D1424"))
             setPadding(
-                CopilotDesignSystem.dp(this, 8),
-                CopilotDesignSystem.dp(this, 8),
-                CopilotDesignSystem.dp(this, 8),
-                CopilotDesignSystem.dp(this, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 8),
             )
         }
         tabBtnInicio = buildTabButton("🏠", "Núcleo")
@@ -549,16 +549,16 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor("#059669")
         ) {
             prefs.edit().putString("operator_id", input.text.toString().trim()).apply()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 50), 1f).apply {
-            setMargins(0, 0, CopilotDesignSystem.dp(this, 6), 0)
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 50), 1f).apply {
+            setMargins(0, 0, CopilotDesignSystem.dp(this@MainActivity, 6), 0)
         })
         btnRow.addView(CopilotDesignSystem.createPrimaryButton(
             this, "🔄 RESTAURAR",
             CopilotDesignSystem.COLOR_PRIMARY
         ) {
             // Restauração via endpoint: implemente no servidor quando tiver GITHUB_TOKEN
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 50), 1f).apply {
-            setMargins(CopilotDesignSystem.dp(this, 6), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 50), 1f).apply {
+            setMargins(CopilotDesignSystem.dp(this@MainActivity, 6), 0, 0, 0)
         })
         cloudCard.addView(btnRow)
         v.addView(cloudCard)
