@@ -841,7 +841,7 @@ class MainActivity : AppCompatActivity() {
             if (ecoOn) "🔋 DESATIVAR MODO ECONOMIA" else "🔋 ATIVAR MODO ECONOMIA",
             Color.parseColor("#334155")
         ) {
-            val now = AdaptiveBatteryGovernor.toggleEcoBatteryMode(this)
+            AdaptiveBatteryGovernor.toggleEcoBatteryMode(this)
             // Re-render da aba Ajustes para refletir estado
             recarregarAbaAjustes()
         })

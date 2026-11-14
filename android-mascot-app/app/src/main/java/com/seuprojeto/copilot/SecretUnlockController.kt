@@ -31,7 +31,7 @@ class SecretUnlockController(
     private var lastTap = 0L
     private val TAP_TIMEOUT_MS = 1400L
 
-    private fun isInBottomLeftCorner(winX: Int, winY: Int, width: Int, height: Int): Boolean {
+    private fun isInBottomLeftCorner(winX: Int, winY: Int, @Suppress("UNUSED_PARAMETER") width: Int, height: Int): Boolean {
         val dm = context.resources.displayMetrics
         val inLeft = winX <= (dm.widthPixels * 0.25)
         val inBottom = (winY + height) >= (dm.heightPixels * 0.75)

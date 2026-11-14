@@ -162,7 +162,7 @@ class MascotOverlayService : Service() {
         secretController = SecretUnlockController(
             context = this,
             visualEngine = visualEngine,
-            onProgressReaction = { step, _ -> /* reações já tratadas pelo controller */ },
+            onProgressReaction = { _, _ -> /* reações já tratadas pelo controller */ },
             onModeUnlocked = { newMode ->
                 val msg = if (newMode == CopilotMode.ULTRA_SECRET) "Modo Ultra ativado e pronto." else "Modo Normal restaurado."
                 CopilotSettings.modoUltra = newMode == CopilotMode.ULTRA_SECRET
