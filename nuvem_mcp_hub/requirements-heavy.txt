@@ -1,0 +1,4 @@
+# Dependencias pesadas de computacao quantica (PennyLane / numpy).
+# Separadas para agilizar o Dependency Graph do GitHub sem perder estes pacotes no build.
+numpy>=1.26.0
+pennylane>=0.38.0

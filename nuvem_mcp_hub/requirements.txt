@@ -5,5 +5,3 @@ groq
 requests
 pydantic
 ccxt>=4.4.0
-numpy>=1.26.0
-pennylane>=0.38.0

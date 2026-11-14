@@ -17,7 +17,7 @@ jobs:
 
       - name: Instalar dependencias do Hub e validar importacao
         run: |
-          pip install -r nuvem_mcp_hub/requirements.txt
+          pip install -r nuvem_mcp_hub/requirements.txt -r nuvem_mcp_hub/requirements-heavy.txt
           python -c "import sys; sys.path.append('nuvem_mcp_hub'); import cloud_copilot_hub; print('HUB OK')"
 
   build-android-release:
