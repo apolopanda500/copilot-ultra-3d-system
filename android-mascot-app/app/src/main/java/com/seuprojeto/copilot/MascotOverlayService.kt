@@ -441,6 +441,7 @@ class MascotOverlayService : Service() {
     fun aplicarConfiguracoes() {
         try {
             avatarView.aplicarAparenciaSalva()
+            visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
             audioEngine.aplicarPersona()
         } catch (_: Exception) {
         }
