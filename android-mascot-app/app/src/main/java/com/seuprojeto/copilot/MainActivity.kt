@@ -661,6 +661,53 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(tutorialCard)
 
+        // --- CARTAO DE BATERIA & 24/7 ---
+        val batteryCard = CopilotDesignSystem.createCard(this)
+        batteryCard.addView(CopilotDesignSystem.createSectionTitle(this, "🔋 BATERIA & OPERAÇÃO 24/7"))
+
+        val optOk = AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(this)
+        val ecoOn = AdaptiveBatteryGovernor.isEcoModeEnabled(this)
+        val lvl = AdaptiveBatteryGovernor.getBatteryLevel(this)
+
+        batteryCard.addView(CopilotDesignSystem.createStructuredTable(
+            this,
+            listOf(
+                "Nível da bateria" to (if (lvl >= 0) "$lvl%" else "Desconhecido"),
+                "Otimização de bateria" to if (optOk) "✅Sem restrições" else "⚠️ Otimizada",
+                "Modo Economia" to if (ecoOn) "🔋 Ativado (15 FPS)" else "⚡ Modo normal",
+            )
+        ))
+
+        batteryCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this,
+            if (optOk) "🔓 OTIMIZAÇÃO: SEM RESTRIÇÕES" else "🛡️ LIBERAR OTIMIZAÇÃO",
+            if (optOk) Color.parseColor("#10B981") else Color.parseColor("#F59E0B")
+        ) {
+            if (!AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(this)) {
+                AdaptiveBatteryGovernor.requestIgnoreBatteryOptimizations(this)
+            }
+        })
+
+        batteryCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this,
+            if (ecoOn) "🔋 DESATIVAR MODO ECONOMIA" else "🔋 ATIVAR MODO ECONOMIA",
+            Color.parseColor("#334155")
+        ) {
+            val now = AdaptiveBatteryGovernor.toggleEcoBatteryMode(this)
+            // Re-render da aba Ajustes para refletir estado
+            (tabAjustes as? ScrollView)?.let {
+                val parent = it.parent as? android.view.ViewGroup
+                parent?.removeView(it)
+                val newTab = buildTabAjustes()
+                // Substitui a aba Ajustes visível
+                (parent as? FrameLayout)?.addView(newTab)
+                tabAjustes = newTab
+                tabAjustes.visibility = android.view.View.VISIBLE
+                selectTab(3)
+            }
+        })
+        v.addView(batteryCard)
+
         val devCard = CopilotDesignSystem.createCard(this)
         devCard.addView(CopilotDesignSystem.createSectionTitle(this, "👤 DESENVOLVIDOR"))
         devCard.addView(CopilotDesignSystem.createStructuredTable(

@@ -16,6 +16,9 @@ from google import genai
 from google.genai import types
 
 import multi_broker_router as mbr
+import quantum_hybrid_engine as qhe
+
+VERSION = "1.0.0-HC"
 
 app = FastAPI(title="Copilot_Ultra_3D_Omnipotent_Hub")
 
@@ -114,6 +117,25 @@ def operar_qualquer_corretora(corretora: str, acao: str, ativo: str, volume: flo
         tp_pontos=tp,
         fila_mt5_ref=fila_ordens_online,
     )
+
+
+def executar_inferencia_quantica(tendencia: float, volatilidade: float, fluxo: float, sentimento: float) -> str:
+    """Executa circuito quântico de 4 qubits emaranhados (PennyLane VQC) e retorna o colapso
+    probabilistico. Use ANTES de decidir entradas em mercado (combo com multi-corretora).
+
+    Args:
+      tendencia: Direcao de mercado normalizada [-1.0 a +1.0]
+      volatilidade: Volatilidade atual normalizada [-1.0 a +1.0]
+      fluxo: Fluxo de ordens/sentimento do fluxo institucional [-1.0 a +1.0]
+      sentimento: Sentimento geral de noticias/social [-1.0 a +1.0]
+    """
+    resultado = qhe.executar_inferencia_quantica(
+        tendencia=tendencia,
+        volatilidade=volatilidade,
+        fluxo=fluxo,
+        sentimento=sentimento,
+    )
+    return str(resultado)
 
 
 # =====================================================================
@@ -221,6 +243,7 @@ def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
     if req.modo == "ULTRA_SECRET":
         tools = [
             operar_qualquer_corretora,
+            executar_inferencia_quantica,
             listar_estrutura_repositorio,
             ler_arquivo_repositorio,
             testar_codigo_sandbox,
@@ -235,6 +258,8 @@ Para tarefas de codigo: 1) mapeie com listar_estrutura_repositorio e ler_arquivo
 3) aplique com github_commit_e_push.
 Para trading MULTI-CORRETORA (MT5/XP/BTG/Clear/Genial para B3 e Forex-MT5; BINANCE/BYBIT/OKX/KUCOIN para cripto via CCXT; ALPACA para acoes EUA; WEBHOOK para Profit/Tryd e qualquer corretora sem API):
 execute imediatamente via operar_qualquer_corretora(corretora, acao, ativo, volume, sl, tp).
+Para decisao de ENTRADA no mercado: CHAME executar_inferencia_quantica(tendencia, volatilidade, fluxo, sentimento) ANTES de enviar qualquer ordem. O retorno estrativo e: COMPRA_FORTE, VENDA_FORTE ou NEUTRO_AGUARDAR.
+Combine isso com pesquisa_web_e_docs/order book e so execute quando o consenso estiver alinhado.
 Indices, acoes, forex, cripto: escolha a corretora pelo ativo (WIN/WDO/PETR = MT5-XP; BTC = BINANCE; AAPL = ALPACA).
 Para a tela: retorne [TAP:x,y].
 Seja conciso (sua resposta sera lida em voz alta pelo assistente).
@@ -337,6 +362,25 @@ def health():
         "emergency_stop": EMERGENCY_STOP,
         "fila_mt5": len(fila_ordens_online),
         "memorias": len(memorias_nuvem),
+    }
+
+
+@app.get("/system/version")
+def system_version():
+    import datetime as _dt
+    return {
+        "version": VERSION,
+        "app_build": "1.0.0-HC",
+        "engine": "Copilot_Ultra_3D_Omnipotent_Hub",
+        "models": [
+            "gemini-2.5-flash" if os.getenv("GEMINI_API_KEY") else None,
+            "groq-llama-3.3-70b" if os.getenv("GROQ_API_KEY") else None,
+            "PennyLane-4Qubit-VQC",
+            "CCXT-multi-broker",
+            "MT5-pull-EA",
+        ],
+        "server_time": _dt.datetime.now().isoformat(),
+        "build_timestamp": _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 

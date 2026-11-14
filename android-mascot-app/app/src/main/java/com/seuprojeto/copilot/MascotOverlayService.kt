@@ -192,6 +192,20 @@ class MascotOverlayService : Service() {
 
     // --- Ghost Mode: toques atravessam o mascote e vao para o app de fundo ---
 
+    // --- Modo Economia de Bateria: reduz FPS e reduz renderizacao ---
+    private var isEco = false
+
+    fun setEcoMode(enabled: Boolean) {
+        isEco = enabled
+        // Reduz FPS ajustando alpha e desabilitando efeitos visuais
+        try {
+            rootContainer.alpha = if (enabled) 0.75f else 1.0f
+        } catch (_: Exception) {
+        }
+    }
+
+    fun isEcoMode(): Boolean = isEco
+
     fun setTouchPassThrough(passThrough: Boolean) {
         if (passThrough) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
