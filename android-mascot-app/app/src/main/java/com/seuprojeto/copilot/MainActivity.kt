@@ -442,10 +442,12 @@ class MainActivity : AppCompatActivity() {
         attrsCard.addView(CopilotDesignSystem.createStructuredTable(
             this,
             listOf(
-                "🧠 Inteligência" to "10 pontos",
-                "⚡ Agilidade" to "10 pontos",
-                "🎯 Precisão" to "10 pontos",
-                "🏆 Patente" to "Aprendiz Cibernético",
+                "Level" to "${MascotGamerProgression.getStats(this).level.toString().padStart(2, '0')} / 10",
+                "XP atual" to "${MascotGamerProgression.getStats(this).currentXp} / ${MascotGamerProgression.getStats(this).xpToNextLevel}",
+                "Patente" to MascotGamerProgression.getStats(this).rankTitle,
+                "🧠 Inteligência" to "${MascotGamerProgression.getStats(this).statInteligencia}",
+                "⚡ Agilidade" to "${MascotGamerProgression.getStats(this).statAgilidade}",
+                "🎯 Precisão" to "${MascotGamerProgression.getStats(this).statPrecisao}",
             )
         ))
         v.addView(attrsCard)

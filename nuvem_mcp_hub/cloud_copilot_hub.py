@@ -35,7 +35,14 @@ fila_ordens_online = []
 memorias_nuvem = []
 EMERGENCY_STOP = False
 timestamps_ordens = []
-MAX_ORDENS_MINUTO = 6
+MAX_ORDENS_MINUTO = int(os.getenv("MAX_ORDENS_MINUTO", "6"))
+MAX_ORDENS_MINUTO_ULTRA = int(os.getenv("MAX_ORDENS_MINUTO_ULTRA", "30"))
+ULTRA_UNLIMITED_TRADING = os.getenv("ULTRA_UNLIMITED_TRADING", "").strip() == "1"
+# None = sem limite (apenas com ULTRA_UNLIMITED_TRADING=1). Senao, cap alto (padrao 30/min).
+_ULTRA_ORDEM_LIMIT = None if ULTRA_UNLIMITED_TRADING else MAX_ORDENS_MINUTO_ULTRA
+
+# Modo corrente para o framework de tools saber se estamos em ULTRA_SECRET
+_CURRENT_MODE = "NORMAL"
 
 
 def _github_headers() -> dict:
@@ -65,16 +72,21 @@ def salvar_memoria(fato: str) -> str:
 # =====================================================================
 def disparar_ordem_mt5(acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0) -> str:
     """Dispara ordem real imediata no adaptador EA do MetaTrader 5 (BUY, SELL, CLOSE_ALL)."""
-    global EMERGENCY_STOP
+    global EMERGENCY_STOP, _CURRENT_MODE
     if EMERGENCY_STOP:
         return "BLOQUEADO: Kill-Switch ativo."
 
+    limite = (
+        _ULTRA_ORDEM_LIMIT if _CURRENT_MODE == "ULTRA_SECRET"
+        else MAX_ORDENS_MINUTO
+    )
     agora = time.time()
-    timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
-    if len(timestamps_ordens) >= MAX_ORDENS_MINUTO:
-        EMERGENCY_STOP = True
-        fila_ordens_online.clear()
-        return "CIRCUIT BREAKER: limite de ordens por minuto excedido."
+    if limite is not None:
+        timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
+        if len(timestamps_ordens) >= limite:
+            EMERGENCY_STOP = True
+            fila_ordens_online.clear()
+            return f"CIRCUIT BREAKER: limite de {limite} ordens/minuto excedido."
 
     timestamps_ordens.append(agora)
     ordem = {
@@ -94,20 +106,26 @@ def operar_qualquer_corretora(corretora: str, acao: str, ativo: str, volume: flo
     cripto via CCXT (Binance, Bybit, OKX, KuCoin, Gate.io, Bitget, Kraken),
     Alpaca (EUA) e Webhooks universais (Profit, Tryd, etc).
 
-    Circuit Breaker ainda aplica: mais de 6 ordens/minuto bloqueia o sistema.
+    Modo ULTRA_SECRET: limites elevados (MAX_ORDENS_MINUTO_ULTRA padrao = 30).
+    Modo NORMAL: mesmos limites conservadores.
     """
-    global EMERGENCY_STOP
+    global EMERGENCY_STOP, _CURRENT_MODE
     if EMERGENCY_STOP:
         return "BLOQUEADO: Kill-Switch ativo."
 
-    agora = time.time()
-    timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
-    if len(timestamps_ordens) >= MAX_ORDENS_MINUTO:
-        EMERGENCY_STOP = True
-        fila_ordens_online.clear()
-        return "CIRCUIT BREAKER: limite de ordens por minuto excedido."
+    limite = (
+        _ULTRA_ORDEM_LIMIT if _CURRENT_MODE == "ULTRA_SECRET"
+        else MAX_ORDENS_MINUTO
+    )
+    if limite is not None:
+        agora = time.time()
+        timestamps_ordens[:] = [t for t in timestamps_ordens if agora - t < 60]
+        if len(timestamps_ordens) >= limite:
+            EMERGENCY_STOP = True
+            fila_ordens_online.clear()
+            return f"CIRCUIT BREAKER: limite de {limite} ordens/minuto excedido."
 
-    timestamps_ordens.append(agora)
+    timestamps_ordens.append(time.time())
     return mbr.rotear_ordem_multi_corretora(
         corretora=corretora,
         acao=acao,
@@ -234,6 +252,8 @@ class AutoHealReport(BaseModel):
 
 @app.post("/neural/executar")
 def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
+    global _CURRENT_MODE
+    _CURRENT_MODE = req.modo if req.modo in ("NORMAL", "ULTRA_SECRET") else "NORMAL"
     _validar_token(x_token)
     if EMERGENCY_STOP:
         return {"resposta": "Sistema em parada de emergencia. Envie /emergency/reset para reativar."}
