@@ -12,6 +12,7 @@ package com.seuprojeto.copilot
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -59,7 +60,7 @@ class MascotOverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: FrameLayout
-    private lateinit var sceneView: SceneView
+    private lateinit var avatarView: MascotAvatarView
     private lateinit var visualEngine: MascotVisualEngine
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
@@ -68,9 +69,26 @@ class MascotOverlayService : Service() {
     private lateinit var hudView: MascotReactionHudView
     private lateinit var memoryDb: NeuralMemoryDatabase
     private var skeletalAnimator: MascotSkeletalAnimator? = null
+    // Animacoes de "voo" ate um alvo (usadas pela IA). Ficam em campos para poder
+    // CANCELAR quando o humano pega o mascote com o dedo.
+    private var flightXAnim: SpringAnimation? = null
+    private var flightYAnim: SpringAnimation? = null
     private var currentTargetFps: Float = 60f
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -86,8 +104,8 @@ class MascotOverlayService : Service() {
 
         // Janela compacta: envolve apenas a silhueta do corpo do mascote
         params = WindowManager.LayoutParams(
-            240,
             340,
+            440,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -95,39 +113,27 @@ class MascotOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 60
-            y = 400
+            x = 80
+            y = 260
             // Desbloqueia 120 FPS reais (ou o maximo da tela)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 preferredRefreshRate = maxRefreshRate
             }
         }
 
-        // Container raiz: SceneView (mascote) + camada de emojis
+        // Container raiz: mascote desenhado em Canvas (sem SurfaceView) + camada de emojis
         rootContainer = FrameLayout(this).apply {
             isClickable = true
             isFocusable = false
         }
-        sceneView = SceneView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
+        rootContainer.setBackgroundColor(Color.TRANSPARENT)
+        avatarView = MascotAvatarView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            // Aplica o LifecycleOwner artificial via reflexao (Sceneview aceita lifecycleOwner)
-            try {
-                val f = javaClass.methods.firstOrNull {
-                    it.name == "setLifecycleOwner" && it.parameterCount == 1
-                }
-                if (f != null) {
-                    f.invoke(this, ServiceLifecycleOwner)
-                } else {
-                    javaClass.getField("lifecycleOwner").set(this, ServiceLifecycleOwner)
-                }
-            } catch (_: Exception) {
-            }
         }
-        rootContainer.addView(sceneView)
+        rootContainer.addView(avatarView)
 
         // Banco de memoria local (SQLite) + HUD de particulas de energia
         memoryDb = NeuralMemoryDatabase(this)
@@ -139,7 +145,7 @@ class MascotOverlayService : Service() {
         }
         rootContainer.addView(hudView)
 
-        visualEngine = MascotVisualEngine(this, rootContainer, sceneView)
+        visualEngine = MascotVisualEngine(this, rootContainer, avatarView)
 
         // Motor de audio unificado: wake-word offline + TTS anti-eco + convivencia com outros apps
         audioEngine = SmartAudioCopilotEngine(this) { comandoLimpo ->
@@ -159,6 +165,8 @@ class MascotOverlayService : Service() {
             onProgressReaction = { step, _ -> /* reações já tratadas pelo controller */ },
             onModeUnlocked = { newMode ->
                 val msg = if (newMode == CopilotMode.ULTRA_SECRET) "Modo Ultra ativado e pronto." else "Modo Normal restaurado."
+                CopilotSettings.modoUltra = newMode == CopilotMode.ULTRA_SECRET
+                aplicarConfiguracoes()
                 audioEngine.speak(msg)
             }
         )
@@ -167,7 +175,8 @@ class MascotOverlayService : Service() {
             windowManager = wm,
             rootContainer = rootContainer,
             params = params,
-            screenWidth = resources.displayMetrics.widthPixels
+            screenWidthProvider = { realScreenWidth() },
+            baseScaleProvider = { visualEngine.baseScale }
         )
 
         interactionController = MascotInteractionController(
@@ -179,7 +188,8 @@ class MascotOverlayService : Service() {
             secretController = secretController,
             presenceController = presenceController,
             onActivateVoice = { wakeUpAndRoam(); audioEngine.listenOnce() },
-            onSkinAnnounce = { msg -> audioEngine.speak(msg) }
+            onSkinAnnounce = { msg -> audioEngine.speak(msg) },
+            onGrab = { cancelFlight() }
         )
         interactionController.attachToView()
 
@@ -196,6 +206,126 @@ class MascotOverlayService : Service() {
         }
 
         wm.addView(rootContainer, params)
+
+        // Relogio de presenca humana: depois de N minutos sem ninguem tocar no
+        // celular, o mascote passeia sozinho pela tela e comenta o ambiente.
+        CopilotSettings.init(this)
+        HumanIdleWatcher.configure(packageName)
+        // Restaura o modo Ultra (persistente) ao subir o servico
+        if (CopilotSettings.modoUltra) CopilotCoreState.currentMode = CopilotMode.ULTRA_SECRET
+        audioEngine.aplicarPersona()
+        iniciarPasseioOcioso()
+    }
+
+    // =====================================================================
+    // PASSEIO LIVRE QUANDO O HUMANO SOME (>= 10 min sem toque)
+    // =====================================================================
+
+    private val passeioHandler = Handler(Looper.getMainLooper())
+    private var passeioRunnable: Runnable? = null
+    private var ultimaFalaOciosaMs = 0L
+    private var caminhando = false
+
+    private val falasOciosas = listOf(
+        "Estou aqui, pode deixar comigo.",
+        "Tela parada há um tempo. Vou dar uma olhada por aqui.",
+        "Se precisar, é só me tocar.",
+        "Tudo tranquilo por enquanto.",
+        "Vigiando a tela para você.",
+        "Sem novidades. Continuo de olho."
+    )
+
+    private fun iniciarPasseioOcioso() {
+        pararPasseioOcioso()
+        val r = object : Runnable {
+            override fun run() {
+                try {
+                    if (!CopilotCoreState.isSystemPaused && HumanIdleWatcher.devePassearLivre()) {
+                        darUmPasseio()
+                        comentarSeOcioso()
+                    }
+                } catch (_: Exception) {
+                }
+                passeioHandler.postDelayed(this, 18_000L)
+            }
+        }
+        passeioRunnable = r
+        passeioHandler.postDelayed(r, 18_000L)
+    }
+
+    private fun pararPasseioOcioso() {
+        passeioRunnable?.let { passeioHandler.removeCallbacks(it) }
+        passeioRunnable = null
+    }
+
+    /** Move a janela para um ponto aleatorio VALIDO da tela inteira. */
+    private fun darUmPasseio() {
+        if (caminhando) return
+        caminhando = true
+        val largura = realScreenWidth()
+        val altura = realScreenHeight()
+        val maxX = (largura - params.width).coerceAtLeast(0)
+        val maxY = (altura - params.height).coerceAtLeast(0)
+
+        // "passeioTotal" usa a tela inteira; senao mantem a faixa superior
+        val alvoY = if (CopilotSettings.passeioTotal) (0..maxY).random()
+        else (0..(maxY * 0.45f).toInt().coerceAtLeast(0)).random()
+        val alvoX = (0..maxX).random()
+
+        // Evita saltos minusculos (parece nervoso)
+        if (Math.abs(alvoX - params.x) < 120 && Math.abs(alvoY - params.y) < 120) {
+            caminhando = false
+            return
+        }
+
+        // Inclinacao de quem esta andando
+        visualEngine.activeNode?.playAnimation("Walk", 1f, true)
+        val destinoX = alvoX.toFloat()
+        val destinoY = alvoY.toFloat()
+
+        flightXAnim?.cancel()
+        flightXAnim = SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
+            spring = SpringForce(destinoX).apply { stiffness = SpringForce.STIFFNESS_LOW }
+            addUpdateListener { _, v, _ ->
+                params.x = v.toInt()
+                wm.updateViewLayout(rootContainer, params)
+            }
+            start()
+        }
+        flightYAnim?.cancel()
+        flightYAnim = SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
+            spring = SpringForce(destinoY).apply { stiffness = SpringForce.STIFFNESS_LOW }
+            addUpdateListener { _, v, _ ->
+                params.y = v.toInt()
+                wm.updateViewLayout(rootContainer, params)
+            }
+            addEndListener { _, _, _, _ ->
+                caminhando = false
+                visualEngine.playIdleSafely()
+            }
+            start()
+        }
+    }
+
+    /** Comentario ao vivo (no maximo 1x por minuto) quando o humano esta ausente. */
+    private fun comentarSeOcioso() {
+        val agora = System.currentTimeMillis()
+        if (agora - ultimaFalaOciosaMs < 60_000L) return
+        ultimaFalaOciosaMs = agora
+        val nivel = AdaptiveBatteryGovernor.getBatteryLevel(this)
+        val extra = if (nivel in 0..15) " Bateria em $nivel por cento." else ""
+        audioEngine.speak(falasOciosas.random() + extra)
+        visualEngine.spawnEmojiReaction("👀")
+    }
+
+    private fun realScreenHeight(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return wm.currentWindowMetrics.bounds.height()
+        }
+        @Suppress("DEPRECATION")
+        val dm = android.util.DisplayMetrics()
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm.heightPixels
     }
 
     // --- Ghost Mode: toques atravessam o mascote e vao para o app de fundo ---
@@ -248,30 +378,7 @@ class MascotOverlayService : Service() {
     }
 
     private fun getSceneSurfaceReflective(): android.view.Surface? {
-        // 1) Tenta sceneView.holder.surface (SurfaceView direto)
-        try {
-            val holder = sceneView.javaClass.getMethod("getHolder").invoke(sceneView) ?: return null
-            return holder.javaClass.getMethod("getSurface").invoke(holder) as? android.view.Surface
-        } catch (_: Exception) { }
-
-        // 2) Tenta sceneView.surface diretamente
-        try {
-            return sceneView.javaClass.getMethod("getSurface").invoke(sceneView) as? android.view.Surface
-        } catch (_: Exception) { }
-
-        // 3) Tenta encontrar um SurfaceView filho
-        try {
-            val findChildSurfaceView = sceneView.javaClass.methods.firstOrNull {
-                it.name == "getSurfaceView" || it.name == "getScene" || it.name == "getSurface"
-            }
-            if (findChildSurfaceView != null) {
-                val child = findChildSurfaceView.invoke(sceneView) ?: return null
-                val findSub = child.javaClass.methods.firstOrNull { it.name == "getHolder" } ?: return null
-                val holder2 = findSub.invoke(child) ?: return null
-                return holder2.javaClass.getMethod("getSurface").invoke(holder2) as? android.view.Surface
-            }
-        } catch (_: Exception) { }
-
+        // O mascote agora e desenhado em Canvas (sem SurfaceView/Filament).
         return null
     }
 
@@ -315,11 +422,61 @@ class MascotOverlayService : Service() {
 
     // --- Lip-Sync: chamado durante a fala ---
     fun setTalkingState(falando: Boolean) {
-        visualEngine.activeNode?.playAnimation(if (falando) "Talk" else "Idle", loop = falando)
+        if (falando) {
+            try {
+                visualEngine.activeNode?.playAnimation("Talk", 1f, true)
+            } catch (_: Exception) {
+                visualEngine.playIdleSafely()
+            }
+        } else {
+            visualEngine.playIdleSafely()
+        }
         hudView.setVoiceActivity(falando)
     }
 
     fun isSkeletalReady(): Boolean = skeletalAnimator != null
+
+    /** Reaplica aparencia/voz/tamanho escolhidos nos Ajustes (sem reiniciar). */
+    fun aplicarConfiguracoes() {
+        try {
+            avatarView.aplicarAparenciaSalva()
+            audioEngine.aplicarPersona()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Fala uma frase (usado pelos botoes de voz dos Ajustes). */
+    fun falar(texto: String) {
+        try {
+            audioEngine.aplicarPersona()
+            audioEngine.speak(texto)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Largura REAL da tela (acompanha a rotacao; displayMetrics nao acompanha). */
+    private fun realScreenWidth(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return wm.currentWindowMetrics.bounds.width()
+        }
+        @Suppress("DEPRECATION")
+        val dm = android.util.DisplayMetrics()
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm.widthPixels
+    }
+
+    /**
+     * O humano pegou o mascote: para qualquer voo automatico em andamento para
+     * que o dedo mande (sem "briga" entre o arrasto e a animacao).
+     */
+    fun cancelFlight() {
+        flightXAnim?.cancel()
+        flightYAnim?.cancel()
+        flightXAnim = null
+        flightYAnim = null
+        setTouchPassThrough(false)
+        setTargetFps(60f)
+    }
 
     fun flyToAndTouch(tx: Float, ty: Float, onArrive: () -> Unit) {
         val destX = (tx - params.width / 2).coerceAtLeast(0f)
@@ -333,7 +490,7 @@ class MascotOverlayService : Service() {
 
         var clicked = false
 
-        SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
+        flightXAnim = SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
             spring = SpringForce(destX).apply { stiffness = SpringForce.STIFFNESS_MEDIUM }
             addUpdateListener { _, v, _ ->
                 params.x = v.toInt()
@@ -342,7 +499,7 @@ class MascotOverlayService : Service() {
             start()
         }
 
-        SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
+        flightYAnim = SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
             spring = SpringForce(destY).apply { stiffness = SpringForce.STIFFNESS_MEDIUM }
             addUpdateListener { _, v, _ ->
                 params.y = v.toInt()
@@ -375,6 +532,12 @@ class MascotOverlayService : Service() {
     }
 
     private fun enviarParaNuvem(texto: String) {
+        // Sem "inteligencia automatica" o copilot responde pelas regras locais.
+        if (!CopilotSettings.autoInteligencia) {
+            audioEngine.speak("Modo local ativo. Vou seguir as regras do aparelho.")
+            visualEngine.playIdleSafely()
+            return
+        }
         // Pose "trabalhando" enquanto a IA processa
         skeletalAnimator?.animateWorkingLoop()
 
@@ -492,11 +655,38 @@ class MascotOverlayService : Service() {
             .setContentText("Diga 'Mascote' a qualquer hora | Volume (-) 3x = parada de emergencia")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 0,
+                    Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Parar",
+                PendingIntent.getService(
+                    this, 1,
+                    Intent(this, MascotOverlayService::class.java).apply { action = ACTION_STOP },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             .build()
+        val fgsType = if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 1001, notif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                fgsType
             )
         } else {
             startForeground(1001, notif)
@@ -505,6 +695,7 @@ class MascotOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pararPasseioOcioso()
         presenceController.stopOrganicIdleLife()
         try { wm.removeView(rootContainer) } catch (_: Exception) {}
         audioEngine.shutdown()

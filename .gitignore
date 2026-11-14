@@ -23,3 +23,6 @@ android-mascot-app/local.properties
 *.keystore
 /*.bat
 /*.txt
+
+nuvem_mcp_hub/err.txt
+nuvem_mcp_hub/out.txt

@@ -6,8 +6,8 @@ Ecossistema autonomo: Mascote 3D flutuante no Android + Cerebro Multimodal MCP n
 
 | Pasta | Papel |
 |---|---|
-| `android-mascot-app/` | App Android (Kotlin + SceneView 3D + Acessibilidade) |
-| `nuvem_mcp_hub/` | Servidor Cerebro MCP (FastAPI + Gemini/Groq) — deploy na nuvem |
+| `android-mascot-app/` | App Android (Kotlin + Canvas 2D + Acessibilidade + 24/7) |
+| `nuvem_mcp_hub/` | Servidor Cerebro MCP (FastAPI + Gemini/Groq) — deploy na nuvem (Render) |
 | `mt5-adapter-ea/` | Adaptador EA do MetaTrader 5 (MQL5) |
 
 ## Como Ativar o Modo Ultra Secreto
@@ -40,4 +40,35 @@ Ecossistema autonomo: Mascote 3D flutuante no Android + Cerebro Multimodal MCP n
 
 ## Build do Android (GitHub Actions)
 
-Push em `main` dispara o workflow `build_android_apk.yml`, que compila `app-debug.apk` e disponibiliza na aba Actions para download.
+Push em `main` dispara o workflow `build_android_apk.yml`, que compila `app-release.apk` (assinado) e disponibiliza na aba Actions para download.
+
+## Status de Producao (10/10)
+
+- Hub em producao: https://copilot-ultra-3d-hub.onrender.com (health 200 OK, version 1.0.0-HC)
+- CI: workflow `Build Android Mascot APK & Validate Hub` -> verde (ambos os jobs)
+- applicationId preservado: `com.seuprojeto.copilot`
+- Assinatura: `CN=Henrique De Carvalho` (copilot-release.jks)
+
+## Permissoes (apenas as usadas de fato)
+
+| Permissao | Motivo |
+|---|---|
+| SYSTEM_ALERT_WINDOW | Mascote flutuante sobre outros apps |
+| INTERNET | Hub MCP + busca web |
+| RECORD_AUDIO | Wake-word "Mascote" (SpeechRecognizer) |
+| FOREGROUND_SERVICE / SPECIAL_USE / MICROPHONE | Servico 24/7 + mic em background (Android 14+) |
+| RECEIVE_BOOT_COMPLETED | Ressurreicao ao ligar/reiniciar |
+| REQUEST_IGNORE_BATTERY_OPTIMIZATIONS | Operacao 24/7 sem hibernar |
+| VIBRATE | Feedback haptico |
+| POST_NOTIFICATIONS | Notificacao permanente do FGS (Android 13+) |
+
+## Variaveis de Ambiente (App Android - BuildConfig)
+
+| Variavel (env) | local.properties | Descricao |
+|---|---|---|
+| HC_CLOUD_HUB_URL | copilot.hub.url | URL do Hub (default: Render) |
+| HC_CLOUD_HUB_TOKEN | copilot.hub.token | Token secreto (nunca no git) |
+
+## Checklist de Validacao 10/10
+
+Ver `CHECKLIST_VALIDACAO.md`.

@@ -61,6 +61,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RealTimeSelfHealing.installGlobalCrashShield(this)
+        CopilotSettings.init(this)
+        HumanIdleWatcher.configure(packageName)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                this, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101
+            )
+        }
 
         // Onboarding: se o setup ainda nao foi concluido, redireciona
         val onboarded = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
@@ -427,14 +438,48 @@ class MainActivity : AppCompatActivity() {
         }
         genderRow.addView(buildGenderButton("♂️ MASCULINO", CopilotDesignSystem.COLOR_PRIMARY) {
             MascotRpgEngine.setGender(this, MascotGender.MASCULINE)
+            CopilotSettings.genero = "masculino"
+            CopilotSettings.tipoIndex = -1
+            MascotOverlayService.instance?.aplicarConfiguracoes()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 80), 1f).apply {
             setMargins(0, 0, 8, 0)
         })
         genderRow.addView(buildGenderButton("♀️ FEMININO", Color.parseColor("#BE185D")) {
             MascotRpgEngine.setGender(this, MascotGender.FEMININE)
+            CopilotSettings.genero = "feminino"
+            CopilotSettings.tipoIndex = -1
+            MascotOverlayService.instance?.aplicarConfiguracoes()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 80), 1f))
         genderCard.addView(genderRow)
         v.addView(genderCard)
+
+        // Aparência: tipo de corpo (robô, gata, dragão...) e paleta de cores
+        val aparenciaCard = CopilotDesignSystem.createCard(this)
+        aparenciaCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎨 APARÊNCIA"))
+        val aparenciaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+        }
+        aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "🧬 TIPO", Color.parseColor("#0EA5E9")
+        ) {
+            val tipos = TiposMascote.values()
+            val atual = CopilotSettings.tipoIndex
+            CopilotSettings.tipoIndex = (atual + 1).coerceAtMost(tipos.size - 1).let {
+                if (atual >= tipos.size - 1) 0 else it
+            }
+            CopilotSettings.genero = if (tipos[CopilotSettings.tipoIndex] == TiposMascote.GATA) "feminino" else CopilotSettings.genero
+            MascotOverlayService.instance?.aplicarConfiguracoes()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(0, 0, 6, 0) })
+        aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "🌈 PALETA", Color.parseColor("#8B5CF6")
+        ) {
+            val total = MascoteArte.PALETAS.size
+            CopilotSettings.paletaIndex = (CopilotSettings.paletaIndex + 1).mod(total)
+            MascotOverlayService.instance?.aplicarConfiguracoes()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(6, 0, 0, 0) })
+        aparenciaCard.addView(aparenciaRow)
+        v.addView(aparenciaCard)
 
         // Atributos RPG (tabela estruturada)
         val attrsCard = CopilotDesignSystem.createCard(this)
@@ -600,7 +645,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("copilot_cloud_prefs", Context.MODE_PRIVATE)
 
         val urlEdit = EditText(this).apply {
-            setText(prefs.getString("url", ""))
+            setText(DynamicEndpointManager.getUrl(this@MainActivity))
             hint = "URL (ex: https://koyeb.app)"
             setHintTextColor(Color.parseColor("#64748B"))
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
@@ -613,7 +658,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val tokenEdit = EditText(this).apply {
-            setText(prefs.getString("token", ""))
+            setText(DynamicEndpointManager.getToken(this@MainActivity))
             hint = "Token Secreto (COPILOT_TOKEN)"
             setHintTextColor(Color.parseColor("#64748B"))
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
@@ -639,19 +684,103 @@ class MainActivity : AppCompatActivity() {
         v.addView(serverCard)
 
         val voiceCard = CopilotDesignSystem.createCard(this)
-        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎙️ VOZ"))
+        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎙️ VOZ DO COPILOT"))
         val voiceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            weightSum = 3f
+            weightSum = 4f
         }
-        voiceRow.addView(buildVoiceButton("Anime", Color.parseColor("#EC4899")),
-            LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 60), 1f).apply { setMargins(0, 0, 4, 0) })
-        voiceRow.addView(buildVoiceButton("Cinema", CopilotDesignSystem.COLOR_PRIMARY),
-            LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 60), 1f).apply { setMargins(4, 0, 4, 0) })
-        voiceRow.addView(buildVoiceButton("Mecha", Color.parseColor("#EF4444")),
-            LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 60), 1f).apply { setMargins(4, 0, 0, 0) })
+        VoicePersona.values().forEach { persona ->
+            val cor = when (persona) {
+                VoicePersona.ANIME -> Color.parseColor("#EC4899")
+                VoicePersona.CINEMA -> CopilotDesignSystem.COLOR_PRIMARY
+                VoicePersona.MECHA -> Color.parseColor("#EF4444")
+                VoicePersona.ROBOTICO -> Color.parseColor("#22C55E")
+            }
+            val btn = buildVoiceButton(persona.rotulo, cor)
+            btn.setOnClickListener {
+                CopilotSettings.voicePersona = persona
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                MascotOverlayService.instance?.falar("Exemplo de voz ${persona.rotulo}")
+            }
+            voiceRow.addView(btn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 60), 1f)
+                .apply { setMargins(2, 0, 2, 0) })
+        }
         voiceCard.addView(voiceRow)
+
+        val vozAtiva = CopilotSettings.vozAtiva
+        voiceCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this,
+            if (vozAtiva) "🔇 SILENCIAR VOZ" else "🔊 ATIVAR VOZ",
+            if (vozAtiva) Color.parseColor("#334155") else Color.parseColor("#059669")
+        ) {
+            CopilotSettings.vozAtiva = !CopilotSettings.vozAtiva
+            recarregarAbaAjustes()
+        })
         v.addView(voiceCard)
+
+        // ---- MASCOTE: tamanho, IA, anúncios, modo livre ----
+        val mascoteCard = CopilotDesignSystem.createCard(this)
+        mascoteCard.addView(CopilotDesignSystem.createSectionTitle(this, "🤖 MASCOTE"))
+        mascoteCard.addView(CopilotDesignSystem.createStructuredTable(
+            this,
+            listOf(
+                "Tamanho" to CopilotSettings.mascotSize.rotulo,
+                "Presença humana" to HumanIdleWatcher.resumo(),
+                "Passeio livre após" to "${CopilotSettings.minutosParaLivre} min sem toque",
+            )
+        ))
+
+        val sizeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 3f
+            setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 8), 0, 0)
+        }
+        MascotSize.values().forEach { tamanho ->
+            sizeRow.addView(CopilotDesignSystem.createPrimaryButton(
+                this, tamanho.rotulo,
+                if (CopilotSettings.mascotSize == tamanho) CopilotDesignSystem.COLOR_PRIMARY
+                else Color.parseColor("#334155")
+            ) {
+                CopilotSettings.mascotSize = tamanho
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaAjustes()
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 48), 1f)
+                .apply { setMargins(3, 0, 3, 0) })
+        }
+        mascoteCard.addView(sizeRow)
+
+        mascoteCard.addView(buildToggleButton(
+            "🧠 INTELIGÊNCIA AUTOMÁTICA",
+            CopilotSettings.autoInteligencia
+        ) {
+            CopilotSettings.autoInteligencia = !CopilotSettings.autoInteligencia
+            recarregarAbaAjustes()
+        })
+
+        mascoteCard.addView(buildToggleButton(
+            "🚫 FECHAR ANÚNCIOS CHATOS",
+            CopilotSettings.fecharAnuncios
+        ) {
+            CopilotSettings.fecharAnuncios = !CopilotSettings.fecharAnuncios
+            recarregarAbaAjustes()
+        })
+
+        mascoteCard.addView(buildToggleButton(
+            "🌙 PASSEAR QUANDO ESTIVER OCIOSO",
+            CopilotSettings.modoLivreQuandoOcioso
+        ) {
+            CopilotSettings.modoLivreQuandoOcioso = !CopilotSettings.modoLivreQuandoOcioso
+            recarregarAbaAjustes()
+        })
+
+        mascoteCard.addView(buildToggleButton(
+            "🗺️ PASSEAR POR TODA A TELA",
+            CopilotSettings.passeioTotal
+        ) {
+            CopilotSettings.passeioTotal = !CopilotSettings.passeioTotal
+            recarregarAbaAjustes()
+        })
+        v.addView(mascoteCard)
 
         val tutorialCard = CopilotDesignSystem.createCard(this)
         tutorialCard.addView(CopilotDesignSystem.createSectionTitle(this, "📚 TUTORIAL & AJUDA"))
@@ -670,6 +799,11 @@ class MainActivity : AppCompatActivity() {
         val optOk = AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(this)
         val ecoOn = AdaptiveBatteryGovernor.isEcoModeEnabled(this)
         val lvl = AdaptiveBatteryGovernor.getBatteryLevel(this)
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else true
         val currentFps = MascotOverlayService.instance?.getCurrentTargetFps()
         val fpsLabel = if (currentFps == null) {
             if (ecoOn) "🔋 Modo Eco: 15 FPS" else "⚡ Renderização: 120 FPS Ultra-Smooth"
@@ -688,6 +822,7 @@ class MainActivity : AppCompatActivity() {
                 "Otimização de bateria" to if (optOk) "✅Sem restrições" else "⚠️ Otimizada",
                 "Modo Economia" to if (ecoOn) "🔋 Ativado (15 FPS)" else "⚡ Modo normal",
                 "Renderização (motor 3D)" to fpsLabel,
+                "Notificações (FGS)" to if (notifGranted) "✅ Permitidas" else "⚠️ Bloqueadas",
             )
         ))
 
@@ -708,16 +843,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             val now = AdaptiveBatteryGovernor.toggleEcoBatteryMode(this)
             // Re-render da aba Ajustes para refletir estado
-            (tabAjustes as? ScrollView)?.let {
-                val parent = it.parent as? android.view.ViewGroup
-                parent?.removeView(it)
-                val newTab = buildTabAjustes()
-                // Substitui a aba Ajustes visível
-                (parent as? FrameLayout)?.addView(newTab)
-                tabAjustes = newTab
-                tabAjustes.visibility = android.view.View.VISIBLE
-                selectTab(3)
-            }
+            recarregarAbaAjustes()
         })
         v.addView(batteryCard)
 
@@ -749,10 +875,44 @@ class MainActivity : AppCompatActivity() {
                 setColor(color)
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
             }
-            setOnClickListener {
-                // Estado de voz futuramente via VoicePersonaManager
-            }
         }
+
+    /** Botão de liga/desliga com estado visível (verde = ativo). */
+    private fun buildToggleButton(label: String, ativo: Boolean, onClick: () -> Unit): Button =
+        Button(this).apply {
+            isAllCaps = false
+            text = "${if (ativo) "✅" else "⬜"} $label"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(
+                CopilotDesignSystem.dp(this@MainActivity, 14), 0,
+                CopilotDesignSystem.dp(this@MainActivity, 14), 0
+            )
+            background = GradientDrawable().apply {
+                setColor(if (ativo) Color.parseColor("#134E4A") else Color.parseColor("#0D1424"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
+                setStroke(
+                    CopilotDesignSystem.dp(this@MainActivity, 1),
+                    if (ativo) Color.parseColor("#10B981") else CopilotDesignSystem.COLOR_BORDER
+                )
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                CopilotDesignSystem.dp(this@MainActivity, 52)
+            ).apply { setMargins(0, CopilotDesignSystem.dp(this@MainActivity, 6), 0, 0) }
+            setOnClickListener { onClick() }
+        }
+
+    /** Troca a aba Ajustes por uma versão atualizada (reflete o estado salvo). */
+    private fun recarregarAbaAjustes() {
+        val parent = tabAjustes.parent as? FrameLayout ?: return
+        val novo = buildTabAjustes()
+        parent.removeView(tabAjustes)
+        parent.addView(novo)
+        tabAjustes = novo
+        selectTab(3)
+    }
 
     // =====================================================================
     // Painel de status

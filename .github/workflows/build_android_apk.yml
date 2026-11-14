@@ -59,6 +59,7 @@ jobs:
           HC_KEYSTORE_PATH: ${{ env.HC_KEYSTORE_PATH }}
           HC_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           HC_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          HC_CLOUD_HUB_TOKEN: ${{ secrets.CLOUD_HUB_TOKEN }}
         run: gradle assembleRelease
 
       - name: Publicar APK Release para download

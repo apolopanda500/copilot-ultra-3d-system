@@ -20,7 +20,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.math.Scale
-import io.github.sceneview.node.ModelNode
+
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -33,7 +33,8 @@ class MascotPresenceController(
     private val windowManager: WindowManager,
     private val rootContainer: android.view.View,
     private val params: WindowManager.LayoutParams,
-    private val screenWidth: Int
+    private val screenWidthProvider: () -> Int,
+    private val baseScaleProvider: () -> Float = { 1f }
 ) {
     var currentState: PresenceState = PresenceState.FREE_ROAMING
         private set
@@ -43,8 +44,16 @@ class MascotPresenceController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var glanceRunnable: Runnable? = null
 
+    // Largura REAL da tela (acompanha a rotacao atual).
+    private val screenWidth: Int get() = screenWidthProvider()
+
+    private fun poseScale(factor: Float): Scale {
+        val s = baseScaleProvider() * factor
+        return Scale(s, s, s)
+    }
+
     // Alterna entre Parado Vivo (DOCKED) e Movimento Livre (FREE) com 1 toque
-    fun togglePresenceState(mascotNode: ModelNode?, onStateChanged: (PresenceState) -> Unit) {
+    fun togglePresenceState(mascotNode: MascotPose?, onStateChanged: (PresenceState) -> Unit) {
         if (currentState == PresenceState.FREE_ROAMING) {
             enterDockedSentinelMode(mascotNode)
         } else {
@@ -54,7 +63,7 @@ class MascotPresenceController(
     }
 
     // 1. Entra em Modo Estacionado Vivo (borda, compacto, mas vivo)
-    fun enterDockedSentinelMode(mascotNode: ModelNode?) {
+    fun enterDockedSentinelMode(mascotNode: MascotPose?) {
         currentState = PresenceState.DOCKED_SENTINEL
 
         val isLeftCloser = (params.x + params.width / 2) < (screenWidth / 2)
@@ -73,7 +82,7 @@ class MascotPresenceController(
         }
 
         rootContainer.animate().alpha(0.78f).setDuration(300L).start()
-        mascotNode?.scale = Scale(0.85f, 0.85f, 0.85f)
+        mascotNode?.scale = poseScale(0.85f)
         val watchAngle = if (isLeftCloser) 22f else -22f
         mascotNode?.rotation = Rotation(0f, watchAngle, 0f)
 
@@ -81,11 +90,11 @@ class MascotPresenceController(
     }
 
     // 2. Libera todos os movimentos novamente ao tocar nele
-    fun enterFreeRoamingMode(mascotNode: ModelNode?) {
+    fun enterFreeRoamingMode(mascotNode: MascotPose?) {
         currentState = PresenceState.FREE_ROAMING
 
         rootContainer.animate().alpha(1.0f).setDuration(250L).start()
-        mascotNode?.scale = Scale(1.0f, 1.0f, 1.0f)
+        mascotNode?.scale = poseScale(1.0f)
         mascotNode?.rotation = Rotation(0f, 0f, 0f)
 
         val pullInsideX = when {
@@ -109,7 +118,7 @@ class MascotPresenceController(
     }
 
     // 3. Pulso de vida orgânico (nunca parece morto, mesmo estacionado)
-    fun startOrganicIdleLife(mascotNode: ModelNode?) {
+    fun startOrganicIdleLife(mascotNode: MascotPose?) {
         stopOrganicIdleLife()
         if (mascotNode == null) return
 
@@ -121,8 +130,9 @@ class MascotPresenceController(
             addUpdateListener { anim ->
                 val phase = anim.animatedValue as Float
                 val breathOffset = 1f + sin(phase) * 0.015f
-                val baseScale = if (currentState == PresenceState.DOCKED_SENTINEL) 0.85f else 1.0f
-                mascotNode.scale = Scale(baseScale, baseScale * breathOffset, baseScale)
+                val k = if (currentState == PresenceState.DOCKED_SENTINEL) 0.85f else 1.0f
+                val s = baseScaleProvider() * k
+                mascotNode.scale = Scale(s, s * breathOffset, s)
             }
             start()
         }
@@ -138,7 +148,7 @@ class MascotPresenceController(
         mainHandler.postDelayed(glanceRunnable!!, 2500L)
     }
 
-    private fun triggerNaturalGlance(mascotNode: ModelNode) {
+    private fun triggerNaturalGlance(mascotNode: MascotPose) {
         // Micro-oscilação do corpo como se olhasse a tela
         glanceAnimator?.cancel()
         val baseRotation = if (currentState == PresenceState.DOCKED_SENTINEL) {

@@ -51,6 +51,7 @@ class SmartAudioCopilotEngine(
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale("pt", "BR")
                 tts?.setSpeechRate(1.12f)
+                aplicarPersona()
 
                 val attrs = AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -91,11 +92,23 @@ class SmartAudioCopilotEngine(
 
     fun speak(text: String) {
         if (text.isBlank()) return
+        if (!CopilotSettings.vozAtiva) return
         isMascotSpeaking = true
         onSpeakingStateChanged?.invoke(true)
         mainHandler.post { recognizer?.cancel() }
         val utteranceId = "utt_${System.currentTimeMillis()}"
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+    }
+
+    /**
+     * Aplica a personalidade de voz escolhida (Anime / Cinema / Mecha / Robotico).
+     * Timbre e velocidade vem de CopilotSettings.voicePersona.
+     */
+    fun aplicarPersona() {
+        CopilotSettings.init(context)
+        val persona = CopilotSettings.voicePersona
+        tts?.setPitch(persona.pitch)
+        tts?.setSpeechRate(persona.rate)
     }
 
     // Push-to-Talk: abre o microfone UMA vez para uma unica frase

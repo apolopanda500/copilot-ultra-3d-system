@@ -13,10 +13,9 @@ package com.seuprojeto.copilot
 import android.animation.ValueAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import io.github.sceneview.math.Rotation
-import io.github.sceneview.node.ModelNode
 import kotlin.math.sin
 
-class MascotSkeletalAnimator(private val modelNode: ModelNode) {
+class MascotSkeletalAnimator(private val modelNode: MascotPose) {
 
     private var activeProceduralLoop: ValueAnimator? = null
 

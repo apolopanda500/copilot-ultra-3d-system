@@ -30,13 +30,43 @@ class MascotInteractionController(
     private val secretController: SecretUnlockController,
     private val presenceController: MascotPresenceController,
     private val onActivateVoice: () -> Unit,
-    private val onSkinAnnounce: (String) -> Unit
+    private val onSkinAnnounce: (String) -> Unit,
+    private val onGrab: () -> Unit = {}
 ) {
     private var initialX = 0
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
     private var isDragging = false
+
+    /**
+     * Tamanho REAL da tela.
+     *
+     * `resources.displayMetrics` devolve o tamanho na orientacao em que o app foi
+     * criado (1080x2400 em retrato) e NAO acompanha a rotacao - por isso o clamp
+     * prendia o mascote em y<=640 ("travado no canto"). Aqui usamos as metricas
+     * da janela, que acompanham a rotacao atual.
+     */
+    private fun screenBounds(): Pair<Int, Int> {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val b = windowManager.currentWindowMetrics.bounds
+            return b.width() to b.height()
+        }
+        @Suppress("DEPRECATION")
+        val dm = android.util.DisplayMetrics()
+        windowManager.defaultDisplay.getRealMetrics(dm)
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private fun clampX(x: Int, width: Int): Int {
+        val (sw, _) = screenBounds()
+        return x.coerceIn(0, (sw - width).coerceAtLeast(0))
+    }
+
+    private fun clampY(y: Int, height: Int): Int {
+        val (_, sh) = screenBounds()
+        return y.coerceIn(0, (sh - height).coerceAtLeast(0))
+    }
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
 
@@ -48,10 +78,9 @@ class MascotInteractionController(
             if (relativeY in 0.35f..0.70f) {
                 // Tronco: ativa o microfone para conversar
                 onActivateVoice()
-            } else {
-                // Cabeca ou pes: alterna FREE_ROAMING <-> DOCKED_SENTINEL
-                presenceController.togglePresenceState(visualEngine.activeNode) { _ -> }
             }
+            // Um toque NAO estaciona mais o mascote na borda (era o que o deixava
+            // "travado no canto"). Ele fica onde o usuario deixou.
             return true
         }
 
@@ -93,6 +122,8 @@ class MascotInteractionController(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
+                    // O dedo manda: mata qualquer voo automatico em andamento
+                    onGrab()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -101,8 +132,9 @@ class MascotInteractionController(
 
                     if (Math.hypot(dx.toDouble(), dy.toDouble()) > 12.0) {
                         isDragging = true
-                        params.x = initialX + dx
-                        params.y = initialY + dy
+                        // Movimento livre por TODA a tela, sempre dentro dos limites
+                        params.x = clampX(initialX + dx, params.width)
+                        params.y = clampY(initialY + dy, params.height)
                         windowManager.updateViewLayout(rootContainer, params)
 
                         // Inclinacao aerodinamica conforme a direcao do arraste

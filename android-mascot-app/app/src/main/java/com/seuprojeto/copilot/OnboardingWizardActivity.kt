@@ -41,21 +41,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
         get() {
             val perms = mutableListOf(
                 Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.CAMERA,
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.CALL_PHONE,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                perms.addAll(
-                    listOf(
-                        Manifest.permission.POST_NOTIFICATIONS,
-                        Manifest.permission.READ_MEDIA_IMAGES,
-                        Manifest.permission.READ_MEDIA_VIDEO,
-                        Manifest.permission.READ_MEDIA_AUDIO,
-                    )
-                )
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
             }
             return perms.toTypedArray()
         }
@@ -243,7 +231,7 @@ class OnboardingWizardActivity : AppCompatActivity() {
         container.addView(desc)
 
         // Botão A: permissões runtime
-        val btnPerms = makeSecondaryButton("A. Permissões de Sistema (Voz, Câmera, Local, Mídia, Contatos)") {
+        val btnPerms = makeSecondaryButton("A. Permissões de Sistema (Voz & Notificações)") {
             ActivityCompat.requestPermissions(this, runtimePermissionsBySdk, 100)
         }
         container.addView(btnPerms)

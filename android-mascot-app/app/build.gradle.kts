@@ -6,6 +6,20 @@ android {
     namespace = "com.seuprojeto.copilot"
     compileSdk = 34
 
+    // Segredos de acesso ao Hub: lidos de local.properties (nao versionado) ou
+    // de variaveis de ambiente. NUNCA ficam no codigo-fonte nem no APK.
+    val localProps = java.util.Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun secret(key: String, env: String): String {
+        val raw = (localProps.getProperty(key) ?: System.getenv(env) ?: "").trim()
+        return raw.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+    }
+    val hubUrlDefault = "https://copilot-ultra-3d-hub.onrender.com"
+    val hubUrl = secret("copilot.hub.url", "HC_CLOUD_HUB_URL").ifBlank { hubUrlDefault }
+    val hubToken = secret("copilot.hub.token", "HC_CLOUD_HUB_TOKEN")
+
     // Assinatura Release: lida de variaveis de ambiente no processo de build.
     // NUNCA comitar henrique_release.jks nem a senha.
     // Para build local: HC_KEYSTORE_PATH, HC_KEYSTORE_PASSWORD, HC_KEY_ALIAS
@@ -31,6 +45,8 @@ android {
         versionName = "1.0.0-HC"
         resValue("string", "developer_name", "Henrique De Carvalho")
         resValue("string", "developer_contact", "+55 (21) 98315-8911 | rickjax123@gmail.com")
+        buildConfigField("String", "CLOUD_HUB_URL", "\"$hubUrl\"")
+        buildConfigField("String", "CLOUD_HUB_TOKEN", "\"$hubToken\"")
     }
     buildTypes {
         getByName("release") {
@@ -45,6 +61,7 @@ android {
         }
     }
 
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

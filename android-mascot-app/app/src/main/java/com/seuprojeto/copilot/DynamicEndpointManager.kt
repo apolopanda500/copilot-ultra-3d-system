@@ -27,19 +27,42 @@ object DynamicEndpointManager {
     private const val GIST_RAW_URL = "https://raw.githubusercontent.com/SEU_USUARIO/SEU_GIST_ID/raw/config.json"
 
     // Fallback sempre válido (o servidor local/nuvem). Nunca vazio e sempre com scheme.
-    private const val DEFAULT_URL = "https://copilot-ultra-3d-system.koyeb.app"
-    private const val DEFAULT_TOKEN = "TOKEN_SECRETO_123"
+    // O token NAO fica no codigo: vem do BuildConfig (local.properties / env var).
+    private const val DEFAULT_URL = "https://copilot-ultra-3d-hub.onrender.com"
+    private val DEFAULT_TOKEN: String get() = BuildConfig.CLOUD_HUB_TOKEN
 
-    fun getUrl(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("url", DEFAULT_URL)!!
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun getToken(ctx: Context): String =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString("token", DEFAULT_TOKEN)!!
+    // Endpoints mortos/placeholder que podem ter ficado salvos por versoes antigas.
+    private fun urlSaneada(bruta: String?): String {
+        val v = bruta?.trim().orEmpty()
+        val obsoleta = v.isEmpty() || v.contains("koyeb.app") || v.contains("SEU_USUARIO") ||
+            v.contains("copilot-ultra-3d-system.")
+        return if (obsoleta) DEFAULT_URL else v
+    }
+
+    private fun tokenSaneado(bruto: String?): String {
+        val v = bruto?.trim().orEmpty()
+        return if (v.isEmpty() || v == "TOKEN_SECRETO_123") DEFAULT_TOKEN else v
+    }
+
+    /** Reescreve os padroes uma vez, para a tela de Ajustes ja exibir os valores corretos. */
+    fun aplicarPadroes(ctx: Context) {
+        val p = prefs(ctx)
+        val url = urlSaneada(p.getString("url", null))
+        val token = tokenSaneado(p.getString("token", null))
+        if (p.getString("url", null) != url || p.getString("token", null) != token) {
+            p.edit().putString("url", url).putString("token", token).apply()
+        }
+    }
+
+    fun getUrl(ctx: Context): String = urlSaneada(prefs(ctx).getString("url", null))
+
+    fun getToken(ctx: Context): String = tokenSaneado(prefs(ctx).getString("token", null))
 
     // Sincroniza o endpoint ativo da nuvem de forma segura (nunca derruba o serviço)
     fun syncFromCloud(ctx: Context) {
+        aplicarPadroes(ctx)
         if (GIST_RAW_URL.isBlank()) return
         try {
             val client = OkHttpClient()
