@@ -32,6 +32,8 @@
 
         <!-- Dashboard de métricas -->
         <activity android:name=".DashboardActivity" android:exported="false" />
+        <!-- Histórico de ações -->
+        <activity android:name=".HistoryActivity" android:exported="false" />
         <!-- Tela Inicial / Dashboard Nativo Completo -->
         <activity
             android:name=".MainActivity"
