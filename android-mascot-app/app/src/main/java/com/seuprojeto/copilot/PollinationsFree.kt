@@ -22,7 +22,7 @@ object PollinationsFree {
     private const val BASE = "https://gen.pollinations.ai"
 
     /** URL de imagem gratuita para avatar/roupa/corpo do mascote. */
-    fun imagemUrl(prompt: String, model: String = "black-forest-labs/flux.1-schnell"): String =
+    fun imagemUrl(prompt: String, model: String = "tongyi-mai/z-image-turbo"): String =
         "$BASE/image/${java.net.URLEncoder.encode(prompt, "UTF-8")}?model=$model&width=512&height=512"
 
     /** URL de voz TTS gratuita. */

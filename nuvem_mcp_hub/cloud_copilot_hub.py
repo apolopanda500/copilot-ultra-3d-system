@@ -17,6 +17,7 @@ from google.genai import types
 
 import multi_broker_router as mbr
 import quantum_hybrid_engine as qhe
+import puter_bridge as pb
 
 VERSION = "1.0.0-HC"
 
@@ -693,3 +694,9 @@ def reset_kill(x_token: str = Header(None)):
     EMERGENCY_STOP = False
     timestamps_ordens.clear()
     return {"status": "SYSTEM_READY"}
+
+
+# ============================================================================
+# Ponte de IA 100% gratuita (Puter.ai + Pollinations) - sem API key
+# ============================================================================
+app.include_router(pb.router)
