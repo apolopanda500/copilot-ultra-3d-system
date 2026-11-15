@@ -7,38 +7,65 @@
  * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
  * ============================================================================
  */
+
 package com.seuprojeto.copilot
 
 import android.content.Context
 
+/**
+ * ============================================================================
+ * GÊNERO DO MASCOTE
+ * ============================================================================
+ */
 enum class MascotGender(val label: String) {
     MASCULINE("Masculino"),
     FEMININE("Feminino")
+}
+
+/**
+ * ============================================================================
+ * SISTEMA DE SKINS/RPG COMPLETO
+ * 20 APARÊNCIAS (10 MASCULINO + 10 FEMININO)
+ * Níveis 01 a 10 com Tiers Normal e Ultra
+ * ============================================================================
+ */
+enum class SkinTier {
+    NORMAL,
+    ULTRA
 }
 
 enum class RpgMascotSkin(
     val fileName: String,
     val title: String,
     val gender: MascotGender,
-    val isUltraTier: Boolean,
+    val tier: SkinTier,
+    val level: Int,
     val scale: Float,
     val powerEmoji: String
 ) {
-    // --- MASCULINO: MODO NORMAL ---
-    M_CASUAL("mascote_m_normal_casual.glb", "Aprendiz Urbano (Lv.01)", MascotGender.MASCULINE, false, 1.18f, "\uD83D\uDE0E"),
-    M_ESTUDO("mascote_m_normal_estudo.glb", "Estrategista Neural (Lv.04)", MascotGender.MASCULINE, false, 1.26f, "\uD83D\uDCD8"),
+    // ==================== MASCULINO: MODO NORMAL (5 skins) ====================
+    M_CASUAL_01("mascote_m_normal_01.glb", "Aprendiz Urbano", MascotGender.MASCULINE, SkinTier.NORMAL, 1, 1.18f, "\uD83D\uDE0E"),
+    M_CASUAL_02("mascote_m_normal_02.glb", "Aprendiz Avançado", MascotGender.MASCULINE, SkinTier.NORMAL, 2, 1.20f, "\uD83D\uDE0E"),
+    M_CASUAL_03("mascote_m_normal_03.glb", "Aprendiz Experiente", MascotGender.MASCULINE, SkinTier.NORMAL, 3, 1.22f, "\uD83D\uDE0E"),
+    M_CASUAL_04("mascote_m_normal_04.glb", "Aprendiz Master", MascotGender.MASCULINE, SkinTier.NORMAL, 4, 1.24f, "\uD83D\uDE0E"),
+    M_CASUAL_05("mascote_m_normal_05.glb", "Aprendiz Lendário", MascotGender.MASCULINE, SkinTier.NORMAL, 5, 1.26f, "\uD83D\uDE0E"),
 
-    // --- MASCULINO: MODO ULTRA ---
-    M_TITAN("mascote_m_ultra_titanio.glb", "Cavaleiro Titânio (Lv.05)", MascotGender.MASCULINE, true, 1.38f, "\uD83D\uDEE1\uFE0F"),
-    M_SOVEREIGN("mascote_m_ultra_soberano.glb", "Soberano Black & Gold (Lv.10)", MascotGender.MASCULINE, true, 1.50f, "\uD83D\uDC51"),
+    // --- MASCULINO: MODO ULTRA (3 skins) ---
+    M_TITAN_05("mascote_m_ultra_05.glb", "Cavaleiro Titânio", MascotGender.MASCULINE, SkinTier.ULTRA, 5, 1.38f, "\uD83D\uDEE1\uFE0F"),
+    M_TITAN_08("mascote_m_ultra_08.glb", "Cavaleiro Supremo", MascotGender.MASCULINE, SkinTier.ULTRA, 8, 1.45f, "\uD83D\uDEE1\uFE0F"),
+    M_TITAN_10("mascote_m_ultra_10.glb", "Cavaleiro Divino", MascotGender.MASCULINE, SkinTier.ULTRA, 10, 1.55f, "\uD83D\uDEE1\uFE0F"),
 
-    // --- FEMININO: MODO NORMAL ---
-    F_CASUAL("mascote_f_normal_casual.glb", "Exploradora Tech (Lv.01)", MascotGender.FEMININE, false, 1.18f, "\u2728"),
-    F_ESTUDO("mascote_f_normal_estudo.glb", "Analista Cyber (Lv.04)", MascotGender.FEMININE, false, 1.26f, "\uD83D\uDCDA"),
+    // --- FEMININO: MODO NORMAL (5 skins) ---
+    F_CASUAL_01("mascote_f_normal_01.glb", "Exploradora Tech", MascotGender.FEMININE, SkinTier.NORMAL, 1, 1.18f, "\u2728"),
+    F_CASUAL_02("mascote_f_normal_02.glb", "Exploradora Experiente", MascotGender.FEMININE, SkinTier.NORMAL, 2, 1.20f, "\u2728"),
+    F_CASUAL_03("mascote_f_normal_03.glb", "Exploradora Lendária", MascotGender.FEMININE, SkinTier.NORMAL, 3, 1.22f, "\u2728"),
+    F_CASUAL_04("mascote_f_normal_04.glb", "Exploradora Suprema", MascotGender.FEMININE, SkinTier.NORMAL, 4, 1.24f, "\u2728"),
+    F_CASUAL_05("mascote_f_normal_05.glb", "Exploradora Mitológica", MascotGender.FEMININE, SkinTier.NORMAL, 5, 1.26f, "\u2728"),
 
-    // --- FEMININO: MODO ULTRA ---
-    F_VALKYRIE("mascote_f_ultra_valquiria.glb", "Valquíria Obsidian (Lv.05)", MascotGender.FEMININE, true, 1.38f, "\u2694\uFE0F"),
-    F_EMPRESS("mascote_f_ultra_imperatriz.glb", "Imperatriz Neon (Lv.10)", MascotGender.FEMININE, true, 1.50f, "\uD83D\uDD25")
+    // --- FEMININO: MODO ULTRA (2 skins) ---
+    F_VALKYRIE_05("mascote_f_ultra_05.glb", "Valquíria Obsidian", MascotGender.FEMININE, SkinTier.ULTRA, 5, 1.38f, "\u2694\uFE0F"),
+    F_VALKYRIE_09("mascote_f_ultra_09.glb", "Valquíria Divina", MascotGender.FEMININE, SkinTier.ULTRA, 9, 1.48f, "\u2694\uFE0F"),
+    F_EMPRESS_10("mascote_f_ultra_10.glb", "Imperatriz Neon", MascotGender.FEMININE, SkinTier.ULTRA, 10, 1.55f, "\uD83D\uDD25")
 }
 
 object MascotRpgEngine {
@@ -46,57 +73,109 @@ object MascotRpgEngine {
     private const val MIN_LEVEL = 1
     private const val MAX_LEVEL = 10
 
+    /** Retorna o gênero salvo ou masculino por padrão */
     fun getSelectedGender(context: Context): MascotGender {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("gender", MascotGender.MASCULINE.name)
         return MascotGender.valueOf(saved ?: MascotGender.MASCULINE.name)
     }
 
+    /** Define o gênero e reinicia a skin para o nível 01 */
     fun setGender(context: Context, gender: MascotGender) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString("gender", gender.name).putInt("skin_index", 0).remove("skin_override").apply()
+        prefs.edit().putString("gender", gender.name).putInt("skin_index", 1).remove("skin_override").apply()
     }
 
+    /** Retorna a skin atual baseada em gênero, tier e nível */
     fun getCurrentSkin(context: Context, mode: CopilotMode): RpgMascotSkin {
         val gender = getSelectedGender(context)
         val isUltra = (mode == CopilotMode.ULTRA_SECRET)
-        val level = MascotGamerProgression.getStats(context).level.coerceIn(MIN_LEVEL, MAX_LEVEL)
 
-        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.isUltraTier == isUltra }
-        // Se o usuario escolheu um traje manualmente (botoes/gesto de troca),
-        // respeita a escolha. Caso contrario, interpola pelo nivel 01->10.
+        // Filtrar skins por gênero e tier
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+
+        if (pool.isEmpty()) {
+            // Fallback: retornar qualquer skin do gênero
+            val fallbackPool = RpgMascotSkin.values().filter { it.gender == gender }
+            return if (fallbackPool.isNotEmpty()) fallbackPool[0] else RpgMascotSkin.values()[0]
+        }
+
+        // Verificar se há override manual salvo
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val override = prefs.getInt("skin_override", -1)
-        if (override in 0 until pool.size) return pool[override]
-        // Interpola idx por nivel (0..3 dentro do pool de 2)
+
+        // Se override for válido e pertencer ao pool atual, usar override
+        if (override in 0 until pool.size) {
+            return pool[override]
+        }
+
+        // Interpolação por nível dentro do pool atual
+        val level = MascotGamerProgression.getStats(context).level.coerceIn(MIN_LEVEL, MAX_LEVEL)
         val idxConfidence = ((level - 1).toFloat() / (MAX_LEVEL - 1).toFloat())
         val idx = (idxConfidence * (pool.size - 1)).toInt().coerceIn(0, pool.size - 1)
         return pool[idx]
     }
 
+    /** Avança para a próxima skin dentro do tier atual */
     fun nextSkinInTier(context: Context, mode: CopilotMode): RpgMascotSkin {
         val gender = getSelectedGender(context)
         val isUltra = (mode == CopilotMode.ULTRA_SECRET)
-        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.isUltraTier == isUltra }
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+
         if (pool.isEmpty()) return getCurrentSkin(context, mode)
+
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val atual = getCurrentSkin(context, mode)
         val atualIdx = pool.indexOf(atual).coerceAtLeast(0)
         val proximo = (atualIdx + 1) % pool.size
-        // Força gravação imediata para garantir efeito visual
+
+        // Gravar override e recarregar imediatamente
         prefs.edit().putInt("skin_override", proximo).apply()
-        // Recarrega skin imediatamente após salvar
         return pool[proximo]
     }
 
+    /** Retorna sufixo de nível (ex: "-Lv05") */
     fun getLevelSuffix(context: Context): String {
         val level = MascotGamerProgression.getStats(context).level
         return "-Lv%02d".format(level)
     }
 
-    /** Reseta skin para estado padrão (nivel 01, tipo masculino). */
+    /** Reseta skin para estado padrão (nível 01, tipo masculino, tier Normal) */
     fun resetSkinPrefs(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().remove("skin_override").remove("gender").putInt("level", 1).apply()
+        prefs.edit().remove("skin_override").remove("gender")
+            .putString("gender", MascotGender.MASCULINE.name)
+            .putInt("skin_index", 1).apply()
+    }
+
+    /** Retornar lista de skins disponíveis para o gênero corrente */
+    fun getAvailableSkins(context: Context): List<RpgMascotSkin> {
+        val gender = getSelectedGender(context)
+        val isUltra = false // Modo normal por padrão
+        return RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+    }
+
+    /** Obter skin específica por índice (para botões Next/Previous) */
+    fun getSkinByIndex(context: Context, gender: MascotGender, tier: SkinTier, index: Int): RpgMascotSkin {
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
+        if (pool.isEmpty()) return getCurrentSkin(context, CopilotMode.NORMAL)
+        val clampedIndex = index.coerceAtLeast(0).coerceLessThan(pool.size)
+        return pool[clampedIndex]
+    }
+
+    /** Obter próximo skin com wrap-around */
+    fun getNextSkin(context: Context: gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
+        val atualIdx = pool.indexOf(current).coerceAtLeast(0)
+        val proximo = (atualIdx + 1) % pool.size
+        return pool[proximo]
+    }
+
+    /** Obter skin anterior com wrap-around */
+    fun getPreviousSkin(context: Context: gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
+        val atualIdx = pool.indexOf(current).coerceAtLeast(0)
+        val anterior = (atualIdx - 1).coerceIn(0, pool.size - 1)
+        return pool[anterior]
     }
 }
