@@ -101,6 +101,8 @@ class SmartAudioCopilotEngine(
     fun speak(text: String) {
         if (text.isBlank()) return
         if (!CopilotSettings.vozAtiva) return
+        // Em modo livre: não fala (não atrapalha música/YouTube)
+        if (ModosTrabalho.ehLivre(context)) return
         isMascotSpeaking = true
         onSpeakingStateChanged?.invoke(true)
         mainHandler.post { recognizer?.cancel() }
