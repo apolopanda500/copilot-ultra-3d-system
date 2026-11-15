@@ -1707,6 +1707,30 @@ class MainActivity : AppCompatActivity() {
             recarregarAbaAjustes()
         })
         v.addView(voiceCard)
+        // ---- MODOS DE TRABALHO AUTÔNOMO (ativados por comando humano) ----
+        val modoCard = CopilotDesignSystem.createCard(this)
+        modoCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODOS DE TRABALHO (ATIVADOS POR COMANDO)"))
+        modoCard.addView(TextView(this).apply {
+            text = ModosTrabalho.resumo(this@MainActivity)
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 8)
+        })
+        val modoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 4, 0, 8)
+        }
+        ModoTrabalho.values().forEach { modo ->
+            modoRow.addView(CopilotDesignSystem.createPrimaryButton(
+                this, modo.rotulo,
+                if (ModosTrabalho.modoAtual(this@MainActivity) == modo) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
+            ) {
+                ModosTrabalho.setModo(this@MainActivity, modo)
+                recarregarAbaAjustes()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 44)).apply { setMargins(0, 2, 0, 2) })
+        }
+        modoCard.addView(modoRow)
+        v.addView(modoCard)
         // ---- MODO TESTE: liga/desliga tudo (visível e instantâneo) ----
         val modoTesteOn = CopilotSettings.modoTesteAtivo
         val testeCard = CopilotDesignSystem.createCard(this)

@@ -229,6 +229,13 @@ object CicloTrabalho {
             p(ctx).edit().putString("motivo_pausa", "tarefas automáticas desligadas").apply()
             return
         }
+        // Modo livre (normal): mascote se move, mas NÃO toca sozinho — só quando o
+        // humano ativa um modo de trabalho (tarefas/traders/auto-completar).
+        if (ModosTrabalho.ehLivre(ctx)) {
+            logUmaVez(ctx, "modo_livre", "modo livre · mascote se move, sem tocar sozinho")
+            p(ctx).edit().putString("motivo_pausa", "modo livre (normal)").apply()
+            return
+        }
         if (energiaBaixa(ctx)) {
             logUmaVez(ctx, "energia", "ciclo em espera · bateria baixa (<=20%) para proteger autonomia")
             p(ctx).edit().putString("motivo_pausa", "bateria baixa (<=20%)").apply()

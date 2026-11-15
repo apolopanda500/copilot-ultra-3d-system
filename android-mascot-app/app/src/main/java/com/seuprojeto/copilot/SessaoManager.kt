@@ -171,20 +171,33 @@ object SessaoManager {
                     .put("token_hash", hash)
                     .put("criado_em", dados.optLong("criado"))
                     .toString()
-                val req = okhttp3.Request.Builder()
-                    .url(url)
-                    .addHeader("x-token", DynamicEndpointManager.getToken(ctx))
-                    .post(corpo.toRequestBody("application/json".toMediaType()))
-                    .build()
-                okhttp3.OkHttpClient().newCall(req).execute().use { res ->
-                    ok = res.isSuccessful
-                    msg = when {
-                        ok -> "espelhada no Hub"
-                        res.code == 401 -> "Hub recusou (401): ${res.body?.string()?.take(80)?.replace("\"","") ?: "token"}"
-                        res.code == 404 -> "Hub sem endpoint de sessão (atualize o servidor)"
-                        else -> "Hub respondeu ${res.code}"
+                val client = okhttp3.OkHttpClient()
+                fun enviar(apiToken: String): Pair<Boolean, String> {
+                    val req = okhttp3.Request.Builder()
+                        .url(url)
+                        .addHeader("x-token", apiToken)
+                        .post(corpo.toRequestBody("application/json".toMediaType()))
+                        .build()
+                    client.newCall(req).execute().use { res ->
+                        val sucesso = res.isSuccessful
+                        val detalhe = when {
+                            sucesso -> "espelhada no Hub"
+                            res.code == 401 -> "Hub recusou (401): ${res.body?.string()?.take(80)?.replace("\"", "") ?: "token"}"
+                            res.code == 404 -> "Hub sem endpoint de sessão (atualize o servidor)"
+                            else -> "Hub respondeu ${res.code}"
+                        }
+                        return Pair(sucesso, detalhe)
                     }
                 }
+                val tokenPrimario = DynamicEndpointManager.getToken(ctx)
+                var (sucesso, detalhe) = enviar(tokenPrimario)
+                if (!sucesso && detalhe.contains("(401)") && BuildConfig.CLOUD_HUB_TOKEN.isNotBlank() && tokenPrimario != BuildConfig.CLOUD_HUB_TOKEN) {
+                    val retry = enviar(BuildConfig.CLOUD_HUB_TOKEN)
+                    sucesso = retry.first
+                    detalhe = if (sucesso) "espelhada no Hub (token padrão)" else retry.second
+                }
+                ok = sucesso
+                msg = detalhe
             } catch (_: Exception) {
                 ok = false
             }
@@ -196,5 +209,5 @@ object SessaoManager {
                 .putString("nuvem_quando", quando)
                 .apply()
         }.start()
-    }
+}
 }
