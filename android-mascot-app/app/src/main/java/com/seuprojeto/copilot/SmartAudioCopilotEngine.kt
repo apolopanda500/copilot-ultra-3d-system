@@ -152,11 +152,6 @@ class SmartAudioCopilotEngine(
 
     /** Inicia escuta contínua por wake-word ("mascote"/"copilot"). */
     fun startWakeWord() {
-        // Em modo livre: wake-word DESLIGADO — não interfere com música/YouTube
-        if (ModosTrabalho.ehLivre(context)) {
-            wakeWordMode = false
-            return
-        }
         wakeWordMode = true
         wakeWordRestartAttempts = 0
         if (isMascotSpeaking || isListening) return
