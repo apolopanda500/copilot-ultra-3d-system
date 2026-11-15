@@ -208,9 +208,6 @@ class MascotOverlayService : Service() {
         )
         interactionController.attachToView()
 
-        // Modo livre por padrão: mascote fantasma (não atrapalha toques)
-        atualizarModoLivre()
-
         // Carrega a skin inicial do modo Normal
         CoroutineScope(Dispatchers.Main).launch {
             visualEngine.applySkin(
@@ -224,6 +221,9 @@ class MascotOverlayService : Service() {
         }
 
         wm.addView(rootContainer, params)
+
+        // Modo livre por padrão: mascote fantasma (não atrapalha toques)
+        atualizarModoLivre()
 
         // Relogio de presenca humana: depois de N minutos sem ninguem tocar no
         // celular, o mascote passeia sozinho pela tela e comenta o ambiente.
