@@ -47,6 +47,9 @@ class MascotAvatarView(context: Context) : View(context) {
     /** Fator que normaliza a escala pedida pelos controladores (0.85 / 1.0 / 1.18...). */
     var baseScale: Float = 1f
 
+    /** Índice da silhueta corporal (0-11) — define a geometria base do mascote. */
+    var tipoSilhuetaIdx: Int = 0
+
     /** Modo minimizado: desenha apenas o rosto do mascote (espiao do canto). */
     var minimalMode: Boolean = false
         set(value) {
@@ -250,7 +253,7 @@ class MascotAvatarView(context: Context) : View(context) {
             MascotGender.FEMININE -> GeneroMascote.FEMININO
             else -> GeneroMascote.MASCULINO
         }
-        paleta = if (skin.isUltraTier) PALETA_ULTRA else PALETA_NORMAL
+        paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
         invalidate()
     }
 
@@ -289,34 +292,78 @@ class MascotAvatarView(context: Context) : View(context) {
 
         canvas.translate(driftX, driftY)
 
-        // Aura de energia atras do corpo.
-        // O raio NUNCA pode passar das bordas da view: se passar, o gradiente e
-        // cortado e aparece uma borda quadrada em volta do mascote.
-        val maxAura = min(min(cx, width - cx), min(cy, height - cy)) * 0.98f
-        val auraRadius = min(r * 1.7f, maxAura)
+        // --- Atualizações de física para o renderer Next-Gen ---
+        val pulsoAudio = if (bocaAteMs > 0L) 1.1f else 1.0f
+        val tilt = pose.rotation.y
+        val ultimoToqueX = 0f // poderia vir de histórico de toques
+
+        // Inicializa o renderer Next-Gen (12 silhuetas distintas)
+        NextGenSilhouetteRenderer.desenharNextGen(
+            canvas = canvas,
+            cx = width / 2f,
+            cy = height / 2f,
+            raio = r,
+            tipo = tipo,
+            genero = genero,
+            ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
+            fase = phase,
+            olharX = expressao.olharX,
+            olharY = expressao.olharY,
+            pulsoAudio = pulsoAudio,
+            palette = paleta
+        )
+
+        // O renderer Next-Gen já desenha a silhueta, rosto, acessórios e lip-sync.
+        // Os elementos a seguir são mantidos para compatidade retro ou podem ser removidos
+        // em uma versão clean v2.0. Desenhamos a aura simplificada por cima.
+        
+        // Aura de energia atras do corpo (sobreposta ao NextGen)
+        val maxAura = min(min(cx, width - cx), min(cy, height - cy)) * 0.95f
+        val auraRadius = min(r * 1.5f, maxAura)
         auraPaint.shader = RadialGradient(
             cx, cy + r * 0.2f, auraRadius,
-            intArrayOf(withAlpha(paleta.olho, 90), withAlpha(paleta.olho, 26), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(withAlpha(paleta.olho, 70), withAlpha(paleta.olho, 20), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.4f, 0.8f),
             Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy + r * 0.2f, auraRadius, auraPaint)
         auraPaint.shader = null
 
-        canvas.save()
-        // Balanço organico constante (sway) + tilt do usuário
-        canvas.rotate(tilt * 0.35f + tiltZ + sin(phase * 0.5f) * 4f, cx, cy)
-        canvas.scale(squashX, breath * squashY, cx, cy + r)
+        // Desenho retro-compatível: anel de energia na base (pode ficar sobreposto)
+        val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+        ringPaint.color = withAlpha(paleta.olho, if (ultra) 200 else 100)
+        ringPaint.strokeWidth = r * (if (ultra) 0.08f else 0.05f)
+        val ringW = r * 1.3f
+        val ringH = r * 0.3f
+        val ringY = cy + r * 1.0f
+        canvas.drawOval(RectF(cx - ringW, ringY - ringH, cx + ringW, ringY + ringH), ringPaint)
 
-        // Personagem (braços atras do corpo — alcance real baseado em inclinação)
-        MascoteArte.desenhar(
-            canvas, cx, cy, r,
-            tipo, genero, olhosFechados, humor, paleta,
-            if (olhosFechados) 1f else 1.06f,
-            phase,
-            pose.rotation.y,
-            expressao
-        )
+        ringPaint.color = withAlpha(paleta.olho, 50)
+        ringPaint.strokeWidth = r * 0.14f
+        canvas.drawOval(RectF(cx - ringW * 1.2f, ringY - ringH * 1.3f, cx + ringW * 1.2f, ringY + ringH * 1.3f), ringPaint)
+
+        // Reflexo do anel (gira com o tempo)
+        val dotX = cx + cos(phase) * ringW
+        val dotY = ringY + sin(phase) * ringH * 0.9f
+        auraPaint.color = withAlpha(paleta.olho, 230)
+        canvas.drawCircle(dotX, dotY, r * 0.055f, auraPaint)
+
+        // Orbita de particulas 5D (energia viva ao redor do mascote) - mantido como efeito extra
+        for (i in 0 until 3) {
+            val a = phase * 0.9f + i * (Math.PI.toFloat() * 2f / 3f)
+            val px = cx + cos(a) * r * 1.8f
+            val py = cy + sin(a * 1.3f) * r * 1.3f + r * 0.3f
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    px, py, r * 0.07f,
+                    intArrayOf(Color.WHITE, withAlpha(paleta.olho, 200), Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.4f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(px, py, r * 0.07f, glow)
+            glow.shader = null
+        }
 
         // Brilho especular 4D: reflexo deslizante no rosto
         val specAlpha = (90 + sin(phase * 0.7f + 1.2f) * 45).toInt().coerceIn(40, 135)
