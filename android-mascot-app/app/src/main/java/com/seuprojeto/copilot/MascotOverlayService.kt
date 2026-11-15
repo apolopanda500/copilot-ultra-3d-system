@@ -208,6 +208,9 @@ class MascotOverlayService : Service() {
         )
         interactionController.attachToView()
 
+        // Modo livre por padrão: mascote fantasma (não atrapalha toques)
+        atualizarModoLivre()
+
         // Carrega a skin inicial do modo Normal
         CoroutineScope(Dispatchers.Main).launch {
             visualEngine.applySkin(
@@ -477,9 +480,12 @@ class MascotOverlayService : Service() {
         wm.updateViewLayout(rootContainer, params)
     }
 
-    fun enableTemporaryGhostMode(durationMs: Long = 3000L) {
-        setTouchPassThrough(true)
-        Handler(Looper.getMainLooper()).postDelayed({ setTouchPassThrough(false) }, durationMs)
+    /** Atualiza o pass-through de toque conforme o modo de trabalho.
+     *  Em modo livre/vigilância, o mascote é "fantasma" (toques passam para o app de baixo)
+     *  para não atrapalhar o humano. */
+    fun atualizarModoLivre() {
+        val livre = ModosTrabalho.ehLivre(this)
+        setTouchPassThrough(livre)
     }
 
     // --- Presenca viva: wake-word, estacionar/liberar ---

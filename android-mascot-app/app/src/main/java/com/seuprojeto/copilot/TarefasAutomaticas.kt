@@ -43,8 +43,12 @@ object TarefasAutomaticas {
 
     private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Pacote do primeiro app de recompensas instalado (ou null). */
+    /** Pacote do app alvo configurado pelo humano (ou heurística interna). */
     fun appAlvo(ctx: Context): String? {
+        // 1. App configurado pelo humano para o modo TAREFAS tem prioridade
+        ConfiguracaoApps.appDoModo(ctx, ModoTrabalho.TAREFAS)?.let { if (instalado(ctx.packageManager, it)) return it }
+        ConfiguracaoApps.appDoModo(ctx, ModoTrabalho.AUTO_COMPLETAR)?.let { if (instalado(ctx.packageManager, it)) return it }
+        // 2. Heurística interna (apps conhecidos de recompensa)
         val pm = ctx.packageManager
         PACOTES_CONHECIDOS.firstOrNull { instalado(pm, it) }?.let { return it }
         val candidatos = pm.getInstalledApplications(PackageManager.GET_META_DATA)

@@ -428,7 +428,131 @@ class MainActivity : AppCompatActivity() {
         }
         v.addView(tarefasCard)
 
+        // ---------- MODOS DE TRABALHO (separados por área/tipo) ----------
+        val modosCard = CopilotDesignSystem.createCard(this)
+        modosCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODOS DE TRABALHO (POR ÁREA)"))
+        modosCard.addView(TextView(this).apply {
+            text = ModosTrabalho.resumo(this@MainActivity)
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 8)
+        })
+
+        // Área: Tarefas & Recompensas
+        modosCard.addView(TextView(this).apply {
+            text = "🎯 TAREFAS & RECOMPENSAS"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 6, 22, 4)
+        })
+        val rowTarefas = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        rowTarefas.addView(CopilotDesignSystem.createPrimaryButton(this, "🎯 TAREFAS", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TAREFAS)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TAREFAS)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        rowTarefas.addView(CopilotDesignSystem.createPrimaryButton(this, "⚡ AUTO-COMPLETAR", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        modosCard.addView(rowTarefas)
+
+        // Área: Mercado & Traders
+        modosCard.addView(TextView(this).apply {
+            text = "📈 MERCADO & TRADERS"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 8, 22, 4)
+        })
+        val rowMercado = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        rowMercado.addView(CopilotDesignSystem.createPrimaryButton(this, "📈 TRADERS", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TRADERS)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TRADERS)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        rowMercado.addView(CopilotDesignSystem.createPrimaryButton(this, "👁️ VIGILÂNCIA", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.VIGILANCIA)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.VIGILANCIA)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        modosCard.addView(rowMercado)
+
+        // Área: Estudo & Criativo
+        modosCard.addView(TextView(this).apply {
+            text = "📚 ESTUDO & CRIATIVO"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 8, 22, 4)
+        })
+        val rowEstudo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        rowEstudo.addView(CopilotDesignSystem.createPrimaryButton(this, "📚 ESTUDO", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.ESTUDO)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.ESTUDO)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        rowEstudo.addView(CopilotDesignSystem.createPrimaryButton(this, "🎨 CRIATIVO", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.CRIATIVO)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.CRIATIVO)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        modosCard.addView(rowEstudo)
+
+        // Área: Social & Saúde
+        modosCard.addView(TextView(this).apply {
+            text = "💬 SOCIAL & SAÚDE"
+            textSize = 11f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 8, 22, 4)
+        })
+        val rowSocial = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        rowSocial.addView(CopilotDesignSystem.createPrimaryButton(this, "💬 SOCIAL", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.SOCIAL)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.SOCIAL)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        rowSocial.addView(CopilotDesignSystem.createPrimaryButton(this, "❤️ SAÚDE", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.SAUDE)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.SAUDE)
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
+        modosCard.addView(rowSocial)
+
+        // Desativar (voltar ao modo livre)
+        modosCard.addView(CopilotDesignSystem.createPrimaryButton(this, "🚶 VOLTAR AO MODO LIVRE", Color.parseColor("#334155")) {
+            ModosTrabalho.desativarTodos(this@MainActivity)
+            recarregarAbaInicio()
+        })
+        v.addView(modosCard)
+
+        // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------
+        val configAppsCard = CopilotDesignSystem.createCard(this)
+        configAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONFIGURAR APPS POR MODO"))
+        configAppsCard.addView(TextView(this).apply {
+            text = ConfiguracaoApps.resumo(this@MainActivity)
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 8)
+        })
+        configAppsCard.addView(CopilotDesignSystem.createPrimaryButton(this, "⚙️ ESCOLHER APP PARA MODO ATUAL", CopilotDesignSystem.COLOR_PRIMARY) {
+            val modo = ModosTrabalho.modoAtual(this@MainActivity)
+            val apps = ConfiguracaoApps.appsInstalados(this@MainActivity)
+            val nomes = apps.map { it.second }.toTypedArray()
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Escolher app para ${modo.rotulo}")
+                .setItems(nomes) { _, which ->
+                    ConfiguracaoApps.configurar(this@MainActivity, modo, apps[which].first)
+                    recarregarAbaInicio()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
+        configAppsCard.addView(CopilotDesignSystem.createPrimaryButton(this, "🗑️ LIMPAR CONFIGURAÇÃO", Color.parseColor("#F59E0B")) {
+            ModoTrabalho.values().forEach { ConfiguracaoApps.remover(this@MainActivity, it) }
+            recarregarAbaInicio()
+        })
+        v.addView(configAppsCard)
+
         // ---------- PERMISSÕES (real, ao vivo) ----------
+
+
         val chipsCard = CopilotDesignSystem.createCard(this)
         chipsCard.addView(CopilotDesignSystem.createSectionTitle(this, "PERMISSÕES"))
 
