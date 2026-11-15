@@ -155,6 +155,24 @@ object WakeCommandDispatcher {
             return
         }
 
+        // 5.1 CLIMA / DIA A DIA / BRIEFING (grátis, sem chave): ajuda no ciclo sair/voltar
+        if (cmd.contains("clima") || cmd.contains("tempo agora") || cmd.contains("previs") || cmd.contains("vai chover") ||
+            cmd.contains("como est") || cmd.contains("como ta o dia") || cmd.contains("como tá o dia") ||
+            cmd.contains("sair de casa") || cmd.contains("voltar pra casa") || cmd.contains("briefing do dia") || cmd.contains("rotina do dia")) {
+            MascotOverlayService.instance?.showBubble("🌤️ Clima e dia")
+            falarBriefingDia(context, comando, voiceEngine)
+            return
+        }
+
+        // 5.2 ARTE 2D/3D (grátis): gera imagem IA ao vivo via hub/Pollinations
+        if (cmd.contains("criar arte") || cmd.contains("gerar arte") || cmd.contains("desenhar") || cmd.contains("criar imagem") || cmd.contains("gerar imagem") || cmd.contains("arte 3d") || cmd.contains("arte 2d")) {
+            val prompt = comando.replace(Regex("(?i)copilot|criar arte|gerar arte|desenhar|criar imagem|gerar imagem|arte 3d|arte 2d|por favor|pra mim|para mim"), "").trim().ifBlank { "mascote cyberpunk fofo 3d render colorido animado divertido" }
+            MascotOverlayService.instance?.showBubble("🎨 Criando arte...")
+            voiceEngine.speak("Gerando arte gratuita agora.")
+            gerarArteGratis(context, prompt, voiceEngine)
+            return
+        }
+
         // 6. TAREFAS: compatibilidade - ativa/desativa modo trabalhador de tarefas
         if ((cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas")) && !cmd.contains("status tarefas")) {
             val novoModo = if (ModosTrabalho.permiteTarefas(context)) ModoTrabalho.LIVRE else ModoTrabalho.TAREFAS
@@ -390,4 +408,109 @@ object WakeCommandDispatcher {
             false
         }
     }
+
+    private fun falarBriefingDia(context: Context, comando: String, voiceEngine: SmartAudioCopilotEngine) {
+        Thread {
+            try {
+                val cidade = extrairCidadeBriefing(comando)
+                val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=" + java.net.URLEncoder.encode(cidade, "UTF-8") + "&count=1&language=pt&format=json"
+                val client = okhttp3.OkHttpClient.Builder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+                fun get(url: String): String = client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
+                val geo = org.json.JSONObject(get(geoUrl))
+                val results = geo.optJSONArray("results")
+                if (results == null || results.length() == 0) {
+                    voiceEngine.speak("Não encontrei a cidade $cidade. Diga por exemplo: clima em São Paulo.")
+                    return@Thread
+                }
+                val r = results.getJSONObject(0)
+                val nome = r.optString("name", cidade)
+                val lat = r.optDouble("latitude")
+                val lon = r.optDouble("longitude")
+                val wxUrl = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto"
+                val wx = org.json.JSONObject(get(wxUrl))
+                val cur = wx.optJSONObject("current")
+                val daily = wx.optJSONObject("daily")
+                val temp = cur?.optDouble("temperature_2m") ?: Double.NaN
+                val sens = cur?.optDouble("apparent_temperature") ?: Double.NaN
+                val chuva = cur?.optDouble("precipitation") ?: 0.0
+                val vento = cur?.optDouble("wind_speed_10m") ?: 0.0
+                val code = cur?.optInt("weather_code") ?: -1
+                val probArr = daily?.optJSONArray("precipitation_probability_max")
+                val prob = if (probArr != null && probArr.length() > 0) probArr.optInt(0) else -1
+                val cond = when (code) {
+                    0 -> "céu limpo"; 1,2 -> "parcialmente nublado"; 3 -> "nublado"
+                    45,48 -> "névoa"; 51,53,55,56,57 -> "garoa"; 61,63,65,66,67 -> "chuva"
+                    71,73,75,77 -> "neve"; 80,81,82 -> "pancadas de chuva"; 95,96,99 -> "tempestade"
+                    else -> "condição variável"
+                }
+                val agora = java.text.SimpleDateFormat("HH:mm 'de' dd/MM", java.util.Locale("pt", "BR")).format(java.util.Date())
+                val partes = mutableListOf<String>()
+                partes.add("Agora em $nome são $agora, $cond.")
+                if (!temp.isNaN()) partes.add("Temperatura ${"%.0f".format(temp)} graus, sensação ${"%.0f".format(sens)}.")
+                if (prob >= 0) partes.add("Chance de chuva hoje ${prob} por cento.")
+                if (chuva > 0.0) partes.add("Precipitação agora ${"%.1f".format(chuva)} milímetros.")
+                if (vento >= 25.0) partes.add("Vento forte de ${"%.0f".format(vento)} km por hora.")
+                partes.add(if (prob >= 50 || chuva > 0.0) "Para sair de casa, leve guarda-chuva ou capa." else "Bom momento para suas atividades, fique atento ao horário de volta.")
+                val fala = partes.joinToString(" ")
+                voiceEngine.speak(fala.take(420))
+                MascotOverlayService.instance?.showBubble("${"%.0f".format(temp)}°C · $cond")
+                ScreenEventLog.registrar("CLIMA", "$nome $cond ${"%.0f".format(if (temp.isNaN()) 0.0 else temp)}°C")
+            } catch (_: Exception) {
+                voiceEngine.speak("Não consegui consultar o clima agora. Verifique a conexão e tente dizer o nome da cidade.")
+            }
+        }.start()
+    }
+
+    private fun extrairCidadeBriefing(comando: String): String {
+        val c = comando.replace(Regex("(?i).*\\b(em|de|para|no|na)\\b"), " ").trim()
+        val limpa = c.replace(Regex("(?i)clima|tempo|previs[aã]o|agora|hoje|como est[aá]|como t[aá] o dia|vai chover|sair de casa|voltar pra casa|briefing do dia|rotina do dia|copilot"), "").trim()
+        return if (limpa.length >= 3) limpa.take(40) else "São Paulo"
+    }
+
+    private fun gerarArteGratis(context: Context, prompt: String, voiceEngine: SmartAudioCopilotEngine) {
+        Thread {
+            try {
+                val base = DynamicEndpointManager.getUrl(context).trimEnd('/')
+                val url = "$base/media/imagem-gratis?prompt=" + java.net.URLEncoder.encode(prompt, "UTF-8") + "&largura=768&altura=768&modelo=flux"
+                val client = okhttp3.OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
+                val body = client.newCall(okhttp3.Request.Builder().url(url).addHeader("x-token", DynamicEndpointManager.getToken(context)).build()).execute().use { it.body?.string().orEmpty() }
+                val json = org.json.JSONObject(body)
+                val imgUrl = json.optString("url", "")
+                if (imgUrl.isNotBlank()) {
+                    MascotOverlayService.instance?.showBubble("🎨 Arte pronta")
+                    voiceEngine.speak("Arte criada. Posso gerar variações se você pedir.")
+                    ScreenEventLog.registrar("ARTE", "Imagem gerada: ${prompt.take(60)}")
+                    LivingMemory.registrar(context, "ARTE", "Arte gerada (grátis): ${prompt.take(80)}")
+                    // abre no navegador para visualização/render ao vivo sem depender de libs extras
+                    try {
+                        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(imgUrl))
+                        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(i)
+                    } catch (_: Exception) {}
+                } else {
+                    // fallback direto sem hub
+                    val direct = "https://image.pollinations.ai/prompt/" + java.net.URLEncoder.encode(prompt, "UTF-8") + "?width=768&height=768&model=flux&nologo=true"
+                    try {
+                        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(direct))
+                        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(i)
+                        voiceEngine.speak("Arte criada pelo gerador gratuito.")
+                    } catch (_: Exception) {
+                        voiceEngine.speak("Gerei o link da arte, mas não consegui abrir agora.")
+                    }
+                }
+            } catch (_: Exception) {
+                try {
+                    val direct = "https://image.pollinations.ai/prompt/" + java.net.URLEncoder.encode(prompt, "UTF-8") + "?width=768&height=768&model=flux&nologo=true"
+                    val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(direct))
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(i)
+                    voiceEngine.speak("Arte criada pelo gerador gratuito.")
+                } catch (_: Exception) {
+                    voiceEngine.speak("Não consegui gerar a arte agora.")
+                }
+            }
+        }.start()
+    }
+
 }
