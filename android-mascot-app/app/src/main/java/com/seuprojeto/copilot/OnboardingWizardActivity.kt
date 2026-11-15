@@ -101,6 +101,7 @@ class OnboardingWizardActivity : AppCompatActivity() {
     }
 
     private fun renderStep(step: Int) {
+        stepIndex = step
         // Remove views antigas (exceto o header)
         val headerViewsCount = 2
         while (container.childCount > headerViewsCount) {
@@ -219,12 +220,15 @@ class OnboardingWizardActivity : AppCompatActivity() {
     private fun stepTutorial() {
         container.addView(makeCardTitle("📖 COMO USAR (2/4)"))
         val items = listOf(
-            "1 Toque" to "Estacionar vivo na borda / acordar",
-            "Arrastar" to "Mover o mascote livremente pela tela",
+            "1 Toque" to "Reação do mascote (emoji + elasticidade)",
+            "Arrastar" to "Mover o mascote; soltar trava no canto (metade do rosto)",
+            "Segurar e arrastar para fora do canto" to "Liberta o mascote inteiro (soltar reativa)",
+            "Toque na bolha" to "Devolver o mascote para a tela",
+            "Segurar" to "Falar com o Copilot (Push-to-Talk)",
+            "2 Toques" to "Ouvir comando (voz ou digitação) — modo OUVIR ativado",
             "Dizer \"Mascote...\"" to "Comando de voz sem tocar na tela",
             "Canto inf. esquerdo + 8 toques" to "Modo Ultra (habilidades pesadas)",
             "Volume (-) 3x" to "Parada de Emergência (Kill-Switch)",
-            "2 Toques" to "Trocar o traje do mascote",
         )
         for ((gesture, desc) in items) {
             container.addView(makeGestureRow(gesture, desc))
@@ -232,68 +236,174 @@ class OnboardingWizardActivity : AppCompatActivity() {
         container.addView(makePrimaryButton("PRÓXIMO: PERMISSÕES") { renderStep(2) })
     }
 
-    // ========= Etapa 3: Checklist de Permissões =========
+    // ========= Etapa 3: Checklist de Permissões (ao vivo, com redirecionamento) =========
+    private var checklistResumo: TextView? = null
+    private val checklistStatus = mutableListOf<Pair<TextView, () -> Boolean>>()
+
     private fun stepPermissoes() {
-        container.addView(makeCardTitle("🛡️ PERMISSÕES (3/4)"))
+        container.addView(makeCardTitle("🔐 PERMISSÕES (3/4)"))
 
         val desc = TextView(this).apply {
-            text = "Para o HC operar de verdade, preciso destas permissões.\n" +
-                "Sem elas eu fico limitado."
+            text = "Toque em cada item para abrir a tela certa. Quando o botão ficar verde (✓), pode seguir. Nada aqui é opcional para o mascote operar de verdade."
             textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 12)
         }
         container.addView(desc)
 
-        // Botão A: permissões runtime
-        val btnPerms = makeSecondaryButton("A. Permissões de Sistema (Voz & Notificações)") {
-            ActivityCompat.requestPermissions(this, runtimePermissionsBySdk, 100)
+        // Resumo no topo: "3 de 5 permissões ativas"
+        checklistResumo = TextView(this).apply {
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FCD34D"))
+            setPadding(0, 0, 0, 16)
         }
-        container.addView(btnPerms)
+        container.addView(checklistResumo)
 
-        // Botão B: Overlay
-        val btnOverlay = makeSecondaryButton("B. Sobreposição Flutuante (Tela)" ) {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        }
-        container.addView(btnOverlay)
+        checklistStatus.clear()
 
-        // Botão C: Battery
-        val btnBattery = makeSecondaryButton("C. Energia 24/7 (Sem Hibernação)") {
-            val pm = getSystemService(POWER_SERVICE) as PowerManager
-            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
+        fun addRow(
+            titulo: String,
+            detalhe: String,
+            rotuloAcao: String,
+            status: () -> Boolean,
+            onClick: () -> Unit
+        ) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                setOnClickListener { onClick() }
+                setPadding(24, 18, 24, 18)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0F172A"))
+                    cornerRadius = 16f
+                    setStroke(1, Color.parseColor("#334155"))
                 }
-                startActivity(intent)
+                layoutParams = LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, 0, 12)
+                }
+            }
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            info.addView(TextView(this).apply {
+                text = titulo; textSize = 13f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            })
+            info.addView(TextView(this).apply {
+                text = detalhe; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")); setPadding(0, 2, 0, 0)
+            })
+            info.addView(TextView(this).apply {
+                text = "→ $rotuloAcao"; textSize = 10f; setTextColor(Color.parseColor("#38BDF8")); setPadding(0, 4, 0, 0)
+            })
+            val statusTxt = TextView(this).apply {
+                text = "…"; textSize = 22f; setPadding(16, 0, 0, 0)
+            }
+            row.addView(info)
+            row.addView(statusTxt)
+            container.addView(row)
+            checklistStatus.add(statusTxt to status)
+        }
+
+        // 1) Microfone + Voz (runtime)
+        addRow(
+            "Microfone & Voz",
+            "Para o mascote te ouvir, responder por voz e entender comandos.",
+            "Permitir microfone",
+            { ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 100)
+        }
+
+        // 2) Notificações (runtime API 33+ / tela de configurações)
+        addRow(
+            "Notificações",
+            "Para o mascote te avisar de alertas, sinais e emergências.",
+            "Permitir notificações",
+            {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                else androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+            }
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            } else {
+                startActivity(Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
+                    putExtra("android.provider.extra.APP_PACKAGE", packageName)
+                })
             }
         }
-        container.addView(btnBattery)
 
-        // Botão D: Acessibilidade
-        val btnAccess = makeSecondaryButton("D. Olhos & Mãos (Acessibilidade)") {
+        // 3) Sobreposição / flutuar sobre outros apps
+        addRow(
+            "Sobreposição Flutuante (Tela)",
+            "Permite o mascote ficar flutuando sobre qualquer app (o coração do Copilot).",
+            "Abrir: Permitir sobreposição",
+            { Settings.canDrawOverlays(this) }
+        ) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+
+        // 4) Acessibilidade (olhos e mãos do mascote)
+        addRow(
+            "Olhos & Mãos (Acessibilidade)",
+            "Permite ao mascote ver a tela, fechar anúncios e preencher/clicar por você.",
+            "Abrir: Acessibilidade",
+            {
+                val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                enabled?.contains(packageName) == true
+            }
+        ) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        container.addView(btnAccess)
+
+        // 5) Bateria sem hibernação (24/7)
+        addRow(
+            "Energia 24/7 (Sem Hibernar)",
+            "Impede o Android de apagar o mascote quando a tela fica ociosa.",
+            "Abrir: Otimização de bateria",
+            {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                pm.isIgnoringBatteryOptimizations(packageName)
+            }
+        ) {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            })
+        }
 
         val tip = TextView(this).apply {
-            text = "Dica Android 13+: se o botão D ficar bloqueado, vá em Configurações > " +
-                "Aplicativos > Copilot Ultra 3D > Menu (3 pontos) > Permitir configurações restritas."
+            text = "Dica Android 13+: se o botão de Acessibilidade ficar bloqueado, vá em " +
+                "Configurações › Aplicativos › Copilot Ultra 3D › menu (3 pontos) › " +
+                "\"Permitir configurações restritas\" e ative."
             textSize = 11f
             setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, 18, 0, 18)
+            setPadding(0, 4, 0, 14)
         }
         container.addView(tip)
 
-        container.addView(makePrimaryButton("PRÓXIMO: CONCLUIR") {
-            renderStep(3)
-        })
+        atualizarChecklist()
+
+        container.addView(makePrimaryButton("VERIFICAR DE NOVO ↻") { atualizarChecklist() })
+        container.addView(makePrimaryButton("PRÓXIMO: CONCLUIR") { renderStep(3) })
+    }
+
+    /** Atualiza ✓/… e o resumo "X de 5 permissões ativas". */
+    private fun atualizarChecklist() {
+        var ok = 0
+        for ((txt, provider) in checklistStatus) {
+            val ativado = try { provider() } catch (_: Exception) { false }
+            txt.text = if (ativado) "✓" else "○"
+            txt.setTextColor(if (ativado) Color.parseColor("#22C55E") else Color.parseColor("#F59E0B"))
+            if (ativado) ok++
+        }
+        checklistResumo?.text = when (ok) {
+            checklistStatus.size -> "✅ $ok de ${checklistStatus.size} permissões ativas — tudo pronto!"
+            0 -> "○ 0 de ${checklistStatus.size} permissões ativas — toque nos itens acima"
+            else -> "● $ok de ${checklistStatus.size} permissões ativas — faltam ${checklistStatus.size - ok}"
+        }
     }
 
     // ========= Etapa 4: Concluir =========
@@ -319,6 +429,13 @@ class OnboardingWizardActivity : AppCompatActivity() {
         container.addView(makePrimaryButton("CONCLUIR E INVOCAR MASCOTE") {
             getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("onboarding_completed", true).apply()
+            // Invoca o mascote imediatamente (se a permissão de sobreposição estiver ativa)
+            if (Settings.canDrawOverlays(this)) {
+                try {
+                    val svc = Intent(this, MascotOverlayService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+                } catch (_: Exception) {}
+            }
             val i = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }

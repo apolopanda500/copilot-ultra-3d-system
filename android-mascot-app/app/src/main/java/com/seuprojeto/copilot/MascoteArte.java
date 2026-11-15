@@ -75,11 +75,14 @@ public final class MascoteArte {
      * @param r      raio de referencia (o corpo ocupa ~2r)
      * @param tipo   silhueta (Robô/Gato/Gata/Dragão/Alien/Astronauta)
      * @param humor  "triste" | "aberto" | "neutro" para a boca
+     * @param phase  fase da animacao de vida (respiraçao), 0..2π
+     * @param poseTiltY  inclinacao do corpo em graus (voo/agilidade) — controla o alcance do braco
      */
     public static void desenhar(Canvas c, float cx, float cy, float r,
                                 TiposMascote tipo, GeneroMascote genero,
                                 boolean olhosFechados, String humor,
-                                Paleta p, float respiracao) {
+                                Paleta p, float respiracao, float phase,
+                                float poseTiltY) {
         if (p == null) p = PALETAS[0];
         if (tipo == null) tipo = TiposMascote.ROBO;
         if (genero == null) genero = GeneroMascote.NEUTRO;
@@ -105,6 +108,20 @@ public final class MascoteArte {
         // ---------- extras atras (orelhas/chifres/antena) ----------
         desenharExtras(c, cx, cabecaY, cabecaR, tipo, genero, p, glow, line);
 
+        // ---------- MASCOTE: BRACOS ARTICULADOS (atrás do corpo) ----------
+        // 1) Repouso: balanco suave por respiraçao; 2) Voo/agitado: estica os bracos
+        float reachAmount = 0f;
+        float absTilt = Math.abs(poseTiltY);
+        if (absTilt > 6f) {
+            reachAmount = (float) Math.min(1.0, (absTilt - 6f) / 28f);
+        }
+        float agitacao = (float) Math.sin(phase * 1.6f);
+        float amplidao = 0.22f + 0.12f * Math.abs(agitacao) + reachAmount * 0.30f;
+        desenharBraco(c, cx - corpoW * 0.88f, corpoY + corpoH * 0.25f, r, p,
+                -1, Math.PI - 0.92f + agitacao * amplidao + reachAmount * 0.9f);
+        desenharBraco(c, cx + corpoW * 0.88f, corpoY + corpoH * 0.25f, r, p,
+                1, 0.92f + agitacao * amplidao - reachAmount * 0.9f);
+
         // ---------- corpo ----------
         Path corpoPath = new Path();
         corpoPath.addRoundRect(new RectF(cx - corpoW, corpoY - corpoH * 0.45f,
@@ -127,6 +144,24 @@ public final class MascoteArte {
         fill.setAlpha(200);
         c.drawCircle(cx, corpoY + corpoH * 0.05f, r * 0.10f, fill);
         fill.setAlpha(255);
+
+        // ---------- emblema da CLASSE RPG (guarda-roupa completo) ----------
+        try {
+            String classeId = CopilotSettings.INSTANCE.getClasse();
+            MascotClass cls = MascotWardrobe.INSTANCE.byId(classeId);
+            if (cls != null) {
+                fill.setColor(cls.getCor());
+                fill.setTextAlign(Paint.Align.CENTER);
+                fill.setTextSize(r * 0.34f);
+                fill.setTypeface(Typeface.DEFAULT_BOLD);
+                fill.setAntiAlias(true);
+                fill.setAlpha(235);
+                c.drawText(cls.getEmblema(), cx, corpoY + corpoH * 0.62f, fill);
+                fill.setAlpha(255);
+            }
+        } catch (Throwable ignore) {
+            // Sem falhas de runtime por causa da classe
+        }
 
         // ---------- cabeca ----------
         Path cabecaPath = new Path();
@@ -212,6 +247,24 @@ public final class MascoteArte {
         fill.setColor(p.bochecha);
         c.drawCircle(cx - olhoDx * 1.5f, olhoY + r * 0.20f, r * 0.085f, fill);
         c.drawCircle(cx + olhoDx * 1.5f, olhoY + r * 0.20f, r * 0.085f, fill);
+
+        // ---- FEMININO Premium: cílios + batom ----
+        if (genero == GeneroMascote.FEMININO) {
+            line.setStrokeWidth(Math.max(1.5f, r * 0.038f));
+            line.setColor(p.contorno);
+            // cílios do olho esquerdo
+            c.drawLine(cx - olhoDx - olhoR * 0.9f, olhoY - olhoR * 1.6f, cx - olhoDx - olhoR * 1.25f, olhoY - olhoR * 2.1f, line);
+            c.drawLine(cx - olhoDx, olhoY - olhoR * 1.8f, cx - olhoDx, olhoY - olhoR * 2.3f, line);
+            c.drawLine(cx - olhoDx + olhoR * 0.9f, olhoY - olhoR * 1.6f, cx - olhoDx + olhoR * 1.25f, olhoY - olhoR * 2.1f, line);
+            // cílios do olho direito
+            c.drawLine(cx + olhoDx - olhoR * 0.9f, olhoY - olhoR * 1.6f, cx + olhoDx - olhoR * 1.25f, olhoY - olhoR * 2.1f, line);
+            c.drawLine(cx + olhoDx, olhoY - olhoR * 1.8f, cx + olhoDx, olhoY - olhoR * 2.3f, line);
+            c.drawLine(cx + olhoDx + olhoR * 0.9f, olhoY - olhoR * 1.6f, cx + olhoDx + olhoR * 1.25f, olhoY - olhoR * 2.1f, line);
+            // batom
+            float bocaYFem = cabecaY + r * 0.34f;
+            fill.setColor(0xFFEF5B83);
+            c.drawOval(new RectF(cx - r * 0.075f, bocaYFem + r * 0.025f, cx + r * 0.075f, bocaYFem + r * 0.115f), fill);
+        }
 
         // boca
         float bocaY = cabecaY + r * 0.34f;
@@ -360,6 +413,62 @@ public final class MascoteArte {
                 break;
             }
         }
+    }
+
+    /**
+     * Desenha um braco articulado: ombro -> cotovelo -> mao, com curva suave.
+     * stylestão com gradiente para dar volume. side: -1 esquerda / +1 direita.
+     */
+    private static void desenharBraco(Canvas c, float shoulderX, float shoulderY,
+                                     float r, Paleta p, int side, double angleRad) {
+        // Comprimento por segmento
+        float upper = r * 0.30f;
+        float fore  = r * 0.34f;
+
+        double a = angleRad;
+        float elbowX = shoulderX + (float) Math.cos(a) * upper;
+        float elbowY = shoulderY + (float) Math.sin(a) * upper;
+        // antebraco ligeiramente "engavetado" (sigmoide) para parecer humano
+        double outAngle = a * 0.78 + 0.12;
+        float handX = elbowX + (float) Math.cos(outAngle) * fore;
+        float handY = elbowY + (float) Math.sin(outAngle) * fore;
+
+        Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
+        outline.setStyle(Paint.Style.STROKE);
+        outline.setStrokeCap(Paint.Cap.ROUND);
+        outline.setStrokeJoin(Paint.Join.ROUND);
+        outline.setStrokeWidth(r * 0.26f);
+        outline.setColor(p.contorno);
+
+        Paint fillArm = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fillArm.setStyle(Paint.Style.STROKE);
+        fillArm.setStrokeCap(Paint.Cap.ROUND);
+        fillArm.setStrokeJoin(Paint.Join.ROUND);
+        fillArm.setStrokeWidth(r * 0.17f);
+        fillArm.setShader(new LinearGradient(shoulderX, shoulderY, handX, handY,
+                p.corpoTopo, p.corpoBase, Shader.TileMode.CLAMP));
+
+        Paint hand = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hand.setColor(p.corpoBase);
+
+        // caminho suave com controle no cotovelo
+        Path armPath = new Path();
+        armPath.moveTo(shoulderX, shoulderY);
+        armPath.quadTo(elbowX, elbowY, handX, handY);
+
+        c.drawPath(armPath, outline);
+        c.drawPath(armPath, fillArm);
+        fillArm.setShader(null);
+
+        // palma da mao + dedos sinalizando
+        c.drawCircle(handX, handY, r * 0.105f, outline);
+        hand.setColor(p.corpoTopo);
+        c.drawCircle(handX, handY, r * 0.075f, hand);
+        // muãozinha: linha lateral (dedo indicador)
+        hand.setStyle(Paint.Style.STROKE);
+        hand.setStrokeWidth(Math.max(1.5f, r * 0.022f));
+        hand.setColor(p.contorno);
+        c.drawLine(handX, handY, handX + side * r * 0.16f, handY - r * 0.02f, hand);
     }
 
     private static int withAlpha(int cor, int alpha) {

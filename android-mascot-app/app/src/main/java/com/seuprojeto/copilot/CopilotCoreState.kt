@@ -9,13 +9,36 @@
  */
 
 package com.seuprojeto.copilot
+
 enum class CopilotMode { NORMAL, ULTRA_SECRET }
+
 object CopilotCoreState {
-    var currentMode: CopilotMode = CopilotMode.NORMAL
+    private var _currentMode: CopilotMode = CopilotMode.NORMAL
     var isSystemPaused: Boolean = false
+
+    private var modeListener: ((CopilotMode) -> Unit)? = null
+
+    var currentMode: CopilotMode
+        get() = _currentMode
+        set(v) {
+            if (_currentMode == v) return
+            _currentMode = v
+            // Persistência unificada: UI lê modoUltra de prefs
+            CopilotSettings.modoUltra = (v == CopilotMode.ULTRA_SECRET)
+            modeListener?.invoke(v)
+        }
+
+    fun registerModeListener(l: (CopilotMode) -> Unit) {
+        modeListener = l
+    }
+
+    fun unregisterModeListener() {
+        modeListener = null
+    }
+
     fun toggleUltraSecretMode(onChanged: (CopilotMode) -> Unit) {
         isSystemPaused = false
-        currentMode = if (currentMode == CopilotMode.NORMAL) CopilotMode.ULTRA_SECRET else CopilotMode.NORMAL
+        currentMode = if (_currentMode == CopilotMode.NORMAL) CopilotMode.ULTRA_SECRET else CopilotMode.NORMAL
         onChanged(currentMode)
     }
 }

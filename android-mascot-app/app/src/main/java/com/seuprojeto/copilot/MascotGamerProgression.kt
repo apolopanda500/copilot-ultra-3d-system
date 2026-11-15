@@ -60,6 +60,9 @@ object MascotGamerProgression {
             .putInt("stat_pre", statPre)
             .apply()
 
+        // Acumula XP de hoje para as missoes diarias
+        MascotInventory.addXpHoje(context, xpGained)
+
         return Pair(leveledUp, getStats(context))
     }
 

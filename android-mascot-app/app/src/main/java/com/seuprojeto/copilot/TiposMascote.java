@@ -21,11 +21,7 @@ public enum TiposMascote {
     GATA("Gata"),
     DRAGAO("Dragão"),
     ALIEN("Alienígena"),
-    ASTRONAUTA("Astronauta"),
-    CORUJA("Coruja"),
-    FENIX("Fênix"),
-    PIRATA("Pirata"),
-    COELHO("Coelho");
+    ASTRONAUTA("Astronauta");
 
     public final String rotulo;
 

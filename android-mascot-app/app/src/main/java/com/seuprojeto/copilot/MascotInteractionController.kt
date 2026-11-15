@@ -22,7 +22,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import io.github.sceneview.math.Rotation
 
 class MascotInteractionController(
-    context: Context,
+    private val context: Context,
     private val windowManager: WindowManager,
     private val rootContainer: View,
     private val params: WindowManager.LayoutParams,
@@ -30,7 +30,6 @@ class MascotInteractionController(
     private val secretController: SecretUnlockController,
     private val presenceController: MascotPresenceController,
     private val onActivateVoice: () -> Unit,
-    private val onSkinAnnounce: (String) -> Unit,
     private val onGrab: () -> Unit = {},
     private val isMinimized: () -> Boolean = { false },
     private val onRestoreFromCorner: () -> Unit = {},
@@ -41,6 +40,8 @@ class MascotInteractionController(
     private var initialTouchX = 0f
     private var initialTouchY = 0f
     private var isDragging = false
+    private var wasMinimizedOnDown = false
+    private var freedThisGesture = false
 
     /**
      * Tamanho REAL da tela.
@@ -50,6 +51,14 @@ class MascotInteractionController(
      * prendia o mascote em y<=640 ("travado no canto"). Aqui usamos as metricas
      * da janela, que acompanham a rotacao atual.
      */
+    /** O mascote está no canto inferior esquerdo (zona do desbloqueio secreto Ultra)? */
+    private fun isInSecretCorner(): Boolean {
+        val dm = context.resources.displayMetrics
+        val inLeft = params.x <= dm.widthPixels * 0.25f
+        val inBottom = (params.y + params.height) >= dm.heightPixels * 0.75f
+        return inLeft && inBottom
+    }
+
     private fun screenBounds(): Pair<Int, Int> {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
             val b = windowManager.currentWindowMetrics.bounds
@@ -92,43 +101,30 @@ class MascotInteractionController(
                 onRestoreFromCorner()
                 return true
             }
-            // Altura relativa do toque no corpo (0.0 = topo da cabeca, 1.0 = pes)
+            // No canto do desbloqueio Ultra, toques são do SEGREDO — não do mascote
+            if (isInSecretCorner()) {
+                visualEngine.spawnEmojiReaction("🛡️")
+                return true
+            }
             val relativeY = (e.y / params.height.toFloat()).coerceIn(0f, 1f)
             visualEngine.reactToBodyTouch(relativeY)
             visualEngine.avatarView.squashAndStretch()
-
-            if (relativeY in 0.35f..0.70f) {
-                // Tronco: ativa o microfone para conversar
-                onActivateVoice()
-            }
-            // Um toque NAO estaciona mais o mascote na borda (era o que o deixava
-            // "travado no canto"). Ele fica onde o usuario deixou.
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            // Duplo toque: troca a roupa/aparência dentro do modo atual
-            val newSkin = visualEngine.cycleNextSkinInCurrentMode()
-            onSkinAnnounce("Aparência: ${newSkin.title}")
+            // No canto do desbloqueio Ultra, ignorar duplo toque
+            if (isInSecretCorner()) return true
+            // Dois toques: ativa o MODO OUVIR — o mascote escuta o comando (voz ou digitacao)
+            onActivateVoice()
+            visualEngine.spawnEmojiReaction("🎙️")
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
-            // Pressionar longo: giro suave de 360 graus admirando o modelo
-            visualEngine.spawnEmojiReaction("\uD83C\uDF1F")
-            val node = visualEngine.activeNode ?: return
-            var angle = 0
-            val step = 15
-            val handler = android.os.Handler(android.os.Looper.getMainLooper())
-            val runnable = object : Runnable {
-                override fun run() {
-                    node.rotation = Rotation(0f, angle.toFloat(), 0f)
-                    angle = (angle + step) % 360
-                    if (angle != 0) handler.postDelayed(this, 30L)
-                    else node.rotation = Rotation(0f, 0f, 0f)
-                }
-            }
-            handler.post(runnable)
+            // Segurar (Push-to-Talk): fala com o Copilot
+            onActivateVoice()
+            visualEngine.spawnEmojiReaction("🎙️")
         }
     })
 
@@ -144,6 +140,8 @@ class MascotInteractionController(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
+                    wasMinimizedOnDown = isMinimized()
+                    freedThisGesture = false
                     // O dedo manda: mata qualquer voo automatico em andamento
                     onGrab()
                     true
@@ -154,6 +152,12 @@ class MascotInteractionController(
 
                     if (Math.hypot(dx.toDouble(), dy.toDouble()) > 12.0) {
                         isDragging = true
+                        // Segurar e arrastar para fora do canto: LIBERTA o mascote inteiro na hora
+                        if (wasMinimizedOnDown && Math.hypot(dx.toDouble(), dy.toDouble()) > 160.0) {
+                            onRestoreFromCorner()
+                            wasMinimizedOnDown = false
+                            freedThisGesture = true
+                        }
                         // Movimento livre por TODA a tela, sempre dentro dos limites
                         params.x = clampX(initialX + dx, params.width)
                         params.y = clampY(initialY + dy, params.height)
@@ -167,6 +171,7 @@ class MascotInteractionController(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    wasMinimizedOnDown = false
                     if (!isDragging) {
                         // Bolha de rosto (minimizado): toque NAO dispara o gatilho secreto
                         if (!isMinimized()) {
@@ -180,8 +185,22 @@ class MascotInteractionController(
                             )
                         }
                     } else {
-                        // Soltou: o mascote sempre ATERRISSA no canto mais proximo (metade do rosto)
-                        onMinimizeToCorner(nearestCorner())
+                        // Soltou: minimiza apenas se o mascote estiver realmente encostando em DUAS bordas (canto).
+                        // Se foi libertado no centro (freedThisGesture) ou esta no meio da tela, fica onde esta.
+                        val (sw, sh) = screenBounds()
+                        val encostadoNaBordaEsq = params.x < 150
+                        val encostadoNaBordaDir = params.x + params.width > sw - 150
+                        val encostadoNaBordaCima = params.y < 150
+                        val encostadoNaBordaBaixo = params.y + params.height > sh - 150
+                        val emCanto = (encostadoNaBordaEsq || encostadoNaBordaDir) && (encostadoNaBordaCima || encostadoNaBordaBaixo)
+                        if (emCanto && !freedThisGesture) {
+                            onMinimizeToCorner(nearestCorner())
+                        } else {
+                            // Volta a rotacao frontal com inercia elastica (mascote fica onde soltou)
+                            visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
+                            visualEngine.avatarView.squashAndStretch()
+                            smoothBounceStabilize()
+                        }
                     }
                     true
                 }
@@ -195,7 +214,8 @@ class MascotInteractionController(
         SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
             spring = SpringForce(params.y.toFloat()).apply {
                 stiffness = SpringForce.STIFFNESS_LOW
-                dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
+                // Damping crítico: 1.0f = sem bounce, suave (mascote gruda no dedo sem oscilar)
+                dampingRatio = 1.0f
             }
             addUpdateListener { _, value, _ ->
                 params.y = value.toInt()

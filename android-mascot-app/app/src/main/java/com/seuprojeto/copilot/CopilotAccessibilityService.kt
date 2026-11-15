@@ -88,6 +88,11 @@ class CopilotAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (CopilotCoreState.isSystemPaused) return
 
+        // Log real de apps em primeiro plano (para o painel NÚCLEO)
+        if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            ScreenEventLog.registrarAppForeground(event.packageName?.toString())
+        }
+
         // Presença humana: qualquer interação em OUTRO app conta como "o humano está aqui".
         if (event != null) {
             when (event.eventType) {
@@ -118,6 +123,9 @@ class CopilotAccessibilityService : AccessibilityService() {
                     ?: performPhysicalTap(x, y)
             }
             if (tocado != null) {
+                ScreenEventLog.registrar("ADS", pkg ?: "anuncio fechado")
+                // Contabiliza o anuncio fechado para o painel MASCOTE
+                CopilotSettings.adsFechadosHoje = CopilotSettings.adsFechadosHoje + 1
                 // Ganho de XP por fechar anuncio (+15 AGI) e evolucao visual se subir de nivel.
                 val (leveledUp, stats) = MascotGamerProgression.addXp(
                     this, 15, "AGI"
@@ -130,6 +138,11 @@ class CopilotAccessibilityService : AccessibilityService() {
                 }
                 return
             }
+
+            // 2. Tarefas de recompensa: coleta recompensas / avanca videos
+            val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
+            if (avancou) ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
+            if (avancou) return
         }
     }
 
@@ -164,6 +177,56 @@ class CopilotAccessibilityService : AccessibilityService() {
             }
         }
         return super.onKeyEvent(event)
+    }
+
+    /** Captura de tela real via acessibilidade (API 30+). Salva em Pictures/CopilotUltra3D. */
+    fun tirarScreenshot(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
+        var ok = false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        try {
+            takeScreenshot(0, java.util.concurrent.Executors.newSingleThreadExecutor(),
+                object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
+                        try {
+                            val bitmap = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                            if (bitmap != null) {
+                                val values = android.content.ContentValues().apply {
+                                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                                        "COPILOT_${System.currentTimeMillis()}.png")
+                                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CopilotUltra3D")
+                                        put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                                    }
+                                }
+                                val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                if (uri != null) {
+                                    contentResolver.openOutputStream(uri)?.use { out ->
+                                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                                    }
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                        values.clear()
+                                        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                                        contentResolver.update(uri, values, null, null)
+                                    }
+                                    ok = true
+                                }
+                                bitmap.recycle()
+                                result.hardwareBuffer.close()
+                            }
+                        } catch (_: Exception) { ok = false }
+                        latch.countDown()
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                })
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            return false
+        }
+        return ok
     }
 
     override fun onInterrupt() {

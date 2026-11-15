@@ -39,9 +39,9 @@ enum class VoicePersona(
  * Tamanho do mascote na tela (multiplicador da arte).
  */
 enum class MascotSize(val id: String, val rotulo: String, val fator: Float) {
-    PEQUENO("pequeno", "Pequeno", 0.58f),
-    PADRAO("padrao", "Padrão", 0.72f),
-    GRANDE("grande", "Grande", 0.94f);
+    PEQUENO("pequeno", "Pequeno", 0.49f),
+    PADRAO("padrao", "Padrão", 0.62f),
+    GRANDE("grande", "Grande", 0.84f);
 
     companion object {
         fun porId(id: String?): MascotSize = values().firstOrNull { it.id == id } ?: PADRAO
@@ -108,6 +108,13 @@ object CopilotSettings {
         get() = p().getInt("tipo_index", -1)
         set(v) = p().edit().putInt("tipo_index", v).apply()
 
+    /** Classe RPG equipada (ver MascotClass). */
+    var classe: String
+        get() = p().getString("classe", MascotClass.GUERREIRO.id) ?: MascotClass.GUERREIRO.id
+        set(v) = p().edit().putString("classe", v).apply()
+
+    /** Índice da sequência combinada de APARÊNCIA (9 trajes + 10 paletas + 4 classes). */
+
     // ---------------- COMPORTAMENTO ----------------
     /** IA sempre ativa (decide tudo); desligado = regras locais. */
     var autoInteligencia: Boolean
@@ -132,6 +139,56 @@ object CopilotSettings {
     var passeioTotal: Boolean
         get() = p().getBoolean("passeio_total", true)
         set(v) = p().edit().putBoolean("passeio_total", v).apply()
+
+    /** Auto completar tarefas de recompensas (videos e anuncios). Sempre ativa por padrão. */
+    var tarefasAuto: Boolean
+        get() = p().getBoolean("tarefas_auto", true)
+        set(v) = p().edit().putBoolean("tarefas_auto", v).apply()
+
+    /** Modo teste: liga Ultra + nível máx + equipado + tudo ON (alternância do botão). */
+    var modoTesteAtivo: Boolean
+        get() = p().getBoolean("modo_teste_ativo", false)
+        set(v) = p().edit().putBoolean("modo_teste_ativo", v).apply()
+
+    /** Limite diario de ações (clicks/tarefas). */
+    var tarefasMaxAcoes: Int
+        get() = p().getInt("tarefas_max_acoes", 40)
+        set(v) = p().edit().putInt("tarefas_max_acoes", v.coerceIn(1, 500)).apply()
+
+    /** Limite diario de recompensas coletadas. */
+    var tarefasMaxRecompensas: Int
+        get() = p().getInt("tarefas_max_recompensas", 12)
+        set(v) = p().edit().putInt("tarefas_max_recompensas", v.coerceIn(1, 200)).apply()
+
+    private fun hojeKey(): String {
+        val cal = java.util.Calendar.getInstance()
+        return "%04d-%02d-%02d".format(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+    }
+
+    /** Reseta automaticamente contadores de dias passados. */
+    private fun podarContadoresAntigos() {
+        val hoje = hojeKey()
+        if (p().getString("contador_dia", null) != hoje) {
+            p().edit()
+                .putString("contador_dia", hoje)
+                .putInt("tarefas_acoes_hoje", 0)
+                .putInt("tarefas_recompensas_hoje", 0)
+                .putInt("ads_fechados_hoje", 0)
+                .apply()
+        }
+    }
+
+    var tarefasAcoesHoje: Int
+        get() { podarContadoresAntigos(); return p().getInt("tarefas_acoes_hoje", 0) }
+        set(v) { podarContadoresAntigos(); p().edit().putInt("tarefas_acoes_hoje", v).apply() }
+
+    var tarefasRecompensasHoje: Int
+        get() { podarContadoresAntigos(); return p().getInt("tarefas_recompensas_hoje", 0) }
+        set(v) { podarContadoresAntigos(); p().edit().putInt("tarefas_recompensas_hoje", v).apply() }
+
+    var adsFechadosHoje: Int
+        get() { podarContadoresAntigos(); return p().getInt("ads_fechados_hoje", 0) }
+        set(v) { podarContadoresAntigos(); p().edit().putInt("ads_fechados_hoje", v).apply() }
 
     var modoUltra: Boolean
         get() = p().getBoolean("modo_ultra", false)

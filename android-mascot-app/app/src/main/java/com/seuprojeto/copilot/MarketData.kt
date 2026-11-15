@@ -1,0 +1,214 @@
+/**
+ * ============================================================================
+ * PROJETO: Copilot Ultra 3D System (Cotações REAIS de mercado)
+ * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
+ * CONTATO / WHATSAPP: +55 (21) 98315-8911
+ * E-MAIL: rickjax123@gmail.com
+ * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * ============================================================================
+ * Fontes públicas, sem chave, dados reais de mercado:
+ *  - Cripto  : Binance ticker/24hr  (tempo real, inclui variação %)
+ *  - FX/Com/Índices : Yahoo Finance v8/finance/chart (preço + fechamento anterior)
+ * ============================================================================
+ */
+
+package com.seuprojeto.copilot
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+object MarketData {
+
+    data class Quote(val nome: String, val preco: Double, val variacaoPct: Double)
+
+    /** nome exibido -> símbolo do Yahoo (se null, usa Binance) */
+    val UNIVERSO = linkedMapOf(
+        "FOREX" to listOf(
+            "EURUSD" to "EURUSD=X", "GBPUSD" to "GBPUSD=X", "USDJPY" to "USDJPY=X",
+            "USDCHF" to "USDCHF=X", "USDCAD" to "USDCAD=X", "AUDUSD" to "AUDUSD=X",
+            "NZDUSD" to "NZDUSD=X", "EURGBP" to "EURGBP=X"
+        ),
+        "COMODITIES" to listOf(
+            "XAUUSD" to "GC=F", "XAGUSD" to "SI=F", "WTI" to "CL=F",
+            "Brent" to "BZ=F", "NatGas" to "NG=F", "Soja" to "ZS=F"
+        ),
+        "ÍNDICES" to listOf(
+            "US30" to "^DJI", "NAS100" to "^NDX", "US500" to "^GSPC",
+            "GER40" to "^GDAXI", "UK100" to "^FTSE", "JPN225" to "^N225"
+        ),
+        "CRIPTO" to listOf(
+            "BTCUSD" to "BTC-USD", "ETHUSD" to "ETH-USD", "BNBUSD" to "BNB-USD",
+            "XRPUSD" to "XRP-USD", "SOLUSD" to "SOL-USD", "ADAUSD" to "ADA-USD"
+        )
+    )
+
+    /** nome exibido -> símbolo Binance (para variação % real em cripto) */
+    private val BINANCE = mapOf(
+        "BTCUSD" to "BTCUSDT", "ETHUSD" to "ETHUSDT", "BNBUSD" to "BNBUSDT",
+        "XRPUSD" to "XRPUSDT", "SOLUSD" to "SOLUSDT", "ADAUSD" to "ADAUSDT"
+    )
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
+
+    private fun yahooChart(symbol: String, range: String): JSONObject? {
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/${java.net.URLEncoder.encode(symbol, "UTF-8")}?range=$range&interval=1d"
+        return try {
+            client.newCall(
+                Request.Builder().url(url).get()
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                    .build()
+            ).execute().use { res ->
+                if (!res.isSuccessful) null else JSONObject(res.body?.string().orEmpty())
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** Cotação real via Yahoo (preço atual vs. fechamento anterior). */
+    private fun yahooQuote(symbol: String): Quote? {
+        val json = yahooChart(symbol, "2d") ?: return null
+        return try {
+            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0) ?: return null
+            val meta = result.optJSONObject("meta") ?: return null
+            val preco = meta.optDouble("regularMarketPrice", Double.NaN)
+            var anterior = meta.optDouble("chartPreviousClose", Double.NaN)
+            if (anterior.isNaN() || anterior <= 0.0) {
+                anterior = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
+                    ?.optJSONArray("close")?.let { arr ->
+                        if (arr.length() >= 2) arr.optDouble(arr.length() - 2, Double.NaN) else Double.NaN
+                    } ?: Double.NaN
+            }
+            if (preco.isNaN()) return null
+            val varPct = if (!anterior.isNaN() && anterior > 0) (preco - anterior) / anterior * 100.0 else 0.0
+            Quote(symbol, preco, varPct)
+        } catch (_: Exception) { null }
+    }
+
+    /** Cotações cripto em tempo real via Binance (lastPrice + priceChangePercent). */
+    private fun binanceQuotes(): Map<String, Quote> {
+        val out = mutableMapOf<String, Quote>()
+        return try {
+            val symbols = BINANCE.values.joinToString(",") { "\"$it\"" }
+            val url = "https://api.binance.com/api/v3/ticker/24hr?symbols=[$symbols]"
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                if (!res.isSuccessful) return emptyMap()
+                val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val sym = o.optString("symbol")
+                    val display = BINANCE.entries.firstOrNull { it.value == sym }?.key ?: continue
+                    out[display] = Quote(display, o.optDouble("lastPrice", 0.0), o.optDouble("priceChangePercent", 0.0))
+                }
+            }
+            out
+        } catch (_: Exception) { out }
+    }
+
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
+
+    /** Busca TODAS as cotações reais (FX/commodities/índices via Yahoo; cripto via Binance), em paralelo. */
+    fun fetchQuotes(): Map<String, Quote> {
+        val tarefas = mutableListOf<Pair<String, java.util.concurrent.Future<Quote?>>>()
+        for ((grupo, assets) in UNIVERSO) {
+            if (grupo == "CRIPTO") continue
+            for ((display, yahooSymbol) in assets) {
+                tarefas.add(display to pool.submit<Quote?> { yahooQuote(yahooSymbol)?.copy(nome = display) })
+            }
+        }
+        val quotes = mutableMapOf<String, Quote>()
+        for ((display, future) in tarefas) {
+            try { future.get(12, TimeUnit.SECONDS)?.let { quotes[display] = it } } catch (_: Exception) {}
+        }
+        quotes.putAll(binanceQuotes())
+        return quotes
+    }
+
+    data class Candles(val open: List<Double>, val high: List<Double>, val low: List<Double>, val close: List<Double>)
+
+    /** Velas REAIS diárias (OHLC) via Yahoo Finance. range: "1mo","3mo","6mo" */
+    fun fetchCandles(displaySymbol: String, range: String = "3mo"): Candles {
+        val yahooSymbol = UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
+            ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
+        val json = yahooChart(yahooSymbol, range)
+            ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
+        return try {
+            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
+                ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
+            val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
+                ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
+            fun col(key: String): List<Double> = quote.optJSONArray(key)?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optDouble(i, Double.NaN).takeIf { !it.isNaN() } }
+            } ?: emptyList()
+            Candles(col("open"), col("high"), col("low"), col("close"))
+        } catch (_: Exception) { Candles(emptyList(), emptyList(), emptyList(), emptyList()) }
+    }
+
+    // ============ CALENDÁRIO ECONÔMICO (ForexFactory XML - real) ============
+    data class CalendarioEvento(
+        val titulo: String, val pais: String, val data: String, val hora: String,
+        val impacto: String, val previsao: String, val anterior: String
+    )
+
+    /** Calendário econômico real desta semana (feed oficial ForexFactory). */
+    fun fetchCalendario(): List<CalendarioEvento> {
+        return try {
+            val req = Request.Builder().url("https://nfs.faireconomy.media/ff_calendar_thisweek.xml")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return emptyList()
+                val bytes = res.body?.bytes() ?: return emptyList()
+                val xml = String(bytes, charset("windows-1252"))
+                val eventos = mutableListOf<CalendarioEvento>()
+                val regex = Regex("<event>(.*?)</event>", RegexOption.DOT_MATCHES_ALL)
+                for (m in regex.findAll(xml)) {
+                    fun tag(nome: String): String {
+                        val r = Regex("<$nome>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$nome>", RegexOption.DOT_MATCHES_ALL)
+                        return r.find(m.value)?.groupValues?.get(1)?.trim() ?: ""
+                    }
+                    eventos.add(CalendarioEvento(
+                        titulo = tag("title"), pais = tag("country"), data = tag("date"),
+                        hora = tag("time"), impacto = tag("impact"),
+                        previsao = tag("forecast"), anterior = tag("previous")
+                    ))
+                }
+                eventos
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    // ============ NOTÍCIAS DO MERCADO (Google News RSS - real) ============
+    data class Noticia(val titulo: String, val fonte: String, val link: String, val publicado: String)
+
+    /** Notícias reais de mercado financeiro (Google News RSS em português). */
+    fun fetchNoticias(): List<Noticia> {
+        return try {
+            val q = java.net.URLEncoder.encode("mercado financeiro OR ouro OR bitcoin OR S&P 500 OR dólar", "UTF-8")
+            val req = Request.Builder().url("https://news.google.com/rss/search?q=$q&hl=pt-BR&gl=BR&ceid=BR:pt-419")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return emptyList()
+                val xml = res.body?.string().orEmpty()
+                val itens = mutableListOf<Noticia>()
+                val itemRegex = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+                for (m in itemRegex.findAll(xml)) {
+                    fun tag(nome: String): String {
+                        val r = Regex("<$nome>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$nome>", RegexOption.DOT_MATCHES_ALL)
+                        return r.find(m.value)?.groupValues?.get(1)?.trim()
+                            ?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")
+                            ?.replace("&quot;", "\"")?.replace("&#39;", "'") ?: ""
+                    }
+                    val titulo = tag("title")
+                    // Google News: título vem como "manchete - Fonte"
+                    val fonte = titulo.substringAfterLast(" - ", "").trim()
+                    val manchete = if (fonte.isNotEmpty()) titulo.substringBeforeLast(" - ").trim() else titulo
+                    itens.add(Noticia(manchete, fonte, tag("link"), tag("pubDate")))
+                }
+                itens
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+}

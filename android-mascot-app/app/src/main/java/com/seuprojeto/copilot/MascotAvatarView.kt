@@ -222,7 +222,7 @@ class MascotAvatarView(context: Context) : View(context) {
         val driftY = cos(phase * 0.28f) * 3f
         // Tamanho escolhido pelo usuario (Pequeno / Padrao / Grande).
         val sizeFactor = CopilotSettings.mascotSize.fator
-        val r = min(width, height) * 0.30f * factor * sizeFactor
+        val r = min(width, height) * 0.255f * factor * sizeFactor
 
         canvas.translate(driftX, driftY)
 
@@ -245,11 +245,13 @@ class MascotAvatarView(context: Context) : View(context) {
         canvas.rotate(tilt * 0.35f + tiltZ + sin(phase * 0.5f) * 4f, cx, cy)
         canvas.scale(squashX, breath * squashY, cx, cy + r)
 
-        // Personagem
+        // Personagem (braços atras do corpo — alcance real baseado em inclinação)
         MascoteArte.desenhar(
             canvas, cx, cy, r,
             tipo, genero, olhosFechados, humor, paleta,
-            if (olhosFechados) 1f else 1.06f
+            if (olhosFechados) 1f else 1.06f,
+            phase,
+            pose.rotation.y
         )
 
         // Brilho especular 4D: reflexo deslizante no rosto
@@ -344,7 +346,9 @@ class MascotAvatarView(context: Context) : View(context) {
         MascoteArte.desenhar(
             canvas, fx, cy, r,
             tipo, genero, olhosFechados, humor, paleta,
-            1f + sin(phase) * 0.02f
+            1f + sin(phase) * 0.02f,
+            phase,
+            pose.rotation.y
         )
         canvas.restore()
     }

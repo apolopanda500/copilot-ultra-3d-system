@@ -108,10 +108,11 @@ class MascotOverlayService : Service() {
         // Descobre a maior taxa de atualizacao suportada pela tela (ate 120Hz)
         val maxRefreshRate = discoverMaxRefreshRate()
 
-        // Janela compacta: envolve apenas a silhueta do corpo do mascote
+        // Janela minima: envolve so a silhueta do corpo do mascote
+        // Mascote tocavel por padrao (janela pequena 260x340; fora dela, toques vao para o app de baixo)
         params = WindowManager.LayoutParams(
-            260,
-            340,
+            190,
+            247,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -194,7 +195,6 @@ class MascotOverlayService : Service() {
             secretController = secretController,
             presenceController = presenceController,
             onActivateVoice = { wakeUpAndRoam(); audioEngine.listenOnce() },
-            onSkinAnnounce = { msg -> audioEngine.speak(msg) },
             onGrab = { cancelFlight() },
             isMinimized = { minimized },
             onRestoreFromCorner = { restoreFromCorner() },
@@ -224,6 +224,7 @@ class MascotOverlayService : Service() {
         if (CopilotSettings.modoUltra) CopilotCoreState.currentMode = CopilotMode.ULTRA_SECRET
         audioEngine.aplicarPersona()
         iniciarPasseioOcioso()
+        agendarEmojiPensamento()
     }
 
     // =====================================================================
@@ -235,31 +236,23 @@ class MascotOverlayService : Service() {
     private var ultimaFalaOciosaMs = 0L
     private var caminhando = false
 
-    private val falasOciosas = listOf(
-        "Estou aqui, pode deixar comigo.",
-        "Tela parada há um tempo. Vou dar uma olhada por aqui.",
-        "Se precisar, é só me tocar.",
-        "Tudo tranquilo por enquanto.",
-        "Vigiando a tela para você.",
-        "Sem novidades. Continuo de olho."
-    )
-
     private fun iniciarPasseioOcioso() {
         pararPasseioOcioso()
         val r = object : Runnable {
             override fun run() {
                 try {
-                    if (!CopilotCoreState.isSystemPaused && HumanIdleWatcher.devePassearLivre()) {
+                    // Passeia a cada ciclo (independente de ociosidade): o mascote está sempre vivo.
+                    if (!CopilotCoreState.isSystemPaused) {
                         darUmPasseio()
                         comentarSeOcioso()
                     }
                 } catch (_: Exception) {
                 }
-                passeioHandler.postDelayed(this, 18_000L)
+                passeioHandler.postDelayed(this, 45_000L)
             }
         }
         passeioRunnable = r
-        passeioHandler.postDelayed(r, 18_000L)
+        passeioHandler.postDelayed(r, 20_000L)
     }
 
     private fun pararPasseioOcioso() {
@@ -316,15 +309,9 @@ class MascotOverlayService : Service() {
         }
     }
 
-    /** Comentario ao vivo (no maximo 1x por minuto) quando o humano esta ausente. */
+    /** Silencio proposital — o usuário nao quer o copiloto falando sem ele acionar. */
     private fun comentarSeOcioso() {
-        val agora = System.currentTimeMillis()
-        if (agora - ultimaFalaOciosaMs < 60_000L) return
-        ultimaFalaOciosaMs = agora
-        val nivel = AdaptiveBatteryGovernor.getBatteryLevel(this)
-        val extra = if (nivel in 0..15) " Bateria em $nivel por cento." else ""
-        audioEngine.speak(falasOciosas.random() + extra)
-        visualEngine.spawnEmojiReaction("👀")
+        // Nenhum audio automatico. Somente o usuario dispara as falas.
     }
 
     private fun realScreenHeight(): Int {
@@ -417,10 +404,45 @@ class MascotOverlayService : Service() {
     }
 
     fun wakeUpAndRoam() {
+        // wakeUpAndRoam: roaming livre; mascote continua tocavel (janela pequena)
+        setTouchPassThrough(false)
         presenceController.enterFreeRoamingMode(visualEngine.activeNode)
         setTargetFps(60f)
-        visualEngine.spawnEmojiReaction("⚡")
+        visualEngine.spawnEmojiReaction("\uD83D\uDC42")
         hudView.burstParticles(24)
+        showBubble("To aqui! \uD83D\uDC42")
+    }
+
+    /** Mini balao de fala/pensamento acima do mascote. */
+    fun showBubble(texto: String) {
+        try {
+            val bolha = MascotBubbleView(this, texto)
+            bolha.elevation = 14f
+            bolha.translationY = -40f
+            bolha.alpha = 0.9f
+            val lp = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP
+            ).apply { setMargins(0, 24, 0, 0) }
+            rootContainer.addView(bolha, lp)
+            bolha.animate().translationY(0f).alpha(1f).setDuration(180L).withEndAction {
+                bolha.animarEDesaparecer { try { rootContainer.removeView(bolha) } catch (_: Exception) {} }
+            }.start()
+        } catch (_: Exception) {}
+    }
+
+    /** Agendador de emojis de pensamento fora de hora. */
+    private fun agendarEmojiPensamento() {
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                if (!CopilotCoreState.isSystemPaused) {
+                    val emojis = listOf("\uD83D\uDCAD", "\uD83E\uDD14", "✨", "\uD83C\uDFAE", "⚡", "\uD83D\uDCA1", "\uD83E\uDDE0")
+                    visualEngine.spawnEmojiReaction(emojis.random())
+                }
+            } catch (_: Exception) {}
+            agendarEmojiPensamento()
+        }, 45_000L)
     }
 
     fun dockToEdge() {
@@ -451,6 +473,18 @@ class MascotOverlayService : Service() {
     } catch (_: Exception) {
         null
     }
+
+    /** Danca o mascote. */
+    fun dance() = try { visualEngine.playDance() } catch (_: Exception) {}
+
+    /** Acena o mascote. */
+    fun wave() = try { visualEngine.playWave() } catch (_: Exception) {}
+
+    /** Faz reverencia. */
+    fun bow() = try { visualEngine.playBow() } catch (_: Exception) {}
+
+    /** Pulo elastico. */
+    fun jump() = try { visualEngine.playJump() } catch (_: Exception) {}
 
     /** Reaplica aparencia/voz/tamanho escolhidos nos Ajustes (sem reiniciar). */
     fun aplicarConfiguracoes() {
@@ -494,7 +528,7 @@ class MascotOverlayService : Service() {
         wm.updateViewLayout(rootContainer, params)
     }
 
-    /** Devolve o mascote do canto para a tela no tamanho e posição anteriores. */
+    /** Devolve o mascote do canto para a tela — no lugar onde o dedo estiver arrastando. */
     fun restoreFromCorner() {
         if (!minimized) return
         minimized = false
@@ -503,8 +537,8 @@ class MascotOverlayService : Service() {
         params.height = beforeMinHeight
         val sw = realScreenWidth()
         val sh = realScreenHeight()
-        params.x = beforeMinX.coerceIn(0, (sw - params.width).coerceAtLeast(0))
-        params.y = beforeMinY.coerceIn(0, (sh - params.height).coerceAtLeast(0))
+        params.x = params.x.coerceIn(0, (sw - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (sh - params.height).coerceAtLeast(0))
         try {
             visualEngine.spawnEmojiReaction("\uD83D\uDC4B")
         } catch (_: Exception) {
@@ -513,6 +547,45 @@ class MascotOverlayService : Service() {
     }
 
     fun isMinimized(): Boolean = minimized
+
+    /** Fala o status do sistema (nível, XP, modo, tamanho) — usado pelo duplo toque e pelo comando "status". */
+    fun announceStatus() {
+        try {
+            wakeUpAndRoam()
+            val stats = MascotGamerProgression.getStats(applicationContext)
+            val modo = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "Ultra" else "Normal"
+            val posicao = if (minimized) "espiando no canto" else "solto na tela"
+            audioEngine.speak("Sistema: nível ${stats.level} com ${stats.currentXp} de XP. Modo $modo. Tamanho ${CopilotSettings.mascotSize.rotulo}. Posição: $posicao.")
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Consulta /health do Hub e fala o estado da nuvem/fila MT5 (sem consumir a fila). */
+    fun announceConnectionStatus() {
+        try {
+            val url = DynamicEndpointManager.getUrl(this)
+            val client = OkHttpClient()
+            client.newCall(Request.Builder().url("$url/health").get().build()).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    Handler(Looper.getMainLooper()).post {
+                        audioEngine.speak("Hub offline ou sem rede agora.")
+                    }
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    response.use { res ->
+                        val body = res.body?.string().orEmpty()
+                        val fila = org.json.JSONObject(body.ifEmpty { "{}" }).optInt("fila_mt5", -1)
+                        val modo = CopilotCoreState.currentMode.name
+                        Handler(Looper.getMainLooper()).post {
+                            audioEngine.speak(if (fila >= 0) "Hub online. Fila MT5: $fila ordens pendentes. Modo $modo." else "Hub respondeu algo estranho.")
+                        }
+                    }
+                }
+            })
+        } catch (_: Exception) {
+            audioEngine.speak("Erro ao consultar o hub.")
+        }
+    }
 
     /** Fala uma frase (usado pelos botoes de voz dos Ajustes). */
     fun falar(texto: String) {
@@ -578,7 +651,8 @@ class MascotOverlayService : Service() {
                 if (!clicked) {
                     clicked = true
                     skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
-                        setTouchPassThrough(true)
+                        setTouchPassThrough(false)
+                        visualEngine.spawnEmojiReaction("🎯")
                         onArrive()
                         // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
                         Handler(Looper.getMainLooper()).postDelayed({
@@ -587,7 +661,8 @@ class MascotOverlayService : Service() {
                             setTargetFps(60f)
                         }, 250L)
                     } ?: run {
-                        setTouchPassThrough(true)
+                        setTouchPassThrough(false)
+                        visualEngine.spawnEmojiReaction("🎯")
                         onArrive()
                         Handler(Looper.getMainLooper()).postDelayed({
                             setTouchPassThrough(false)

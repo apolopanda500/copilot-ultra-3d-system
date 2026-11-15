@@ -21,9 +21,12 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.os.Handler
+import android.os.Looper
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -45,24 +48,6 @@ class MainActivity : AppCompatActivity() {
     // Mude para true se quiser rever as telas de desenvolvimento.
     private val MOSTRAR_EXTRAS = false
 
-    private val IDEIAS = listOf(
-        "Ideia: grave um audio de 10s explicando seu projeto para o Copilot.",
-        "Ideia: peça ao Copilot 3 melhorias no app que você usa mais.",
-        "Ideia: organize suas tarefas de hoje em 3 prioridades.",
-        "Ideia: salve seus links importantes no seu Gist pessoal.",
-        "Ideia: peça uma revisão rápida no seu código mais complexo.",
-        "Ideia: registre suas despesas desta semana em uma planilha.",
-        "Ideia: teste sua meta de hoje no simulador antes de executar.",
-        "Ideia: peça ao Copilot um plano de 7 dias para destravar seu objetivo."
-    )
-
-    /** Mini-avaliadora de expressoes aritméticas (ex.: 2 + 3 * 4). */
-    private fun calcularLocal(expr: String): Double? {
-        val tokens = Regex("\\d+(\\.\\d+)?|[+\\-*/()]").findAll(expr).map { it.value }.toList()
-        if (tokens.isEmpty()) return null
-        return CalcParser(tokens).parse()
-    }
-
     private var currentTab: Int = 0
 
     private lateinit var tabInicio: ScrollView
@@ -79,6 +64,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtMascotState: TextView
     private lateinit var txtStatusOverlay: TextView
     private lateinit var txtStatusAccess: TextView
+    private lateinit var txtStatusMic: TextView
+    private lateinit var txtStatusNotif: TextView
+    private lateinit var txtStatusMascote: TextView
+    private lateinit var txtStatusMode: TextView
+    private lateinit var txtStatusXp: TextView
+    private lateinit var txtAppForeground: TextView
+    private lateinit var txtAppList: TextView
+    private lateinit var txtLogsTela: TextView
+    private var telaRefresher: Runnable? = null
 
     private lateinit var chatLog: TextView
 
@@ -97,6 +91,12 @@ class MainActivity : AppCompatActivity() {
         RealTimeSelfHealing.installGlobalCrashShield(this)
         CopilotSettings.init(this)
         HumanIdleWatcher.configure(packageName)
+
+        // Porta de depuração (invisível): adb shell am start... --ei xp_debug <valor> para testar evolução
+        val xpDebug = intent?.getIntExtra("xp_debug", 0) ?: 0
+        if (xpDebug > 0) {
+            MascotGamerProgression.addXp(this, xpDebug, "INT")
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             androidx.core.content.ContextCompat.checkSelfPermission(
@@ -127,7 +127,19 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
+        // Sincroniza UI de todas as abas em tempo real (mascote, gesto, service, etc.)
+        CopilotCoreState.registerModeListener {
+            atualizarStatusPainel()
+            // se a aba Mercado estiver aberta, reconstroi para alinhar o botao/fila ao vivo
+            try { recarregarAbaMercado() } catch (_: Exception) {}
+        }
+
         selectTab(0)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        CopilotCoreState.unregisterModeListener()
     }
 
     override fun onResume() {
@@ -185,6 +197,7 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 20).toFloat()
                 setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_PRIMARY)
             }
+            // Sem listener: Ultra só muda via gesto secreto (8 toques no canto inferior esquerdo)
         }
         bar.addView(left)
         bar.addView(uiModePill)
@@ -333,25 +346,77 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(hero)
 
-        // Chips rápidos (2x2)
+        // ---------- STATUS RÁPIDO (real, ao vivo) ----------
         val chipsCard = CopilotDesignSystem.createCard(this)
         chipsCard.addView(CopilotDesignSystem.createSectionTitle(this, "STATUS RÁPIDO"))
 
-        txtStatusOverlay = TextView(this).apply {
-            text = "⏳ Sobreposição: verificando…"
+        fun statusRow(texto: String): TextView = TextView(this).apply {
+            text = texto
             textSize = 13f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
             setPadding(0, 6, 0, 6)
         }
-        txtStatusAccess = TextView(this).apply {
-            text = "⏳ Acessibilidade: verificando…"
-            textSize = 13f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(0, 6, 0, 6)
-        }
+        txtStatusOverlay = statusRow("● Sobreposição: verificando…")
+        txtStatusAccess = statusRow("● Acessibilidade: verificando…")
+        txtStatusMic = statusRow("● Microfone: verificando…")
+        txtStatusNotif = statusRow("● Notificações: verificando…")
+        txtStatusMascote = statusRow("● Mascote: verificando…")
+        txtStatusMode = statusRow("● Modo: verificando…")
+        txtStatusXp = statusRow("● Nível do herói: verificando…")
         chipsCard.addView(txtStatusOverlay)
         chipsCard.addView(txtStatusAccess)
+        chipsCard.addView(txtStatusMic)
+        chipsCard.addView(txtStatusNotif)
+        chipsCard.addView(txtStatusMascote)
+        chipsCard.addView(txtStatusMode)
+        chipsCard.addView(txtStatusXp)
+        DynamicEndpointManager.aplicarPadroes(this)
         v.addView(chipsCard)
+
+        // ---------- APPS EM TEMPO REAL ----------
+        val appsCard = CopilotDesignSystem.createCard(this)
+        appsCard.addView(CopilotDesignSystem.createSectionTitle(this, "APPS EM TEMPO REAL"))
+        txtAppForeground = TextView(this).apply {
+            text = "Em primeiro plano: —"
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setPadding(22, 6, 22, 2)
+        }
+        appsCard.addView(txtAppForeground)
+        txtAppList = TextView(this).apply {
+            text = "Aguardando eventos da tela…"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 2, 22, 8)
+        }
+        appsCard.addView(txtAppList)
+        v.addView(appsCard)
+
+        // ---------- LOGS DA TELA (tempo real) ----------
+        val logsCard = CopilotDesignSystem.createCard(this)
+        logsCard.addView(CopilotDesignSystem.createSectionTitle(this, "LOGS DA TELA (TEMPO REAL)"))
+        txtLogsTela = TextView(this).apply {
+            text = "Aguardando eventos da tela…"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_SUCCESS)
+            setPadding(22, 4, 22, 10)
+        }
+        logsCard.addView(txtLogsTela)
+        v.addView(logsCard)
+
+        // Atualização contínua (1,5s) enquanto a tela estiver aberta
+        telaRefresher = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                atualizarAppsELogs()
+                atualizarStatusPainel()
+                Handler(Looper.getMainLooper()).postDelayed(this, 1500L)
+            }
+        }
+        Handler(Looper.getMainLooper()).post(telaRefresher!!)
 
         // Chat com copiloto
         val chatCard = CopilotDesignSystem.createCard(this)
@@ -466,7 +531,7 @@ class MainActivity : AppCompatActivity() {
 
         // Seleção de Gênero (2 botões lado a lado)
         val genderCard = CopilotDesignSystem.createCard(this)
-        genderCard.addView(CopilotDesignSystem.createSectionTitle(this, "PERSONAGEM"))
+        genderCard.addView(CopilotDesignSystem.createSectionTitle(this, "SEXO & GÊNERO"))
         val genderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
@@ -476,6 +541,7 @@ class MainActivity : AppCompatActivity() {
             CopilotSettings.genero = "masculino"
             CopilotSettings.tipoIndex = -1
             MascotOverlayService.instance?.aplicarConfiguracoes()
+            recarregarAbaArena()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 80), 1f).apply {
             setMargins(0, 0, 8, 0)
         })
@@ -484,35 +550,191 @@ class MainActivity : AppCompatActivity() {
             CopilotSettings.genero = "feminino"
             CopilotSettings.tipoIndex = -1
             MascotOverlayService.instance?.aplicarConfiguracoes()
+            recarregarAbaArena()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 80), 1f))
         genderCard.addView(genderRow)
-        if (MOSTRAR_EXTRAS) v.addView(genderCard)
+        v.addView(genderCard)
 
-        // Aparência: traje 3D real, tipo Canvas e paleta (SEMPRE visível)
-        val aparenciaCard = CopilotDesignSystem.createCard(this)
-        aparenciaCard.addView(CopilotDesignSystem.createSectionTitle(this, "🎨 APARÊNCIA"))
-        val aparenciaRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = 2f
+        // === APARÊNCIA & CLASSES (3 botões: formato, cores, emblema de classe) ===
+        val formatoEmUso = TiposMascote.values().getOrElse(CopilotSettings.tipoIndex) { TiposMascote.ROBO }
+        val corEmUso = MascoteArte.PALETAS.getOrElse(CopilotSettings.paletaIndex) { MascoteArte.PALETAS[0] }
+        val classeEmUso = MascotWardrobe.byId(CopilotSettings.classe)
+
+        val formatoBtn = CopilotDesignSystem.createPrimaryButton(
+            this, "🤖 ${formatoEmUso.rotulo}", Color.parseColor("#3B82F6")
+        ) {}
+        formatoBtn.setOnClickListener {
+            val tipos = TiposMascote.values()
+            CopilotSettings.tipoIndex = ((CopilotSettings.tipoIndex + 1) + tipos.size).mod(tipos.size)
+            formatoBtn.text = "🤖 ${tipos[CopilotSettings.tipoIndex].rotulo}"
+            MascotOverlayService.instance?.aplicarConfiguracoes()
         }
-        aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "👕 TRAJE", Color.parseColor("#A855F7")
-        ) {
-            // Troca o traje REAL do mascote (tipo Canvas + paleta aplicada na hora)
-            MascotOverlayService.instance?.cycleSkin()
+
+        val corBtn = CopilotDesignSystem.createPrimaryButton(
+            this, "🎨 ${corEmUso.nome}", Color.parseColor("#8B5CF6")
+        ) {}
+        corBtn.setOnClickListener {
+            val paletas = MascoteArte.PALETAS
+            CopilotSettings.paletaIndex = (CopilotSettings.paletaIndex + 1).mod(paletas.size)
+            corBtn.text = "🎨 ${paletas[CopilotSettings.paletaIndex].nome}"
             MascotOverlayService.instance?.aplicarConfiguracoes()
-            recarregarAbaAjustes()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(0, 0, 6, 0) })
-        aparenciaRow.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "🌈 PALETA", Color.parseColor("#8B5CF6")
-        ) {
-            val total = MascoteArte.PALETAS.size
-            CopilotSettings.paletaIndex = (CopilotSettings.paletaIndex + 1).mod(total)
+        }
+
+        val classeBtn = CopilotDesignSystem.createPrimaryButton(
+            this, "${classeEmUso.emblema} ${classeEmUso.rotulo}", Color.parseColor("#EAB308")
+        ) {}
+        classeBtn.setOnClickListener {
+            val classes = MascotClass.values()
+            val atual = MascotWardrobe.byId(CopilotSettings.classe)
+            val idx = (classes.indexOf(atual) + 1).mod(classes.size)
+            CopilotSettings.classe = classes[idx].id
+            classeBtn.text = "${classes[idx].emblema} ${classes[idx].rotulo}"
             MascotOverlayService.instance?.aplicarConfiguracoes()
-            recarregarAbaAjustes()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 54), 1f).apply { setMargins(6, 0, 0, 0) })
-        aparenciaCard.addView(aparenciaRow)
-        v.addView(aparenciaCard)
+        }
+
+        val cardAP = CopilotDesignSystem.createCard(this)
+        cardAP.addView(CopilotDesignSystem.createSectionTitle(this, "APARÊNCIA & CLASSES"))
+        val rowAP = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 3f
+        }
+        rowAP.addView(formatoBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(0, 0, 4, 0) })
+        rowAP.addView(corBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(2, 0, 2, 0) })
+        rowAP.addView(classeBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(4, 0, 0, 0) })
+        cardAP.addView(rowAP)
+        v.addView(cardAP)
+        // === HERO SHEET: Level + XP + Estatísticas ===
+        val statsHerói = MascotGamerProgression.getStats(this)
+        val xpHojeHj = MascotInventory.xpHoje(this)
+        val heroCard = CopilotDesignSystem.createCard(this)
+        heroCard.addView(CopilotDesignSystem.createSectionTitle(this, "HERÓI & JORNADA"))
+        heroCard.addView(CopilotDesignSystem.createStructuredTable(
+            this,
+            listOf(
+                "Modo" to if (CopilotSettings.modoUltra) "ULTRA" else "Normal",
+                "Nivel" to "${statsHerói.level} / 10",
+                "XP atual" to "${statsHerói.currentXp} / ${statsHerói.xpToNextLevel}",
+                "XP hoje" to "$xpHojeHj XP",
+                "Patente" to statsHerói.rankTitle,
+                "INT" to "${statsHerói.statInteligencia}",
+                "AGI" to "${statsHerói.statAgilidade}",
+                "PRE" to "${statsHerói.statPrecisao}",
+            )
+        ))
+        v.addView(heroCard)
+
+        // === SELOS & TÍTULOS DE PROGRESSO (validados por nível) ===
+        val statsSelo = MascotGamerProgression.getStats(this)
+        val selosCard = CopilotDesignSystem.createCard(this)
+        selosCard.addView(CopilotDesignSystem.createSectionTitle(this, "SELOS & TÍTULOS"))
+        val selosGrid = GridLayout(this).apply {
+            columnCount = 3
+        }
+        val selos = listOf(
+            Triple(1, "🐣", "Nascido"),
+            Triple(3, "🪙", "Dentado"),
+            Triple(5, "📜", "Estrategista"),
+            Triple(7, "🏅", "Comandante"),
+            Triple(8, "🏛️", "Soberano"),
+            Triple(10, "🔱", "Supremo")
+        )
+        selos.forEachIndexed { idx, (nivelReq, emblema, titulo) ->
+            val desbloqueado = statsSelo.level >= nivelReq
+            val seloCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(6, 10, 6, 10)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (desbloqueado) "#0F172A" else "#050914"))
+                    cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
+                    setStroke(CopilotDesignSystem.dp(this@MainActivity, if (desbloqueado) 2 else 1), if (desbloqueado) Color.parseColor("#F59E0B") else Color.parseColor("#1E293B"))
+                }
+            }
+            seloCard.addView(TextView(this).apply {
+                text = emblema
+                textSize = 28f
+                setTextColor(if (desbloqueado) Color.parseColor("#F59E0B") else Color.parseColor("#475569"))
+                gravity = Gravity.CENTER
+            })
+            seloCard.addView(TextView(this).apply {
+                text = titulo
+                textSize = 11f
+                setTypeface(if (desbloqueado) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT)
+                setTextColor(if (desbloqueado) Color.parseColor("#FCD34D") else Color.parseColor("#475569"))
+                gravity = Gravity.CENTER
+                setPadding(0, 4, 0, 0)
+            })
+            seloCard.addView(TextView(this).apply {
+                text = if (desbloqueado) "Nível $nivelReq ✓" else "Nível $nivelReq"
+                textSize = 9f
+                setTextColor(if (desbloqueado) Color.parseColor("#F59E0B") else Color.parseColor("#334155"))
+                gravity = Gravity.CENTER
+            })
+            selosGrid.addView(seloCard, GridLayout.LayoutParams().apply {
+                rowSpec = GridLayout.spec(idx / 3)
+                columnSpec = GridLayout.spec(idx % 3)
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                setMargins(4, 4, 4, 4)
+            })
+        }
+        selosCard.addView(selosGrid)
+
+        // === MISSÕES DIÁRIAS (XP real, coleta em 1 toque) ===
+        val missaoCard = CopilotDesignSystem.createCard(this)
+        missaoCard.addView(CopilotDesignSystem.createSectionTitle(this, "MISSÕES DIÁRIAS"))
+        MascotInventory.missoes(this).forEach { missao ->
+            val atual = missao.progresso()
+            val concluida = missao.isConcluida()
+            val jaReivindicada = MascotInventory.missoesConcluidasHoje(this).contains(missao.id)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 3f
+                setPadding(0, 8, 0, 8)
+            }
+            val infoCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 2f)
+            }
+            infoCol.addView(TextView(this@MainActivity).apply {
+                text = missao.titulo
+                textSize = 12f
+                setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            })
+            infoCol.addView(TextView(this@MainActivity).apply {
+                text = missao.desc
+                textSize = 11f
+                setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                setPadding(0, 2, 0, 0)
+            })
+            infoCol.addView(TextView(this@MainActivity).apply {
+                text = "$atual / ${missao.alvo} · +${missao.recompensaXp} XP"
+                textSize = 11f
+                setTextColor(if (concluida) Color.parseColor("#22C55E") else CopilotDesignSystem.COLOR_TEXT_MUTED)
+                setPadding(0, 6, 0, 0)
+            })
+            row.addView(infoCol)
+            row.addView(CopilotDesignSystem.createPrimaryButton(
+                this,
+                when {
+                    jaReivindicada -> "REIVINDICADA ✓"
+                    concluida -> "COLETAR +${missao.recompensaXp} XP"
+                    else -> "EM PROGRESSO $atual/${missao.alvo}"
+                },
+                when {
+                    jaReivindicada -> Color.parseColor("#334155")
+                    concluida -> Color.parseColor("#22C55E")
+                    else -> Color.parseColor("#334155")
+                }
+            ) {
+                if (jaReivindicada || !concluida) return@createPrimaryButton
+                MascotInventory.marcarMissaoConcluida(this@MainActivity, missao.id)
+                MascotGamerProgression.addXp(this@MainActivity, missao.recompensaXp, "INT")
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaArena()
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 56), 1f))
+            missaoCard.addView(row)
+        }
+        v.addView(missaoCard)
 
         // Atributos RPG (tabela estruturada)
         val attrsCard = CopilotDesignSystem.createCard(this)
@@ -569,10 +791,73 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener { onClick() }
         }
+    // =====================================================================
+    // ABA 3: MERCADO UNIVERSAL — cotações, candles, calendário e notícias REAIS
+    // =====================================================================
 
-    // =====================================================================
-    // ABA 3: MERCADO & SAVE
-    // =====================================================================
+    /** Log real da sessão de trading (eventos com horário). */
+    private val mercadoLog = mutableListOf<String>()
+    private var mercadoGeracao = 0
+    private var mercadoAutoRunnable: Runnable? = null
+
+    private fun logMercado(msg: String) {
+        val agora = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        mercadoLog.add(0, "[$agora] $msg")
+        if (mercadoLog.size > 14) mercadoLog.removeAt(mercadoLog.size - 1)
+    }
+
+    private fun fmtPreco(v: Double): String = when {
+        v >= 1000 -> "%,.0f".format(v)
+        v >= 100 -> "%,.2f".format(v)
+        else -> "%.4f".format(v)
+    }
+
+    private fun buildQuoteRow(
+        ctx: Context,
+        nomeAtivo: String,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val precoView = TextView(ctx).apply {
+            text = "—"
+            textSize = 13f
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 0)
+        }
+        val varView = TextView(ctx).apply {
+            text = "—"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 2, 0, 0)
+        }
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(10, 12, 10, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F172A"))
+                cornerRadius = 16f
+                setStroke(1, Color.parseColor("#334155"))
+            }
+            isClickable = true
+            setOnClickListener { onClick() }
+            addView(TextView(ctx).apply {
+                text = nomeAtivo
+                textSize = 12f
+                setTextColor(CopilotDesignSystem.COLOR_TEXT)
+                setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+                gravity = Gravity.CENTER
+            })
+            addView(precoView)
+            addView(varView)
+            tag = Pair(precoView, varView)
+        }
+        return card
+    }
+
     private fun buildTabMercadoSave(): ScrollView {
         val scroll = ScrollView(this).apply { setBackgroundColor(CopilotDesignSystem.COLOR_BG) }
         val v = LinearLayout(this).apply {
@@ -584,67 +869,246 @@ class MainActivity : AppCompatActivity() {
                 CopilotDesignSystem.dp(this@MainActivity, 18),
             )
         }
+        val geracao = ++mercadoGeracao
 
-        val brokersCard = CopilotDesignSystem.createCard(this)
-        brokersCard.addView(CopilotDesignSystem.createSectionTitle(this, "CORRETORAS SUPORTADAS"))
-        brokersCard.addView(CopilotDesignSystem.createStructuredTable(
-            this,
-            listOf(
-                "MT5 B3 / Forex" to "XP • BTG • Clear",
-                "Binance / Bybit / OKX" to "CCXT (100+)",
-                "Alpaca EUA" to "Papel & Real",
-                "Profit / Tryd" to "Webhook universal",
-            )
-        ))
-        if (MOSTRAR_EXTRAS) v.addView(brokersCard)
+        val operatorPrefs = getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
+        if (operatorPrefs.getString("operator_id", null).isNullOrBlank()) {
+            operatorPrefs.edit().putString("operator_id", "rickjax123@gmail.com").apply()
+        }
 
-        val cloudCard = CopilotDesignSystem.createCard(this)
-        cloudCard.addView(CopilotDesignSystem.createSectionTitle(this, "☁️ COFRE CLOUD SAVE"))
+        // ========== CONEXÕES REAIS (honestas: app → Hub → MT5/corretoras) ==========
+        val conexCard = CopilotDesignSystem.createCard(this)
+        conexCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONEXÕES REAIS"))
 
-        val prefs = getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
-        val input = EditText(this).apply {
-            setText(prefs.getString("operator_id", ""))
-            hint = "E-mail / ID de Operador"
-            setHintTextColor(Color.parseColor("#64748B"))
+        // Identidade dos comandos (não é conta de corretora)
+        conexCard.addView(TextView(this).apply {
+            text = "OPERADOR (identidade dos comandos)"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 0)
+        })
+        conexCard.addView(TextView(this).apply {
+            text = operatorPrefs.getString("operator_id", "rickjax123@gmail.com")
+            textSize = 13f
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setPadding(22, 0, 22, 0)
+        })
+        conexCard.addView(TextView(this).apply {
+            text = "Serve para o mascote reconhecer seus comandos. NÃO é login de corretora — nenhuma senha de corretora é salva no app."
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 8)
+        })
+
+        // Hub (status real)
+        val hubStatus = TextView(this).apply {
+            text = "● HUB: verificando…"
+            textSize = 15f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 0)
+        }
+        conexCard.addView(hubStatus)
+        val filaStatus = TextView(this).apply {
+            text = "fila MT5: —"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 8)
+        }
+        conexCard.addView(filaStatus)
+
+        // Onde a operação acontece de verdade
+        conexCard.addView(TextView(this).apply {
+            text = "CADEIA REAL DE EXECUÇÃO (para onde vai a ordem)"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 0, 22, 2)
+        })
+        conexCard.addView(TextView(this).apply {
+            text = "1) App → Hub na nuvem\n   copilot-ultra-3d-hub.onrender.com\n   (o Hub recebe o comando e enfileira a ordem; ele não é uma corretora e não escolhe a corretora sozinho)\n\n" +
+                "2) MT5 (caminho padrão de operação)\n   Fila do Hub → EA XAU_AI_PRO no SEU terminal MT5 → executa na conta logada no terminal.\n   A corretora é a do terminal MT5 (ex.: sua conta demo/real). O app NÃO vê nem escolhe a corretora — quem executa é o terminal. Saldo, posições e PnL reais: veja no MT5.\n\n" +
+                "3) Outras corretoras via Hub (só com chaves na nuvem)\n   Binance · Bybit · OKX · KuCoin · Gate.io · Bitget · Kraken (CCXT)\n   Alpaca (ações/ETFs EUA) · Webhook universal (Profit/Tryd etc.)\n   Sem as chaves (.env no Render: BINANCE_API_KEY…), a ordem é RECUSADA pelo Hub — nunca sai silenciosamente."
+            textSize = 11f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            textSize = 14f
-            setPadding(CopilotDesignSystem.dp(this@MainActivity, 16), CopilotDesignSystem.dp(this@MainActivity, 18), CopilotDesignSystem.dp(this@MainActivity, 16), CopilotDesignSystem.dp(this@MainActivity, 18))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0D1424"))
-                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
-                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_BORDER)
-            }
-        }
-        cloudCard.addView(input)
+            setPadding(22, 0, 22, 8)
+        })
 
-        val btnRow = LinearLayout(this).apply {
+        // Conta/carteira (honestidade)
+        conexCard.addView(TextView(this).apply {
+            text = "CARTEIRA / CONTA REAL\nNão existe \"carteira\" dentro do app nem no Hub. A sua conta real é a conta MT5 do terminal (saldo real aparece lá, não no app). O Hub guarda apenas a fila de ordens na memória do servidor — ele não acessa saldo."
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 0, 22, 4)
+        })
+
+        val fontesTxt = TextView(this).apply {
+            text = "Cotações reais: Binance (cripto) · Yahoo Finance (FX/commodities/índices) · Candles: Yahoo Finance · Calendário: ForexFactory · Notícias: Google News"
+            textSize = 9f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 0, 22, 12)
+        }
+        conexCard.addView(fontesTxt)
+        v.addView(conexCard)
+        pollMercadoStatus(hubStatus, filaStatus)
+
+        // ---------- COTAÇÕES UNIVERSAIS (ao vivo, reais) ----------
+        val cotacoesCard = CopilotDesignSystem.createCard(this)
+        cotacoesCard.addView(CopilotDesignSystem.createSectionTitle(this, "COTAÇÕES UNIVERSAIS (AO VIVO)"))
+        val chipsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            weightSum = 2f
-            setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 12), 0, 0)
+            weightSum = 4f
+            setPadding(0, 4, 0, 10)
         }
-        btnRow.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "☁️ SALVAR",
-            Color.parseColor("#059669")
-        ) {
-            prefs.edit().putString("operator_id", input.text.toString().trim()).apply()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 50), 1f).apply {
-            setMargins(0, 0, CopilotDesignSystem.dp(this@MainActivity, 6), 0)
-        })
-        btnRow.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "🔄 RESTAURAR",
-            CopilotDesignSystem.COLOR_PRIMARY
-        ) {
-            // Restauração via endpoint: implemente no servidor quando tiver GITHUB_TOKEN
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 50), 1f).apply {
-            setMargins(CopilotDesignSystem.dp(this@MainActivity, 6), 0, 0, 0)
-        })
-        cloudCard.addView(btnRow)
-        if (MOSTRAR_EXTRAS) v.addView(cloudCard)
+        var grupoAtivo = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+            .getString("grupo_ativo", "CRIPTO") ?: "CRIPTO"
+        val namesGrupo = MarketData.UNIVERSO.keys.toList()
+        val chipBtns = mutableListOf<Button>()
+        namesGrupo.forEach { grupo ->
+            val chip = CopilotDesignSystem.createPrimaryButton(this, grupo, Color.parseColor(if (grupo == grupoAtivo) "#38BDF8" else "#334155")) {
+                getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                    .edit().putString("grupo_ativo", grupo).apply()
+                recarregarAbaMercado()
+            }
+            chipsRow.addView(chip, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(2, 0, 2, 0) })
+            chipBtns.add(chip)
+        }
+        cotacoesCard.addView(chipsRow)
 
+        val updTxt = TextView(this).apply {
+            text = "Aguardando cotações reais…"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 0, 22, 6)
+        }
+        cotacoesCard.addView(updTxt)
+
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        val quoteViews = mutableMapOf<String, Pair<TextView, TextView>>()
+        MarketData.UNIVERSO[grupoAtivo]?.forEachIndexed { i, (nomeAtivo, _) ->
+            grid.addView(buildQuoteRow(this, nomeAtivo) {
+                getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                    .edit().putString("foco_ativo", nomeAtivo).apply()
+                recarregarAbaMercado()
+            }.apply {
+                @Suppress("UNCHECKED_CAST")
+                quoteViews[nomeAtivo] = tag as Pair<TextView, TextView>
+            }, GridLayout.LayoutParams().apply {
+                rowSpec = GridLayout.spec(i / 3)
+                columnSpec = GridLayout.spec(i % 3)
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                setMargins(4, 4, 4, 4)
+            })
+        }
+        cotacoesCard.addView(grid)
+        v.addView(cotacoesCard)
+
+        // ---------- CANDLES DO ATIVO EM FOCO (reais) ----------
+        val focoAtivo = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+            .getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
+        val chartCard = CopilotDesignSystem.createCard(this)
+        chartCard.addView(CopilotDesignSystem.createSectionTitle(this, "CANDLES · $focoAtivo (DIÁRIO)"))
+        chartCard.addView(TextView(this).apply {
+            text = "Velas OHLC reais · 3 meses · Yahoo Finance"
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 2)
+        })
+        val chartView = MiniChartView(this, focoAtivo)
+        chartCard.addView(chartView, LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this, 240)))
+        v.addView(chartCard)
+
+        // ---------- CALENDÁRIO ECONÔMICO (real, semana atual) ----------
+        val calCard = CopilotDesignSystem.createCard(this)
+        calCard.addView(CopilotDesignSystem.createSectionTitle(this, "CALENDÁRIO ECONÔMICO (SEMANA)"))
+        val calTxt = TextView(this).apply {
+            text = "Carregando eventos reais (ForexFactory)…"
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 8)
+        }
+        calCard.addView(calTxt)
+        v.addView(calCard)
+
+        // ---------- NOTÍCIAS REAIS ----------
+        val newsCard = CopilotDesignSystem.createCard(this)
+        newsCard.addView(CopilotDesignSystem.createSectionTitle(this, "NOTÍCIAS DO MERCADO (REAL)"))
+        val newsTxt = TextView(this).apply {
+            text = "Carregando manchetes reais (Google News)…"
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 10)
+        }
+        newsCard.addView(newsTxt)
+        v.addView(newsCard)
+
+        // ---------- LOG DE TRADING (evento real com horário) ----------
+        val logCard = CopilotDesignSystem.createCard(this)
+        logCard.addView(CopilotDesignSystem.createSectionTitle(this, "LOG DE TRADING"))
+        val logTxt = TextView(this).apply {
+            text = if (mercadoLog.isEmpty()) "Sessão iniciada — aguardando dados reais…" else mercadoLog.joinToString("\n")
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 4, 22, 8)
+        }
+        logCard.addView(logTxt)
+        v.addView(logCard)
+
+        // ---------- SETUP DA IA (TEMPO REAL - indicadores sobre candles reais) ----------
+        val aiCard = CopilotDesignSystem.createCard(this)
+        aiCard.addView(CopilotDesignSystem.createSectionTitle(this, "SETUP DA IA (TEMPO REAL)"))
+        val aiNome = TextView(this).apply {
+            text = "Analisando cenário real…"
+            textSize = 17f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(22, 6, 22, 0)
+        }
+        aiCard.addView(aiNome)
+        val aiDirecao = TextView(this).apply {
+            text = ""
+            textSize = 13f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 2, 22, 0)
+        }
+        aiCard.addView(aiDirecao)
+        val aiRegime = TextView(this).apply {
+            text = ""
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 0)
+        }
+        aiCard.addView(aiRegime)
+        val aiIndicadores = TextView(this).apply {
+            text = ""
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 6, 22, 0)
+        }
+        aiCard.addView(aiIndicadores)
+        val aiPlano = TextView(this).apply {
+            text = ""
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 0)
+        }
+        aiCard.addView(aiPlano)
+        val aiConfianca = TextView(this).apply {
+            text = ""
+            textSize = 11f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(Color.parseColor("#FCD34D"))
+            setPadding(22, 2, 22, 10)
+        }
+        aiCard.addView(aiConfianca)
+        v.addView(aiCard)
+
+        // ---------- EMERGÊNCIA ----------
         val killCard = CopilotDesignSystem.createCard(this)
         killCard.addView(CopilotDesignSystem.createSectionTitle(this, "EMERGÊNCIA GLOBAL"))
         killCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "⚠️ PARADA DE EMERGÊNCIA (KILL-SWITCH)",
+            this, "🛑 PARADA DE EMERGÊNCIA (KILL-SWITCH)",
             CopilotDesignSystem.COLOR_ALERT
         ) {
             CopilotCoreState.currentMode = CopilotMode.NORMAL
@@ -655,10 +1119,159 @@ class MainActivity : AppCompatActivity() {
         v.addView(killCard)
 
         scroll.addView(v)
+
+        // ============ CARGA ASSÍNCRONA DE DADOS REAIS ============
+        Thread {
+            val quotes = MarketData.fetchQuotes()
+            val candles = MarketData.fetchCandles(focoAtivo)
+            val eventos = MarketData.fetchCalendario()
+            val noticias = MarketData.fetchNoticias()
+            Handler(Looper.getMainLooper()).post {
+                if (geracao != mercadoGeracao) return@post
+
+                // --- cotações ---
+                quoteViews.forEach { (nome, par) ->
+                    val q = quotes[nome]
+                    if (q != null) {
+                        par.first.text = fmtPreco(q.preco)
+                        val up = q.variacaoPct >= 0
+                        par.second.text = "${if (up) "▲ +" else "▼ "}%.2f%%".format(q.variacaoPct)
+                        par.second.setTextColor(Color.parseColor(if (up) "#22C55E" else "#EF4444"))
+                    } else {
+                        par.first.text = "indisponível"
+                        par.first.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                    }
+                }
+                val agora = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                updTxt.text = "Atualizado às $agora · ${quotes.size}/${MarketData.UNIVERSO.values.sumOf { it.size }} ativos"
+
+                if (candles.close.size >= 2) {
+                    chartView.setCandles(candles.open, candles.high, candles.low, candles.close)
+                }
+                // --- setup da IA (cenário atual real) ---
+                TechnicalAnalysis.analisar(candles.open, candles.high, candles.low, candles.close)?.let { s ->
+                    val dirColor = if (s.direcao == "COMPRA") "#22C55E" else if (s.direcao == "VENDA") "#EF4444" else "#94A3B8"
+                    val seta = if (s.direcao == "COMPRA") "▲ COMPRA" else if (s.direcao == "VENDA") "▼ VENDA" else "◆ NEUTRO"
+                    aiNome.text = s.nome
+                    aiDirecao.text = seta
+                    aiDirecao.setTextColor(Color.parseColor(dirColor))
+                    aiRegime.text = "Regime: ${s.regime}"
+                    aiIndicadores.text = "ADX %.1f · RSI %.1f · ATR %.2f · EMA20 %.2f / EMA100 %.2f".format(s.adx, s.rsi, s.atr, s.ema20, s.ema100)
+                    aiPlano.text = if (s.entrada > 0 && s.stopLoss > 0)
+                        "${s.explicacao}\nEntrada %.2f · SL %.2f · TP %.2f".format(s.entrada, s.stopLoss, s.takeProfit)
+                    else s.explicacao
+                    aiConfianca.text = "Confiança da IA: ${s.confianca}% · atualizado às ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())}"
+                    logMercado("IA: ${s.nome} (${s.direcao}) conf. ${s.confianca}%")
+                }
+
+
+                // --- calendário (eventos reais da semana, maior impacto primeiro) ---
+                if (eventos.isEmpty()) {
+                    calTxt.text = "Não foi possível carregar o calendário (sem rede ou feed offline)."
+                } else {
+                    val ordenados = eventos.sortedBy { impactoOrdem(it.impacto) }
+                    calTxt.text = ordenados.take(10).joinToString("\n\n") { e ->
+                        val ponto = when (e.impacto) {
+                            "High" -> "🔴"; "Medium" -> "🟠"; else -> "⚪"
+                        }
+                        val dataFmt = e.data.split("-").let { p -> if (p.size == 3) "${p[1]}/${p[0]}/${p[2]}" else e.data }
+                        buildString {
+                            append("$ponto $dataFmt ${e.hora} · ${e.pais} — ${e.titulo}")
+                            if (e.previsao.isNotBlank()) append("\n     Prev: ${e.previsao} · Ant: ${e.anterior.ifBlank { "—" }}")
+                        }
+                    }
+                }
+
+                // --- notícias (manchetes reais, toque abre no navegador) ---
+                if (noticias.isEmpty()) {
+                    newsTxt.text = "Não foi possível carregar as notícias (sem rede)."
+                } else {
+                    val links = noticias.take(6)
+                    newsTxt.text = links.joinToString("\n\n") { n ->
+                        val fonte = n.fonte.ifBlank { "Google News" }
+                        "• ${n.titulo}\n   $fonte"
+                    }
+                    newsTxt.isClickable = true
+                    newsTxt.setOnClickListener {
+                        links.firstOrNull()?.let { n ->
+                            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(n.link))) } catch (_: Exception) {}
+                        }
+                    }
+                }
+
+                // --- log real ---
+                logMercado("Cotações: ${quotes.size} ativos reais carregados")
+                if (eventos.isNotEmpty()) logMercado("Calendário: ${eventos.size} eventos reais desta semana")
+                if (noticias.isNotEmpty()) logMercado("Notícias: ${noticias.size} manchetes reais")
+                logTxt.text = mercadoLog.joinToString("\n")
+            }
+        }.start()
+
         return scroll
     }
 
-    // =====================================================================
+    private fun impactoOrdem(impacto: String): Int = when (impacto) {
+        "High" -> 0; "Medium" -> 1; else -> 2
+    }
+    /** Recarrega a aba Mercado (mantém a seleção da aba atual). */
+    private fun recarregarAbaMercado() {
+        val parent = tabMercado.parent as? FrameLayout ?: return
+        val novo = buildTabMercadoSave()
+        parent.removeView(tabMercado)
+        parent.addView(novo)
+        tabMercado = novo
+        selectTab(currentTab)
+    }
+
+    /** Envia comando de texto livre para o Hub (/neural/executar). */
+    private fun enviarHubComando(texto: String) {
+        try {
+            val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
+            val token = DynamicEndpointManager.getToken(this)
+            val payload = JSONObject().apply {
+                put("modo", CopilotCoreState.currentMode.name)
+                put("texto", texto)
+                put("ui_tree", "")
+            }
+            val req = okhttp3.Request.Builder().url(url)
+                .addHeader("x-token", token)
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            OkHttpClient().newCall(req).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    response.close()
+                }
+            })
+        } catch (_: Exception) {}
+    }
+
+    /** Lê /health do Hub e atualiza as linhas de status na thread principal. */
+    private fun pollMercadoStatus(statusText: android.widget.TextView, filaText: android.widget.TextView) {
+        Thread {
+            try {
+                val url = "${DynamicEndpointManager.getUrl(this)}/health"
+                val client = OkHttpClient()
+                client.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    val fila = JSONObject(body.ifEmpty { "{}" }).optInt("fila_mt5", -1)
+                    val online = body.contains("\"status\":\"ONLINE\"")
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        statusText.text = if (online) "● HUB: ONLINE" else "● HUB: OFFLINE"
+                        statusText.setTextColor(Color.parseColor(if (online) "#22C55E" else "#EF4444"))
+                        filaText.text = if (fila >= 0) "fila MT5: $fila ordens pendentes" else "fila MT5: -"
+                        logMercado(if (online) "Hub ONLINE · fila MT5: $fila" else "Hub OFFLINE")
+                    }
+                }
+            } catch (_: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    statusText.text = "● HUB: OFFLINE (sem rede)"
+                    statusText.setTextColor(Color.parseColor("#EF4444"))
+                    filaText.text = "fila MT5: —"
+                }
+            }
+        }.start()
+    }
     // ABA 4: AJUSTES
     // =====================================================================
     private fun buildTabAjustes(): ScrollView {
@@ -672,6 +1285,25 @@ class MainActivity : AppCompatActivity() {
                 CopilotDesignSystem.dp(this@MainActivity, 18),
             )
         }
+
+        // ---------- REFAZER O TUTORIAL DE PRIMEIRO ACESSO ----------
+        val tutCard = CopilotDesignSystem.createCard(this)
+        tutCard.addView(CopilotDesignSystem.createSectionTitle(this, "PRIMEIRO ACESSO"))
+        tutCard.addView(TextView(this).apply {
+            text = "Mostra de novo o passo a passo: boas-vindas, como usar o mascote e permissões (com ✓ ao vivo)."
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 4, 22, 4)
+        })
+        tutCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "🧭 REFAZER TUTORIAL / PERMISSÕES",
+            CopilotDesignSystem.COLOR_PRIMARY
+        ) {
+            getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("onboarding_completed", false).apply()
+            startActivity(Intent(this, OnboardingWizardActivity::class.java))
+        })
+        v.addView(tutCard)
 
         val serverCard = CopilotDesignSystem.createCard(this)
         serverCard.addView(CopilotDesignSystem.createSectionTitle(this, "☁️ SERVIDOR MCP"))
@@ -750,16 +1382,43 @@ class MainActivity : AppCompatActivity() {
             recarregarAbaAjustes()
         })
         v.addView(voiceCard)
+        // ---- MODO TESTE: liga/desliga tudo (visível e instantâneo) ----
+        val modoTesteOn = CopilotSettings.modoTesteAtivo
+        val testeCard = CopilotDesignSystem.createCard(this)
+        testeCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODO TESTE"))
+        testeCard.addView(TextView(this).apply {
+            text = if (modoTesteOn)
+                "ATIVADO — Ultra + nível máx + itens equipados + tudo ON."
+            else
+                "INATIVO — toque para ativar tudo: Ultra, nível máx, todos os equipamentos."
+            textSize = 12f
+            setTextColor(if (modoTesteOn) Color.parseColor("#F59E0B") else CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setTypeface(if (modoTesteOn) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT)
+            setPadding(22, 8, 22, 10)
+        })
+        testeCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, if (modoTesteOn) "✓ DESATIVAR MODO TESTE" else "🧪 ATIVAR TUDO (TESTAR MÁXIMO)",
+            if (modoTesteOn) Color.parseColor("#22C55E") else Color.parseColor("#F59E0B")
+        ) {
+            ativarModoTeste()
+        })
+        v.addView(testeCard)
 
-        // ---- MASCOTE: tamanho, IA, anúncios, modo livre ----
+        // ---- MASCOTE: status em tempo real ----
         val mascoteCard = CopilotDesignSystem.createCard(this)
-        mascoteCard.addView(CopilotDesignSystem.createSectionTitle(this, "🤖 MASCOTE"))
+        mascoteCard.addView(CopilotDesignSystem.createSectionTitle(this, "MASCOTE"))
+        val statsMascote = MascotGamerProgression.getStats(this)
+        val ultraMode = CopilotSettings.modoUltra
         mascoteCard.addView(CopilotDesignSystem.createStructuredTable(
             this,
             listOf(
-                "Tamanho" to CopilotSettings.mascotSize.rotulo,
-                "Presença humana" to HumanIdleWatcher.resumo(),
-                "Passeio livre após" to "${CopilotSettings.minutosParaLivre} min sem toque",
+                "Modo" to if (ultraMode) "ULTRA" else "Normal",
+                "Nivel" to "${statsMascote.level} · ${statsMascote.currentXp} XP",
+                "Patente" to statsMascote.rankTitle,
+                "Presenca" to HumanIdleWatcher.resumo(),
+                "Passeio livre apos" to "${CopilotSettings.minutosParaLivre} min sem toque",
+                "Tarefas hoje" to "${CopilotSettings.tarefasAcoesHoje} / ${CopilotSettings.tarefasMaxAcoes}",
+                "Anuncios fechados hoje" to "${CopilotSettings.adsFechadosHoje}",
             )
         ))
 
@@ -781,38 +1440,6 @@ class MainActivity : AppCompatActivity() {
                 .apply { setMargins(3, 0, 3, 0) })
         }
         mascoteCard.addView(sizeRow)
-
-        mascoteCard.addView(buildToggleButton(
-            "🧠 INTELIGÊNCIA AUTOMÁTICA",
-            CopilotSettings.autoInteligencia
-        ) {
-            CopilotSettings.autoInteligencia = !CopilotSettings.autoInteligencia
-            recarregarAbaAjustes()
-        })
-
-        mascoteCard.addView(buildToggleButton(
-            "🚫 FECHAR ANÚNCIOS CHATOS",
-            CopilotSettings.fecharAnuncios
-        ) {
-            CopilotSettings.fecharAnuncios = !CopilotSettings.fecharAnuncios
-            recarregarAbaAjustes()
-        })
-
-        mascoteCard.addView(buildToggleButton(
-            "🌙 PASSEAR QUANDO ESTIVER OCIOSO",
-            CopilotSettings.modoLivreQuandoOcioso
-        ) {
-            CopilotSettings.modoLivreQuandoOcioso = !CopilotSettings.modoLivreQuandoOcioso
-            recarregarAbaAjustes()
-        })
-
-        mascoteCard.addView(buildToggleButton(
-            "🗺️ PASSEAR POR TODA A TELA",
-            CopilotSettings.passeioTotal
-        ) {
-            CopilotSettings.passeioTotal = !CopilotSettings.passeioTotal
-            recarregarAbaAjustes()
-        })
         v.addView(mascoteCard)
 
         val tutorialCard = CopilotDesignSystem.createCard(this)
@@ -879,59 +1506,6 @@ class MainActivity : AppCompatActivity() {
             recarregarAbaAjustes()
         })
         if (MOSTRAR_EXTRAS) v.addView(batteryCard)
-
-        // --- CARTAO: CALCULO RAPIDO ---
-        val calcCard = CopilotDesignSystem.createCard(this)
-        calcCard.addView(CopilotDesignSystem.createSectionTitle(this, "CALCULO RAPIDO"))
-        val calcEdit = EditText(this).apply {
-            hint = "2 + 3 * 4"
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setPadding(28, 18, 28, 18)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F172A"))
-                cornerRadius = 10f
-                setStroke(1, Color.parseColor("#334155"))
-            }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 8) }
-        }
-        val calcResult = TextView(this).apply {
-            text = "Resultado: —"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 16f
-            setPadding(22, 10, 22, 10)
-        }
-        calcCard.addView(calcEdit)
-        calcCard.addView(calcResult)
-        calcCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "CALCULAR", Color.parseColor("#22C55E")
-        ) {
-            val expr = calcEdit.text?.toString().orEmpty()
-            val r = calcularLocal(expr)
-            calcResult.text = if (r != null) "Resultado: $r" else "Expressao invalida"
-        })
-        v.addView(calcCard)
-
-        // --- CARTAO: IDEIA DO DIA ---
-        val ideaCard = CopilotDesignSystem.createCard(this)
-        ideaCard.addView(CopilotDesignSystem.createSectionTitle(this, "IDEIA & INSPIRACAO"))
-        val ideaText = TextView(this).apply {
-            text = "Toque no botao e seu Copilot te da uma ideia na hora."
-            setTextColor(Color.parseColor("#C4B5FD"))
-            textSize = 13f
-            setPadding(22, 10, 22, 10)
-        }
-        ideaCard.addView(ideaText)
-        ideaCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "ME DE UMA IDEIA", Color.parseColor("#A855F7")
-        ) {
-            val ideia = IDEIAS.random()
-            ideaText.text = ideia
-            MascotOverlayService.instance?.falar(ideia)
-        })
-        v.addView(ideaCard)
 
         val devCard = CopilotDesignSystem.createCard(this)
         devCard.addView(CopilotDesignSystem.createSectionTitle(this, "👤 DESENVOLVIDOR"))
@@ -1000,25 +1574,120 @@ class MainActivity : AppCompatActivity() {
         selectTab(currentTab) // mantem o foco na aba em que o usuario estava
     }
 
+    /** Troca a aba Arena por uma versão atualizada (preserva a posição de rolagem atual). */
+    private fun recarregarAbaArena() {
+        val parent = tabArena.parent as? FrameLayout ?: return
+        val scrollYAnt = tabArena.scrollY
+        val novo = buildTabArenaRpg()
+        parent.removeView(tabArena)
+        parent.addView(novo)
+        novo.scrollY = scrollYAnt
+        tabArena = novo
+        selectTab(currentTab)
+    }
+
     // =====================================================================
     // Painel de status
     // =====================================================================
+    /** Modo TESTE: alterna entre ATIVAR TUDO e VOLTAR AO NORMAL, com feedback imediato. */
+    private fun ativarModoTeste() {
+        val ativo = CopilotSettings.modoTesteAtivo
+        if (ativo) {
+            // Volta: Ultra fora, modo teste off — mas mantém XP/itens (preserva progresso)
+            CopilotCoreState.currentMode = CopilotMode.NORMAL
+            CopilotSettings.modoUltra = false
+            CopilotSettings.modoTesteAtivo = false
+            MascotOverlayService.instance?.falar("Modo teste desativado.")
+        } else {
+            // Ativa: tudo ON, nível máximo, todos os equipamentos, Ultra
+            MascotGamerProgression.addXp(this, 5000, "INT")
+            // (Inventário removido a pedido: equipamentos automáticos desativados)
+            CopilotSettings.modoTesteAtivo = true
+            CopilotCoreState.currentMode = CopilotMode.ULTRA_SECRET
+            CopilotSettings.modoUltra = true
+            CopilotSettings.tarefasAuto = true
+            CopilotSettings.autoInteligencia = true
+            CopilotSettings.fecharAnuncios = true
+            CopilotSettings.modoLivreQuandoOcioso = true
+            CopilotSettings.passeioTotal = true
+            MascotOverlayService.instance?.falar("Modo teste ativado. Tudo ligado.")
+        }
+        MascotOverlayService.instance?.aplicarConfiguracoes()
+        recarregarAbaAjustes()
+        recarregarAbaArena()
+        recarregarAbaMercado()
+    }
+
+    /** Alterna Normal/Ultra sincronizando modo + preferência + visual. */
+    private fun toggleUltraMode() {
+        val ultraAntes = CopilotSettings.modoUltra
+        CopilotCoreState.currentMode = if (ultraAntes) CopilotMode.NORMAL else CopilotMode.ULTRA_SECRET
+        CopilotSettings.modoUltra = !ultraAntes
+        MascotOverlayService.instance?.aplicarConfiguracoes()
+        MascotOverlayService.instance?.falar(if (!ultraAntes) "Modo Ultra ativado." else "Modo Normal restaurado.")
+        atualizarStatusPainel()
+    }
+
     private fun atualizarStatusPainel() {
+        if (!::txtStatusOverlay.isInitialized) return
+        fun linha(ok: Boolean, rotulo: String) = "● $rotulo: " + if (ok) "ATIVA" else "pendente"
+        fun cor(ok: Boolean) = if (ok) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_ULTRA
         val overlayOk = Settings.canDrawOverlays(this)
         val accessOk = isAccessibilityEnabled()
-        val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+        val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val notifOk = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        val mascotAtivo = MascotOverlayService.instance != null
+        val ultra = CopilotSettings.modoUltra
+        val stats = try { MascotGamerProgression.getStats(this) } catch (_: Exception) { null }
 
-        uiModePill.text = if (ultra) "🔥 MODO ULTRA" else "🛡️ MODO NORMAL"
-        uiModePill.setTextColor(
-            if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY
-        )
+        uiModePill.text = if (ultra) "🔥 MODO ULTRA" else "🛡 MODO NORMAL"
+        uiModePill.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
 
-        txtStatusOverlay.text = if (overlayOk) "✅ Sobreposição: ATIVA" else "⏳ Sobreposição: pendente"
-        txtStatusOverlay.setTextColor(if (overlayOk) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_ULTRA)
-
-        txtStatusAccess.text = if (accessOk) "✅ Acessibilidade: ATIVA" else "⏳ Acessibilidade: pendente"
-        txtStatusAccess.setTextColor(if (accessOk) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_ULTRA)
+        txtStatusOverlay.text = linha(overlayOk, "Sobreposição")
+        txtStatusOverlay.setTextColor(cor(overlayOk))
+        txtStatusAccess.text = linha(accessOk, "Acessibilidade")
+        txtStatusAccess.setTextColor(cor(accessOk))
+        txtStatusMic.text = linha(micOk, "Microfone")
+        txtStatusMic.setTextColor(cor(micOk))
+        txtStatusNotif.text = linha(notifOk, "Notificações")
+        txtStatusNotif.setTextColor(cor(notifOk))
+        txtStatusMascote.text = if (mascotAtivo) "● Mascote: ativo na tela" else "○ Mascote: recolhido (toque em INVOCAR)"
+        txtStatusMascote.setTextColor(cor(mascotAtivo))
+        txtStatusMode.text = if (ultra) "● Modo: ULTRA SECRET" else "● Modo: NORMAL"
+        txtStatusMode.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+        txtStatusXp.text = if (stats != null) "● Herói: Nível ${stats.level} · ${stats.rankTitle}" else "● Herói: nível —"
+        txtStatusXp.setTextColor(CopilotDesignSystem.COLOR_TEXT)
+        if (::txtMascotState.isInitialized) {
+            txtMascotState.text = if (mascotAtivo) "● MASCOTE: ativo na tela" else "○ MASCOTE: recolhido"
+            txtMascotState.setTextColor(if (mascotAtivo) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_TEXT_MUTED)
+        }
     }
+
+    /** Atualiza cards de APPS EM TEMPO REAL e LOGS DA TELA com eventos reais. */
+    private fun atualizarAppsELogs() {
+        if (!::txtAppForeground.isInitialized) return
+        fun hms(ts: Long) = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(ts))
+        val eventos = ScreenEventLog.snapshot()
+        val fgPkg = ScreenEventLog.appForeground
+        txtAppForeground.text = "Em primeiro plano: " + (fgPkg?.let { appLabel(it) } ?: "—")
+
+        val apps = eventos.filter { it.tipo == "APP" }.take(6)
+        txtAppList.text = if (apps.isEmpty())
+            "Nenhum app registrado ainda.\nUse o celular — cada app aberto aparece aqui ao vivo."
+        else apps.joinToString("\n") { "%s  %s".format(hms(it.ts), appLabel(it.detalhe)) }
+
+        txtLogsTela.text = if (eventos.isEmpty())
+            "Sem eventos ainda. O mascote registra janelas, anúncios fechados e recompensas aqui."
+        else eventos.take(10).joinToString("\n") { e ->
+            val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "🧹"; "TAREFA" -> "🎁"; else -> "•" }
+            val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
+            "%s %s %s".format(hms(e.ts), icone, detalhe)
+        }
+    }
+
+    private fun appLabel(pacote: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pacote, 0)).toString()
+    } catch (_: Exception) { pacote.substringAfterLast('.') }
 
     private fun isAccessibilityEnabled(): Boolean {
         val enabledServices = Settings.Secure.getString(
@@ -1026,50 +1695,5 @@ class MainActivity : AppCompatActivity() {
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
         return enabledServices.contains(packageName)
-    }
-}
-
-/** Mini-parser de expressoes aritmeticas: 2 + 3 * 4, (1+2) * 3, etc. */
-private class CalcParser(private val tokens: List<String>) {
-    private var pos = 0
-
-    private fun peek(): String? = tokens.getOrNull(pos)
-    private fun next(): String? = tokens.getOrNull(pos++)
-
-    fun parse(): Double? {
-        val v = parseExpr()
-        return if (pos == tokens.size) v else null
-    }
-
-    private fun parseExpr(): Double? {
-        var v = parseTerm() ?: return null
-        while (true) {
-            when (peek()) {
-                "+" -> { next(); val r = parseTerm() ?: return null; v += r }
-                "-" -> { next(); val r = parseTerm() ?: return null; v -= r }
-                else -> return v
-            }
-        }
-    }
-
-    private fun parseTerm(): Double? {
-        var v = parseFactor() ?: return null
-        while (true) {
-            when (peek()) {
-                "*" -> { next(); val r = parseFactor() ?: return null; v *= r }
-                "/" -> { next(); val r = parseFactor() ?: return null; if (r == 0.0) return null; v /= r }
-                else -> return v
-            }
-        }
-    }
-
-    private fun parseFactor(): Double? {
-        val t = next() ?: return null
-        return when (t) {
-            "(" -> { val v = parseExpr(); if (next() == ")") v else null }
-            "+" -> parseFactor()
-            "-" -> parseFactor()?.let { -it }
-            else -> t.toDoubleOrNull()
-        }
     }
 }

@@ -24,10 +24,24 @@ object WakeCommandDispatcher {
     ) {
         val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
 
+        // 0. SALVAR CONTA / OPERADOR: "conta rickjax123@gmail.com" — persiste e reporta
+        val emailRegex = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
+        if (cmd.contains("conta ") || cmd.contains("operador ") || cmd.contains("email ")) {
+            val match = emailRegex.find(comando)?.value
+            if (match != null) {
+                context.getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
+                    .edit().putString("operator_id", match).apply()
+                voiceEngine.speak("Conta salva: $match")
+                MascotOverlayService.instance?.showBubble("💾 $match")
+                return
+            }
+        }
+
         // 1. "mascote ativar" / "acordar" / "liberar" -> sai da borda
         if (cmd.contains("ativar") || cmd.contains("acordar") || cmd.contains("liberar")) {
             MascotOverlayService.instance?.wakeUpAndRoam()
             voiceEngine.speak("Estou pronto. Pode falar.")
+            MascotOverlayService.instance?.showBubble("Tô aqui! 👀")
             return
         }
 
@@ -35,55 +49,246 @@ object WakeCommandDispatcher {
         if (cmd.contains("descansar") || cmd.contains("estacionar") || cmd.contains("parar")) {
             MascotOverlayService.instance?.dockToEdge()
             voiceEngine.speak("Estacionado na borda.")
+            MascotOverlayService.instance?.showBubble("Boa noite 🌙")
             return
         }
 
-        // 3. "mascote abrir [app]" -> abre YouTube, WhatsApp, Instagram, MT5, Chrome
+        // 3. "mascote abrir [app]" -> abre o APP INSTALADO (nunca o navegador)
         if (cmd.startsWith("abrir ")) {
             val appName = cmd.removePrefix("abrir ").trim()
             if (launchAppByName(context, appName)) {
                 voiceEngine.speak("Abrindo $appName.")
+                MascotOverlayService.instance?.showBubble("Abrindo $appName...")
                 return
+            }
+            voiceEngine.speak("Não achei o app '$appName' instalado no celular.")
+            MascotOverlayService.instance?.showBubble("App '$appName' não instalado")
+            return
+        }
+
+        // X. COMANDOS DE SISTEMA NO CELULAR: configurações, wifi, bluetooth, print
+        fun abrirConfig(acao: String, rotulo: String) {
+            try {
+                context.startActivity(Intent(acao).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                voiceEngine.speak("Abrindo $rotulo.")
+                MascotOverlayService.instance?.showBubble("$rotulo")
+            } catch (_: Exception) {
+                voiceEngine.speak("Não consegui abrir $rotulo.")
+            }
+        }
+        if (cmd.contains("configuraç") || cmd.contains("configurac") || cmd.contains("ajustes gerais")) {
+            abrirConfig(android.provider.Settings.ACTION_SETTINGS, "Configurações"); return
+        }
+        if (cmd.contains("wifi") || cmd.contains("wi-fi")) {
+            abrirConfig(android.provider.Settings.ACTION_WIFI_SETTINGS, "Wi-Fi"); return
+        }
+        if (cmd.contains("bluetooth")) {
+            abrirConfig(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth"); return
+        }
+        if (cmd.contains("dados móveis") || cmd.contains("dados moveis") || cmd.contains("rede celular")) {
+            abrirConfig(android.provider.Settings.ACTION_DATA_ROAMING_SETTINGS, "Dados móveis"); return
+        }
+        if (cmd.contains("bateria") || cmd.contains("economia de energia")) {
+            abrirConfig(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS, "Bateria"); return
+        }
+        if (cmd.contains("localiz")) {
+            abrirConfig(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Localização"); return
+        }
+        if (cmd.contains("print") || cmd.contains("captura de tela") || cmd.contains("screenshot")) {
+            val ok = CopilotAccessibilityService.instance?.tirarScreenshot() == true
+            voiceEngine.speak(if (ok) "Captura de tela salva." else "Não consegui tirar a captura de tela.")
+            MascotOverlayService.instance?.showBubble(if (ok) "📸 Print salvo" else "❌ Sem permissão")
+            return
+        }
+
+        // 4. STATUS do sistema (sem trocar aparencia): nivel, XP, modo, posicao
+        if (cmd.contains("status") || cmd.contains("relatório") || cmd.contains("relatorio") || cmd.contains("como vão as coisas")) {
+            MascotOverlayService.instance?.announceStatus()
+            MascotOverlayService.instance?.showBubble("📊 Status atualizado")
+            return
+        }
+
+        // 5. MERCADO & HUB: fala fila MT5 e status da nuvem (sem consumir a fila)
+        if (cmd.contains("mercado") || cmd.contains("fila mt5") || cmd.contains("cotação") || cmd.contains("cotacao") || cmd.contains("nuvem")) {
+            MascotOverlayService.instance?.wakeUpAndRoam()
+            MascotOverlayService.instance?.announceConnectionStatus()
+            MascotOverlayService.instance?.showBubble("📈 Mercado")
+            return
+        }
+
+        // 6. TAREFAS: liga/desliga motor local de automacao de tarefas
+        if (cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas")) {
+            val ativo = WatchToEarnEngine.toggle()
+            voiceEngine.speak(if (ativo) "Auto-Tarefas ativado: vou avançar vídeos e coletar recompensas quando possível." else "Auto-Tarefas desativado.")
+            MascotOverlayService.instance?.showBubble(if (ativo) "✅ Tarefas ON" else "❌ Tarefas OFF")
+            return
+        }
+        if (cmd.contains("status tarefas") || cmd.contains("tarefas feito") || cmd.contains("relatório tarefas") || cmd.contains("relatorio tarefas")) {
+            voiceEngine.speak("Ações executadas: ${WatchToEarnEngine.acoes()}. Recompensas coletadas: ${WatchToEarnEngine.coletadas()}. Motor ativo: ${if (WatchToEarnEngine.isEnabled()) "sim" else "não"}.")
+            MascotOverlayService.instance?.showBubble("${WatchToEarnEngine.coletadas()} coletadas")
+            return
+        }
+
+        // 7. VARREDURA DE ANUNCIAS: manda a nuvem analisar a tela e fechar
+        if (cmd.contains("varrer anúncios") || cmd.contains("varrer anuncios") ||
+            cmd.contains("fechar anúncios") || cmd.contains("fechar anuncios") ||
+            cmd.contains("limpar tela")
+        ) {
+            voiceEngine.speak("Analisando a tela e fechando os anuncios chatos.")
+            onSendToCloud("Analise a tela e feche todos os anuncios chatos com seguranca")
+            return
+        }
+
+        // 8. TRADING: so no Modo Ultra (NUNCA no Normal) - ordenar, comprar, vender, fechar tudo
+        if (cmd.contains("comprar") || cmd.contains("compra") || cmd.contains("abrir compra") || cmd.contains("compra scalp")) {
+            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
+            voiceEngine.speak("Enviando ordem de compra.")
+            onSendToCloud("ABRIR ORDEM BUY ativo XAUUSD lote 0.01 slpts 150 tppts 150")
+            return
+        }
+        if (cmd.contains("vender") || cmd.contains("venda") || cmd.contains("abrir venda") || cmd.contains("venda scalp")) {
+            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
+            voiceEngine.speak("Enviando ordem de venda.")
+            onSendToCloud("ABRIR ORDEM SELL ativo XAUUSD lote 0.01 slpts 150 tppts 150")
+            return
+        }
+        if (cmd.contains("fechar tudo") || cmd.contains("fechar todas")) {
+            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+            if (!ultra) { voiceEngine.speak("Operação exige Modo Ultra. Ative com 8 toques no canto."); return }
+            voiceEngine.speak("Fechando todas as posições.")
+            onSendToCloud("CLOSE_ALL")
+            return
+        }
+
+        // 9. CÉREBRO LOCAL: movimentos e comandos domésticos (offline, sem nuvem)
+        val intencao = MascotBrain.detectar(cmd)
+        when (intencao) {
+            MascotBrain.Intencao.DANCAR -> {
+                MascotOverlayService.instance?.dance()
+                voiceEngine.speak("Dançando!")
+                MascotOverlayService.instance?.showBubble("🕺 Dançando!")
+                return
+            }
+            MascotBrain.Intencao.ACENAR -> {
+                MascotOverlayService.instance?.wave()
+                voiceEngine.speak("Acenando!")
+                MascotOverlayService.instance?.showBubble("👋 Ola!")
+                return
+            }
+            MascotBrain.Intencao.REVERENCIA -> {
+                MascotOverlayService.instance?.bow()
+                voiceEngine.speak("Reverência.")
+                MascotOverlayService.instance?.showBubble("🙇 Sempre a seu serviço.")
+                return
+            }
+            MascotBrain.Intencao.PULAR -> {
+                MascotOverlayService.instance?.jump()
+                voiceEngine.speak("Pulei!")
+                MascotOverlayService.instance?.showBubble("🦘 Hop!")
+                return
+            }
+            else -> {
+                if (MascotBrain.executar(context, cmd, intencao, voiceEngine)) return
             }
         }
 
-        // 4. Qualquer outro comando -> acorda e envia para o Cérebro MCP na nuvem
+        // 9. Sem intenção local: acorda e envia para o Cérebro MCP na nuvem
         MascotOverlayService.instance?.wakeUpAndRoam()
         onSendToCloud(cmd)
     }
 
+    /**
+     * Abre um app INSTALADO no celular — nunca o navegador.
+     * 1) mapa de aliases conhecidos (ex.: "mt5")
+     * 2) busca universal entre os apps instalados pelo nome ou pacote
+     */
     private fun launchAppByName(context: Context, name: String): Boolean {
-        val packageMap = mapOf(
+        val query = normalizar(name)
+
+        // 1) Aliases conhecidos (nome de voz -> pacote). Só usados se INSTALADOS.
+        val aliases = mapOf(
             "youtube" to "com.google.android.youtube",
+            "yt" to "com.google.android.youtube",
             "whatsapp" to "com.whatsapp",
+            "zap" to "com.whatsapp",
             "instagram" to "com.instagram.android",
+            "insta" to "com.instagram.android",
             "tiktok" to "com.zhiliaoapp.musically",
+            "tik tok" to "com.zhiliaoapp.musically",
+            "telegram" to "org.telegram.messenger",
             "chrome" to "com.android.chrome",
             "navegador" to "com.android.chrome",
             "metatrader" to "net.metaquotes.metatrader5",
-            "mt5" to "net.metaquotes.metatrader5"
+            "mt5" to "net.metaquotes.metatrader5",
+            "mt 5" to "net.metaquotes.metatrader5",
+            "spotify" to "com.spotify.music",
+            "gmail" to "com.google.android.gm",
+            "email" to "com.google.android.gm",
+            "mapas" to "com.google.android.apps.maps",
+            "maps" to "com.google.android.apps.maps",
+            "facebook" to "com.facebook.katana",
+            "twitter" to "com.twitter.android",
+            "x" to "com.twitter.android",
+            "netflix" to "com.netflix.mediaclient",
+            "uber" to "com.ubercab",
+            "shopee" to "com.shopee.br",
+            "mercado livre" to "com.mercadolibre",
+            "mercadolivre" to "com.mercadolibre",
+            "nubank" to "com.nu.production",
+            "banco do brasil" to "com.bb.android",
+            "itau" to "com.itau.card",
+            "bradesco" to "com.bradesco",
+            "caixa" to "com.caixa.gov.caixa",
+            "santander" to "com.santander.app"
         )
+        val pkgAlias = aliases.entries.firstOrNull { (k, _) -> query.contains(k) }?.value
+        if (pkgAlias != null && lancarPacote(context, pkgAlias)) return true
 
-        val pkg = packageMap.entries.firstOrNull { name.contains(it.key) }?.value
+        // 2) Busca universal nos apps instalados (launcher): nome ou pacote contém a consulta
         try {
-            if (pkg != null) {
-                val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launchIntent)
-                    return true
-                }
+            val pm = context.packageManager
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = pm.queryIntentActivities(intent, 0)
+            data class Match(val pkg: String, val placar: Int)
+            val matches = mutableListOf<Match>()
+            for (ri in apps) {
+                val pkg = ri.activityInfo.packageName
+                val label = normalizar(ri.loadLabel(pm)?.toString() ?: "")
+                if (label.isEmpty()) continue
+                val idxLabel = label.indexOf(query)
+                val idxPkg = normalizar(pkg).indexOf(query.replace(" ", ""))
+                var placar = -1
+                if (label == query) placar = 100
+                else if (label.startsWith(query)) placar = 90
+                else if (idxLabel >= 0) placar = 70 - idxLabel
+                else if (idxPkg >= 0) placar = 50 - idxPkg
+                if (placar >= 0) matches.add(Match(pkg, placar))
             }
-            if (name.contains("youtube")) {
-                // Fallback: abre YouTube no navegador
-                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://youtube.com")).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(webIntent)
-                return true
-            }
+            val melhor = matches.sortedByDescending { it.placar }.firstOrNull()
+            if (melhor != null && lancarPacote(context, melhor.pkg)) return true
         } catch (_: Exception) {
         }
+
         return false
+    }
+
+    /** Remove acentos e pontuacao para busca tolerante ("Zapzap", "Instágram"). */
+    private fun normalizar(texto: String): String {
+        val semAcentos = java.text.Normalizer.normalize(texto.lowercase(java.util.Locale("pt", "BR")), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+        return semAcentos.replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun lancarPacote(context: Context, pkg: String): Boolean {
+        return try {
+            val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

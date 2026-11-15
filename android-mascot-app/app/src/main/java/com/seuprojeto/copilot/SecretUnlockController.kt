@@ -60,21 +60,18 @@ class SecretUnlockController(
             5 -> {
                 vibrate(90L)
                 visualEngine.activeNode?.rotation = Rotation(0f, 25f, 0f)
-                visualEngine.activeNode?.scale = visualEngine.scaled(1.10f)
                 visualEngine.spawnEmojiReaction("5️⃣ 🔓")
                 onProgressReaction(5, "5")
             }
             6 -> {
                 vibrate(130L)
                 visualEngine.activeNode?.rotation = Rotation(-15f, -30f, 0f)
-                visualEngine.activeNode?.scale = visualEngine.scaled(1.18f)
                 visualEngine.spawnEmojiReaction("6️⃣ ⚡")
                 onProgressReaction(6, "6")
             }
             7 -> {
                 vibrate(180L)
                 visualEngine.activeNode?.rotation = Rotation(15f, 30f, 0f)
-                visualEngine.activeNode?.scale = visualEngine.scaled(1.26f)
                 visualEngine.spawnEmojiReaction("7️⃣ 🔥")
                 onProgressReaction(7, "7")
             }

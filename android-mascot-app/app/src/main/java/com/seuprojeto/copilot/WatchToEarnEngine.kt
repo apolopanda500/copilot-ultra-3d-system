@@ -1,0 +1,202 @@
+/**
+ * ============================================================================
+ * PROJETO: Copilot Ultra 3D System (WatchToEarn + Metas + Energia)
+ * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
+ * CONTATO / WHATSAPP: +55 (21) 98315-8911
+ * E-MAIL: rickjax123@gmail.com
+ * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * ============================================================================
+ */
+
+package com.seuprojeto.copilot
+
+import android.content.Context
+import android.view.accessibility.AccessibilityNodeInfo
+
+/**
+ * Motor de TAREFAS watch-to-earn com METAS DIÁRIAS e ENERGIA.
+ *
+ * Travas de segurança e economia:
+ *  1. Só age em contexto de anúncio/recompensa — por teste de texto.
+ *  2. Nunca toca em CTAs de anunciante (Instalar/Continuar/Comprar).
+ *  3. Limites diários por plataforma: ações/cliques e recompensas.
+ *  4. Pausa automática quando bater meta diária ou bateria < 20%.
+ *  5. Backoff progressivo: sem progresso por N tentativas, espaçamento aumenta.
+ *  6. Throttling agressivo: no máx. 1 ação a cada MIN_INTERVAL_MS.
+ */
+object WatchToEarnEngine {
+
+    private const val MIN_INTERVAL_MS = 2500L
+    private const val MAX_INTERVAL_MS = 30000L
+    private const val PODE_BACKOFF_APOS = 6 // falhas seguidas antes de começar a escalar o intervalo
+
+    private var lastActionMs = 0L
+    private var consecutiveFailures = 0
+    private var intervalAtual = MIN_INTERVAL_MS
+    private var acoesTurno = 0
+    private var recompensasTurno = 0
+
+    fun isEnabled(): Boolean = CopilotSettings.tarefasAuto
+
+    fun toggle(): Boolean {
+        CopilotSettings.tarefasAuto = !CopilotSettings.tarefasAuto
+        if (!CopilotSettings.tarefasAuto) {
+            consecutiveFailures = 0
+            intervalAtual = MIN_INTERVAL_MS
+        }
+        return CopilotSettings.tarefasAuto
+    }
+
+    internal fun metaBatidaAcoes(): Boolean = CopilotSettings.tarefasAcoesHoje >= CopilotSettings.tarefasMaxAcoes
+    internal fun metaBatidaRecompensas(): Boolean = CopilotSettings.tarefasRecompensasHoje >= CopilotSettings.tarefasMaxRecompensas
+    internal fun metaBatida(context: Context): Boolean = metaBatidaAcoes() || metaBatidaRecompensas()
+
+    internal fun energiaBaixa(context: Context): Boolean =
+        AdaptiveBatteryGovernor.getBatteryLevel(context).let { it in 0..20 }
+
+    fun acoes(): Int = acoesTurno
+    fun coletadas(): Int = recompensasTurno
+
+    /** Reseta contadores e retoma operação. */
+    fun resetContadores() {
+        acoesTurno = 0
+        recompensasTurno = 0
+        consecutiveFailures = 0
+        intervalAtual = MIN_INTERVAL_MS
+    }
+
+    /** Chamado quando a plataforma libera recompensa: prosseguir. */
+    fun registrarAcao() {
+        acoesTurno++
+        CopilotSettings.tarefasAcoesHoje = CopilotSettings.tarefasAcoesHoje + 1
+        consecutiveFailures = 0
+        intervalAtual = MIN_INTERVAL_MS
+    }
+
+    fun registrarRecompensa() {
+        recompensasTurno++
+        CopilotSettings.tarefasRecompensasHoje = CopilotSettings.tarefasRecompensasHoje + 1
+        registrarAcao()
+    }
+
+    /** Chamado quando não avançou nada, para backoff. */
+    fun registrarFalha() {
+        consecutiveFailures++
+        if (consecutiveFailures >= PODE_BACKOFF_APOS) {
+            // dobra o intervalo de checagem, limitado a 30s
+            intervalAtual = (intervalAtual * 2).coerceAtMost(MAX_INTERVAL_MS)
+        }
+    }
+
+    fun intervaloAtual(): Long = intervalAtual
+
+    fun resumo(): String =
+        "Hoje: ${CopilotSettings.tarefasAcoesHoje}/${CopilotSettings.tarefasMaxAcoes} ações, " +
+        "${CopilotSettings.tarefasRecompensasHoje}/${CopilotSettings.tarefasMaxRecompensas} recompensas; " +
+        "${if (isEnabled()) "ativo" else "desligado"}" +
+        if (consecutiveFailures > 0) " (backoff x${consecutiveFailures})" else ""
+
+    // Pacotes-alvo (apps de watch-to-earn conhecidos). Só nesses operamos.
+    private val PKGS = setOf(
+        "com.ss.android.ugc.trill",
+        "com.kwai",
+        "com.yotadata",
+        "com.zhiliaoapp.musically",
+        "com.smile.gifmaker"
+    )
+
+    private fun isContextoAlvo(pkg: String?): Boolean =
+        pkg != null && PKGS.any { pkg.startsWith(it, ignoreCase = true) }
+
+    private fun isPermitido(texto: String): Boolean {
+        val t = texto.lowercase().trim()
+        if (t.isEmpty()) return false
+        if (t.length > 40) return false
+        val perigosos = setOf(
+            "instalar", "install", "baixar", "download", "comprar", "buy", "jogar",
+            "play", "comprar agora", "shop now", "saiba mais", "learn more", "prosseguir",
+            "continuar", "continue", "atualizar", "update", "yes", "sim", "ok agora"
+        )
+        if (perigosos.any { t.startsWith(it) }) return false
+        val bons = setOf(
+            "coletar", "reivindicar", "receber", "claim", "check", "concluido",
+            "concluído", "completo", "completado", "collect", "ganhar", "ganhar agora",
+            "reward", "assistir", "watch", "ver", "reproduzir", "play now", "missao",
+            "missão", "tarefa", "task", "recompensa", "rewards"
+        )
+        return bons.any { t.contains(it) }
+    }
+
+    private fun isBotaoClaim(texto: String): Boolean {
+        val t = texto.lowercase().trim()
+        return listOf("claim", "coletar", "receber", "reivindicar", "collect", "pronto", "done").any { t.contains(it) }
+    }
+
+    /**
+     * Varre a árvore de UI: coleta recompensas ou avança tarefas.
+     * Travas automáticas: meta diária batida ou bateria crítica = para na hora.
+     */
+    fun tryAdvance(root: AccessibilityNodeInfo?, pkg: String?, context: Context): Boolean {
+        if (!isEnabled()) return false
+        if (root == null) return false
+        if (!isContextoAlvo(pkg)) return false
+        if (metaBatida(context)) return false           // meta diária batida: PARAR
+        if (energiaBaixa(context)) return false         // bateria crítica: PARAR
+        val agora = System.currentTimeMillis()
+        if (agora - lastActionMs < intervalAtual) return false
+
+        // 1) Coleta pronta: prioridade máxima
+        val claim = findFirst(root) { isBotaoClaim(it) }
+        if (claim != null) {
+            if (clickNode(claim)) {
+                registrarRecompensa()
+                lastActionMs = agora
+                return true
+            }
+        }
+
+        // 2) Item de tarefa/assistir detectado
+        val tarefa = findFirst(root) { t -> isPermitido(t) }
+        if (tarefa != null) {
+            if (clickNode(tarefa)) {
+                registrarAcao()
+                lastActionMs = agora
+                return true
+            }
+        }
+
+        registrarFalha()
+        return false
+    }
+
+    // ---------- helpers de varredura ----------
+    private fun findFirst(root: AccessibilityNodeInfo, predicate: (String) -> Boolean): AccessibilityNodeInfo? {
+        val fila = ArrayDeque<AccessibilityNodeInfo>()
+        fila.add(root)
+        var visitados = 0
+        while (fila.isNotEmpty() && visitados < 400) {
+            val n = fila.removeFirst()
+            visitados++
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            val txt = n.text?.toString().orEmpty().trim()
+            val desc = n.contentDescription?.toString().orEmpty().trim()
+            val label = txt.ifEmpty { desc }
+            if (label.isNotEmpty() && predicate(label)) return n
+        }
+        return null
+    }
+
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        return try {
+            var alvo: AccessibilityNodeInfo? = node
+            var depth = 0
+            while (alvo != null && depth < 4 && !alvo!!.isClickable) {
+                alvo = alvo!!.parent
+                depth++
+            }
+            alvo?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+}

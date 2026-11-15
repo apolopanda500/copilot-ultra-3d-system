@@ -42,7 +42,7 @@ class MascotVisualEngine(
     val activeNode: MascotPose = avatarView.pose
 
     /** Escala de referencia da arte (1.0 = arte no tamanho natural). */
-    val baseScale: Float = 0.68f
+    val baseScale: Float = 0.60f
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -78,14 +78,20 @@ class MascotVisualEngine(
     }
 
     /**
-     * Troca o traje/aparencia REAL do mascote: avanca o tipo Canvas
-     * (Robo > Gata > Dragao > Alien > Astronauta > Coruja > Fenix > Pirata > Coelho),
-     * ajusta o genero e redesenha. Usado pelo botao TRAJE e pelo duplo toque.
+     * Troca o traje/aparencia REAL do mascote: avanca PARA O PROXIMO tipo Canvas
+     * (Robo > Gata > Dragao > Alien > Astronauta > Coruja > Fenix > Pirata > Coelho)
+     * a partir do tipo atual (seja auto ou manual), ajusta o genero e redesenha.
+     * Usado pelo botao TRAJE e pelo duplo toque.
      */
     fun cycleNextSkinInCurrentMode(): RpgMascotSkin {
         CopilotSettings.init(context)
         val tipos = TiposMascote.values()
-        val novo = (CopilotSettings.tipoIndex + 1).mod(tipos.size)
+        val atual = CopilotSettings.tipoIndex
+        val base = if (atual >= 0) atual else {
+            val nivel = MascotGamerProgression.getStats(context).level.coerceIn(1, 10)
+            ((nivel - 1) * (tipos.size - 1) / 9).coerceIn(0, tipos.size - 1)
+        }
+        val novo = (base + 1).mod(tipos.size)
         CopilotSettings.tipoIndex = novo
         if (tipos[novo] == TiposMascote.GATA) CopilotSettings.genero = "feminino"
         avatarView.aplicarAparenciaSalva()
@@ -163,19 +169,22 @@ class MascotVisualEngine(
 
     // Reacoes corporais: cabeca, tronco, pes
     fun reactToBodyTouch(relativeY: Float) {
+        val funEmojisTopo = listOf("\u2764\uFE0F", "\uD83D\uDE0D", "\u2B50", "\u2728", "\uD83D\uDC98")
+        val funEmojisPeito = listOf("\uD83C\uDF99\uFE0F", "\uD83C\uDFA4", "\uD83D\uDC43", "\uD83D\uDC41\uFE0F", "\uD83D\uDDE3\uFE0F")
+        val funEmojisPernas = listOf("\u26A1", "\uD83E\uDD38", "\uD83D\uDD25", "\uD83D\uDCAA", "\uD83D\uDC9B")
         when {
             relativeY < 0.35f -> {
-                spawnEmojiReaction("\u2764\uFE0F")
+                spawnEmojiReaction(funEmojisTopo.random())
                 activeNode.rotation = Rotation(10f, 20f, 0f)
                 avatarView.humor = "aberto"
             }
             relativeY <= 0.70f -> {
-                spawnEmojiReaction("\uD83C\uDF99\uFE0F")
+                spawnEmojiReaction(funEmojisPeito.random())
                 activeNode.rotation = Rotation(0f, -15f, 0f)
                 avatarView.humor = "neutro"
             }
             else -> {
-                spawnEmojiReaction("\u26A1")
+                spawnEmojiReaction(funEmojisPernas.random())
                 activeNode.position = Position(0f, -0.35f, 0f)
                 avatarView.humor = "aberto"
             }
@@ -188,5 +197,48 @@ class MascotVisualEngine(
             avatarView.humor = "neutro"
             avatarView.invalidate()
         }, 900L)
+    }
+
+    // -------- MOVIMENTOS COMPLEXOS (executados por voz/gesto) --------
+
+    /** Acena: pulso de rotação alternado nas "mãos". */
+    fun playWave() {
+        spawnEmojiReaction("👋")
+        activeNode.rotation = Rotation(10f, 28f, 0f)
+        mainHandler.postDelayed({ activeNode.rotation = Rotation(10f, -28f, 0f) }, 180L)
+        mainHandler.postDelayed({ activeNode.rotation = Rotation(10f, 28f, 0f) }, 360L)
+        mainHandler.postDelayed({ activeNode.rotation = Rotation(0f, 0f, 0f) }, 620L)
+    }
+
+    /** Dança curta: pulsação e balanço lateral. */
+    fun playDance() {
+        spawnEmojiReaction("💃")
+        var count = 0
+        val tick = object : Runnable {
+            override fun run() {
+                count += 1
+                val lado = if (count % 2 == 0) 18f else -18f
+                val z = (Math.sin(count * 0.9) * 10.0).toFloat()
+                activeNode.rotation = Rotation(22f, lado, z)
+                if (count < 10) mainHandler.postDelayed(this, 140L)
+                else activeNode.rotation = Rotation(0f, 0f, 0f)
+            }
+        }
+        mainHandler.post(tick)
+    }
+
+    /** Reverência: inclina o corpo para frente. */
+    fun playBow() {
+        spawnEmojiReaction("🙇")
+        activeNode.rotation = Rotation(55f, 0f, 0f)
+        mainHandler.postDelayed({ activeNode.rotation = Rotation(0f, 0f, 0f) }, 620L)
+    }
+
+    /** Pulo elástico: 2 squash & stretch seguidos. */
+    fun playJump() {
+        spawnEmojiReaction("🦘")
+        avatarView.squashAndStretch()
+        mainHandler.postDelayed({ avatarView.squashAndStretch() }, 240L)
+        mainHandler.postDelayed({ avatarView.squashAndStretch() }, 480L)
     }
 }
