@@ -303,7 +303,11 @@ class LoginActivity : AppCompatActivity() {
         }
 
         // Entrar
-        if (!AccountManager.accountExiste(this)) { setModo(true); return }
+        if (!AccountManager.accountExiste(this)) {
+            erro("Nenhuma conta cadastrada. Use a aba CRIAR CONTA para criar sua conta.")
+            setModo(true)
+            return
+        }
         if (!AccountManager.verificarSenha(this, senha)) { erro("Senha incorreta. Tente novamente."); return }
         AccountManager.entrar(this)
         SessaoManager.lembrar(this)
