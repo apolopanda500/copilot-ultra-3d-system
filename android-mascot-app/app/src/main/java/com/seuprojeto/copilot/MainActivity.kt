@@ -2067,12 +2067,14 @@ class MainActivity : AppCompatActivity() {
                 "Aguardando o primeiro evento da tela"
         }
 
-        txtLogsTela.text = if (eventos.isEmpty())
-            "Sem eventos ainda. O mascote registra janelas, anúncios fechados e recompensas aqui."
-        else eventos.take(10).joinToString("\n") { e ->
-            val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "🧹"; "TAREFA" -> "🎁"; else -> "•" }
-            val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
-            "%s %s %s".format(hms(e.ts), icone, detalhe)
+        if (::txtLogsTela.isInitialized) {
+            txtLogsTela.text = if (eventos.isEmpty())
+                "Sem eventos ainda. O mascote registra janelas, anúncios fechados e recompensas aqui."
+            else eventos.take(10).joinToString("\n") { e ->
+                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "🧹"; "TAREFA" -> "🎁"; else -> "•" }
+                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
+                "%s %s %s".format(hms(e.ts), icone, detalhe)
+            }
         }
 
         if (::txtTarefasStatus.isInitialized) {
