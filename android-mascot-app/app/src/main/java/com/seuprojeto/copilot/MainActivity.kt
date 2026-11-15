@@ -685,6 +685,18 @@ class MainActivity : AppCompatActivity() {
         rowAP.addView(classeBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(4, 0, 0, 0) })
         cardAP.addView(rowAP)
         v.addView(cardAP)
+
+        // ---------- CATALOGO DE APARENCIAS (cards + lista) ----------
+        val catalogoCard = CopilotDesignSystem.createCard(this)
+        catalogoCard.addView(CopilotDesignSystem.createSectionTitle(this, "CATALOGO DE APARENCIAS"))
+        catalogoCard.addView(TextView(this).apply {
+            text = "TIPOS: " + TiposMascote.values().size + " | ROUPAS: " + MascotClass.values().size + " | VOZES: " + VoicePersona.values().size + " | PALETAS: " + MascoteArte.PALETAS.size
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 4, 22, 8)
+        })
+        v.addView(catalogoCard)
+
         // === HERO SHEET: Level + XP + Estatísticas ===
         val statsHerói = MascotGamerProgression.getStats(this)
         val xpHojeHj = MascotInventory.xpHoje(this)
