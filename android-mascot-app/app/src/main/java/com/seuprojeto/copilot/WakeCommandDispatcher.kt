@@ -127,8 +127,12 @@ object WakeCommandDispatcher {
             return
         }
         if (cmd.contains("status tarefas") || cmd.contains("tarefas feito") || cmd.contains("relatório tarefas") || cmd.contains("relatorio tarefas")) {
-            voiceEngine.speak("Ações executadas: ${WatchToEarnEngine.acoes()}. Recompensas coletadas: ${WatchToEarnEngine.coletadas()}. Motor ativo: ${if (WatchToEarnEngine.isEnabled()) "sim" else "não"}.")
-            MascotOverlayService.instance?.showBubble("${WatchToEarnEngine.coletadas()} coletadas")
+            val w = WatchToEarnEngine.statusDetalhado(context)
+            val c = CicloTrabalho.status(context)
+            val fala = "Trabalhos: $w. Ciclo: $c"
+            voiceEngine.speak(fala.take(350))
+            MascotOverlayService.instance?.showBubble("📋 ${WatchToEarnEngine.coletadas()} recomp. hoje")
+            ScreenEventLog.registrar("TAREFA", fala.take(120))
             return
         }
 
