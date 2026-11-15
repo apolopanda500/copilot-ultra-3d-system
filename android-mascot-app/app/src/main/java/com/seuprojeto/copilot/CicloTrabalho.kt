@@ -232,8 +232,18 @@ object CicloTrabalho {
             return
         }
         batida(ctx)
+        // MODO HUMANO: enquanto o humano está interagindo (ou está em app pessoal),
+        // o ciclo recua — a IA não interfere na vida real do usuário.
+        if (HumanIdleWatcher.segundosSemHumano() < 45L) {
+            logUmaVez(ctx, "humano", "humano ativo · ciclo aguardando")
+            return
+        }
         val raiz = svc.rootInActiveWindow
         val pkg = raiz?.packageName?.toString()
+        if (pkg != null && AdSweeper.ehAppPessoal(pkg)) {
+            if (ativo(ctx)) CicloTrabalho.parar(ctx, "modo humano")
+            return
+        }
 
         // 0) Nunca age dentro de mensageiros/redes sociais (link nunca é enviado)
         if (pkg != null && PACOTES_PROIBIDOS.any { pkg.startsWith(it) }) {
@@ -275,6 +285,7 @@ object CicloTrabalho {
 
         val agora = System.currentTimeMillis()
         val ultimaAcao = p(ctx).getLong("ultima_acao", 0L)
+
         // BOOST: ciclos mais rápidos para acelerar a coleta de recompensas.
         val intervaloAcao = if (CopilotSettings.modoBoost) 1_200L else INTERVALO_ACAO_MS
         val janelaDedupe = if (CopilotSettings.modoBoost) 20_000L else 90_000L
@@ -323,6 +334,19 @@ object CicloTrabalho {
         } else {
             p(ctx).edit().putInt("telas_vazias", 0).apply()
         }
+
+        // IA: decisão autônoma do assistente — coleta > missão > seção > assistir > avançar
+        val focoAtual = p(ctx).getString("foco_missao", "").orEmpty()
+        val acaoIA = CopilotInteligencia.escolher(
+            coleta = nos.any { casa(it.label, COLETAR) && !casa(it.label, PERIGOSOS) },
+            missao = focoAtual.isNotBlank(),
+            secao = nos.any { casa(it.label, SECOES) && !casa(it.label, PERIGOSOS) },
+            assistir = nos.any { casa(it.label, ASSISTIR) && !casa(it.label, PERIGOSOS) },
+            avancar = !AdSweeper.emEspera(),
+            ad = false,
+            boost = CopilotSettings.modoBoost
+        )
+        Log.i(TAG, "IA decidiu ${acaoIA.rotulo}")
 
         // 5) Coleta (prioridade máxima) — cada rótulo só é tocado uma vez por janela
         if (agora - ultimaAcao >= intervaloAcao) {

@@ -71,14 +71,26 @@ class LoginActivity : AppCompatActivity() {
             return
         }
 
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#0B0F19")) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#0B0F19"))
+            isFillViewport = true
+            clipToPadding = false
+        }
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(56, 72, 56, 48)
+            setPadding(56, 72, 56, 64)
         }
         scroll.addView(v)
         setContentView(scroll)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val sys = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(sys.left, sys.top, sys.right, sys.bottom.coerceAtLeast(24))
+            insets
+        }
 
         // Cabeçalho
         v.addView(TextView(this).apply {
@@ -263,10 +275,12 @@ class LoginActivity : AppCompatActivity() {
         finish()
     }
 
+    /** Status bar sempre visível; barra de navegação pode minimizar (aparece por gesto). */
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.show(WindowInsetsCompat.Type.systemBars())
+        controller.show(WindowInsetsCompat.Type.statusBars())
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 }

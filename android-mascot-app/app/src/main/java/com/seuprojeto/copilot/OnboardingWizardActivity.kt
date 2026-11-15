@@ -53,13 +53,13 @@ class OnboardingWizardActivity : AppCompatActivity() {
             return perms.toTypedArray()
         }
 
-    /** Tela cheia immersive sticky: esconde a status bar e a navigation bar. */
+    /** Status bar sempre visível; barra de navegação pode minimizar (aparece por gesto). */
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.show(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.show(WindowInsetsCompat.Type.statusBars())
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

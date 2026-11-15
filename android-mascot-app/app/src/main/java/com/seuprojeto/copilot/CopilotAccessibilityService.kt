@@ -120,11 +120,17 @@ class CopilotAccessibilityService : AccessibilityService() {
 
     // Swipe de cima para baixo (rolar a tela para baixo)
     fun performSwipe(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long = 300L) {
+        val coords = listOf(startX, startY, endX, endY)
+        if (coords.any { it.isNaN() || it.isInfinite() }) return
+        val dm = resources.displayMetrics
+        fun cx(v: Float) = v.coerceIn(1f, (dm.widthPixels - 1).coerceAtLeast(1).toFloat())
+        fun cy(v: Float) = v.coerceIn(1f, (dm.heightPixels - 1).coerceAtLeast(1).toFloat())
         val path = Path().apply {
-            moveTo(startX, startY)
-            lineTo(endX, endY)
+            moveTo(cx(startX), cy(startY))
+            lineTo(cx(endX), cy(endY))
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        val dur = durationMs.coerceIn(80L, 1500L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, dur)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         dispatchGesture(gesture, null, null)
     }
@@ -266,8 +272,12 @@ class CopilotAccessibilityService : AccessibilityService() {
     }
 
     fun performPhysicalTap(x: Float, y: Float) {
-        val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
+        if (x.isNaN() || y.isNaN() || x <= 0f || y <= 0f) return
+        val dm = resources.displayMetrics
+        val cx = x.coerceIn(1f, (dm.widthPixels - 1).coerceAtLeast(1).toFloat())
+        val cy = y.coerceIn(1f, (dm.heightPixels - 1).coerceAtLeast(1).toFloat())
+        val path = Path().apply { moveTo(cx, cy) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 55L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         dispatchGesture(gesture, null, null)
     }

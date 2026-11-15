@@ -13,64 +13,79 @@ package com.seuprojeto.copilot
 import android.content.Context
 
 /**
- * CÉREBRO LOCAL do Copilot — parse de intenção em PT-BR com:
- *  - Detecção por scores de palavras-chave (não por "if solto")
+ * CÉREBRO LOCAL do Copilot — intenção em PT-BR com:
+ *  - Normalização (acentos/pontuação) e pontuação por palavras-chave/frases
  *  - Cálculo aritmético offline
  *  - Geração de ideias
- *  - Consulta ao relógio / status de XP
- *  - Registro e consulta de memórias locais
- *  - Encaminhamento seguro para a nuvem quando não souber (fallback)
+ *  - Relógio/data e status local (XP, trabalhos, sistema)
+ *  - Registro e consulta de memórias/notas locais
+ *  - Fallback seguro para nuvem quando não souber
  */
 object MascotBrain {
 
     enum class Intencao {
-        CALCULAR, IDEIA, HORAS, NOTA_SALVAR, NOTA_LER, STATUS_XP,
+        CALCULAR, IDEIA, HORAS, DATA_HOJE, NOTA_SALVAR, NOTA_LER, STATUS_XP, STATUS_TRABALHO,
         DANCAR, ACENAR, REVERENCIA, PULAR, AJUDA, DESCONHECIDA
     }
 
+    private fun norm(s: String): String = java.text.Normalizer
+        .normalize(s.lowercase(java.util.Locale("pt", "BR")), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .replace(Regex("[^a-z0-9+\\-*/().,: ]"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+
     private val PALETAS = mapOf(
-        Intencao.CALCULAR to listOf("calcular", "quanto é", "quanto e", "conta", "resultado", "+", "-", "*", "/"),
-        Intencao.IDEIA to listOf("ideia", "sugestão", "sugestao", "inspiracao", "inspiração", "me dá", "me da"),
-        Intencao.HORAS to listOf("horas", "que horas", "hora certa", "agora"),
-        Intencao.NOTA_SALVAR to listOf("anotar", "lembra", "memorizar", "salva", "registrar"),
-        Intencao.NOTA_LER to listOf("o que eu", "listar", "ver minhas", "minhas notas", "lembra disso", "o que anotei"),
-        Intencao.STATUS_XP to listOf("meu nível", "meu nivel", "xp", "nível", "nivel"),
-        Intencao.DANCAR to listOf("dançar", "danca", "dança", "dance", "dançando"),
-        Intencao.ACENAR to listOf("acenar", "acene", "aceno"),
-        Intencao.REVERENCIA to listOf("reverencia", "reverência", "incline", "apresentar"),
-        Intencao.PULAR to listOf("pular", "pule", "pulando"),
-        Intencao.AJUDA to listOf("ajuda", "help", "comandos", "whatsapp", "o que você faz")
+        Intencao.CALCULAR to listOf("calcular", "quanto e", "quanto da", "conta", "resultado", "somar", "subtrair", "multiplicar", "dividir"),
+        Intencao.IDEIA to listOf("ideia", "sugestao", "inspiracao", "me da uma ideia", "me de uma ideia", "sugira", "sugere"),
+        Intencao.HORAS to listOf("que horas", "hora certa", "horas sao", "horario", "agora sao"),
+        Intencao.DATA_HOJE to listOf("que dia", "data de hoje", "hoje e que dia", "qual a data", "dia e hoje"),
+        Intencao.NOTA_SALVAR to listOf("anotar", "anote", "lembra que", "lembrar que", "memorizar", "salva nota", "salvar nota", "registrar que"),
+        Intencao.NOTA_LER to listOf("minhas notas", "o que anotei", "o que eu anotei", "ler notas", "listar notas", "ver notas", "lembretes"),
+        Intencao.STATUS_XP to listOf("meu nivel", "meu xp", "quanto xp", "meu level", "rank", "progresso"),
+        Intencao.STATUS_TRABALHO to listOf("status tarefas", "status trabalho", "como estao as tarefas", "tarefas de hoje", "trabalho automatico", "ciclo de trabalho"),
+        Intencao.DANCAR to listOf("dancar", "danca", "dance", "dancando"),
+        Intencao.ACENAR to listOf("acenar", "acene", "aceno", "da um oi", "dar oi"),
+        Intencao.REVERENCIA to listOf("reverencia", "incline", "se apresentar", "apresentar"),
+        Intencao.PULAR to listOf("pular", "pule", "pulando", "salta"),
+        Intencao.AJUDA to listOf("ajuda", "help", "comandos", "o que voce faz", "o que vc faz", "como usar")
     )
 
-    /** Pontua cada intenção pelo número de palavras-chave presentes. */
+    /** Pontua cada intenção por frases/palavras-chave normalizadas e sinais fortes. */
     fun detectar(comando: String): Intencao {
-        val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
+        val cmd = norm(comando)
+        if (cmd.isBlank()) return Intencao.DESCONHECIDA
         var melhor: Intencao = Intencao.DESCONHECIDA
         var melhorScore = 0
         for ((intencao, palavras) in PALETAS) {
             var score = 0
-            for (p in palavras) if (cmd.contains(p)) score += 2
+            for (p in palavras) {
+                val pn = norm(p)
+                if (pn.isEmpty()) continue
+                if (cmd == pn) score += 6
+                else if (cmd.contains(pn)) score += if (pn.contains(" ")) 4 else 2
+            }
+            // sinais fortes: expressão aritmética explícita
+            if (intencao == Intencao.CALCULAR && Regex("""\d+\s*[-+*/]\s*\d+""").containsMatchIn(cmd)) score += 4
             if (score > melhorScore) {
                 melhorScore = score
                 melhor = intencao
             }
         }
-        return if (melhorScore >= 2) melhor else Intencao.DESCONHECIDA
+        return if (melhorScore >= 3) melhor else Intencao.DESCONHECIDA
     }
 
-    /** Executa intencao detectada. Retorna a resposta (null se não souber). */
+    /** Executa intenção detectada. Retorna true se tratou localmente. */
     fun executar(
         context: Context,
         comando: String,
         intencao: Intencao,
         voice: SmartAudioCopilotEngine
     ): Boolean {
-        val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
         when (intencao) {
             Intencao.CALCULAR -> {
-                val expr = extrairExpressao(cmd)
+                val expr = extrairExpressao(comando)
                 val r = Calcular.calcular(expr)
-                voice.speak(if (r != null) "O resultado de $expr é ${formatarNumero(r)}." else "Não consegui calcular isso.")
+                voice.speak(if (r != null) "O resultado de $expr é ${formatarNumero(r)}." else "Não consegui calcular isso. Tente algo como 12 vezes 3 ou (10+5)/3.")
                 return true
             }
             Intencao.IDEIA -> {
@@ -79,15 +94,27 @@ object MascotBrain {
             }
             Intencao.HORAS -> {
                 val agora = java.util.Calendar.getInstance()
-                voice.speak("Agora são ${agora.get(java.util.Calendar.HOUR_OF_DAY)} e ${agora.get(java.util.Calendar.MINUTE)} minutos.")
+                val h = agora.get(java.util.Calendar.HOUR_OF_DAY)
+                val m = agora.get(java.util.Calendar.MINUTE)
+                voice.speak("Agora são %02d:%02d.".format(h, m))
+                return true
+            }
+            Intencao.DATA_HOJE -> {
+                val hoje = try {
+                    java.text.SimpleDateFormat("EEEE, dd 'de' MMMM 'de' yyyy", java.util.Locale("pt", "BR")).format(java.util.Date())
+                } catch (_: Exception) { "hoje" }
+                voice.speak("Hoje é $hoje.")
                 return true
             }
             Intencao.NOTA_SALVAR -> {
-                val conteudo = cmd.substringAfter("anotar", "").substringAfter("lembra", "")
-                    .substringAfter("salva", "").trim().ifEmpty { cmd }
+                val conteudo = extrairConteudoNota(comando)
+                if (conteudo.isBlank()) {
+                    voice.speak("O que você quer que eu anote?")
+                    return true
+                }
                 try {
                     val db = NeuralMemoryDatabase(context)
-                    db.storeMemory("NOTA", conteudo)
+                    db.storeMemory("NOTA", conteudo.take(500))
                     voice.speak("Anotado: $conteudo")
                 } catch (_: Exception) {
                     voice.speak("Não consegui anotar agora.")
@@ -99,7 +126,7 @@ object MascotBrain {
                     val db = NeuralMemoryDatabase(context)
                     val recentes = db.getRecentMemories(5)
                     if (recentes.isEmpty()) voice.speak("Nenhuma nota recente.")
-                    else voice.speak("Suas últimas notas: " + recentes.joinToString(", "))
+                    else voice.speak("Suas últimas notas: " + recentes.joinToString(" | "))
                 } catch (_: Exception) {
                     voice.speak("Sem acesso às suas notas agora.")
                 }
@@ -108,23 +135,58 @@ object MascotBrain {
             Intencao.STATUS_XP -> {
                 try {
                     val stats = MascotGamerProgression.getStats(context)
-                    voice.speak("Você está no nível ${stats.level}, com ${stats.currentXp} de XP. ${stats.rankTitle}.")
+                    voice.speak("Nível ${stats.level}, ${stats.currentXp} de XP. ${stats.rankTitle}.")
                 } catch (_: Exception) {
                     voice.speak("Não consegui ler seu nível agora.")
                 }
                 return true
             }
+            Intencao.STATUS_TRABALHO -> {
+                try {
+                    val w = WatchToEarnEngine.statusDetalhado(context)
+                    val c = CicloTrabalho.status(context)
+                    voice.speak(("Trabalhos: $w. Ciclo: $c").take(350))
+                } catch (_: Exception) {
+                    voice.speak("Não consegui ler o status dos trabalhos agora.")
+                }
+                return true
+            }
             Intencao.AJUDA -> {
-                voice.speak("Posso: calcular contas, dar ideias, dizer as horas, anotar notas, dizer seu XP, dançar, acenar ou pular.")
+                voice.speak("Posso calcular contas, dar ideias, dizer hora e data, anotar e ler notas, informar seu XP e status dos trabalhos, além de dançar, acenar ou pular. Para abrir apps, mercado, visão da tela ou ordens, use os comandos do copilot.")
                 return true
             }
             else -> return false
         }
     }
 
+    private fun extrairConteudoNota(comando: String): String {
+        val original = comando.trim()
+        val padroes = listOf(
+            Regex("""(?i)\b(?:anotar|anote|memorizar|registrar)\s*(?:que|:)?\s*(.+)"""),
+            Regex("""(?i)\b(?:lembrar|lembra)\s*(?:que|de|:)?\s*(.+)"""),
+            Regex("""(?i)\b(?:salvar nota|salva nota)\s*(?:que|:)?\s*(.+)""")
+        )
+        for (r in padroes) {
+            val m = r.find(original)
+            val g = m?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (g.isNotBlank()) return g.trimEnd('.', '!', ' ')
+        }
+        return ""
+    }
+
     private fun extrairExpressao(cmd: String): String {
-        val match = Regex("""[-+]?[\d\s]*([-+*/()][\d\s.()+\-*/=])+[\d.)]+""").find(cmd)
-        return match?.value?.trim() ?: cmd
+        val normalizado = cmd.lowercase(java.util.Locale("pt", "BR"))
+            .replace("x", "*")
+            .replace("×", "*")
+            .replace("÷", "/")
+            .replace("vezes", "*")
+            .replace("multiplicado por", "*")
+            .replace("dividido por", "/")
+            .replace("mais", "+")
+            .replace("menos", "-")
+            .replace(",", ".")
+        val match = Regex("""[0-9][0-9\s.+\-*/()]*[0-9)]""").find(normalizado)
+        return match?.value?.replace(Regex("\\s+"), "") ?: normalizado
     }
 
     private fun formatarNumero(n: Double): String =

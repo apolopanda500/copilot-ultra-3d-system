@@ -210,11 +210,23 @@ object WatchToEarnEngine {
         return try {
             var alvo: AccessibilityNodeInfo? = node
             var depth = 0
-            while (alvo != null && depth < 4 && !alvo!!.isClickable) {
+            while (alvo != null && depth < 5 && !alvo!!.isClickable) {
                 alvo = alvo!!.parent
                 depth++
             }
-            alvo?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+            if (alvo?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+
+            // Fallback: toque por coordenadas (útil quando o nó não aceita ACTION_CLICK)
+            val r = android.graphics.Rect()
+            (alvo ?: node).getBoundsInScreen(r)
+            if (r.width() > 0 && r.height() > 0) {
+                val svc = CopilotAccessibilityService.instance
+                if (svc != null) {
+                    svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
+                    return true
+                }
+            }
+            false
         } catch (_: Exception) {
             false
         }
