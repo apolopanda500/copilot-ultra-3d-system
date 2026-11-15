@@ -530,11 +530,16 @@ class MascotOverlayService : Service() {
 
     fun setTouchPassThrough(passThrough: Boolean) {
         // Mascote tocável para arrastar/interagir (desbloqueio de modos, gestos).
-        // passThrough=true ainda pode ser usado temporariamente em ações automáticas específicas.
+        // passThrough=true: adiciona FLAG_NOT_TOUCHABLE (toques passam por cima)
+        // passThrough=false: remove FLAG_NOT_TOUCHABLE (mascote fica tocável)
         if (passThrough) {
+            // adiciona flag: converte para Int e usa OR
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         } else {
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            // remove flag: usa AND com inversão do flag
+            // Use a constante diretamente para evitar problemas de tipo
+            val notFlag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            params.flags = params.flags and notFlag
         }
         rootContainer.alpha = 1.0f
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}

@@ -28,7 +28,7 @@ object CicloTrabalho {
 
     private const val PREFS = "copilot_ciclo"
     private const val TAG = "CopilotTask"
-    private const val DURACAO_PADRAO_MIN = 60
+    private const val DURACAO_PADRAO_MIN = 0 // 0 = sem limite de tempo
     private const val INTERVALO_ACAO_MS = 3_200L
     private const val INTERVALO_SWIPE_MS = 28_000L
     private const val COOLDOWN_REABRIR_MS = 120_000L
@@ -109,13 +109,13 @@ object CicloTrabalho {
     // ------------------------------------------------------------------
     fun ativo(ctx: Context): Boolean {
         if (!p(ctx).getBoolean("ativo", false)) return false
-        if (System.currentTimeMillis() >= p(ctx).getLong("fim", 0L)) {
-            // Ciclos infinitos e renováveis: se as condições permitirem, renova o turno
-            // automaticamente em vez de parar (cadeia completa, dia após dia).
+        val fim = p(ctx).getLong("fim", 0L)
+        if (fim > 0L && System.currentTimeMillis() >= fim) {
+            // Ciclos renováveis: se as condições permitirem, renova o turno automaticamente.
             if (CopilotSettings.tarefasAuto && !CopilotCoreState.isSystemPaused && !energiaBaixa(ctx)) {
                 iniciar(ctx, DURACAO_PADRAO_MIN)
-                log(ctx, "TURNO RENOVADO · ${DURACAO_PADRAO_MIN}min · ciclo infinito")
-                LivingMemory.registrar(ctx, "TURNO", "Turno renovado automaticamente (ciclo infinito).")
+                log(ctx, "TURNO RENOVADO · sem limite de tempo · ciclo contínuo")
+                LivingMemory.registrar(ctx, "TURNO", "Turno renovado automaticamente (ciclo contínuo).")
                 return true
             }
             parar(ctx, "turno concluído")
@@ -127,10 +127,11 @@ object CicloTrabalho {
     fun iniciar(ctx: Context, minutos: Int = DURACAO_PADRAO_MIN): Boolean {
         HumanIdleWatcher.marcarAutonomia()
         val agora = System.currentTimeMillis()
+        val fim = if (minutos <= 0) 0L else agora + minutos * 60_000L
         p(ctx).edit()
             .putBoolean("ativo", true)
             .putLong("inicio", agora)
-            .putLong("fim", agora + minutos * 60_000L)
+            .putLong("fim", fim)
             .putInt("videos", 0)
             .putInt("cliques", 0)
             .putInt("ads", 0)
@@ -140,8 +141,9 @@ object CicloTrabalho {
             .putLong("ultimo_swipe", 0L)
             .putInt("sem_arvore", 0)
             .apply()
-        log(ctx, "TURNO INICIADO · ${minutos}min · alvo: ${TarefasAutomaticas.rotuloGenerico(ctx)}")
-        LivingMemory.registrar(ctx, "TURNO", "Turno autônomo iniciado por ${minutos} min.")
+        val dur = if (minutos <= 0) "sem limite de tempo" else "${minutos}min"
+        log(ctx, "TURNO INICIADO · $dur · alvo: ${TarefasAutomaticas.rotuloGenerico(ctx)}")
+        LivingMemory.registrar(ctx, "TURNO", "Turno autônomo iniciado ($dur).")
         return true
     }
 
@@ -167,6 +169,7 @@ object CicloTrabalho {
 
     fun minutosRestantes(ctx: Context): Long {
         val fim = p(ctx).getLong("fim", 0L)
+        if (fim <= 0L) return -1L
         return ((fim - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0)
     }
 
@@ -206,7 +209,9 @@ object CicloTrabalho {
             return if (pausa != null) "$base · pausa: $pausa" else base
         }
         val pausa = motivoPausa(ctx)
-        val base = "Trabalhando · ${minutosRestantes(ctx)}min restantes · ${statusCurto(ctx)}"
+        val rest = minutosRestantes(ctx)
+        val tempo = if (rest < 0) "sem limite de tempo" else "${rest}min restantes"
+        val base = "Trabalhando · $tempo · ${statusCurto(ctx)}"
         return if (pausa != null) "$base · aguardando: $pausa" else base
     }
 

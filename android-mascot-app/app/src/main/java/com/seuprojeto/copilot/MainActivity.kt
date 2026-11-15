@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             val msg = TarefasAutomaticas.iniciar(this)
             val abriu = !msg.startsWith("Nenhum") && !msg.startsWith("O app") && !msg.startsWith("Não")
             if (abriu) {
-                CicloTrabalho.iniciar(this, 60)
+                CicloTrabalho.iniciar(this, 0)
                 prefs.edit().putBoolean(chave, true).apply()
                 MascotOverlayService.instance?.showBubble("▶️ tarefas de hoje iniciadas")
             }
