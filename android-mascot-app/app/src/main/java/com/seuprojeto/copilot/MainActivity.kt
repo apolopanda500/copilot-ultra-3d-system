@@ -402,17 +402,16 @@ class MainActivity : AppCompatActivity() {
         }
         tarefasCard.addView(txtTarefasStatus)
         tarefasCard.addView(TextView(this).apply {
-            text = "Estuda a tela, aprende as seções (missões, tarefas, ganhos, baús), assiste vídeos, avança o feed, coleta recompensas e fecha anúncios com espera de segurança. Turno completo de 60 minutos, sem tocar em instalar/comprar/sacar."
+            text = "Estuda a tela, aprende as seções (missões, tarefas, ganhos, baús), assiste vídeos, avança o feed, coleta recompensas e fecha anúncios com segurança. Turno contínuo sem limite de tempo, sem tocar em instalar/comprar/sacar."
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 0, 0, 8)
         })
         tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "▶️ INICIAR TURNO DE 60 MIN", CopilotDesignSystem.COLOR_SUCCESS
+            this, "▶ INICIAR TURNO (SEM LIMITE)", CopilotDesignSystem.COLOR_SUCCESS
         ) {
-            val msg = TarefasAutomaticas.iniciar(this)
-            CicloTrabalho.iniciar(this, 60)
-            aviso(msg)
+            CicloTrabalho.iniciar(this, 0)
+            TarefasAutomaticas.iniciar(this)
             recarregarAbaInicio()
         })
         if (CicloTrabalho.ativo(this)) {
@@ -426,70 +425,47 @@ class MainActivity : AppCompatActivity() {
         }
         v.addView(tarefasCard)
 
-        // ---------- MODOS DE TRABALHO (separados por área/tipo) ----------
+        // ---------- GERENCIADOR DE MODOS (simples, sem duplicados) ----------
         val modosCard = CopilotDesignSystem.createCard(this)
-        modosCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODOS DE TRABALHO (POR ÁREA)"))
+        modosCard.addView(CopilotDesignSystem.createSectionTitle(this, "GERENCIADOR DE MODOS"))
+        try { AdaptiveBatteryGovernor.evaluateAutoEco(this) } catch (_: Exception) {}
         modosCard.addView(TextView(this).apply {
             text = ModosTrabalho.resumo(this@MainActivity)
-            textSize = 10f
+            textSize = 12f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 4, 22, 8)
+            setPadding(22, 6, 22, 10)
         })
 
-        // Área: Tarefas & Recompensas
-        modosCard.addView(TextView(this).apply {
-            text = "🎯 TAREFAS & RECOMPENSAS"
-            textSize = 11f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 6, 22, 4)
-        })
-        val tarefasAtivo = ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TAREFAS) ||
-            ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)
-        modosCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, if (tarefasAtivo) "🎯 TAREFAS & AUTO-COMPLETAR ✓" else "🎯 TAREFAS & AUTO-COMPLETAR",
-            if (tarefasAtivo) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
-        ) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TAREFAS)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 40)))
-
-        // Área: Mercado & Traders
-        modosCard.addView(TextView(this).apply {
-            text = "📈 MERCADO & TRADERS"
-            textSize = 11f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 8, 22, 4)
-        })
-        val rowMercado = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 1f }
-        rowMercado.addView(CopilotDesignSystem.createPrimaryButton(this, "📈 TRADERS", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TRADERS)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TRADERS)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        modosCard.addView(rowMercado)
-
-        // Área: Integral (fundido)
-        modosCard.addView(TextView(this).apply {
-            text = "🧠 INTEGRAL (ESTUDO + CRIATIVO + SOCIAL + SAÚDE + VIGILÂNCIA)"
-            textSize = 11f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 8, 22, 4)
-        })
-        modosCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this,
-            if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) "🧠 MODO INTEGRAL ✓" else "🧠 ATIVAR MODO INTEGRAL",
-            if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
-        ) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.INTEGRAL)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 40)))
-
-        // Modo Integral ativo (modo livre removido)
-        if (!ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.INTEGRAL)
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 2
+            rowCount = 2
+            useDefaultMargins = true
         }
+        val modoAtualSel = ModosTrabalho.modoAtual(this@MainActivity)
+        ModosTrabalho.modosPrincipais().forEach { modo ->
+            val ativo = modo == modoAtualSel
+            val label = if (ativo) "${modo.icone} ${modo.rotulo} ✓" else "${modo.icone} ${modo.rotulo}"
+            val cor = if (ativo) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
+            val btn = CopilotDesignSystem.createPrimaryButton(this, label, cor) {
+                ModosTrabalho.setModo(this@MainActivity, modo)
+                recarregarAbaInicio()
+            }
+            val lp = android.widget.GridLayout.LayoutParams().apply {
+                width = 0
+                height = CopilotDesignSystem.dp(this@MainActivity, 44)
+                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+                setMargins(4, 4, 4, 4)
+            }
+            grid.addView(btn, lp)
+        }
+        modosCard.addView(grid)
+
+        modosCard.addView(TextView(this).apply {
+            text = "Toque em um modo para ativar. Livre = sem ações automáticas. Tarefas/Trader/Integral = foco conforme sua escolha (com segurança)."
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 8, 22, 4)
+        })
         v.addView(modosCard)
 
         // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------

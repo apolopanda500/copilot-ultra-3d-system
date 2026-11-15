@@ -1,14 +1,29 @@
-# Copilot Ultra 3D System (Android + MCP Cloud + MT5)
+# Copilot Ultra 3D System (Android + Hub/MCP Cloud + MT5)
 
-Ecossistema autonomo: Mascote 3D flutuante no Android + Cerebro Multimodal MCP na nuvem + Adaptador EA MQL5 para o MetaTrader 5.
+Ecossistema integrado: **mascote flutuante no Android** + **hub/cérebro na nuvem** + **adaptador EA MQL5 para MetaTrader 5**.
 
-## Estrutura
+## Estrutura do projeto
 
 | Pasta | Papel |
 |---|---|
-| `android-mascot-app/` | App Android (Kotlin + Canvas 2D + Acessibilidade + 24/7) |
-| `nuvem_mcp_hub/` | Servidor Cerebro MCP (FastAPI + Gemini/Groq) — deploy na nuvem (Render) |
+| `android-mascot-app/` | App Android (Kotlin, overlay/mascote, acessibilidade, voz, modos, energia) |
+| `nuvem_mcp_hub/` | Hub/Cérebro MCP (FastAPI) — deploy na nuvem (Render) |
 | `mt5-adapter-ea/` | Adaptador EA do MetaTrader 5 (MQL5) |
+| `docs/` | Documentação de uso, arquitetura e validação |
+| `scripts/` | Scripts auxiliares (ex.: smoke tests) |
+
+## Uso rápido (humano)
+
+- **Gerenciador de modos (no app):** escolha um modo com 1 toque.
+  - **Livre:** mascote ativo/observando, sem ações automáticas na tela.
+  - **Tarefas:** foco em tarefas/recompensas (com segurança e contexto permitido).
+  - **Trader:** foco em mercado/acompanhamento.
+  - **Integral:** modo completo (estudo, criativo, social leitura, saúde, vigilância).
+- **Turno:** botão **Iniciar turno (sem limite)** para trabalho contínuo; **Parar turno** para encerrar.
+- **Voz:** comandos iniciam com **"Mascote, ..."** (quando voz ativa e sem mídia tocando, para não interferir em YouTube/música).
+- **Energia:** modo economia pode atuar automaticamente conforme bateria (proteção e desempenho).
+
+Mais detalhes: [`docs/MODOS_E_USO.md`](docs/MODOS_E_USO.md) e [`CHECKLIST_VALIDACAO.md`](CHECKLIST_VALIDACAO.md).
 
 ## Como Ativar o Modo Ultra Secreto
 
