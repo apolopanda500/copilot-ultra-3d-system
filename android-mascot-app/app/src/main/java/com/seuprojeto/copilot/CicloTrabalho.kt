@@ -275,6 +275,10 @@ object CicloTrabalho {
 
         val agora = System.currentTimeMillis()
         val ultimaAcao = p(ctx).getLong("ultima_acao", 0L)
+        // BOOST: ciclos mais rápidos para acelerar a coleta de recompensas.
+        val intervaloAcao = if (CopilotSettings.modoBoost) 1_200L else INTERVALO_ACAO_MS
+        val janelaDedupe = if (CopilotSettings.modoBoost) 20_000L else 90_000L
+        val intervaloSwipe = if (CopilotSettings.modoBoost) 8_000L else INTERVALO_SWIPE_MS
 
         // 4) ESTUDO: varre a tela e alimenta o mapa
         val nos = varrer(raiz)
@@ -321,10 +325,10 @@ object CicloTrabalho {
         }
 
         // 5) Coleta (prioridade máxima) — cada rótulo só é tocado uma vez por janela
-        if (agora - ultimaAcao >= INTERVALO_ACAO_MS) {
+        if (agora - ultimaAcao >= intervaloAcao) {
             val coletar = nos.firstOrNull {
                 casa(it.label, COLETAR) && !casa(it.label, PERIGOSOS) &&
-                    !contemContagem(it.label) && it.label.length <= 16 && podeClicar(ctx, it.label)
+                    !contemContagem(it.label) && it.label.length <= 16 && podeClicar(ctx, it.label, janelaDedupe)
             }
             if (coletar != null && clicar(svc, coletar)) {
                 val curto = coletar.label.length <= 16
@@ -350,14 +354,14 @@ object CicloTrabalho {
         }
 
         // 5.5) MISSÃO PRIORITÁRIA: a que mais paga, levada até 100%
-        if (agora - ultimaAcao >= INTERVALO_ACAO_MS) {
+        if (agora - ultimaAcao >= intervaloAcao) {
             val tituloFoco = p(ctx).getString("foco_missao", "").orEmpty()
             if (tituloFoco.isNotBlank()) {
                 val chaveFoco = normalizar(tituloFoco).take(18)
                 val idx = nos.indexOfFirst { normalizar(it.label).take(18) == chaveFoco }
                 if (idx >= 0) {
                     val acao = nos.subList(idx, minOf(idx + 8, nos.size)).firstOrNull {
-                        casa(it.label, ACOES_MISSAO) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label)
+                        casa(it.label, ACOES_MISSAO) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label, janelaDedupe)
                     }
                     if (acao != null && clicar(svc, acao)) {
                         p(ctx).edit()
@@ -374,13 +378,13 @@ object CicloTrabalho {
         }
 
         // 6) Entrar em missões / tarefas / ganhos (aprende a rota)
-        if (agora - ultimaAcao >= INTERVALO_ACAO_MS) {
+        if (agora - ultimaAcao >= intervaloAcao) {
             val ultimaSecao = p(ctx).getString("ultima_secao", "").orEmpty()
             val ultimaSecaoMs = p(ctx).getLong("ultima_secao_ms", 0L)
             val recente = ultimaSecao.isNotBlank() && agora - ultimaSecaoMs < 180_000L
             val candidatas = nos.filter {
                 casa(it.label, SECOES) && !casa(it.label, PERIGOSOS) &&
-                    it.label.length in 3..32 && !contemContagem(it.label) && podeClicar(ctx, it.label)
+                    it.label.length in 3..32 && !contemContagem(it.label) && podeClicar(ctx, it.label, janelaDedupe)
             }
             // Raciocínio: prioriza a seção que mais rendeu; se foi a última usada,
             // escolhe a segunda melhor para não girar em círculos.
@@ -408,9 +412,9 @@ object CicloTrabalho {
         }
 
         // 7) Assistir tarefa de vídeo
-        if (agora - ultimaAcao >= INTERVALO_ACAO_MS) {
+        if (agora - ultimaAcao >= intervaloAcao) {
             val assistir = nos.firstOrNull {
-                casa(it.label, ASSISTIR) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label)
+                casa(it.label, ASSISTIR) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label, janelaDedupe)
             }
             if (assistir != null && clicar(svc, assistir)) {
                 p(ctx).edit()
@@ -429,7 +433,7 @@ object CicloTrabalho {
         val ehLista = nos.size > 40 || texto.contains("detalhes de recompensa") ||
             texto.contains("tarefas especiais") || texto.contains("centro de tarefas")
         val ultimoSwipe = p(ctx).getLong("ultimo_swipe", 0L)
-        if (!ehLista && agora - ultimoSwipe >= INTERVALO_SWIPE_MS) {
+        if (!ehLista && agora - ultimoSwipe >= intervaloSwipe) {
             val dm = svc.resources.displayMetrics
             val w = dm.widthPixels.toFloat()
             val h = dm.heightPixels.toFloat()
@@ -667,11 +671,11 @@ object CicloTrabalho {
     private val cliquesRecentes = HashMap<String, Long>()
 
     /** Evita tocar no mesmo rótulo repetidamente (o app recarrega o mesmo card). */
-    private fun podeClicar(ctx: Context, label: String): Boolean {
+    private fun podeClicar(ctx: Context, label: String, janelaMs: Long = 90_000L): Boolean {
         val chave = normalizar(label)
         val agora = System.currentTimeMillis()
         val ultimo = cliquesRecentes[chave] ?: 0L
-        if (agora - ultimo < 90_000L) return false
+        if (agora - ultimo < janelaMs) return false
         if (cliquesRecentes.size > 200) cliquesRecentes.clear()
         cliquesRecentes[chave] = agora
         return true

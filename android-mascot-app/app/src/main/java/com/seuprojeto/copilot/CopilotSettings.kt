@@ -165,6 +165,11 @@ object CopilotSettings {
         get() = p().getInt("tarefas_max_recompensas", 12)
         set(v) = p().edit().putInt("tarefas_max_recompensas", v.coerceIn(1, 200)).apply()
 
+    /** Booster do ciclo: acelera ações de tarefa/coleta, swipes e dedupe (trabalho mais rápido). */
+    var modoBoost: Boolean
+        get() = p().getBoolean("modo_boost", true)
+        set(v) = p().edit().putBoolean("modo_boost", v).apply()
+
     private fun hojeKey(): String {
         // Dia oficial do sistema: 00:00 no horário de São Paulo (America/Sao_Paulo).
         return MissionEngine.hojeSP()
