@@ -49,13 +49,7 @@ class LoginActivity : AppCompatActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
-        // Mascote sempre presente: aparece também na tela de login e fora do app.
-        if (android.provider.Settings.canDrawOverlays(this)) {
-            try {
-                val svc = Intent(this, MascotOverlayService::class.java)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-            } catch (_: Exception) {}
-        }
+        // Mascote/overlay só após login concluído (evita aparecer antes do primeiro acesso).
 
         // Sessão salva (local criptografada + espelho na nuvem): entra direto.
         if (SessaoManager.entrarAutomatico(this)) {
@@ -152,16 +146,66 @@ class LoginActivity : AppCompatActivity() {
         card.addView(senhaEdit)
 
         val lembrar = android.widget.CheckBox(this).apply {
-            text = "Entrar automaticamente neste celular (login salvo)"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
+            text = "Manter conectado neste aparelho"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
             isChecked = SessaoManager.loginAutomatico(this@LoginActivity)
-            setPadding(4, 8, 4, 10)
-            setOnCheckedChangeListener { _, marcado ->
-                SessaoManager.setLoginAutomatico(this@LoginActivity, marcado)
-            }
+            setPadding(4, 8, 4, 6)
         }
         card.addView(lembrar)
+
+        val duracaoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 0, 4, 10)
+        }
+        duracaoRow.addView(TextView(this).apply {
+            text = "Salvar login por:"
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        })
+        val diasBtns = mutableListOf<Button>()
+        fun estiloDia(btn: Button, ativo: Boolean) {
+            btn.background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (ativo) "#0284C7" else "#1E293B"))
+                cornerRadius = 10f
+                setStroke(1, Color.parseColor(if (ativo) "#38BDF8" else "#334155"))
+            }
+            btn.setTextColor(Color.parseColor(if (ativo) "#FFFFFF" else "#CBD5E1"))
+        }
+        fun atualizarDiasUI() {
+            val sel = SessaoManager.diasValidade(this@LoginActivity)
+            diasBtns.forEach { b ->
+                val d = b.tag as? Int ?: 30
+                estiloDia(b, d == sel)
+            }
+            duracaoRow.visibility = if (lembrar.isChecked) View.VISIBLE else View.GONE
+        }
+        for (d in SessaoManager.OPCOES_DIAS) {
+            val b = Button(this).apply {
+                tag = d
+                isAllCaps = false
+                text = "$d dias"
+                textSize = 12f
+                minHeight = 0
+                minimumHeight = 0
+                setPadding(18, 12, 18, 12)
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins(6, 0, 0, 0) }
+                setOnClickListener {
+                    SessaoManager.setDiasValidade(this@LoginActivity, d)
+                    atualizarDiasUI()
+                }
+            }
+            diasBtns.add(b)
+            duracaoRow.addView(b)
+        }
+        lembrar.setOnCheckedChangeListener { _, marcado ->
+            SessaoManager.setLoginAutomatico(this@LoginActivity, marcado)
+            atualizarDiasUI()
+        }
+        atualizarDiasUI()
+        card.addView(duracaoRow)
 
         val sessaoSalva = SessaoManager.contaSalva(this)
         if (sessaoSalva.isNotBlank()) {
@@ -191,17 +235,19 @@ class LoginActivity : AppCompatActivity() {
         }
         card.addView(btnEntrar)
 
-        // Estado inicial: já existe conta? mostrar login; senão, criar
+        // Primeiro acesso padronizado: sem conta -> criar; com conta -> entrar
         if (AccountManager.accountExiste(this)) {
             emailEdit.setText(AccountManager.email(this))
             setModo(false)
         } else {
-            emailEdit.setText("rickjax123@gmail.com")
+            emailEdit.setText("")
             setModo(true)
         }
 
         v.addView(TextView(this).apply {
-            text = "A senha fica salva só neste celular (PBKDF2 + sal).\nNem a nuvem vê a sua senha."
+            text = "Primeiro acesso: crie sua conta. Nos próximos acessos, entre com sua senha.\n" +
+                "Se \"Manter conectado\" estiver ativo, o login fica salvo por 7, 30 ou 90 dias neste aparelho.\n" +
+                "A senha fica protegida só neste celular (PBKDF2 + sal)."
             textSize = 10f
             setTextColor(Color.parseColor("#64748B"))
             gravity = Gravity.CENTER

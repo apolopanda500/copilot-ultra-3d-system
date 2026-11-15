@@ -28,9 +28,24 @@ import java.security.SecureRandom
 object SessaoManager {
 
     private const val PREFS = "copilot_sessao"
-    private const val VALIDADE_MS = 30L * 24 * 60 * 60 * 1000 // 30 dias
+    private const val DIA_MS = 24L * 60 * 60 * 1000
+    private const val VALIDADE_PADRAO_DIAS = 30
+    val OPCOES_DIAS = listOf(7, 30, 90)
 
     private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Dias escolhidos para manter a sessão salva neste aparelho. */
+    fun diasValidade(ctx: Context): Int {
+        val d = p(ctx).getInt("validade_dias", VALIDADE_PADRAO_DIAS)
+        return if (d in OPCOES_DIAS) d else VALIDADE_PADRAO_DIAS
+    }
+
+    fun setDiasValidade(ctx: Context, dias: Int) {
+        val d = if (dias in OPCOES_DIAS) dias else VALIDADE_PADRAO_DIAS
+        p(ctx).edit().putInt("validade_dias", d).apply()
+    }
+
+    private fun validadeMs(ctx: Context): Long = diasValidade(ctx) * DIA_MS
 
     /** O usuário quer entrar direto (sem digitar senha) neste celular? */
     fun loginAutomatico(ctx: Context): Boolean = p(ctx).getBoolean("login_automatico", true)
@@ -85,15 +100,18 @@ object SessaoManager {
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val tokenB64 = android.util.Base64.encodeToString(token, android.util.Base64.NO_WRAP)
         val agora = System.currentTimeMillis()
+        val dias = diasValidade(ctx)
         val json = JSONObject()
             .put("email", AccountManager.email(ctx))
             .put("token", tokenB64)
             .put("criado", agora)
-            .put("expira", agora + VALIDADE_MS)
+            .put("expira", agora + validadeMs(ctx))
+            .put("dias", dias)
         try {
             p(ctx).edit()
                 .putString("sessao_cifrada", CryptoVault.encrypt(json.toString()))
                 .putLong("ultimo_login", agora)
+                .putInt("validade_dias", dias)
                 .apply()
         } catch (_: Exception) {
             // Sem Keystore disponível: segue sem login automático (senha continua valendo)
@@ -112,7 +130,7 @@ object SessaoManager {
     /** Texto curto para a tela de Ajustes (100% baseado no estado real). */
     fun statusLocal(ctx: Context): String = when {
         !loginAutomatico(ctx) -> "desligado"
-        sessaoLembradaValida(ctx) -> "ativo (sessão válida por 30 dias)"
+        sessaoLembradaValida(ctx) -> "ativo (sessão salva por ${payload(ctx)?.optInt("dias", diasValidade(ctx)) ?: diasValidade(ctx)} dias)"
         else -> "sem sessão salva"
     }
 
