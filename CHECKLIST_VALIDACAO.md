@@ -62,3 +62,16 @@ Data de auditoria: 2026-11-14 (atualizado apos integracao da engine Canvas + seg
 - [ ] Adicionar HC_CLOUD_HUB_TOKEN em local.properties / GitHub Secret para APK funcional
 - [ ] Desativar Dependency Graph (opcional) em Settings -> Code security
 - [ ] Teste Kill-Switch fisico (Volume - 3x) em conta Demo
+
+## 11. Stack 100% Gratuita e Autonoma (NOVO)
+- [ ] Pollinations.ai integrado (imagens, voz TTS, 3D, texto sem cartao)
+- [ ] Puter.ai / Puter.js integrado (TTS e imagens ILIMITADOS, sem API key)
+- [ ] `puter_bridge.py` criado com endpoints /ai/* no hub
+- [ ] `MascotCorpos.kt` — 12 variantes de corpos com nivel de desbloqueio
+- [ ] `MascotRoupas.kt` — 12 trajes para o mascote
+- [ ] `MascotVozes.kt` — ~45 vozes gratuitas em 5 provedores
+- [ ] `PuterJsBridge.kt` — bridge WebView para Puter.js client-side
+- [ ] `.github/workflows/keepalive.yml` — cron ping a cada 14 min (Render 24/7)
+- [ ] `docs/FREE_AI_STACK.md` — documentacao completa da stack gratuita
+- [ ] Secrets GitHub: CLOUD_HUB_URL, CLOUD_HUB_TOKEN configurados
+- [ ] Hub rodando online 24/7 via Render + keepalive
