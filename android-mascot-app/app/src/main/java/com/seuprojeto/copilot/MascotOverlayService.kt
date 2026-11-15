@@ -89,6 +89,7 @@ class MascotOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            AutoRevive.marcarDesejado(this, false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -102,6 +103,10 @@ class MascotOverlayService : Service() {
         instance = this
         startImmortalNotification()
         DynamicEndpointManager.syncFromCloud(this)
+        // 24/7: se o Android matar o serviço, o alarme revive. Dia vira às 00:00 de SP.
+        AutoRevive.marcarDesejado(this, true)
+        MissionEngine.resetarDiaSePreciso(this)
+        LivingMemory.garantirDigestDiario(this)
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -245,6 +250,8 @@ class MascotOverlayService : Service() {
                     if (!CopilotCoreState.isSystemPaused) {
                         darUmPasseio()
                         comentarSeOcioso()
+                        // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
+                        AutopilotEngine.ciclo(applicationContext)
                     }
                 } catch (_: Exception) {
                 }

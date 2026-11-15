@@ -24,6 +24,9 @@ object WakeCommandDispatcher {
     ) {
         val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
 
+        // Meta real: todo comando executado conta para as missões do dia.
+        MissionEngine.registrar(context, "cmds", 1)
+
         // 0. SALVAR CONTA / OPERADOR: "conta rickjax123@gmail.com" — persiste e reporta
         val emailRegex = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
         if (cmd.contains("conta ") || cmd.contains("operador ") || cmd.contains("email ")) {

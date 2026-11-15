@@ -14,6 +14,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -34,11 +36,47 @@ class CopilotAccessibilityService : AccessibilityService() {
     private var lastVolTime = 0L
     private var lastSoMMap: SoMVisualTagger.TagMap? = null
 
+    // --- Autopilot 24/7 + faxina de anúncios com espera ---
+    private val adHandler = Handler(Looper.getMainLooper())
+    private var adPkg: String? = null
+    private var adCls: String? = null
+    private var adTitulo: CharSequence? = null
+
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            if (!CopilotCoreState.isSystemPaused) {
+                AutopilotEngine.ciclo(applicationContext)
+                tentarFecharAnuncioAtual()
+            }
+            adHandler.postDelayed(this, 60_000L)
+        }
+    }
+
+    private val adFaxina = object : Runnable {
+        override fun run() {
+            if (CopilotCoreState.isSystemPaused) return
+            val fechou = tentarFecharAnuncioAtual()
+            if (!fechou && AdSweeper.emEspera()) adHandler.postDelayed(this, 1_000L)
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         // Garante que o AdSweeper/Ads nao chamem CopilotSettings sem init (NPE)
         CopilotSettings.init(applicationContext)
+        // 24/7: dia vira às 00:00 de São Paulo; mascote é revivido se cair.
+        MissionEngine.resetarDiaSePreciso(applicationContext)
+        LivingMemory.garantirDigestDiario(applicationContext)
+        AutoRevive.agendar(applicationContext)
+        adHandler.removeCallbacks(heartbeat)
+        adHandler.postDelayed(heartbeat, 10_000L)
+    }
+
+    override fun onDestroy() {
+        adHandler.removeCallbacks(heartbeat)
+        adHandler.removeCallbacks(adFaxina)
+        super.onDestroy()
     }
 
     // Reconstrói o mapa de tags sob demanda (chamado pelo mascote antes de voltar a agir)
@@ -91,6 +129,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         // Log real de apps em primeiro plano (para o painel NÚCLEO)
         if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             ScreenEventLog.registrarAppForeground(event.packageName?.toString())
+            MissionEngine.registrarApp(applicationContext, event.packageName?.toString())
         }
 
         // Presença humana: qualquer interação em OUTRO app conta como "o humano está aqui".
@@ -107,43 +146,81 @@ class CopilotAccessibilityService : AccessibilityService() {
         val root: AccessibilityNodeInfo = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString()
 
-        // Faxina de anúncios chatos: só em contexto de anúncio e com botão SEGURO.
+        // Faxina de anúncios chatos: detecta, aguarda os segundos configurados e fecha.
         if (event != null && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                     event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-            val dm = resources.displayMetrics
-            val tocado = AdSweeper.tentarFechar(
-                root = root,
-                pkg = pkg,
-                cls = event.className?.toString(),
-                titulo = event.text.joinToString(" "),
-                larguraTela = dm.widthPixels,
-                alturaTela = dm.heightPixels
-            ) { x, y ->
-                MascotOverlayService.instance?.flyToAndTouch(x, y) { performPhysicalTap(x, y) }
-                    ?: performPhysicalTap(x, y)
-            }
-            if (tocado != null) {
-                ScreenEventLog.registrar("ADS", pkg ?: "anuncio fechado")
-                // Contabiliza o anuncio fechado para o painel MASCOTE
-                CopilotSettings.adsFechadosHoje = CopilotSettings.adsFechadosHoje + 1
-                // Ganho de XP por fechar anuncio (+15 AGI) e evolucao visual se subir de nivel.
-                val (leveledUp, stats) = MascotGamerProgression.addXp(
-                    this, 15, "AGI"
-                )
-                if (leveledUp) {
-                    MascotOverlayService.instance?.aplicarConfiguracoes()
-                    MascotOverlayService.instance?.falar(
-                        "Subi para o nivel ${stats.level}. ${MascotGamerProgression.getStats(this).rankTitle}."
-                    )
-                }
-                return
-            }
+            if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
 
             // 2. Tarefas de recompensa: coleta recompensas / avanca videos
             val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
-            if (avancou) ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
-            if (avancou) return
+            if (avancou) {
+                ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
+                MissionEngine.registrar(applicationContext, "tarefas", 1)
+                LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
+                return
+            }
         }
+    }
+
+    /** Tenta fechar o anúncio atual, respeitando a espera configurada. */
+    private fun tentarFecharAnuncio(
+        root: AccessibilityNodeInfo,
+        pkg: String?,
+        cls: String?,
+        titulo: CharSequence?
+    ): Boolean {
+        if (!CopilotSettings.fecharAnuncios) return false
+        val dm = resources.displayMetrics
+        val tocado = AdSweeper.tentarFechar(
+            root = root,
+            pkg = pkg,
+            cls = cls,
+            titulo = titulo,
+            larguraTela = dm.widthPixels,
+            alturaTela = dm.heightPixels
+        ) { x, y ->
+            MascotOverlayService.instance?.flyToAndTouch(x, y) { performPhysicalTap(x, y) }
+                ?: performPhysicalTap(x, y)
+        }
+        if (tocado != null) {
+            ScreenEventLog.registrar("ADS", pkg ?: "anuncio fechado")
+            CopilotSettings.adsFechadosHoje = CopilotSettings.adsFechadosHoje + 1
+            MissionEngine.registrar(applicationContext, "ads", 1)
+            LivingMemory.registrar(applicationContext, "ADS", "Anúncio fechado em ${pkg ?: "app"} (\"$tocado\").")
+            // Ganho de XP por fechar anuncio (+15 AGI) e evolucao visual se subir de nivel.
+            val (leveledUp, stats) = MascotGamerProgression.addXp(this, 15, "AGI")
+            if (leveledUp) {
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                MascotOverlayService.instance?.falar(
+                    "Subi para o nivel ${stats.level}. ${MascotGamerProgression.getStats(this).rankTitle}."
+                )
+            }
+            adHandler.removeCallbacks(adFaxina)
+            AdSweeper.resetarEspera()
+            return true
+        }
+        // Guarda o contexto e agenda a rechecagem automática (X só aparece depois).
+        if (AdSweeper.emEspera()) {
+            adPkg = pkg
+            adCls = cls
+            adTitulo = titulo
+            if (AdSweeper.consumirDeteccaoNova()) {
+                ScreenEventLog.registrar(
+                    "ADS",
+                    "anúncio detectado · aguardando ${CopilotSettings.segundosEsperaAnuncio}s"
+                )
+            }
+            adHandler.removeCallbacks(adFaxina)
+            adHandler.postDelayed(adFaxina, 1_000L)
+        }
+        return false
+    }
+
+    /** Rechecagem do anúncio já detectado (usada pelo watchdog de 1s). */
+    private fun tentarFecharAnuncioAtual(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = adPkg ?: root.packageName?.toString()
+        return tentarFecharAnuncio(root, pkg, adCls, adTitulo)
     }
 
     fun performPhysicalTap(x: Float, y: Float) {

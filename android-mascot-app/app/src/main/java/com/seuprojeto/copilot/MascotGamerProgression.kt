@@ -62,6 +62,8 @@ object MascotGamerProgression {
 
         // Acumula XP de hoje para as missoes diarias
         MascotInventory.addXpHoje(context, xpGained)
+        // Metas reais (dia/semana/mês) contabilizam o XP de verdade
+        MissionEngine.registrar(context, "xp", xpGained)
 
         return Pair(leveledUp, getStats(context))
     }

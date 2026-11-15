@@ -126,6 +126,11 @@ object CopilotSettings {
         get() = p().getBoolean("fechar_anuncios", true)
         set(v) = p().edit().putBoolean("fechar_anuncios", v).apply()
 
+    /** Segundos de espera após detectar o anúncio (o X costuma aparecer só depois). */
+    var segundosEsperaAnuncio: Int
+        get() = p().getInt("ads_espera_segundos", 5)
+        set(v) = p().edit().putInt("ads_espera_segundos", v.coerceIn(0, 30)).apply()
+
     /** Depois de N minutos sem toque humano, o mascote passeia livre e comenta. */
     var modoLivreQuandoOcioso: Boolean
         get() = p().getBoolean("livre_ocioso", true)
@@ -161,8 +166,8 @@ object CopilotSettings {
         set(v) = p().edit().putInt("tarefas_max_recompensas", v.coerceIn(1, 200)).apply()
 
     private fun hojeKey(): String {
-        val cal = java.util.Calendar.getInstance()
-        return "%04d-%02d-%02d".format(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+        // Dia oficial do sistema: 00:00 no horário de São Paulo (America/Sao_Paulo).
+        return MissionEngine.hojeSP()
     }
 
     /** Reseta automaticamente contadores de dias passados. */

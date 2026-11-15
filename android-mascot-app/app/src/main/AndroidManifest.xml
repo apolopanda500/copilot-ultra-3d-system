@@ -87,5 +87,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Alarme periodico: revive o mascote e vira o dia 00:00 (Sao Paulo) -->
+        <receiver
+            android:name=".ReviveReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
     </application>
 </manifest>

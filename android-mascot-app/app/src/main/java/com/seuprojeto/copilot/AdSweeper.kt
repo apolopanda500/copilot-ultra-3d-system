@@ -57,9 +57,43 @@ object AdSweeper {
     private val falhas = HashMap<String, Long>()
     private var ultimoToqueMs = 0L
 
+    // ---- Espera obrigatória: o X do anúncio costuma só aparecer depois ----
+    private var chaveAnuncio = ""
+    private var inicioAnuncioMs = 0L
+    private var deteccaoNova = false
+
     fun reset() {
         falhas.clear()
         ultimoToqueMs = 0L
+        resetarEspera()
+    }
+
+    /** Zera a contagem (quando fecha ou quando o anúncio sai da tela). */
+    fun resetarEspera() {
+        chaveAnuncio = ""
+        inicioAnuncioMs = 0L
+        deteccaoNova = false
+    }
+
+    /** Segundos restantes até poder tentar fechar (0 = já pode). */
+    fun segundosRestantes(): Int {
+        if (chaveAnuncio.isEmpty()) return 0
+        val falta = (inicioAnuncioMs + CopilotSettings.segundosEsperaAnuncio * 1000L) - System.currentTimeMillis()
+        return (falta / 1000L).toInt().coerceAtLeast(0)
+    }
+
+    /** Enquanto verdadeiro, o serviço continua rechecando a tela sozinho. */
+    fun emEspera(): Boolean {
+        if (chaveAnuncio.isEmpty()) return false
+        val limite = CopilotSettings.segundosEsperaAnuncio * 1000L + 15_000L
+        return System.currentTimeMillis() - inicioAnuncioMs < limite
+    }
+
+    /** Primeira vez que este anúncio foi detectado (para logar uma única vez). */
+    fun consumirDeteccaoNova(): Boolean {
+        val v = deteccaoNova
+        deteccaoNova = false
+        return v
     }
 
     fun ehContextoDeAnuncio(pkg: String?, cls: String?, titulo: CharSequence? = null): Boolean {
@@ -71,6 +105,29 @@ object AdSweeper {
     fun ehAppPessoal(pkg: String?): Boolean {
         val p = pkg.orEmpty()
         return PESSOAIS.any { p.startsWith(it) }
+    }
+
+    /** Detecta ids/textos típicos de anúncio na própria árvore da tela. */
+    private fun anuncioNaArvore(root: AccessibilityNodeInfo): Boolean {
+        val fila = ArrayDeque<AccessibilityNodeInfo>()
+        fila.add(root)
+        var visitados = 0
+        while (fila.isNotEmpty() && visitados < 250) {
+            val n = fila.removeFirst()
+            visitados++
+            val viewId = n.viewIdResourceName?.lowercase().orEmpty()
+            if (viewId.contains("ad_container") || viewId.contains("adview") ||
+                viewId.contains("ad_frame") || viewId.contains("interstitial") ||
+                viewId.contains("rewarded_ad") || viewId.contains("native_ad")
+            ) return true
+            val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+            if (txt.contains("patrocinado") || txt.contains("publicidade") ||
+                txt.contains("anúncio") || txt.contains("anuncio") ||
+                txt.contains("advertisement") || txt.contains("skip in")
+            ) return true
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+        }
+        return false
     }
 
     private fun ehArmadilha(texto: String): Boolean {
@@ -103,11 +160,27 @@ object AdSweeper {
     ): String? {
         if (!CopilotSettings.fecharAnuncios) return null
         if (root == null) return null
-        if (ehAppPessoal(pkg)) return null
-        if (!ehContextoDeAnuncio(pkg, cls, titulo)) return null
+        if (ehAppPessoal(pkg)) {
+            resetarEspera()
+            return null
+        }
+        val contextoDeAd = ehContextoDeAnuncio(pkg, cls, titulo) || anuncioNaArvore(root)
+        if (!contextoDeAd) {
+            resetarEspera()
+            return null
+        }
+
+        // ---- Espera obrigatória: o X do anúncio costuma aparecer só depois ----
+        val agora = System.currentTimeMillis()
+        if (pkg.orEmpty() != chaveAnuncio) {
+            chaveAnuncio = pkg.orEmpty()
+            inicioAnuncioMs = agora
+            deteccaoNova = true
+        }
+        val esperaMs = CopilotSettings.segundosEsperaAnuncio * 1000L
+        if (agora - inicioAnuncioMs < esperaMs) return null
 
         // economia: no máximo um toque a cada 1,2 s
-        val agora = System.currentTimeMillis()
         if (agora - ultimoToqueMs < 1_200L) return null
 
         data class Candidato(val texto: String, val rect: Rect, val nota: Int)

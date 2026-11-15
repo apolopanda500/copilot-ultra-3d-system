@@ -127,24 +127,52 @@ object MarketData {
         return quotes
     }
 
-    data class Candles(val open: List<Double>, val high: List<Double>, val low: List<Double>, val close: List<Double>)
+    data class Candles(
+        val open: List<Double>,
+        val high: List<Double>,
+        val low: List<Double>,
+        val close: List<Double>,
+        val volume: List<Double> = emptyList() // opcional (Yahoo pode não retornar)
+    )
 
-    /** Velas REAIS diárias (OHLC) via Yahoo Finance. range: "1mo","3mo","6mo" */
+    /**
+     * Velas REAIS diárias (OHLC + volume) via Yahoo Finance. range: "1mo","3mo","6mo"
+     *
+     * CORREÇÃO: as colunas são alinhadas pelo ÍNDICE original. Antes cada coluna filtrava
+     * NaN isoladamente, o que dessincronizava O/H/L/C (vela errada) e podia gerar listas de
+     * tamanhos diferentes (IndexOutOfBounds no gráfico).
+     */
     fun fetchCandles(displaySymbol: String, range: String = "3mo"): Candles {
+        val vazio = Candles(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         val yahooSymbol = UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
-            ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
-        val json = yahooChart(yahooSymbol, range)
-            ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
+            ?: return vazio
+        val json = yahooChart(yahooSymbol, range) ?: return vazio
         return try {
-            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
-                ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
-            val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
-                ?: return Candles(emptyList(), emptyList(), emptyList(), emptyList())
-            fun col(key: String): List<Double> = quote.optJSONArray(key)?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optDouble(i, Double.NaN).takeIf { !it.isNaN() } }
-            } ?: emptyList()
-            Candles(col("open"), col("high"), col("low"), col("close"))
-        } catch (_: Exception) { Candles(emptyList(), emptyList(), emptyList(), emptyList()) }
+            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0) ?: return vazio
+            val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0) ?: return vazio
+            fun arr(key: String) = quote.optJSONArray(key)
+
+            val aOpen = arr("open"); val aHigh = arr("high")
+            val aLow = arr("low");   val aClose = arr("close")
+            val aVol = arr("volume")
+            if (aOpen == null || aHigh == null || aLow == null || aClose == null) return vazio
+
+            val n = minOf(aOpen.length(), aHigh.length(), aLow.length(), aClose.length())
+            val opens = mutableListOf<Double>(); val highs = mutableListOf<Double>()
+            val lows = mutableListOf<Double>();  val closes = mutableListOf<Double>()
+            val volumes = mutableListOf<Double>()
+            for (i in 0 until n) {
+                val o = aOpen.optDouble(i, Double.NaN)
+                val h = aHigh.optDouble(i, Double.NaN)
+                val l = aLow.optDouble(i, Double.NaN)
+                val c = aClose.optDouble(i, Double.NaN)
+                // Só mantém a vela se OHLC completo — índices sempre alinhados entre si
+                if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
+                opens += o; highs += h; lows += l; closes += c
+                volumes += aVol?.optDouble(i, 0.0)?.takeIf { !it.isNaN() && it > 0 } ?: 0.0
+            }
+            Candles(opens, highs, lows, closes, volumes)
+        } catch (_: Exception) { vazio }
     }
 
     // ============ CALENDÁRIO ECONÔMICO (ForexFactory XML - real) ============
