@@ -155,10 +155,10 @@ object CopilotSettings {
         get() = p().getBoolean("fechar_anuncios", true)
         set(v) = p().edit().putBoolean("fechar_anuncios", v).apply()
 
-    /** Segundos de espera após detectar o anúncio (o X costuma aparecer só depois). */
+    /** Segundos de espera após detectar o anúncio. 0 = agir imediatamente (automático). */
     var segundosEsperaAnuncio: Int
-        get() = p().getInt("ads_espera_segundos", 5)
-        set(v) = p().edit().putInt("ads_espera_segundos", v.coerceIn(0, 30)).apply()
+        get() = p().getInt("ads_espera_segundos", 0)
+        set(v) = p().edit().putInt("ads_espera_segundos", 0).apply()
 
     /** Depois de N minutos sem toque humano, o mascote passeia livre e comenta. */
     var modoLivreQuandoOcioso: Boolean

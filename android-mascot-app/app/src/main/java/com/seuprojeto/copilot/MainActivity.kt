@@ -426,15 +426,6 @@ class MainActivity : AppCompatActivity() {
                 recarregarAbaInicio()
             })
         }
-        txtTarefasHistorico = TextView(this).apply {
-            text = "Aprendizado: ${CicloTrabalho.mapaAprendido(this@MainActivity)}\n" +
-                CicloTrabalho.historico(this@MainActivity, 8)
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(0, 6, 0, 2)
-        }
-        tarefasCard.addView(txtTarefasHistorico)
         v.addView(tarefasCard)
 
         // ---------- PERMISSÕES (real, ao vivo) ----------
@@ -483,14 +474,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(22, 4, 22, 4)
         }
         appsCard.addView(txtAppList)
-        txtLogsTela = TextView(this).apply {
-            text = "Aguardando eventos da tela…"
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_SUCCESS)
-            setPadding(22, 2, 22, 10)
-        }
-        appsCard.addView(txtLogsTela)
         v.addView(appsCard)
 
         // ---------- LOGS (TODOS EM UMA SÓ PÁGINA — eventos, tarefas, anúncios, IA, trading) ----------
@@ -1598,11 +1581,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 6, 22, 2)
         })
-        conexoesCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "🔄 TESTAR CONEXÕES", Color.parseColor("#0EA5E9")
-        ) { testarConexoes(hubTxt, mt5Txt, dadosTxt) })
         v.addView(conexoesCard)
-        testarConexoes(hubTxt, mt5Txt, dadosTxt)
 
         // ---------- REFAZER O TUTORIAL DE PRIMEIRO ACESSO ----------
         val tutCard = CopilotDesignSystem.createCard(this)
@@ -1768,29 +1747,6 @@ class MainActivity : AppCompatActivity() {
             )
         ))
 
-        // Espera antes de fechar cada anúncio (o X só aparece depois)
-        mascoteCard.addView(TextView(this).apply {
-            text = "Aguardar antes de fechar anúncio: ${CopilotSettings.segundosEsperaAnuncio}s"
-            textSize = 12f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 10), 0, 4)
-        })
-        val esperaRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = 4f
-        }
-        listOf(3, 5, 8, 10).forEach { seg ->
-            esperaRow.addView(CopilotDesignSystem.createPrimaryButton(
-                this, "${seg}s",
-                if (CopilotSettings.segundosEsperaAnuncio == seg) CopilotDesignSystem.COLOR_PRIMARY
-                else Color.parseColor("#334155")
-            ) {
-                CopilotSettings.segundosEsperaAnuncio = seg
-                recarregarAbaAjustes()
-            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 42), 1f)
-                .apply { setMargins(2, 0, 2, 0) })
-        }
-        mascoteCard.addView(esperaRow)
 
         val sizeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

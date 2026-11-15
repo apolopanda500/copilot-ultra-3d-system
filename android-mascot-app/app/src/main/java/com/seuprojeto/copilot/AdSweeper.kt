@@ -182,7 +182,7 @@ object AdSweeper {
             return null
         }
 
-        // ---- Espera obrigatória: o X do anúncio costuma aparecer só depois ----
+        // Detecção e tentativa imediata (automática), sem espera manual.
         val agora = System.currentTimeMillis()
         val chave = "${pkg.orEmpty()}|${cls.orEmpty()}"
         if (chave != chaveAnuncio) {
@@ -191,13 +191,9 @@ object AdSweeper {
             deteccaoNova = true
             formatoAtual = Anuncios.classificar(root, pkg, cls)
             segundosAtual = Anuncios.segundosDeEspera(root)
-            // Espera = o que o anúncio exige + 2s de folga (nunca menos que o configurado)
-            val exigida = ((segundosAtual + 2).coerceAtLeast(0) * 1000L).coerceAtMost(60_000L)
-            esperaExtraMs = exigida
+            esperaExtraMs = 0L
             if (ctx != null) Anuncios.registrar(ctx, formatoAtual, segundosAtual, pkg)
         }
-        val esperaMs = maxOf(CopilotSettings.segundosEsperaAnuncio * 1000L, esperaExtraMs)
-        if (agora - inicioAnuncioMs < esperaMs) return null
 
         // economia: no máximo um toque a cada 1,2 s
         if (agora - ultimoToqueMs < 1_200L) return null

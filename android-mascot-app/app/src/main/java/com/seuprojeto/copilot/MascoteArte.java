@@ -435,6 +435,163 @@ public final class MascoteArte {
                         200, 140, false, line);
                 break;
             }
+            case ANJO: {
+                // asas
+                Path asaL = new Path();
+                asaL.moveTo(cx - cabecaR * 0.85f, cabecaY);
+                asaL.quadTo(cx - cabecaR * 1.6f, cabecaY - cabecaR * 0.9f,
+                        cx - cabecaR * 1.3f, cabecaY + cabecaR * 0.6f);
+                asaL.quadTo(cx - cabecaR * 0.9f, cabecaY + cabecaR * 0.2f,
+                        cx - cabecaR * 0.6f, cabecaY + cabecaR * 0.1f);
+                fill.setColor(0xCCFFFFFF);
+                c.drawPath(asaL, fill);
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(1f, cabecaR * 0.06f));
+                line.setColor(0x88FFFFFF);
+                c.drawPath(asaL, line);
+
+                Path asaR = new Path();
+                asaR.moveTo(cx + cabecaR * 0.85f, cabecaY);
+                asaR.quadTo(cx + cabecaR * 1.6f, cabecaY - cabecaR * 0.9f,
+                        cx + cabecaR * 1.3f, cabecaY + cabecaR * 0.6f);
+                asaR.quadTo(cx + cabecaR * 0.9f, cabecaY + cabecaR * 0.2f,
+                        cx + cabecaR * 0.6f, cabecaY + cabecaR * 0.1f);
+                fill.setColor(0xCCFFFFFF);
+                c.drawPath(asaR, fill);
+                c.drawPath(asaR, line);
+                // auréola
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(2f, cabecaR * 0.12f));
+                line.setColor(0xFFFFD700);
+                c.drawOval(new RectF(cx - cabecaR * 0.7f, cabecaY - cabecaR * 1.6f,
+                        cx + cabecaR * 0.7f, cabecaY - cabecaR * 1.2f), line);
+                break;
+            }
+            case NINJA: {
+                // máscara ninja
+                fill.setColor(0xFF1F2937);
+                c.drawRoundRect(new RectF(cx - cabecaR * 0.95f, cabecaY - cabecaR * 0.18f,
+                        cx + cabecaR * 0.95f, cabecaY + cabecaR * 0.42f),
+                        cabecaR * 0.18f, cabecaR * 0.18f, fill);
+                // bandana
+                fill.setColor(0xFFDC2626);
+                c.drawRoundRect(new RectF(cx - cabecaR * 1.05f, cabecaY - cabecaR * 0.95f,
+                        cx + cabecaR * 1.05f, cabecaY - cabecaR * 0.62f),
+                        cabecaR * 0.12f, cabecaR * 0.12f, fill);
+                // nó da bandana
+                c.drawCircle(cx + cabecaR * 0.95f, cabecaY - cabecaR * 0.78f, cabecaR * 0.18f, fill);
+                break;
+            }
+            case CIBORGUE: {
+                // implantes metálicos nas laterais
+                fill.setColor(0xFF94A3B8);
+                c.drawRoundRect(new RectF(cx - cabecaR * 1.05f, cabecaY - cabecaR * 0.30f,
+                        cx - cabecaR * 0.78f, cabecaY + cabecaR * 0.30f),
+                        cabecaR * 0.08f, cabecaR * 0.08f, fill);
+                c.drawRoundRect(new RectF(cx + cabecaR * 0.78f, cabecaY - cabecaR * 0.30f,
+                        cx + cabecaR * 1.05f, cabecaY + cabecaR * 0.30f),
+                        cabecaR * 0.08f, cabecaR * 0.08f, fill);
+                // circuito no topo
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(1.2f, cabecaR * 0.06f));
+                line.setColor(0xFF00E5FF);
+                c.drawLine(cx - cabecaR * 0.4f, cabecaY - cabecaR * 0.95f,
+                        cx + cabecaR * 0.4f, cabecaY - cabecaR * 0.95f, line);
+                c.drawCircle(cx, cabecaY - cabecaR * 0.95f, cabecaR * 0.08f, fill);
+                break;
+            }
+            case FADA: {
+                // asas de borboleta (coloridas)
+                Path asaL = new Path();
+                asaL.moveTo(cx - cabecaR * 0.7f, cabecaY);
+                asaL.cubicTo(cx - cabecaR * 1.5f, cabecaY - cabecaR * 1.0f,
+                        cx - cabecaR * 1.2f, cabecaY + cabecaR * 0.8f,
+                        cx - cabecaR * 0.5f, cabecaY + cabecaR * 0.3f);
+                fill.setColor(0x88FF8AD8);
+                c.drawPath(asaL, fill);
+                Path asaR = new Path();
+                asaR.moveTo(cx + cabecaR * 0.7f, cabecaY);
+                asaR.cubicTo(cx + cabecaR * 1.5f, cabecaY - cabecaR * 1.0f,
+                        cx + cabecaR * 1.2f, cabecaY + cabecaR * 0.8f,
+                        cx + cabecaR * 0.5f, cabecaY + cabecaR * 0.3f);
+                c.drawPath(asaR, fill);
+                // varinha
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(1.5f, cabecaR * 0.08f));
+                line.setColor(0xFFFFD700);
+                c.drawLine(cx + cabecaR * 0.9f, cabecaY + cabecaR * 0.9f,
+                        cx + cabecaR * 1.5f, cabecaY + cabecaR * 1.4f, line);
+                fill.setColor(0xFFFFD700);
+                c.drawCircle(cx + cabecaR * 1.5f, cabecaY + cabecaR * 1.4f, cabecaR * 0.12f, fill);
+                break;
+            }
+            case DEMONIO: {
+                // chifres curvos
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(2.5f, cabecaR * 0.18f));
+                line.setColor(0xFF7F1D1D);
+                Path chifreL = new Path();
+                chifreL.moveTo(cx - cabecaR * 0.5f, cabecaY - cabecaR * 0.85f);
+                chifreL.quadTo(cx - cabecaR * 0.9f, cabecaY - cabecaR * 1.5f,
+                        cx - cabecaR * 0.3f, cabecaY - cabecaR * 1.7f);
+                c.drawPath(chifreL, line);
+                Path chifreR = new Path();
+                chifreR.moveTo(cx + cabecaR * 0.5f, cabecaY - cabecaR * 0.85f);
+                chifreR.quadTo(cx + cabecaR * 0.9f, cabecaY - cabecaR * 1.5f,
+                        cx + cabecaR * 0.3f, cabecaY - cabecaR * 1.7f);
+                c.drawPath(chifreR, line);
+                // cauda
+                Path cauda = new Path();
+                cauda.moveTo(cx, cabecaY + cabecaR * 1.6f);
+                cauda.quadTo(cx + cabecaR * 0.9f, cabecaY + cabecaR * 2.0f,
+                        cx + cabecaR * 0.5f, cabecaY + cabecaR * 2.4f);
+                line.setStrokeWidth(Math.max(2f, cabecaR * 0.14f));
+                c.drawPath(cauda, line);
+                break;
+            }
+            case SAMURAI: {
+                // capacete kabuto
+                fill.setColor(0xFF1F2937);
+                c.drawArc(new RectF(cx - cabecaR * 1.05f, cabecaY - cabecaR * 1.05f,
+                        cx + cabecaR * 1.05f, cabecaY + cabecaR * 0.2f),
+                        180, 180, true, fill);
+                // chifre frontal
+                Path chifre = new Path();
+                chifre.moveTo(cx, cabecaY - cabecaR * 1.05f);
+                chifre.lineTo(cx - cabecaR * 0.15f, cabecaY - cabecaR * 1.5f);
+                chifre.lineTo(cx + cabecaR * 0.15f, cabecaY - cabecaR * 1.5f);
+                chifre.close();
+                fill.setColor(0xFFDC2626);
+                c.drawPath(chifre, fill);
+                // menpo (máscara facial)
+                fill.setColor(0xFF374151);
+                c.drawRoundRect(new RectF(cx - cabecaR * 0.5f, cabecaY + cabecaR * 0.1f,
+                        cx + cabecaR * 0.5f, cabecaY + cabecaR * 0.45f),
+                        cabecaR * 0.15f, cabecaR * 0.15f, fill);
+                break;
+            }
+            case MAGO: {
+                // chapéu pontudo
+                Path chapeu = new Path();
+                chapeu.moveTo(cx, cabecaY - cabecaR * 1.8f);
+                chapeu.lineTo(cx - cabecaR * 1.1f, cabecaY - cabecaR * 0.5f);
+                chapeu.lineTo(cx + cabecaR * 1.1f, cabecaY - cabecaR * 0.5f);
+                chapeu.close();
+                fill.setColor(0xFF4C1D95);
+                c.drawPath(chapeu, fill);
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(Math.max(1.5f, cabecaR * 0.08f));
+                line.setColor(0xFFA78BFA);
+                c.drawPath(chapeu, line);
+                // estrela no chapéu
+                fill.setColor(0xFFFFD700);
+                c.drawCircle(cx, cabecaY - cabecaR * 1.15f, cabecaR * 0.12f, fill);
+                // barba
+                fill.setColor(0xFFE5E7EB);
+                c.drawOval(new RectF(cx - cabecaR * 0.5f, cabecaY + cabecaR * 0.3f,
+                        cx + cabecaR * 0.5f, cabecaY + cabecaR * 0.75f), fill);
+                break;
+            }
             case ROBO:
             default: {
                 // antena classica

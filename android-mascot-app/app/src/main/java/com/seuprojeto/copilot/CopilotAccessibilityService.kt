@@ -68,10 +68,6 @@ class CopilotAccessibilityService : AccessibilityService() {
     private val adFaxina = object : Runnable {
         override fun run() {
             if (CopilotCoreState.isSystemPaused) return
-            if (!ModosTrabalho.podeAgirNaTela(applicationContext)) {
-                AdSweeper.resetarEspera()
-                return
-            }
             val fechou = tentarFecharAnuncioAtual()
             if (!fechou && AdSweeper.emEspera()) adHandler.postDelayed(this, 1_000L)
         }
@@ -216,7 +212,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Tenta fechar o anúncio atual, respeitando a espera configurada. */
+    /** Tenta fechar o anúncio atual de forma automática (sem espera manual). */
     private fun tentarFecharAnuncio(
         root: AccessibilityNodeInfo,
         pkg: String?,
@@ -224,7 +220,6 @@ class CopilotAccessibilityService : AccessibilityService() {
         titulo: CharSequence?
     ): Boolean {
         if (!CopilotSettings.fecharAnuncios) return false
-        if (!ModosTrabalho.podeAgirNaTela(applicationContext)) return false
         val dm = resources.displayMetrics
         val tocado = AdSweeper.tentarFechar(
             root = root,
