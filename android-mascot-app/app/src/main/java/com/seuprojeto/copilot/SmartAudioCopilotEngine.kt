@@ -50,6 +50,27 @@ class SmartAudioCopilotEngine(
     // Chave de ativação: SOMENTE "mascote" (palavra única eleita pelo humano)
     private val wakeWordKeys = listOf("mascote", "ei mascote", "ok mascote", "fala mascote", "oi mascote")
 
+    // Gatilhos plausíveis de comando (evita ativação por ruído/falsos positivos após "mascote")
+    private val commandHints = listOf(
+        "abr", "fech", "encerr", "sair", "volt", "minim", "inicio", "home", "recente",
+        "play", "paus", "par", "proxim", "anterior", "musica", "video", "tela cheia", "volume", "mudo", "mute", "dj", "toc", "assist", "ouv", "lig", "deslig", "coloc", "tir",
+        "pesquis", "busc", "procur",
+        "ativ", "acord", "liber", "descans", "estacion",
+        "status", "modo", "taref", "trader", "integral", "livre", "plano", "miss", "foco", "mercad", "analis", "oper",
+        "clima", "tempo", "arte", "imagem", "desenh", "biblioteca", "print", "captura", "configur", "wifi", "bluetooth", "bateria", "localiz",
+        "comprar", "vender", "fechar tudo", "zerar",
+        "dan", "acen", "reveren", "pul", "dicionario", "comando", "silencio", "cancel"
+    )
+
+    private fun isPlausibleCommand(cmd: String): Boolean {
+        val c = cmd.trim().lowercase(Locale("pt", "BR"))
+        if (c.length < 2) return false
+        if (commandHints.any { c.contains(it) }) return true
+        // aceita frases com 2+ palavras (ex.: "abrir youtube") mesmo se variação não listada
+        if (c.split("\\s+".toRegex()).filter { it.isNotBlank() }.size >= 2) return true
+        return false
+    }
+
     init {
         initTtsWithEchoLock()
     }
@@ -239,7 +260,8 @@ class SmartAudioCopilotEngine(
                             normal == k || normal.startsWith("$k ") || normal.startsWith("$k,") || normal.startsWith("$k:")
                         }
                         if (key != null) {
-                            onWakeWordDetected?.invoke()
+                            val resto = normal.removePrefix(key).trim().trimStart(',', '.', ':', ';', '-', '—')
+                            if (resto.isBlank() || isPlausibleCommand(resto)) onWakeWordDetected?.invoke()
                         }
                     }
 
@@ -305,7 +327,7 @@ class SmartAudioCopilotEngine(
 
     private fun handleWakeWordResult(texto: String) {
         if (texto.isBlank()) {
-            scheduleWakeWordRestart(300L)
+            scheduleWakeWordRestart(350L)
             return
         }
         val normal = texto.lowercase(Locale("pt", "BR")).trim()
@@ -315,13 +337,16 @@ class SmartAudioCopilotEngine(
         }
         if (key != null) {
             val resto = normal.removePrefix(key).trim().trimStart(',', '.', ':', ';', '-', '—')
-            onWakeWordDetected?.invoke()
-            if (resto.isNotBlank()) onCommandHeard(resto)
-            scheduleWakeWordRestart(300L)
+            if (resto.isNotBlank() && isPlausibleCommand(resto)) {
+                onWakeWordDetected?.invoke()
+                onCommandHeard(resto)
+            }
+            // Se disse só "mascote" ou comando implausível, ignora sem executar (evita ativação sozinha)
+            scheduleWakeWordRestart(350L)
             return
         }
         // Sem "mascote" no início: ignora e volta a aguardar
-        scheduleWakeWordRestart(400L)
+        scheduleWakeWordRestart(450L)
     }
 
     private fun requestDuckingFocus(duck: Boolean) {

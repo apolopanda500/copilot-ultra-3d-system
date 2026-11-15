@@ -129,7 +129,7 @@ class MascotAvatarView(context: Context) : View(context) {
         if (squashOn) return
         squashOn = true
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 460L
+            duration = 560L
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val p = anim.animatedFraction
@@ -176,7 +176,7 @@ class MascotAvatarView(context: Context) : View(context) {
 
     /** Acena com o braço (comemoração / "vim aqui"). */
     fun acenar(duracaoMs: Long = 900L) {
-        acenoAteMs = System.currentTimeMillis() + duracaoMs.coerceIn(250L, 4000L)
+        acenoAteMs = System.currentTimeMillis() + duracaoMs.coerceIn(300L, 5000L)
         invalidate()
     }
 
@@ -222,7 +222,7 @@ class MascotAvatarView(context: Context) : View(context) {
     private fun startLifeLoop() {
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 3200L
+            duration = 4000L
             repeatCount = ValueAnimator.INFINITE
             addUpdateListener {
                 phase = it.animatedValue as Float

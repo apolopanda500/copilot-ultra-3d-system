@@ -256,7 +256,7 @@ class MascotInteractionController(
         val baseY = params.y
         val hop = (params.height * 0.09f).toInt().coerceAtLeast(24)
         val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 420L
+            duration = 520L
             interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
             addUpdateListener { va ->
                 val t = va.animatedValue as Float

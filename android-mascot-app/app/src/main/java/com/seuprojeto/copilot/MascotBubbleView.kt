@@ -54,8 +54,8 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
     fun animarEDesaparecer(aoFim: (() -> Unit)? = null) {
         val subida = ObjectAnimator.ofFloat(this, "translationY", 0f, -170f)
         val fade   = ObjectAnimator.ofFloat(this, "alpha", 1f, 0f)
-        subida.duration = 2400L
-        fade.duration = 2400L
+        subida.duration = 3000L
+        fade.duration = 3000L
 
         subida.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) { aoFim?.invoke() }

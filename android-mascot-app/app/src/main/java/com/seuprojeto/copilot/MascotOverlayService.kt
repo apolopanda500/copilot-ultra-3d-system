@@ -273,7 +273,7 @@ class MascotOverlayService : Service() {
                                     val y = (0..realScreenHeight()).random().toFloat()
                                     avatarView.olharPara(x, y)
                                 }
-                                roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(700L)
+                                roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(900L)
                                 roll < 45 -> {
                                     val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Estou aqui")
                                     showBubble(msgs.random())
@@ -336,7 +336,7 @@ class MascotOverlayService : Service() {
         flightXAnim = null; flightYAnim = null
 
         val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (1100L..1800L).random()
+            duration = (1400L..2300L).random()
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { va ->
                 val t = va.animatedValue as Float
@@ -588,7 +588,7 @@ class MascotOverlayService : Service() {
                 android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP
             ).apply { setMargins(0, 24, 0, 0) }
             rootContainer.addView(bolha, lp)
-            bolha.animate().translationY(0f).alpha(1f).setDuration(180L).withEndAction {
+            bolha.animate().translationY(0f).alpha(1f).setDuration(240L).withEndAction {
                 bolha.animarEDesaparecer { try { rootContainer.removeView(bolha) } catch (_: Exception) {} }
             }.start()
         } catch (_: Exception) {}
@@ -767,7 +767,7 @@ class MascotOverlayService : Service() {
             // Lip-sync: a boca acompanha o tempo estimado da fala.
             if (::avatarView.isInitialized) {
                 avatarView.falar((texto.length * 85L).coerceIn(900L, 7000L))
-                avatarView.acenar(700L)
+                avatarView.acenar(900L)
             }
         } catch (_: Exception) {
         }
@@ -780,7 +780,7 @@ class MascotOverlayService : Service() {
     fun reagirAClique(telaX: Float?, telaY: Float?) {
         if (!::avatarView.isInitialized) return
         if (telaX != null && telaY != null) avatarView.olharPara(telaX, telaY)
-        avatarView.acenar(600L)
+        avatarView.acenar(800L)
     }
 
     /** Largura REAL da tela (acompanha a rotacao; displayMetrics nao acompanha). */
@@ -841,7 +841,7 @@ class MascotOverlayService : Service() {
                     skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
                         setTouchPassThrough(false)
                         visualEngine.spawnEmojiReaction("🎯")
-                        if (::avatarView.isInitialized) avatarView.acenar(700L)
+                        if (::avatarView.isInitialized) avatarView.acenar(900L)
                         onArrive()
                         // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
                         Handler(Looper.getMainLooper()).postDelayed({

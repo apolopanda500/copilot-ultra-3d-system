@@ -115,7 +115,7 @@ object CopilotSettings {
         set(v) = p().edit().putString("voice_persona", v.id).apply()
 
     var vozAtiva: Boolean
-        get() = p().getBoolean("voz_ativa", true)
+        get() = p().getBoolean("voz_ativa", false)
         set(v) = p().edit().putBoolean("voz_ativa", v).apply()
 
     // ---------------- APARÊNCIA ----------------
@@ -181,7 +181,7 @@ object CopilotSettings {
 
     /** Wake-word: fica aguardando a palavra-chave "Mascote" para ativar comandos de voz. */
     var wakeWordAtivo: Boolean
-        get() = p().getBoolean("wake_word_ativo", true)
+        get() = p().getBoolean("wake_word_ativo", false)
         set(v) = p().edit().putBoolean("wake_word_ativo", v).apply()
 
     /** Modo teste: liga Ultra + nível máx + equipado + tudo ON (alternância do botão). */
