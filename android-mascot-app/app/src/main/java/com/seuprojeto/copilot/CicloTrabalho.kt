@@ -182,6 +182,14 @@ object CicloTrabalho {
         return nivel in 0..20
     }
 
+    /** Verdadeiro quando algum app está tocando áudio/vídeo em mídia (música, YouTube etc.). */
+    private fun midiaTocando(ctx: Context): Boolean = try {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        am.isMusicActive
+    } catch (_: Exception) {
+        false
+    }
+
     private fun motivoPausa(ctx: Context): String? = when {
         !CopilotSettings.tarefasAuto -> "tarefas automáticas desligadas"
         CopilotCoreState.isSystemPaused -> "sistema pausado"
@@ -274,6 +282,11 @@ object CicloTrabalho {
 
         // 1) Fora do app alvo
         if (pkg == null || !pkg.startsWith(alvo.substringBeforeLast('.', alvo))) {
+            // Música/vídeo tocando (mesmo sem toque na tela) = humano presente: nunca relança app por cima
+            if (midiaTocando(ctx)) {
+                logUmaVez(ctx, "midia", "áudio/vídeo ativo · não reabro o app de recompensas por cima")
+                return
+            }
             if (ativo(ctx) && HumanIdleWatcher.segundosSemHumano() >= 120) {
                 val ultimo = p(ctx).getLong("ultima_reabertura", 0L)
                 if (System.currentTimeMillis() - ultimo > COOLDOWN_REABRIR_MS) {

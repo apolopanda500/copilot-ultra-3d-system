@@ -44,25 +44,26 @@ object TarefasAutomaticas {
     private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Pacote do app alvo configurado pelo humano (ou heurística interna). */
+    /** Pacote do app alvo: configurado pelo humano para o modo atual, ou heurística. */
     fun appAlvo(ctx: Context): String? {
-        // 1. App configurado pelo humano para o modo TAREFAS tem prioridade
-        ConfiguracaoApps.appDoModo(ctx, ModoTrabalho.TAREFAS)?.let { if (instalado(ctx.packageManager, it)) return it }
-        ConfiguracaoApps.appDoModo(ctx, ModoTrabalho.AUTO_COMPLETAR)?.let { if (instalado(ctx.packageManager, it)) return it }
-        // 2. Heurística interna (apps conhecidos de recompensa)
-        val pm = ctx.packageManager
-        PACOTES_CONHECIDOS.firstOrNull { instalado(pm, it) }?.let { return it }
-        val candidatos = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-        return candidatos.firstOrNull { info ->
-            if (info.packageName == ctx.packageName) return@firstOrNull false
-            if (info.packageName.startsWith("com.android.")) return@firstOrNull false
-            val rotulo = try {
-                pm.getApplicationLabel(info).toString().lowercase()
-            } catch (_: Exception) {
-                ""
-            }
-            val pacote = info.packageName.lowercase()
-            PALAVRAS_APP.any { pacote.contains(it) || rotulo.contains(it) }
-        }?.packageName
+        val modo = ModosTrabalho.modoAtual(ctx)
+        // 1. App configurado pelo humano para o modo atual tem prioridade
+        ConfiguracaoApps.appDoModo(ctx, modo)?.let { if (instalado(ctx.packageManager, it)) return it }
+        // 2. Para modos de tarefas/auto-completar, heurística interna (apps conhecidos)
+        if (modo == ModoTrabalho.TAREFAS || modo == ModoTrabalho.AUTO_COMPLETAR) {
+            val pm = ctx.packageManager
+            PACOTES_CONHECIDOS.firstOrNull { instalado(pm, it) }?.let { return it }
+            val candidatos = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            return candidatos.firstOrNull { info ->
+                if (info.packageName == ctx.packageName) return@firstOrNull false
+                if (info.packageName.startsWith("com.android.")) return@firstOrNull false
+                val rotulo = try { pm.getApplicationLabel(info).toString().lowercase() } catch (_: Exception) { "" }
+                val pacote = info.packageName.lowercase()
+                PALAVRAS_APP.any { pacote.contains(it) || rotulo.contains(it) }
+            }?.packageName
+        }
+        // 3. Outros modos: só roda se o humano configurou um app
+        return null
     }
 
     private fun instalado(pm: PackageManager, pacote: String): Boolean = try {
@@ -74,10 +75,11 @@ object TarefasAutomaticas {
 
     /** Nome genérico exibido na tela (sem citar marcas). */
     fun rotuloGenerico(ctx: Context): String {
-        return if (appAlvo(ctx) != null) {
-            "app de vídeos/recompensas instalado neste celular"
+        val pkg = appAlvo(ctx)
+        return if (pkg != null) {
+            try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { "app configurado" }
         } else {
-            "nenhum app de vídeos/recompensas instalado"
+            "nenhum app configurado (configure em Núcleo)"
         }
     }
 

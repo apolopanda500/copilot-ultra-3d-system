@@ -171,7 +171,19 @@ class SmartAudioCopilotEngine(
         }, delayMs)
     }
 
+    private fun isMediaActive(): Boolean = try {
+        audioManager.isMusicActive
+    } catch (_: Exception) {
+        false
+    }
+
     private fun startRecognizer() {
+        // Não abre o microfone por cima de música/vídeo tocando (não interrompe a mídia)
+        if (isMediaActive()) {
+            isListening = false
+            if (wakeWordMode) scheduleWakeWordRestart(1500L)
+            return
+        }
         try {
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
