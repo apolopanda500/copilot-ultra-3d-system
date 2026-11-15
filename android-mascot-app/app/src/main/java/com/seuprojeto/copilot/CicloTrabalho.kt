@@ -219,20 +219,16 @@ object CicloTrabalho {
     // ------------------------------------------------------------------
     fun tick(svc: CopilotAccessibilityService) {
         val ctx = svc.applicationContext
+        if (CopilotCoreState.isSystemPaused) {
+            logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
+            p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
+            return
+        }
         // Modo livre: nunca age sozinho; para qualquer turno em andamento.
         if (ModosTrabalho.ehLivre(ctx)) {
             if (ativo(ctx)) parar(ctx, "modo livre")
-            logUmaVez(ctx, "modo_livre", "modo livre · mascote não toca, não atrapalha")
-            return
-        }
-        // Humano em app pessoal (YouTube, música, etc.): para o ciclo e não reabre nada.
-        val pkgAtual = svc.rootInActiveWindow?.packageName?.toString()
-        if (pkgAtual != null && AdSweeper.ehAppPessoal(pkgAtual)) {
-            if (ativo(ctx)) parar(ctx, "app pessoal em uso")
-            return
-        }
-            logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
-            p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
+            logUmaVez(ctx, "modo_livre", "modo livre · mascote observa sem tocar")
+            p(ctx).edit().putString("motivo_pausa", "modo livre (normal)").apply()
             return
         }
         if (!CopilotSettings.tarefasAuto) {
@@ -240,11 +236,10 @@ object CicloTrabalho {
             p(ctx).edit().putString("motivo_pausa", "tarefas automáticas desligadas").apply()
             return
         }
-        // Modo livre (normal): mascote se move, mas NÃO toca sozinho — só quando o
-        // humano ativa um modo de trabalho (tarefas/traders/auto-completar).
-        if (ModosTrabalho.ehLivre(ctx)) {
-            logUmaVez(ctx, "modo_livre", "modo livre · mascote se move, sem tocar sozinho")
-            p(ctx).edit().putString("motivo_pausa", "modo livre (normal)").apply()
+        // Humano em app pessoal (YouTube, música, etc.): não interfere nem reabre apps.
+        val pkgAtual = svc.rootInActiveWindow?.packageName?.toString()
+        if (pkgAtual != null && AdSweeper.ehAppPessoal(pkgAtual)) {
+            if (ativo(ctx)) parar(ctx, "app pessoal em uso")
             return
         }
         if (energiaBaixa(ctx)) {
@@ -253,19 +248,6 @@ object CicloTrabalho {
             return
         }
         p(ctx).edit().remove("motivo_pausa").apply()
-
-        val alvo = TarefasAutomaticas.appAlvo(ctx)
-        if (alvo == null) {
-            logUmaVez(ctx, "sem_alvo", "ciclo em espera · nenhum app de recompensas detectado")
-            return
-        }
-        batida(ctx)
-        // MODO HUMANO: enquanto o humano está interagindo (ou está em app pessoal),
-        // o ciclo recua — a IA não interfere na vida real do usuário.
-        if (HumanIdleWatcher.segundosSemHumano() < 45L) {
-            logUmaVez(ctx, "humano", "humano ativo · ciclo aguardando")
-            return
-        }
         val raiz = svc.rootInActiveWindow
         val pkg = raiz?.packageName?.toString()
         if (pkg != null && AdSweeper.ehAppPessoal(pkg)) {
