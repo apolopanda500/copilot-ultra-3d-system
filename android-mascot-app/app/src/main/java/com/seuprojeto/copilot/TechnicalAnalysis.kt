@@ -128,6 +128,19 @@ object TechnicalAnalysis {
         }
     }
 
+    fun riscoRetorno(setup: Setup): Double? {
+        val risco = kotlin.math.abs(setup.entrada - setup.stopLoss)
+        val retorno = kotlin.math.abs(setup.takeProfit - setup.entrada)
+        if (risco <= 0.0 || retorno <= 0.0) return null
+        return retorno / risco
+    }
+
+    fun resumoSetup(setup: Setup): String {
+        val rr = riscoRetorno(setup)
+        val rrTxt = rr?.let { " · R:R ${"%.2f".format(it)}" } ?: ""
+        return "${setup.nome} | ${setup.direcao} | conf ${setup.confianca}%$rrTxt"
+    }
+
     // ---------- indicadores ----------
 
     private fun ema(values: List<Double>, period: Int): List<Double> {
