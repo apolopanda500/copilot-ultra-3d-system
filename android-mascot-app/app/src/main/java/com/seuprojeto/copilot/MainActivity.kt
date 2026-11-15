@@ -462,54 +462,29 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 8, 22, 4)
         })
-        val rowMercado = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
+        val rowMercado = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 1f }
         rowMercado.addView(CopilotDesignSystem.createPrimaryButton(this, "📈 TRADERS", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TRADERS)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
             ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TRADERS)
             recarregarAbaInicio()
         }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        rowMercado.addView(CopilotDesignSystem.createPrimaryButton(this, "👁️ VIGILÂNCIA", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.VIGILANCIA)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.VIGILANCIA)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
         modosCard.addView(rowMercado)
 
-        // Área: Estudo & Criativo
+        // Área: Integral (fundido)
         modosCard.addView(TextView(this).apply {
-            text = "📚 ESTUDO & CRIATIVO"
+            text = "🧠 INTEGRAL (ESTUDO + CRIATIVO + SOCIAL + SAÚDE + VIGILÂNCIA)"
             textSize = 11f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 8, 22, 4)
         })
-        val rowEstudo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
-        rowEstudo.addView(CopilotDesignSystem.createPrimaryButton(this, "📚 ESTUDO", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.ESTUDO)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.ESTUDO)
+        modosCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this,
+            if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) "🧠 MODO INTEGRAL ✓" else "🧠 ATIVAR MODO INTEGRAL",
+            if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
+        ) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.INTEGRAL)
             recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        rowEstudo.addView(CopilotDesignSystem.createPrimaryButton(this, "🎨 CRIATIVO", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.CRIATIVO)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.CRIATIVO)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        modosCard.addView(rowEstudo)
-
-        // Área: Social & Saúde
-        modosCard.addView(TextView(this).apply {
-            text = "💬 SOCIAL & SAÚDE"
-            textSize = 11f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 8, 22, 4)
-        })
-        val rowSocial = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
-        rowSocial.addView(CopilotDesignSystem.createPrimaryButton(this, "💬 SOCIAL", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.SOCIAL)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.SOCIAL)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        rowSocial.addView(CopilotDesignSystem.createPrimaryButton(this, "❤️ SAÚDE", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.SAUDE)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.SAUDE)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        modosCard.addView(rowSocial)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 40)))
 
         // Desativar (voltar ao modo livre)
         modosCard.addView(CopilotDesignSystem.createPrimaryButton(this, "🚶 VOLTAR AO MODO LIVRE", Color.parseColor("#334155")) {

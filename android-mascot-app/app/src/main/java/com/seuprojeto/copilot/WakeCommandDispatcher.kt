@@ -406,6 +406,16 @@ object WakeCommandDispatcher {
             return
         }
 
+        if (cmd.contains("modo integral") || cmd.contains("ativar integral") ||
+            cmd.contains("modo estudo") || cmd.contains("modo criativo") || cmd.contains("modo social") ||
+            cmd.contains("modo saude") || cmd.contains("modo saúde") || cmd.contains("modo vigilancia") || cmd.contains("modo vigilância")
+        ) {
+            ModosTrabalho.setModo(context, ModoTrabalho.INTEGRAL)
+            voiceEngine.speak("Modo integral ativado. Estudo, criativo, social, saúde e vigilância fundidos.")
+            MascotOverlayService.instance?.showBubble("Modo: Integral")
+            return
+        }
+
         // 5.0 ANÁLISE DE MERCADO / OPERAR JUNTOS: abre a corretora e explica como será
         if (cmd.contains("analisar mercado") || cmd.contains("analise de mercado") || cmd.contains("analise o mercado") ||
             cmd.contains("vamos operar") || cmd.contains("operar junto") || cmd.contains("operar juntos") || cmd.contains("operar na tela juntos")) {
@@ -450,7 +460,7 @@ object WakeCommandDispatcher {
         // 5.6 DICIONÁRIO DE COMANDOS: lista rápida por voz (o "A a Z" do que existe hoje)
         if (cmd.contains("dicionario") || cmd.contains("dicionário") || cmd.contains("lista de comandos") ||
             cmd.contains("quais comandos") || cmd.contains("o que voce entende") || cmd == "comandos") {
-            val lista = "Abrir apps, fechar apps, início, recentes, play, pausar, próxima e anterior música, volume máximo, mínimo e mute, DJ ligar e desligar, tarefas, traders, vigilância, criativo, estudo, social, saúde, modo livre, status, plano, foco, missão, mercado, analisar mercado, clima, arte, print, biblioteca, parar e ativar modo — posso ativar, analisar e operar com você."
+            val lista = "Abrir apps, fechar apps, início, recentes, play, pausar, próxima e anterior música, volume máximo, mínimo e mute, DJ ligar e desligar, tarefas, traders, modo integral (estudo+criativo+social+saúde+vigilância), modo livre, status, plano, foco, missão, mercado, analisar mercado, clima, arte, print, biblioteca, parar e ativar modo - posso ativar, analisar e operar com você."
             voiceEngine.speak("Dicionário do mascote. $lista")
             MascotOverlayService.instance?.showBubble("📖 Dicionário de comandos")
             return
