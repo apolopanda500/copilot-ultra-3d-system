@@ -261,11 +261,29 @@ class MascotOverlayService : Service() {
                         if (podePassear) {
                             darUmPasseio()
                         }
-                        // Em modo livre: expressões/emojis/olhar mesmo sem passear
+                        // Modo livre: interações espontâneas visuais (sem tocar na tela do usuário)
                         if (modoLivre) {
                             try {
-                                val emojis = listOf("😊", "🤔", "👀", "✨", "🚶", "💭", "🌟")
+                                val emojis = listOf("😊", "🤔", "😄", "✨", "🎵", "👀", "🌟", "😌", "💭")
                                 visualEngine.spawnEmojiReaction(emojis.random())
+                            } catch (_: Exception) {}
+                            try {
+                                val roll = (0..99).random()
+                                when {
+                                    roll < 20 && ::avatarView.isInitialized -> {
+                                        val x = (0..realScreenWidth()).random().toFloat()
+                                        val y = (0..realScreenHeight()).random().toFloat()
+                                        avatarView.olharPara(x, y)
+                                    }
+                                    roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(700L)
+                                    roll < 45 -> {
+                                        val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Modo livre")
+                                        showBubble(msgs.random())
+                                    }
+                                    roll < 55 -> {
+                                        try { presenceController.enterFreeRoamingMode(visualEngine.activeNode) } catch (_: Exception) {}
+                                    }
+                                }
                             } catch (_: Exception) {}
                         }
                         comentarSeOcioso()
@@ -377,6 +395,14 @@ class MascotOverlayService : Service() {
     fun aplicarWakeWord() {
         if (!::audioEngine.isInitialized) return
         try {
+            // Em modo livre: wake-word sempre desabilitado, não interfere com música/YouTube
+            if (ModosTrabalho.ehLivre(this)) {
+                if (CopilotSettings.wakeWordAtivo) {
+                    CopilotSettings.wakeWordAtivo = false
+                }
+                audioEngine.stopWakeWord()
+                return
+            }
             if (CopilotSettings.wakeWordAtivo) {
                 iniciarWakeWordSePermitido()
             } else {
@@ -387,12 +413,28 @@ class MascotOverlayService : Service() {
 
     private fun iniciarWakeWordSePermitido() {
         try {
-            // Escuta contínua desativada para evitar ativação/reinício automático do microfone.
-            // Comandos de voz: usar ativação manual (push-to-talk). Palavra-chave "Mascote"
-            // pode ser dita no início do comando quando o microfone for ativado manualmente.
-            if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) {
-                audioEngine.stopWakeWord()
+            // Em modo livre: wake-word DESLIGADO — não interfere com música/YouTube
+            if (ModosTrabalho.ehLivre(this)) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
             }
+            // Fica aguardando a palavra-chave "Mascote" para ativar comandos de voz.
+            if (!CopilotSettings.vozAtiva) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
+            }
+            // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (am.isMusicActive) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
+            }
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
+            audioEngine.startWakeWord()
         } catch (_: Exception) {}
     }
 
@@ -408,10 +450,17 @@ class MascotOverlayService : Service() {
                                 wm.addView(rootContainer, params)
                             }
                         } catch (_: Exception) {}
-                        // Ouvidos: manter microfone desligado (sem escuta automática/contínua).
+                        // Ouvidos: aguarda palavra-chave "Mascote" quando possível (sem mídia, voz ativa).
                         try {
-                            if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) {
-                                audioEngine.stopWakeWord()
+                            if (::audioEngine.isInitialized) {
+                                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                                if (!CopilotSettings.vozAtiva && audioEngine.isWakeWordActive()) {
+                                    audioEngine.stopWakeWord()
+                                } else if (am.isMusicActive && audioEngine.isWakeWordActive()) {
+                                    audioEngine.stopWakeWord()
+                                } else if (CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
+                                    iniciarWakeWordSePermitido()
+                                }
                             }
                         } catch (_: Exception) {}
                         // Garante que AutoRevive continue agendado enquanto serviço desejado
@@ -497,17 +546,17 @@ class MascotOverlayService : Service() {
     fun isEcoMode(): Boolean = isEco
 
     fun setTouchPassThrough(passThrough: Boolean) {
-        // Em modo livre: mascote é fantasma por padrão (não atrapalha).
+        // Em modo livre: não atrapalha toques do humano, mas permanece visível.
         // Se alguém pedir "tocável" (false), agenda reativação do pass-through
         // após 3s para não travar o humano em YouTube/música.
         val forcarFantasma = ModosTrabalho.ehLivre(this) && !passThrough
         if (forcarFantasma) {
-            // permite tocar por 3s (ex: arrastar), depois volta a fantasma
+            // permite tocar por 3s (ex: arrastar), depois volta a não interferir
             Handler(Looper.getMainLooper()).postDelayed({ setTouchPassThrough(true) }, 3000L)
         }
         if (passThrough || forcarFantasma) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            rootContainer.alpha = 0.50f
+            rootContainer.alpha = if (ModosTrabalho.ehLivre(this)) 1.0f else 0.85f
         } else {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             rootContainer.alpha = 1.0f
@@ -516,11 +565,14 @@ class MascotOverlayService : Service() {
     }
 
     /** Atualiza o pass-through de toque conforme o modo de trabalho.
-     *  Em modo livre/vigilância, o mascote é "fantasma" (toques passam para o app de baixo)
-     *  para não atrapalhar o humano. */
+     *  Em modo livre, o mascote não intercepta toques (não atrapalha), mas permanece visível. */
     fun atualizarModoLivre() {
         val livre = ModosTrabalho.ehLivre(this)
         setTouchPassThrough(livre)
+        if (livre) {
+            try { wakeUpAndRoam() } catch (_: Exception) {}
+            try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
+        }
     }
 
     fun pararWakeWord() {
