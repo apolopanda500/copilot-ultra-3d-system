@@ -225,7 +225,9 @@ class SmartAudioCopilotEngine(
                         if (!wakeWordMode) return
                         val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
-                        val key = wakeWordKeys.firstOrNull { partial.contains(it) }
+                        val key = wakeWordKeys.firstOrNull { k ->
+                            partial == k || partial.startsWith("$k ") || partial.contains(" $k ") || partial.endsWith(" $k")
+                        }
                         if (key != null) {
                             onWakeWordDetected?.invoke()
                         }
@@ -234,15 +236,17 @@ class SmartAudioCopilotEngine(
                     override fun onError(error: Int) {
                         isListening = false
                         if (wakeWordMode) {
-                            // Silêncio/timeout/no-match são normais no loop contínuo: reinicia com backoff leve
+                            // Silêncio/no-match são normais aguardando "Mascote": pausa maior para reduzir ciclos
                             val backoff = when (error) {
                                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                                SpeechRecognizer.ERROR_CLIENT -> 1200L
+                                SpeechRecognizer.ERROR_CLIENT -> 1500L
+                                SpeechRecognizer.ERROR_NO_MATCH,
+                                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 1800L
                                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> return
-                                else -> 600L
+                                else -> 1200L
                             }
                             wakeWordRestartAttempts = (wakeWordRestartAttempts + 1).coerceAtMost(10)
-                            scheduleWakeWordRestart(backoff + (wakeWordRestartAttempts * 40L).coerceAtMost(800L))
+                            scheduleWakeWordRestart(backoff)
                         }
                     }
 
@@ -285,20 +289,25 @@ class SmartAudioCopilotEngine(
 
     private fun handleWakeWordResult(texto: String) {
         if (texto.isBlank()) {
-            scheduleWakeWordRestart(300L)
+            scheduleWakeWordRestart(1200L)
             return
         }
+        val normal = texto.lowercase(Locale("pt", "BR")).trim()
         // REGRA DE OURO: NUNCA executa nada sem a palavra-chave "mascote".
-        // Sem isso, a voz do YouTube/Kwai vira comando e o vídeo fica pausando sozinho.
-        val key = wakeWordKeys.firstOrNull { texto.contains(it) }
+        // Usa detecção por palavra (evita falso positivo em ruído/texto aleatório).
+        val key = wakeWordKeys.firstOrNull { k ->
+            normal == k || normal.startsWith("$k ") || normal.contains(" $k ") || normal.endsWith(" $k")
+        }
         if (key != null) {
-            val idx = texto.indexOf(key)
-            val resto = texto.substring(idx + key.length).trim().trimStart(',', '.', ':', ';')
+            val idx = normal.indexOf(key)
+            val resto = normal.substring(idx + key.length).trim().trimStart(',', '.', ':', ';', '-', '—')
             onWakeWordDetected?.invoke()
             if (resto.isNotBlank()) onCommandHeard(resto)
+            scheduleWakeWordRestart(400L)
+            return
         }
-        // Continua ouvindo em loop contínuo (wake-word sempre atento)
-        scheduleWakeWordRestart(350L)
+        // Sem "mascote": ignora e volta a aguardar (pausa maior para reduzir ciclos)
+        scheduleWakeWordRestart(1500L)
     }
 
     private fun requestDuckingFocus(duck: Boolean) {

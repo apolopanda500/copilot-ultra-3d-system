@@ -66,6 +66,7 @@ object ModosTrabalho {
         if (modo == ModoTrabalho.LIVRE) {
             try { CicloTrabalho.parar(ctx, "modo livre ativado") } catch (_: Exception) {}
             try { TarefasAutomaticas.parar(ctx) } catch (_: Exception) {}
+            try { MascotOverlayService.instance?.pararWakeWord() } catch (_: Exception) {}
             try {
                 val i = android.content.Intent(ctx, MascotOverlayService::class.java)
                 ctx.stopService(i)

@@ -387,29 +387,12 @@ class MascotOverlayService : Service() {
 
     private fun iniciarWakeWordSePermitido() {
         try {
-            // Só ativa quando o humano ligar a escuta por palavra-chave "Mascote".
-            if (!CopilotSettings.wakeWordAtivo) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
+            // Escuta contínua desativada para evitar ativação/reinício automático do microfone.
+            // Comandos de voz: usar ativação manual (push-to-talk). Palavra-chave "Mascote"
+            // pode ser dita no início do comando quando o microfone for ativado manualmente.
+            if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) {
+                audioEngine.stopWakeWord()
             }
-            if (!CopilotSettings.vozAtiva) return
-            // Em modo livre: nunca ativa o mic sozinho (não interfere com música)
-            if (ModosTrabalho.ehLivre(this)) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
-            }
-            // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
-            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            if (am.isMusicActive) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
-            }
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
-            audioEngine.startWakeWord()
         } catch (_: Exception) {}
     }
 
@@ -425,18 +408,10 @@ class MascotOverlayService : Service() {
                                 wm.addView(rootContainer, params)
                             }
                         } catch (_: Exception) {}
-                        // Ouvidos: só mantém/paralisa conforme configuração e mídia (sem religar sozinho).
+                        // Ouvidos: manter microfone desligado (sem escuta automática/contínua).
                         try {
-                            if (::audioEngine.isInitialized) {
-                                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                                if (!CopilotSettings.wakeWordAtivo && audioEngine.isWakeWordActive()) {
-                                    audioEngine.stopWakeWord()
-                                } else if (am.isMusicActive && audioEngine.isWakeWordActive()) {
-                                    audioEngine.stopWakeWord()
-                                } else if (CopilotSettings.wakeWordAtivo && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
-                                    // retoma escuta por palavra-chave quando permitido (ex.: mídia parou)
-                                    iniciarWakeWordSePermitido()
-                                }
+                            if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) {
+                                audioEngine.stopWakeWord()
                             }
                         } catch (_: Exception) {}
                         // Garante que AutoRevive continue agendado enquanto serviço desejado
@@ -546,6 +521,10 @@ class MascotOverlayService : Service() {
     fun atualizarModoLivre() {
         val livre = ModosTrabalho.ehLivre(this)
         setTouchPassThrough(livre)
+    }
+
+    fun pararWakeWord() {
+        try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
     }
 
     // --- Presenca viva: wake-word, estacionar/liberar ---

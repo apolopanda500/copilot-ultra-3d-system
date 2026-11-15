@@ -179,7 +179,7 @@ object CopilotSettings {
         get() = p().getBoolean("tarefas_auto", true)
         set(v) = p().edit().putBoolean("tarefas_auto", v).apply()
 
-    /** Wake-word automático com a palavra-chave "mascote" — sempre escutando (a não ser que o humano desligue aqui). */
+    /** Escuta por palavra-chave contínua (desativada por padrão para evitar microfone ativando sozinho). */
     var wakeWordAtivo: Boolean
         get() = p().getBoolean("wake_word_ativo", false)
         set(v) = p().edit().putBoolean("wake_word_ativo", v).apply()
