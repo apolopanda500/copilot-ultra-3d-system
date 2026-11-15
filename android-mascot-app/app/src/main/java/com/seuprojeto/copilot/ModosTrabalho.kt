@@ -62,10 +62,14 @@ object ModosTrabalho {
         p(ctx).edit().putString("modo_atual", modo.id).apply()
         p(ctx).edit().putLong("ultima_ativacao", System.currentTimeMillis()).apply()
         registrarAtivacao(ctx, modo)
-        // Em modo livre: para qualquer turno autônomo em andamento (não atrapalha)
+        // Em modo livre: para qualquer turno autônomo e esconde o mascote (não atrapalha)
         if (modo == ModoTrabalho.LIVRE) {
             try { CicloTrabalho.parar(ctx, "modo livre ativado") } catch (_: Exception) {}
             try { TarefasAutomaticas.parar(ctx) } catch (_: Exception) {}
+            try {
+                val i = android.content.Intent(ctx, MascotOverlayService::class.java)
+                ctx.stopService(i)
+            } catch (_: Exception) {}
         }
         LivingMemory.registrar(ctx, "MODOS", "Modo de trabalho alterado para ${modo.rotulo} (${modo.icone}).")
         // Atualiza o pass-through do mascote (livre = fantasma, não atrapalha)
