@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtAppForeground: TextView
     private lateinit var txtAppList: TextView
     private lateinit var txtLogsTela: TextView
+    private lateinit var txtTarefasStatus: TextView
     private var telaRefresher: Runnable? = null
     private var periodoMissoes: MissionPeriodo = MissionPeriodo.DIA
 
@@ -147,6 +148,31 @@ class MainActivity : AppCompatActivity() {
         }
 
         selectTab(0)
+        agendarPrimeiraTarefaDoDia()
+    }
+
+    /**
+     * Autonomia 24/7: uma vez por dia (após o login humano), abre o app de
+     * tarefas instalado e inicia o turno. Só quando o usuário permitiu, a
+     * acessibilidade está ligada e nada está rodando ainda.
+     */
+    private fun agendarPrimeiraTarefaDoDia() {
+        if (!CopilotSettings.tarefasAuto) return
+        if (!isAccessibilityEnabled()) return
+        if (TarefasAutomaticas.emAndamento(this)) return
+        val prefs = getSharedPreferences("copilot_tarefas_auto", Context.MODE_PRIVATE)
+        val chave = "auto_${MissionEngine.hojeSP()}"
+        if (prefs.getBoolean(chave, false)) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (TarefasAutomaticas.emAndamento(this)) return@postDelayed
+            val msg = TarefasAutomaticas.iniciar(this)
+            val abriu = !msg.startsWith("Nenhum") && !msg.startsWith("O app") && !msg.startsWith("Não")
+            if (abriu) {
+                prefs.edit().putBoolean(chave, true).apply()
+                MascotOverlayService.instance?.showBubble("▶️ tarefas de hoje iniciadas")
+            }
+        }, 4000L)
     }
 
     override fun onDestroy() {
@@ -362,6 +388,39 @@ class MainActivity : AppCompatActivity() {
         }
         hero.addView(btnMascote)
         v.addView(hero)
+
+        // ---------- PRIMEIRAS TAREFAS (reais, no app instalado) ----------
+        val tarefasCard = CopilotDesignSystem.createCard(this)
+        tarefasCard.addView(CopilotDesignSystem.createSectionTitle(this, "PRIMEIRAS TAREFAS"))
+        txtTarefasStatus = TextView(this).apply {
+            text = TarefasAutomaticas.status(this@MainActivity)
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(0, 4, 0, 6)
+        }
+        tarefasCard.addView(txtTarefasStatus)
+        tarefasCard.addView(TextView(this).apply {
+            text = "Abre o app de vídeos/recompensas instalado e trabalha no turno automático: avança vídeos, detecta anúncios, espera os segundos de segurança e coleta o que aparecer. Tudo com eventos reais."
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 0, 0, 8)
+        })
+        tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "▶️ INICIAR PRIMEIRA TAREFA", CopilotDesignSystem.COLOR_SUCCESS
+        ) {
+            val msg = TarefasAutomaticas.iniciar(this)
+            aviso(msg)
+            if (::txtTarefasStatus.isInitialized) txtTarefasStatus.text = TarefasAutomaticas.status(this)
+        })
+        if (TarefasAutomaticas.emAndamento(this)) {
+            tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
+                this, "⏹ PARAR TURNO", Color.parseColor("#F59E0B")
+            ) {
+                TarefasAutomaticas.parar(this)
+                if (::txtTarefasStatus.isInitialized) txtTarefasStatus.text = TarefasAutomaticas.status(this)
+            })
+        }
+        v.addView(tarefasCard)
 
         // ---------- PERMISSÕES (real, ao vivo) ----------
         val chipsCard = CopilotDesignSystem.createCard(this)
@@ -1462,8 +1521,32 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 2, 22, 8)
         })
+        contaCard.addView(TextView(this).apply {
+            text = "Login automático: ${SessaoManager.statusLocal(this@MainActivity)}\n" +
+                "Nuvem: ${SessaoManager.statusNuvem(this@MainActivity)}"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_SUCCESS)
+            setPadding(22, 0, 22, 8)
+        })
+        contaCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, "🔄 SALVAR LOGIN E ESPELHAR NA NUVEM", Color.parseColor("#0EA5E9")
+        ) {
+            SessaoManager.lembrar(this)
+            SessaoManager.sincronizarNuvem(this)
+            aviso("Login salvo neste celular e enviado ao Hub (só o hash do token).")
+            recarregarAbaAjustes()
+        })
+        if (SessaoManager.sessaoLembradaValida(this)) {
+            contaCard.addView(CopilotDesignSystem.createPrimaryButton(
+                this, "ESQUECER SESSÃO SALVA", Color.parseColor("#F59E0B")
+            ) {
+                SessaoManager.esquecer(this)
+                aviso("Sessão esquecida. A senha será pedida na próxima abertura.")
+                recarregarAbaAjustes()
+            })
+        }
         val btnExigir = CopilotDesignSystem.createPrimaryButton(
-            this, if (AccountManager.exigirSenha(this)) "🔒 EXIGIR SENHA AO ABRIR: ON" else "🔓 EXIGIR SENHA AO ABRIR: OFF",
+            this, if (AccountManager.exigirSenha(this)) "🔒 PEDIR SENHA SEM SESSÃO: ON" else "🔓 PEDIR SENHA SEM SESSÃO: OFF",
             Color.parseColor(if (AccountManager.exigirSenha(this)) "#22C55E" else "#F59E0B")
         ) {
             AccountManager.setExigirSenha(this, !AccountManager.exigirSenha(this))
@@ -1475,6 +1558,7 @@ class MainActivity : AppCompatActivity() {
         })
         contaCard.addView(CopilotDesignSystem.createPrimaryButton(this, "SAIR DA CONTA", CopilotDesignSystem.COLOR_ULTRA) {
             AccountManager.sair(this)
+            SessaoManager.esquecer(this)
             startActivity(Intent(this, LoginActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             })
@@ -1486,6 +1570,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("Apaga a conta e a senha salvas neste celular. Não afeta a nuvem nem as corretoras.")
                 .setPositiveButton("EXCLUIR") { _, _ ->
                     AccountManager.excluirConta(this)
+                    SessaoManager.esquecer(this)
                     startActivity(Intent(this, LoginActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     })
@@ -1980,61 +2065,15 @@ class MainActivity : AppCompatActivity() {
             val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
             "%s %s %s".format(hms(e.ts), icone, detalhe)
         }
+
+        if (::txtTarefasStatus.isInitialized) {
+            txtTarefasStatus.text = TarefasAutomaticas.status(this)
+        }
     }
 
     private fun appLabel(pacote: String): String = try {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pacote, 0)).toString()
     } catch (_: Exception) { pacote.substringAfterLast('.') }
-
-    /** Teste real das conexões do sistema (Hub, fila MT5 e cotações públicas). */
-    private fun testarConexoes(hubTxt: TextView, mt5Txt: TextView, dadosTxt: TextView) {
-        hubTxt.text = "● Hub de execução: verificando…"
-        hubTxt.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-        mt5Txt.text = "● Fila MT5: verificando…"
-        mt5Txt.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-        dadosTxt.text = "● Cotações: verificando…"
-        dadosTxt.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-        Thread {
-            fun set(tv: TextView, texto: String, ok: Boolean) = runOnUiThread {
-                tv.text = texto
-                tv.setTextColor(Color.parseColor(if (ok) "#22C55E" else "#EF4444"))
-            }
-            var hubOk = false
-            var fila = -1
-            try {
-                val url = "${DynamicEndpointManager.getUrl(this)}/health"
-                OkHttpClient().newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { res ->
-                    val json = JSONObject(res.body?.string().orEmpty().ifEmpty { "{}" })
-                    hubOk = res.isSuccessful && json.optString("status") == "ONLINE"
-                    fila = json.optInt("fila_mt5", -1)
-                }
-            } catch (_: Exception) {
-            }
-            set(hubTxt, if (hubOk) "● Hub de execução: ONLINE" else "● Hub de execução: OFFLINE", hubOk)
-            set(
-                mt5Txt,
-                when {
-                    !hubOk -> "● Fila MT5: sem conexão com o Hub"
-                    fila >= 0 -> "● Fila MT5: $fila ordens pendentes"
-                    else -> "● Fila MT5: sem dado no Hub"
-                },
-                hubOk
-            )
-            var mercadoOk = false
-            try {
-                OkHttpClient().newCall(
-                    okhttp3.Request.Builder().url("https://api.binance.com/api/v3/ping").get().build()
-                ).execute().use { res -> mercadoOk = res.isSuccessful }
-            } catch (_: Exception) {
-            }
-            set(
-                dadosTxt,
-                if (mercadoOk) "● Cotações: Binance + Yahoo (público, sem chave)"
-                else "● Cotações: sem rede agora",
-                mercadoOk
-            )
-        }.start()
-    }
 
     private fun isAccessibilityEnabled(): Boolean {
         val enabledServices = Settings.Secure.getString(

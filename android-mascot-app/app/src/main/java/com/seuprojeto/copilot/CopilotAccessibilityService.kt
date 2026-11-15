@@ -141,6 +141,15 @@ class CopilotAccessibilityService : AccessibilityService() {
                 AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> HumanIdleWatcher.markHumanIfExternal(event.packageName)
             }
+            // Cada clique real na tela: o mascote olha para o ponto e reage.
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                val ponto = runCatching {
+                    val b = Rect()
+                    event.source?.getBoundsInScreen(b)
+                    if (b.width() > 0 && b.height() > 0) b.exactCenterX() to b.exactCenterY() else null
+                }.getOrNull()
+                MascotOverlayService.instance?.reagirAClique(ponto?.first, ponto?.second)
+            }
         }
 
         val root: AccessibilityNodeInfo = rootInActiveWindow ?: return

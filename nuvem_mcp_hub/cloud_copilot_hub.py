@@ -101,6 +101,9 @@ def _gerar_gemini(contents, **config_kwargs):
 
 fila_ordens_online = []
 memorias_nuvem = []
+# Sessoes de conta espelhadas: guarda apenas o HASH do token do celular.
+# Nunca guarda senha. Chave: e-mail em lowercase.
+sessoes_contas: dict = {}
 EMERGENCY_STOP = False
 timestamps_ordens = []
 MAX_ORDENS_MINUTO = int(os.getenv("MAX_ORDENS_MINUTO", "6"))
@@ -318,6 +321,13 @@ class AutoHealReport(BaseModel):
     erro: str
 
 
+class SessaoConta(BaseModel):
+    conta: str
+    dispositivo: Optional[str] = ""
+    token_hash: str
+    criado_em: Optional[float] = None
+
+
 @app.post("/neural/executar")
 def executar_nuvem(req: AndroidRequest, x_token: str = Header(None)):
     global _CURRENT_MODE
@@ -452,7 +462,50 @@ def health():
         "emergency_stop": EMERGENCY_STOP,
         "fila_mt5": len(fila_ordens_online),
         "memorias": len(memorias_nuvem),
+        "sessoes_contas": len(sessoes_contas),
     }
+
+
+# =====================================================================
+# LOGIN LOCAL + NUVEM (so hash do token do aparelho; nunca a senha)
+# =====================================================================
+@app.post("/conta/sessao")
+def salvar_sessao_conta(req: SessaoConta, x_token: str = Header(None)):
+    _validar_token(x_token)
+    conta = (req.conta or "").strip().lower()
+    if not conta or "@" not in conta:
+        raise HTTPException(status_code=400, detail="Conta invalida")
+    if len(req.token_hash or "") < 16:
+        raise HTTPException(status_code=400, detail="Token invalido")
+    agora = time.time()
+    anterior = sessoes_contas.get(conta, {})
+    sessoes_contas[conta] = {
+        "conta": conta,
+        "dispositivo": req.dispositivo or "",
+        "token_hash": req.token_hash,
+        "criado_em": req.criado_em or agora,
+        "visto_em": agora,
+        "acessos": int(anterior.get("acessos", 0)) + 1,
+    }
+    return {
+        "status": "SESSAO_SALVA",
+        "conta": conta,
+        "servidor_em": agora,
+        "acessos": sessoes_contas[conta]["acessos"],
+    }
+
+
+@app.get("/conta/sessao")
+def listar_sessoes_conta(x_token: str = Header(None)):
+    _validar_token(x_token)
+    return {"total": len(sessoes_contas), "sessoes": list(sessoes_contas.values())}
+
+
+@app.delete("/conta/sessao/{conta}")
+def remover_sessao_conta(conta: str, x_token: str = Header(None)):
+    _validar_token(x_token)
+    existia = sessoes_contas.pop(conta.strip().lower(), None) is not None
+    return {"status": "REMOVIDA" if existia else "AUSENTE"}
 
 
 @app.get("/system/version")

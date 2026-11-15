@@ -83,6 +83,20 @@ public final class MascoteArte {
                                 boolean olhosFechados, String humor,
                                 Paleta p, float respiracao, float phase,
                                 float poseTiltY) {
+        desenhar(c, cx, cy, r, tipo, genero, olhosFechados, humor, p,
+                respiracao, phase, poseTiltY, null);
+    }
+
+    /**
+     * Versão com expressão viva: olhar, boca (lip-sync) e braço acenando.
+     * Mantém a assinatura antiga funcionando (o overload acima delega para cá).
+     */
+    public static void desenhar(Canvas c, float cx, float cy, float r,
+                                TiposMascote tipo, GeneroMascote genero,
+                                boolean olhosFechados, String humor,
+                                Paleta p, float respiracao, float phase,
+                                float poseTiltY, MascotExpressao exp) {
+        if (exp == null) exp = new MascotExpressao();
         if (p == null) p = PALETAS[0];
         if (tipo == null) tipo = TiposMascote.ROBO;
         if (genero == null) genero = GeneroMascote.NEUTRO;
@@ -117,10 +131,14 @@ public final class MascoteArte {
         }
         float agitacao = (float) Math.sin(phase * 1.6f);
         float amplidao = 0.22f + 0.12f * Math.abs(agitacao) + reachAmount * 0.30f;
+        // Aceno: quando aceno > 0 o braço direito sobe e oscila (tchau / "vim aqui").
+        float aceno = Math.max(0f, Math.min(1f, exp.aceno));
+        float onda = (float) Math.sin(exp.tempo * 11.0f) * 0.45f * aceno;
         desenharBraco(c, cx - corpoW * 0.88f, corpoY + corpoH * 0.25f, r, p,
-                -1, Math.PI - 0.92f + agitacao * amplidao + reachAmount * 0.9f);
+                -1, Math.PI - 0.92f + agitacao * amplidao + reachAmount * 0.9f - onda * 0.35f);
         desenharBraco(c, cx + corpoW * 0.88f, corpoY + corpoH * 0.25f, r, p,
-                1, 0.92f + agitacao * amplidao - reachAmount * 0.9f);
+                1, 0.92f + agitacao * amplidao - reachAmount * 0.9f
+                        - aceno * 2.35f + onda);
 
         // ---------- corpo ----------
         Path corpoPath = new Path();
@@ -207,6 +225,12 @@ public final class MascoteArte {
                     cabecaR * 0.2f, cabecaR * 0.2f, fill);
         }
 
+        // Olhar vivo: os olhos (e traços do rosto) acompanham o alvo na tela.
+        float olharX = Math.max(-1f, Math.min(1f, exp.olharX));
+        float olharY = Math.max(-1f, Math.min(1f, exp.olharY));
+        c.save();
+        c.translate(olharX * r * 0.075f, olharY * r * 0.055f);
+
         // olhos
         if (olhosFechados) {
             line.setStyle(Paint.Style.STROKE);
@@ -266,11 +290,23 @@ public final class MascoteArte {
             c.drawOval(new RectF(cx - r * 0.075f, bocaYFem + r * 0.025f, cx + r * 0.075f, bocaYFem + r * 0.115f), fill);
         }
 
-        // boca
+        c.restore();
+
+        // boca (lip-sync real: abre e fecha enquanto o TTS fala)
         float bocaY = cabecaY + r * 0.34f;
         line.setStrokeWidth(Math.max(2f, r * 0.065f));
         line.setColor(temVisor ? p.olho : p.contorno);
-        if ("aberto".equals(humor)) {
+        float abertura = Math.max(0f, Math.min(1f, exp.bocaAbertura));
+        if (abertura > 0.06f) {
+            float altura = r * (0.05f + 0.20f * abertura);
+            fill.setColor(temVisor ? p.olho : p.contorno);
+            c.drawOval(new RectF(cx - r * 0.13f, bocaY - altura * 0.35f,
+                    cx + r * 0.13f, bocaY + altura), fill);
+            // língua (dá vida à fala)
+            fill.setColor(0xFFEF5B83);
+            c.drawOval(new RectF(cx - r * 0.06f, bocaY + altura * 0.45f,
+                    cx + r * 0.06f, bocaY + altura * 0.88f), fill);
+        } else if ("aberto".equals(humor)) {
             fill.setColor(temVisor ? p.olho : p.contorno);
             c.drawArc(new RectF(cx - r * 0.13f, bocaY - r * 0.10f,
                     cx + r * 0.13f, bocaY + r * 0.18f), 0, 180, true, fill);

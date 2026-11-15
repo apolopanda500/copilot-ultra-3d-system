@@ -49,8 +49,16 @@ class LoginActivity : AppCompatActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
-        // Sessão ativa: pula direto para o app
-        if (AccountManager.sessaoAtiva(this) && (!AccountManager.exigirSenha(this) || !AccountManager.accountExiste(this))) {
+        // Sessão salva (local criptografada + espelho na nuvem): entra direto.
+        if (SessaoManager.entrarAutomatico(this)) {
+            irParaApp()
+            return
+        }
+        // Migração: sessão antiga já ativa e sem exigência de senha -> salva e entra.
+        if (AccountManager.accountExiste(this) && AccountManager.sessaoAtiva(this) &&
+            !AccountManager.exigirSenha(this) && SessaoManager.loginAutomatico(this)
+        ) {
+            SessaoManager.lembrar(this)
             irParaApp()
             return
         }
@@ -122,6 +130,28 @@ class LoginActivity : AppCompatActivity() {
         card.addView(nomeEdit)
         card.addView(emailEdit)
         card.addView(senhaEdit)
+
+        val lembrar = android.widget.CheckBox(this).apply {
+            text = "Entrar automaticamente neste celular (login salvo)"
+            textSize = 12f
+            setTextColor(Color.parseColor("#94A3B8"))
+            isChecked = SessaoManager.loginAutomatico(this@LoginActivity)
+            setPadding(4, 8, 4, 10)
+            setOnCheckedChangeListener { _, marcado ->
+                SessaoManager.setLoginAutomatico(this@LoginActivity, marcado)
+            }
+        }
+        card.addView(lembrar)
+
+        val sessaoSalva = SessaoManager.contaSalva(this)
+        if (sessaoSalva.isNotBlank()) {
+            card.addView(TextView(this).apply {
+                text = "Sessão salva: $sessaoSalva · use ENTRAR para retomar"
+                textSize = 10f
+                setTextColor(Color.parseColor("#22C55E"))
+                setPadding(4, 0, 4, 8)
+            })
+        }
 
         erroTxt = TextView(this).apply {
             text = ""
@@ -198,6 +228,7 @@ class LoginActivity : AppCompatActivity() {
         if (modoCriar) {
             if (nome.isBlank()) { erro("Digite o seu nome."); return }
             AccountManager.criarConta(this, nome, email, senha)
+            SessaoManager.lembrar(this)
             // Conta nova: zera a preferência do operador para usar o mesmo e-mail nos comandos
             getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
                 .edit().putString("operator_id", email).apply()
@@ -209,6 +240,7 @@ class LoginActivity : AppCompatActivity() {
         if (!AccountManager.accountExiste(this)) { setModo(true); return }
         if (!AccountManager.verificarSenha(this, senha)) { erro("Senha incorreta. Tente novamente."); return }
         AccountManager.entrar(this)
+        SessaoManager.lembrar(this)
         irParaApp()
     }
 

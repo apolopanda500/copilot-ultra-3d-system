@@ -68,6 +68,17 @@ class MascotAvatarView(context: Context) : View(context) {
     private var phase = 0f
     private var animator: ValueAnimator? = null
 
+    /** Estado de expressão em tempo real (olhar, boca, braço). */
+    val expressao = MascotExpressao()
+
+    // Alvo do olhar (normalizado -1..1) e relógios das reações
+    private var alvoOlharX = 0f
+    private var alvoOlharY = 0f
+    private var acenoAteMs = 0L
+    private var bocaAteMs = 0L
+    private val tempoInicioNs = System.nanoTime()
+    private val uiHandler = Handler(Looper.getMainLooper())
+
     // --- "Vida" do mascote ---
     private val blinkHandler = Handler(Looper.getMainLooper())
     private var blinkRunnable: Runnable? = null
@@ -139,9 +150,50 @@ class MascotAvatarView(context: Context) : View(context) {
         }
     }
 
+    // =====================================================================
+    // EXPRESSÃO EM TEMPO REAL (olhar, aceno e lip-sync)
+    // =====================================================================
+
+    /** Olha para um ponto da tela (coordenadas absolutas em pixels). */
+    fun olharPara(telaX: Float, telaY: Float) {
+        if (width <= 0 || height <= 0) return
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val cx = loc[0] + width / 2f
+        val cy = loc[1] + height * 0.54f
+        alvoOlharX = ((telaX - cx) / (width * 1.4f)).coerceIn(-1f, 1f)
+        alvoOlharY = ((telaY - cy) / (height * 1.4f)).coerceIn(-1f, 1f)
+        uiHandler.removeCallbacks(voltarOlhar)
+        uiHandler.postDelayed(voltarOlhar, 1800L)
+        invalidate()
+    }
+
+    private val voltarOlhar = Runnable {
+        alvoOlharX = 0f
+        alvoOlharY = 0f
+        invalidate()
+    }
+
+    /** Acena com o braço (comemoração / "vim aqui"). */
+    fun acenar(duracaoMs: Long = 900L) {
+        acenoAteMs = System.currentTimeMillis() + duracaoMs.coerceIn(250L, 4000L)
+        invalidate()
+    }
+
+    /** Anima a boca como se estivesse falando (usado pelo TTS). */
+    fun falar(duracaoMs: Long) {
+        bocaAteMs = System.currentTimeMillis() + duracaoMs.coerceIn(300L, 8000L)
+        invalidate()
+    }
+
+    /** Liga/desliga a boca animada (estado de fala do motor de voz). */
+    fun bocaFalando(ativo: Boolean) {
+        bocaAteMs = if (ativo) System.currentTimeMillis() + 500L else 0L
+        invalidate()
+    }
+
     /** Le tipo/paleta/genero do armazenamento e redesenha. */
-    fun aplicarAparenciaSalva() {
-        CopilotSettings.init(context)
+    fun aplicarAparenciaSalva() {        CopilotSettings.init(context)
         val nivel = MascotGamerProgression.getStats(context).level.coerceIn(1, 10)
         // Modo automatico (tipoIndex < 0): a aparencia evolui com o nivel 01->10.
         if (CopilotSettings.tipoIndex < 0) {
@@ -185,6 +237,7 @@ class MascotAvatarView(context: Context) : View(context) {
         animator = null
         blinkRunnable?.let { blinkHandler.removeCallbacks(it) }
         blinkRunnable = null
+        uiHandler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }
 
@@ -204,6 +257,16 @@ class MascotAvatarView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
+
+        // Relógio + aproximação suave das expressões (olhar, aceno, boca).
+        val agoraMs = System.currentTimeMillis()
+        expressao.tempo = ((System.nanoTime() - tempoInicioNs) / 1_000_000_000.0).toFloat()
+        expressao.olharX += (alvoOlharX - expressao.olharX) * 0.22f
+        expressao.olharY += (alvoOlharY - expressao.olharY) * 0.22f
+        val acenoAlvo = if (agoraMs < acenoAteMs) 1f else 0f
+        expressao.aceno += (acenoAlvo - expressao.aceno) * 0.18f
+        expressao.bocaAbertura =
+            if (agoraMs < bocaAteMs) 0.35f + 0.65f * abs(sin(expressao.tempo * 15f)) else 0f
 
         if (minimalMode) {
             drawMinimalFace(canvas)
@@ -251,7 +314,8 @@ class MascotAvatarView(context: Context) : View(context) {
             tipo, genero, olhosFechados, humor, paleta,
             if (olhosFechados) 1f else 1.06f,
             phase,
-            pose.rotation.y
+            pose.rotation.y,
+            expressao
         )
 
         // Brilho especular 4D: reflexo deslizante no rosto
@@ -348,7 +412,8 @@ class MascotAvatarView(context: Context) : View(context) {
             tipo, genero, olhosFechados, humor, paleta,
             1f + sin(phase) * 0.02f,
             phase,
-            pose.rotation.y
+            pose.rotation.y,
+            expressao
         )
         canvas.restore()
     }

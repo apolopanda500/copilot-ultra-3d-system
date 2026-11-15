@@ -469,6 +469,7 @@ class MascotOverlayService : Service() {
         } else {
             visualEngine.playIdleSafely()
         }
+        if (::avatarView.isInitialized) avatarView.bocaFalando(falando)
         hudView.setVoiceActivity(falando)
     }
 
@@ -599,8 +600,23 @@ class MascotOverlayService : Service() {
         try {
             audioEngine.aplicarPersona()
             audioEngine.speak(texto)
+            // Lip-sync: a boca acompanha o tempo estimado da fala.
+            if (::avatarView.isInitialized) {
+                avatarView.falar((texto.length * 85L).coerceIn(900L, 7000L))
+                avatarView.acenar(700L)
+            }
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * O humano tocou em algum lugar da tela: o mascote olha para o ponto,
+     * acena e reage. Chamado a cada clique real capturado pela acessibilidade.
+     */
+    fun reagirAClique(telaX: Float?, telaY: Float?) {
+        if (!::avatarView.isInitialized) return
+        if (telaX != null && telaY != null) avatarView.olharPara(telaX, telaY)
+        avatarView.acenar(600L)
     }
 
     /** Largura REAL da tela (acompanha a rotacao; displayMetrics nao acompanha). */
@@ -636,6 +652,7 @@ class MascotOverlayService : Service() {
 
         // Pose de voo durante o deslocamento
         skeletalAnimator?.animateFlyingPose(tx - params.x)
+        if (::avatarView.isInitialized) avatarView.olharPara(tx, ty)
 
         var clicked = false
 
@@ -660,6 +677,7 @@ class MascotOverlayService : Service() {
                     skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
                         setTouchPassThrough(false)
                         visualEngine.spawnEmojiReaction("🎯")
+                        if (::avatarView.isInitialized) avatarView.acenar(700L)
                         onArrive()
                         // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
                         Handler(Looper.getMainLooper()).postDelayed({
