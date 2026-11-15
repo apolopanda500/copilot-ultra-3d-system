@@ -470,14 +470,22 @@ class MascotOverlayService : Service() {
     fun isEcoMode(): Boolean = isEco
 
     fun setTouchPassThrough(passThrough: Boolean) {
-        if (passThrough) {
+        // Em modo livre: mascote é fantasma por padrão (não atrapalha).
+        // Se alguém pedir "tocável" (false), agenda reativação do pass-through
+        // após 3s para não travar o humano em YouTube/música.
+        val forcarFantasma = ModosTrabalho.ehLivre(this) && !passThrough
+        if (forcarFantasma) {
+            // permite tocar por 3s (ex: arrastar), depois volta a fantasma
+            Handler(Looper.getMainLooper()).postDelayed({ setTouchPassThrough(true) }, 3000L)
+        }
+        if (passThrough || forcarFantasma) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             rootContainer.alpha = 0.50f
         } else {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             rootContainer.alpha = 1.0f
         }
-        wm.updateViewLayout(rootContainer, params)
+        try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
     /** Atualiza o pass-through de toque conforme o modo de trabalho.

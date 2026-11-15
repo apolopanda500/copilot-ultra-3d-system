@@ -219,6 +219,12 @@ object CicloTrabalho {
     // ------------------------------------------------------------------
     fun tick(svc: CopilotAccessibilityService) {
         val ctx = svc.applicationContext
+        // Modo livre: nunca age sozinho; para qualquer turno em andamento.
+        if (ModosTrabalho.ehLivre(ctx)) {
+            if (ativo(ctx)) parar(ctx, "modo livre")
+            logUmaVez(ctx, "modo_livre", "modo livre · mascote não toca, não atrapalha")
+            return
+        }
         if (CopilotCoreState.isSystemPaused) {
             logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
             p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
