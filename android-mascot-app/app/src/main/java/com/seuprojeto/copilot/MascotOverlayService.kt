@@ -395,15 +395,7 @@ class MascotOverlayService : Service() {
     fun aplicarWakeWord() {
         if (!::audioEngine.isInitialized) return
         try {
-            // Em modo livre: wake-word sempre desabilitado, não interfere com música/YouTube
-            if (ModosTrabalho.ehLivre(this)) {
-                if (CopilotSettings.wakeWordAtivo) {
-                    CopilotSettings.wakeWordAtivo = false
-                }
-                audioEngine.stopWakeWord()
-                return
-            }
-            if (CopilotSettings.wakeWordAtivo) {
+            if (CopilotSettings.vozAtiva) {
                 iniciarWakeWordSePermitido()
             } else {
                 audioEngine.stopWakeWord()
@@ -413,12 +405,8 @@ class MascotOverlayService : Service() {
 
     private fun iniciarWakeWordSePermitido() {
         try {
-            // Em modo livre: wake-word DESLIGADO — não interfere com música/YouTube
-            if (ModosTrabalho.ehLivre(this)) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
-            }
             // Fica aguardando a palavra-chave "Mascote" para ativar comandos de voz.
+            // Em modo livre, escuta comandos humanos (sem agir sozinho na tela).
             if (!CopilotSettings.vozAtiva) {
                 if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
                 return
@@ -467,11 +455,11 @@ class MascotOverlayService : Service() {
                         try { AutoRevive.marcarDesejado(applicationContext, true) } catch (_: Exception) {}
                     }
                 } catch (_: Exception) {}
-                watchdogHandler.postDelayed(this, 30_000L)
+                watchdogHandler.postDelayed(this, 5_000L)
             }
         }
         watchdogRunnable = r
-        watchdogHandler.postDelayed(r, 30_000L)
+        watchdogHandler.postDelayed(r, 5_000L)
     }
 
     private fun pararWatchdog() {
