@@ -22,12 +22,26 @@ input int    MaxPosicoesSimultaneas  = 3;
 input int    PollMs                  = 1000; // intervalo de consulta à fila (ms)
 
 double saldoInicialDia = 0;
+int     diaReferencia    = -1;
+
+void ResetarDiaSeNecessario()
+{
+   MqlDateTime dt;
+   TimeCurrent(dt);
+   int diaAtual = dt.year * 1000 + dt.day_of_year;
+   if(diaAtual != diaReferencia)
+   {
+      diaReferencia = diaAtual;
+      saldoInicialDia = AccountInfoDouble(ACCOUNT_BALANCE);
+      Print("Copilot MT5: baseline diário resetado. Saldo=", saldoInicialDia);
+   }
+}
 
 //+------------------------------------------------------------------+
 int OnInit()
 {
    trade.SetAsyncMode(true);
-   saldoInicialDia = AccountInfoDouble(ACCOUNT_BALANCE);
+   ResetarDiaSeNecessario();
    EventSetMillisecondTimer(MathMax(200, PollMs));
    Print("Copilot MT5 Adapter ativo. Hub=", HubURL);
    return(INIT_SUCCEEDED);
@@ -40,11 +54,13 @@ void OnDeinit(const int reason)
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   ResetarDiaSeNecessario();
    VerificarBlindagemFinanceira();
 }
 //+------------------------------------------------------------------+
 void OnTimer()
 {
+   ResetarDiaSeNecessario();
    VerificarBlindagemFinanceira();
    ConsultarFila();
 }
@@ -93,6 +109,22 @@ void ConsultarFila()
       ExecutarDireto(acao, ativo, vol, sl, tp);
 }
 //+------------------------------------------------------------------+
+double NormalizarVolume(string ativo, double vol)
+{
+   double minLot  = SymbolInfoDouble(ativo, SYMBOL_VOLUME_MIN);
+   double maxLot  = SymbolInfoDouble(ativo, SYMBOL_VOLUME_MAX);
+   double stepLot = SymbolInfoDouble(ativo, SYMBOL_VOLUME_STEP);
+   if(minLot <= 0) minLot = 0.01;
+   if(maxLot <= 0) maxLot = 100.0;
+   if(stepLot <= 0) stepLot = minLot;
+   if(vol <= 0.0) vol = minLot;
+   vol = MathMax(minLot, MathMin(maxLot, vol));
+   // arredonda para o step permitido pelo símbolo
+   vol = MathFloor(vol / stepLot) * stepLot;
+   if(vol < minLot) vol = minLot;
+   return NormalizeDouble(vol, 4);
+}
+
 void ExecutarDireto(string acao, string ativo, double vol, int sl_pts, int tp_pts)
 {
    if(acao == "CLOSE_ALL")
@@ -101,10 +133,11 @@ void ExecutarDireto(string acao, string ativo, double vol, int sl_pts, int tp_pt
       return;
    }
    if(StringLen(ativo) == 0) return;
-   if(vol <= 0.0) vol = 0.01;
 
    if(!SymbolSelect(ativo, true)) return;
    double point = SymbolInfoDouble(ativo, SYMBOL_POINT);
+   if(point <= 0.0) return;
+   vol = NormalizarVolume(ativo, vol);
 
    if(acao == "BUY")
    {

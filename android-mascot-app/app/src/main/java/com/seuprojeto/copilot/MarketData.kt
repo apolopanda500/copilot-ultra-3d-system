@@ -55,6 +55,28 @@ object MarketData {
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
+    // Cache simples para reduzir latência/requisições repetidas (UI + análise)
+    private data class CacheEntry<T>(val ts: Long, val valor: T)
+    private val quotesCacheLock = Any()
+    @Volatile private var quotesCache: CacheEntry<Map<String, Quote>>? = null
+    private val candlesCache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry<Candles>>()
+    private val calendarioCacheLock = Any()
+    @Volatile private var calendarioCache: CacheEntry<List<CalendarioEvento>>? = null
+    private val noticiasCacheLock = Any()
+    @Volatile private var noticiasCache: CacheEntry<List<Noticia>>? = null
+
+    private const val QUOTES_TTL_MS = 15_000L
+    private const val CANDLES_TTL_MS = 60_000L
+    private const val CALENDARIO_TTL_MS = 10 * 60_000L
+    private const val NOTICIAS_TTL_MS = 5 * 60_000L
+
+    fun limparCacheMercado() {
+        synchronized(quotesCacheLock) { quotesCache = null }
+        candlesCache.clear()
+        synchronized(calendarioCacheLock) { calendarioCache = null }
+        synchronized(noticiasCacheLock) { noticiasCache = null }
+    }
+
     private fun yahooChart(symbol: String, range: String): JSONObject? {
         val url = "https://query1.finance.yahoo.com/v8/finance/chart/${java.net.URLEncoder.encode(symbol, "UTF-8")}?range=$range&interval=1d"
         return try {
@@ -111,7 +133,14 @@ object MarketData {
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
 
     /** Busca TODAS as cotações reais (FX/commodities/índices via Yahoo; cripto via Binance), em paralelo. */
-    fun fetchQuotes(): Map<String, Quote> {
+    fun fetchQuotes(force: Boolean = false): Map<String, Quote> {
+        val agora = System.currentTimeMillis()
+        if (!force) {
+            val cached = synchronized(quotesCacheLock) { quotesCache }
+            if (cached != null && agora - cached.ts < QUOTES_TTL_MS && cached.valor.isNotEmpty()) {
+                return cached.valor
+            }
+        }
         val tarefas = mutableListOf<Pair<String, java.util.concurrent.Future<Quote?>>>()
         for ((grupo, assets) in UNIVERSO) {
             if (grupo == "CRIPTO") continue
@@ -124,6 +153,9 @@ object MarketData {
             try { future.get(12, TimeUnit.SECONDS)?.let { quotes[display] = it } } catch (_: Exception) {}
         }
         quotes.putAll(binanceQuotes())
+        if (quotes.isNotEmpty()) {
+            synchronized(quotesCacheLock) { quotesCache = CacheEntry(agora, quotes) }
+        }
         return quotes
     }
 
@@ -142,7 +174,15 @@ object MarketData {
      * NaN isoladamente, o que dessincronizava O/H/L/C (vela errada) e podia gerar listas de
      * tamanhos diferentes (IndexOutOfBounds no gráfico).
      */
-    fun fetchCandles(displaySymbol: String, range: String = "3mo"): Candles {
+    fun fetchCandles(displaySymbol: String, range: String = "3mo", force: Boolean = false): Candles {
+        val key = "$displaySymbol|$range"
+        val agora = System.currentTimeMillis()
+        if (!force) {
+            val cached = candlesCache[key]
+            if (cached != null && agora - cached.ts < CANDLES_TTL_MS && cached.valor.close.isNotEmpty()) {
+                return cached.valor
+            }
+        }
         val vazio = Candles(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         val yahooSymbol = UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
             ?: return vazio
@@ -171,7 +211,9 @@ object MarketData {
                 opens += o; highs += h; lows += l; closes += c
                 volumes += aVol?.optDouble(i, 0.0)?.takeIf { !it.isNaN() && it > 0 } ?: 0.0
             }
-            Candles(opens, highs, lows, closes, volumes)
+            val resultCandles = Candles(opens, highs, lows, closes, volumes)
+            if (resultCandles.close.isNotEmpty()) candlesCache[key] = CacheEntry(agora, resultCandles)
+            resultCandles
         } catch (_: Exception) { vazio }
     }
 
@@ -182,8 +224,13 @@ object MarketData {
     )
 
     /** Calendário econômico real desta semana (feed oficial ForexFactory). */
-    fun fetchCalendario(): List<CalendarioEvento> {
-        return try {
+    fun fetchCalendario(force: Boolean = false): List<CalendarioEvento> {
+        val agora = System.currentTimeMillis()
+        if (!force) {
+            val cached = synchronized(calendarioCacheLock) { calendarioCache }
+            if (cached != null && agora - cached.ts < CALENDARIO_TTL_MS && cached.valor.isNotEmpty()) return cached.valor
+        }
+        val out = try {
             val req = Request.Builder().url("https://nfs.faireconomy.media/ff_calendar_thisweek.xml")
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
             client.newCall(req).execute().use { res ->
@@ -206,14 +253,21 @@ object MarketData {
                 eventos
             }
         } catch (_: Exception) { emptyList() }
+        if (out.isNotEmpty()) synchronized(calendarioCacheLock) { calendarioCache = CacheEntry(agora, out) }
+        return out
     }
 
     // ============ NOTÍCIAS DO MERCADO (Google News RSS - real) ============
     data class Noticia(val titulo: String, val fonte: String, val link: String, val publicado: String)
 
     /** Notícias reais de mercado financeiro (Google News RSS em português). */
-    fun fetchNoticias(): List<Noticia> {
-        return try {
+    fun fetchNoticias(force: Boolean = false): List<Noticia> {
+        val agora = System.currentTimeMillis()
+        if (!force) {
+            val cached = synchronized(noticiasCacheLock) { noticiasCache }
+            if (cached != null && agora - cached.ts < NOTICIAS_TTL_MS && cached.valor.isNotEmpty()) return cached.valor
+        }
+        val out = try {
             val q = java.net.URLEncoder.encode("mercado financeiro OR ouro OR bitcoin OR S&P 500 OR dólar", "UTF-8")
             val req = Request.Builder().url("https://news.google.com/rss/search?q=$q&hl=pt-BR&gl=BR&ceid=BR:pt-419")
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
@@ -238,5 +292,7 @@ object MarketData {
                 itens
             }
         } catch (_: Exception) { emptyList() }
+        if (out.isNotEmpty()) synchronized(noticiasCacheLock) { noticiasCache = CacheEntry(agora, out) }
+        return out
     }
 }

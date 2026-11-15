@@ -51,8 +51,22 @@ object WatchToEarnEngine {
     internal fun metaBatidaRecompensas(): Boolean = CopilotSettings.tarefasRecompensasHoje >= CopilotSettings.tarefasMaxRecompensas
     internal fun metaBatida(context: Context): Boolean = metaBatidaAcoes() || metaBatidaRecompensas()
 
-    internal fun energiaBaixa(context: Context): Boolean =
-        AdaptiveBatteryGovernor.getBatteryLevel(context).let { it in 0..20 }
+    internal fun energiaBaixa(context: Context): Boolean {
+        val nivel = AdaptiveBatteryGovernor.getBatteryLevel(context)
+        // -1 = desconhecido: não bloqueia por falta de leitura
+        return nivel in 0..20
+    }
+
+    fun motivoPausa(context: Context): String? = when {
+        !isEnabled() -> "desligado"
+        metaBatidaAcoes() -> "meta de ações atingida (${CopilotSettings.tarefasAcoesHoje}/${CopilotSettings.tarefasMaxAcoes})"
+        metaBatidaRecompensas() -> "meta de recompensas atingida (${CopilotSettings.tarefasRecompensasHoje}/${CopilotSettings.tarefasMaxRecompensas})"
+        energiaBaixa(context) -> "bateria baixa (<=20%)"
+        consecutiveFailures >= PODE_BACKOFF_APOS -> "sem progresso (backoff ${intervalAtual / 1000}s)"
+        else -> null
+    }
+
+    fun podeOperar(context: Context): Boolean = motivoPausa(context) == null
 
     fun acoes(): Int = acoesTurno
     fun coletadas(): Int = recompensasTurno
@@ -94,7 +108,13 @@ object WatchToEarnEngine {
         "Hoje: ${CopilotSettings.tarefasAcoesHoje}/${CopilotSettings.tarefasMaxAcoes} ações, " +
         "${CopilotSettings.tarefasRecompensasHoje}/${CopilotSettings.tarefasMaxRecompensas} recompensas; " +
         "${if (isEnabled()) "ativo" else "desligado"}" +
-        if (consecutiveFailures > 0) " (backoff x${consecutiveFailures})" else ""
+        if (consecutiveFailures > 0) " (backoff x${consecutiveFailures}, ${intervalAtual / 1000}s)" else ""
+
+    fun statusDetalhado(context: Context): String {
+        val pausa = motivoPausa(context)
+        val base = resumo()
+        return if (pausa != null && isEnabled()) "$base · pausa: $pausa" else base
+    }
 
     // Pacotes-alvo (apps de watch-to-earn conhecidos). Só nesses operamos.
     private val PKGS = setOf(

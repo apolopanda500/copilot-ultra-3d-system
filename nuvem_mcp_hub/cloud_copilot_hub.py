@@ -11,7 +11,7 @@ PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-import os, uuid, time, base64, requests, subprocess, tempfile, traceback
+import os, uuid, time, base64, json, requests, subprocess, tempfile, traceback
 from google import genai
 from google.genai import types
 
@@ -99,7 +99,30 @@ def _gerar_gemini(contents, **config_kwargs):
         ultimo_erro = "resposta vazia (possivel bloqueio de seguranca)"
     return None, ultimo_erro
 
-fila_ordens_online = []
+FILA_PERSIST_PATH = os.getenv("MT5_QUEUE_PATH", os.path.join(os.path.dirname(__file__), "mt5_queue.json"))
+
+def _carregar_fila_persistida() -> list:
+    try:
+        if os.path.exists(FILA_PERSIST_PATH):
+            with open(FILA_PERSIST_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+def _salvar_fila_persistida():
+    try:
+        tmp = FILA_PERSIST_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(fila_ordens_online, f, ensure_ascii=False)
+        os.replace(tmp, FILA_PERSIST_PATH)
+    except Exception:
+        # Persistência é best-effort; fila em memória continua válida
+        pass
+
+fila_ordens_online = _carregar_fila_persistida()
 memorias_nuvem = []
 # Sessoes de conta espelhadas: guarda apenas o HASH do token do celular.
 # Nunca guarda senha. Chave: e-mail em lowercase.
@@ -114,6 +137,56 @@ _ULTRA_ORDEM_LIMIT = None if ULTRA_UNLIMITED_TRADING else MAX_ORDENS_MINUTO_ULTR
 
 # Modo corrente para o framework de tools saber se estamos em ULTRA_SECRET
 _CURRENT_MODE = "NORMAL"
+
+ACOES_VALIDAS = {"BUY", "SELL", "CLOSE_ALL"}
+BROKERS_MT5 = {"MT5", "XP", "BTG", "CLEAR", "GENIAL", "RICO", "MODAL", "TERRA", "ICMARKETS", "EXNESS", "XM", "HFM", "PEPPERSTONE"}
+
+def _normalizar_ordem(acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0, corretora: str = "MT5", origem: str = "hub") -> dict:
+    acao_n = str(acao or "").upper().strip()
+    if acao_n not in ACOES_VALIDAS:
+        raise ValueError(f"Ação inválida: {acao_n}")
+    ativo_n = str(ativo or "ALL").upper().strip() or "ALL"
+    if acao_n == "CLOSE_ALL":
+        volume_n, sl_n, tp_n = 0.0, 0, 0
+        ativo_n = ativo_n or "ALL"
+    else:
+        try:
+            volume_n = float(volume)
+        except Exception:
+            volume_n = 0.0
+        if volume_n <= 0:
+            raise ValueError("Volume deve ser > 0")
+        volume_n = round(min(volume_n, 100.0), 4)
+        sl_n = max(0, int(sl or 0))
+        tp_n = max(0, int(tp or 0))
+    return {
+        "id": str(uuid.uuid4()),
+        "ts": time.time(),
+        "origem": origem,
+        "corretora": str(corretora or "MT5").upper().strip(),
+        "acao": acao_n,
+        "ativo": ativo_n,
+        "volume": volume_n,
+        "sl_pontos": sl_n,
+        "tp_pontos": tp_n,
+        "status": "PENDENTE",
+    }
+
+def _enfileirar_ordem(ordem: dict) -> dict:
+    # Evita duplicatas idênticas muito próximas (idempotência simples)
+    agora = time.time()
+    for o in reversed(fila_ordens_online[-20:]):
+        if (
+            o.get("acao") == ordem.get("acao")
+            and o.get("ativo") == ordem.get("ativo")
+            and float(o.get("volume", 0)) == float(ordem.get("volume", 0))
+            and o.get("corretora") == ordem.get("corretora")
+            and agora - float(o.get("ts", 0)) < 2.0
+        ):
+            return {**o, "deduplicada": True}
+    fila_ordens_online.append(ordem)
+    _salvar_fila_persistida()
+    return ordem
 
 
 def _github_headers() -> dict:
@@ -157,19 +230,17 @@ def disparar_ordem_mt5(acao: str, ativo: str, volume: float, sl: int = 0, tp: in
         if len(timestamps_ordens) >= limite:
             EMERGENCY_STOP = True
             fila_ordens_online.clear()
+            _salvar_fila_persistida()
             return f"CIRCUIT BREAKER: limite de {limite} ordens/minuto excedido."
 
+    try:
+        ordem = _normalizar_ordem(acao, ativo, volume, sl, tp, corretora="MT5", origem="ferramenta_mt5")
+    except Exception as e:
+        return f"ORDEM REJEITADA: {e}"
+
     timestamps_ordens.append(agora)
-    ordem = {
-        "id": str(uuid.uuid4()),
-        "acao": acao.upper(),
-        "ativo": ativo.upper(),
-        "volume": volume,
-        "sl_pontos": sl,
-        "tp_pontos": tp,
-    }
-    fila_ordens_online.append(ordem)
-    return f"ORDEM EXECUTADA NO ADAPTADOR: {ordem}"
+    ordem = _enfileirar_ordem(ordem)
+    return f"ORDEM ENFILEIRADA MT5: {ordem}"
 
 
 def operar_qualquer_corretora(corretora: str, acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0) -> str:
@@ -194,18 +265,35 @@ def operar_qualquer_corretora(corretora: str, acao: str, ativo: str, volume: flo
         if len(timestamps_ordens) >= limite:
             EMERGENCY_STOP = True
             fila_ordens_online.clear()
+            _salvar_fila_persistida()
             return f"CIRCUIT BREAKER: limite de {limite} ordens/minuto excedido."
 
+    # Validação básica antes de rotear (evita lixo na fila/roteador)
+    acao_n = str(acao or "").upper().strip()
+    if acao_n not in ACOES_VALIDAS:
+        return f"ORDEM REJEITADA: ação inválida ({acao_n})"
+    if acao_n != "CLOSE_ALL":
+        try:
+            if float(volume) <= 0:
+                return "ORDEM REJEITADA: volume deve ser > 0"
+        except Exception:
+            return "ORDEM REJEITADA: volume inválido"
+
     timestamps_ordens.append(time.time())
-    return mbr.rotear_ordem_multi_corretora(
+    resultado = mbr.rotear_ordem_multi_corretora(
         corretora=corretora,
-        acao=acao,
-        ativo=ativo,
-        volume=volume,
-        sl_pontos=sl,
-        tp_pontos=tp,
+        acao=acao_n,
+        ativo=str(ativo or "").upper().strip(),
+        volume=float(volume) if acao_n != "CLOSE_ALL" else 0.0,
+        sl_pontos=max(0, int(sl or 0)),
+        tp_pontos=max(0, int(tp or 0)),
         fila_mt5_ref=fila_ordens_online,
     )
+    # Roteador enfileira MT5 diretamente na lista; persiste se aplicável
+    broker_n = str(corretora or "").upper().strip()
+    if broker_n in BROKERS_MT5:
+        _salvar_fila_persistida()
+    return resultado
 
 
 def executar_inferencia_quantica(tendencia: float, volatilidade: float, fluxo: float, sentimento: float) -> str:
@@ -431,18 +519,17 @@ Traceback:
 {report.erro}
 
 Analise o arquivo correspondente no repositorio GitHub, corrija a causa raiz,
-valide na sandbox Python e conforte que a correcao compila antes de commitar.
+valide na sandbox Python e confirme que a correcao compila antes de commitar.
 """
     try:
-        res = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt_heal,
-            config=types.GenerateContentConfig(
-                tools=[ler_arquivo_repositorio, testar_codigo_sandbox, github_commit_e_push],
-                temperature=0.1,
-            ),
+        texto, erro = _gerar_gemini(
+            prompt_heal,
+            tools=[ler_arquivo_repositorio, testar_codigo_sandbox, github_commit_e_push],
+            temperature=0.1,
         )
-        return {"status": "HEALED_IN_REAL_TIME", "acao_tomada": res.text}
+        if texto:
+            return {"status": "HEALED_IN_REAL_TIME", "acao_tomada": texto}
+        return {"status": "HEAL_FAILED", "erro": erro}
     except Exception as e:
         return {"status": "HEAL_FAILED", "erro": f"{type(e).__name__}: {e}"}
 
@@ -452,6 +539,7 @@ def mt5_clear(x_token: str = Header(None)):
     _validar_token(x_token)
     descartadas = len(fila_ordens_online)
     fila_ordens_online.clear()
+    _salvar_fila_persistida()
     return {"status": "FILA_LIMPA", "ordens_descartadas": descartadas}
 
 
@@ -463,6 +551,16 @@ def health():
         "fila_mt5": len(fila_ordens_online),
         "memorias": len(memorias_nuvem),
         "sessoes_contas": len(sessoes_contas),
+    }
+
+@app.get("/mt5/status")
+def mt5_status(x_token: str = Header(None)):
+    _validar_token(x_token)
+    ultimas = fila_ordens_online[-10:]
+    return {
+        "fila_mt5": len(fila_ordens_online),
+        "emergency_stop": EMERGENCY_STOP,
+        "ultimas_ordens": ultimas,
     }
 
 
@@ -530,7 +628,14 @@ def system_version():
 @app.get("/mt5/pull")
 def mt5_pull(x_token: str = Header(None)):
     _validar_token(x_token)
-    return fila_ordens_online.pop(0) if fila_ordens_online else {"status": "IDLE"}
+    if not fila_ordens_online:
+        return {"status": "IDLE"}
+    ordem = fila_ordens_online.pop(0)
+    # Marca como entregue ao consumidor (EA) e persiste fila restante
+    if isinstance(ordem, dict):
+        ordem = {**ordem, "status": "ENTREGUE_EA", "entregue_em": time.time()}
+    _salvar_fila_persistida()
+    return ordem
 
 
 @app.post("/emergency/kill")
@@ -542,14 +647,18 @@ def kill_switch(x_token: str = Header(None)):
     # 1) Limpa fila e enfileira CLOSE_ALL na MT5 (a EA consome e fecha tudo)
     fila_ordens_online.clear()
     fila_ordens_online.append({
-        "id": "KILL",
+        "id": "KILL-" + str(uuid.uuid4())[:8],
+        "ts": time.time(),
+        "origem": "kill_switch",
         "acao": "CLOSE_ALL",
         "ativo": "ALL",
         "volume": 0,
-        "corretora": "ALL",
+        "corretora": "MT5",
         "sl_pontos": 0,
         "tp_pontos": 0,
+        "status": "PENDENTE",
     })
+    _salvar_fila_persistida()
     # 2) Dispara fechamento emergencial em todas as outras corretoras (CCXT/Alpaca/Webhook);
     #    MT5 nao entra aqui para evitar CLOSE_ALLs duplicados na fila do EA.
     detalhe = mbr.fechar_todas_corretoras_emergencia(fila_mt5_ref=None)

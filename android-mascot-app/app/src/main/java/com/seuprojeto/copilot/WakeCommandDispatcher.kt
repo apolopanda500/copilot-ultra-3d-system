@@ -152,26 +152,63 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 8. TRADING: so no Modo Ultra (NUNCA no Normal) - ordenar, comprar, vender, fechar tudo
-        if (cmd.contains("comprar") || cmd.contains("compra") || cmd.contains("abrir compra") || cmd.contains("compra scalp")) {
-            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
-            voiceEngine.speak("Enviando ordem de compra.")
-            onSendToCloud("ABRIR ORDEM BUY ativo XAUUSD lote 0.01 slpts 150 tppts 150", false)
-            return
+        // 8. TRADING: só no Modo Ultra (NUNCA no Normal) - comprar, vender, fechar tudo
+        fun parseAtivo(txt: String): String {
+            val raw = txt.uppercase(java.util.Locale("pt", "BR"))
+            val conhecidos = listOf("XAUUSD","BTCUSD","ETHUSD","EURUSD","GBPUSD","USDJPY","US30","NAS100","US500","WTI","XAGUSD")
+            for (a in conhecidos) if (raw.contains(a)) return a
+            // tenta pegar token tipo WINZ25 / PETR4 / símbolo após "ativo"
+            val mAtivo = Regex("""\bATIVO\s+([A-Z0-9._-]{3,12})\b""").find(raw)?.groupValues?.get(1)
+            if (mAtivo != null) return mAtivo
+            val token = Regex("""\b([A-Z]{3,6}\d{0,3}(?:USD|USDT|BRL)?)\b""").find(raw)?.groupValues?.get(1)
+            return token ?: "XAUUSD"
         }
-        if (cmd.contains("vender") || cmd.contains("venda") || cmd.contains("abrir venda") || cmd.contains("venda scalp")) {
-            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
-            voiceEngine.speak("Enviando ordem de venda.")
-            onSendToCloud("ABRIR ORDEM SELL ativo XAUUSD lote 0.01 slpts 150 tppts 150", false)
-            return
+        fun parseNumero(txt: String, chave: String, padrao: Double): Double {
+            val raw = txt.lowercase(java.util.Locale("pt", "BR")).replace(",", ".")
+            val m = Regex("""$chave\s*([0-9]+(?:\.[0-9]+)?)""").find(raw)
+            return m?.groupValues?.get(1)?.toDoubleOrNull() ?: padrao
         }
-        if (cmd.contains("fechar tudo") || cmd.contains("fechar todas")) {
+        fun parsePontos(txt: String, chaves: List<String>, padrao: Int): Int {
+            val raw = txt.lowercase(java.util.Locale("pt", "BR"))
+            for (c in chaves) {
+                val m = Regex("""$c\s*(\d{1,5})""").find(raw)
+                val v = m?.groupValues?.get(1)?.toIntOrNull()
+                if (v != null) return v.coerceIn(0, 10000)
+            }
+            return padrao
+        }
+        fun loteSeguro(l: Double): Double = when {
+            l.isNaN() || l <= 0.0 -> 0.01
+            l > 5.0 -> 5.0 // trava de segurança por voz
+            else -> kotlin.math.round(l * 100.0) / 100.0
+        }
+
+        val pedeFecharTudo = cmd.contains("fechar tudo") || cmd.contains("fechar todas") ||
+            cmd.contains("zerar posições") || cmd.contains("zerar posicoes") || cmd.contains("zerar tudo") ||
+            cmd.contains("close all") || cmd.contains("encerrar posições") || cmd.contains("encerrar posicoes")
+        if (pedeFecharTudo) {
             val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
             if (!ultra) { voiceEngine.speak("Operação exige Modo Ultra. Ative com 8 toques no canto."); return }
-            voiceEngine.speak("Fechando todas as posições.")
+            voiceEngine.speak("Fechando todas as posições e limpando ordens pendentes.")
+            MascotOverlayService.instance?.showBubble("🛑 CLOSE_ALL")
             onSendToCloud("CLOSE_ALL", false)
+            return
+        }
+
+        val ehCompra = cmd.contains("comprar") || cmd.contains("compra") || cmd.contains("abrir compra") || cmd.contains("buy")
+        val ehVenda = cmd.contains("vender") || cmd.contains("venda") || cmd.contains("abrir venda") || cmd.contains("sell")
+        if (ehCompra || ehVenda) {
+            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
+            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
+            val acao = if (ehCompra) "BUY" else "SELL"
+            val ativo = parseAtivo(cmd)
+            val lote = loteSeguro(parseNumero(cmd, "lote", 0.01))
+            val sl = parsePontos(cmd, listOf("sl", "stop", "stop loss", "perda"), 150)
+            val tp = parsePontos(cmd, listOf("tp", "alvo", "take", "take profit", "lucro"), 150)
+            val resumo = "$acao $ativo lote $lote SL ${sl}pts TP ${tp}pts"
+            voiceEngine.speak("Enviando ordem ${if (ehCompra) "de compra" else "de venda"} em $ativo, lote $lote.")
+            MascotOverlayService.instance?.showBubble("📈 $resumo")
+            onSendToCloud("ABRIR ORDEM $acao ativo $ativo lote $lote slpts $sl tppts $tp", false)
             return
         }
 

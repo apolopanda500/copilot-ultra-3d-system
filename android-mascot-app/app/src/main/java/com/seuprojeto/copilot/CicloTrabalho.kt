@@ -68,7 +68,7 @@ object CicloTrabalho {
     private val VALOR_RE = Regex(
         """(?i)(r\$\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:k|mil)?\s*(?:golds?|moedas?|pontos?|coins?|diamantes?))"""
     )
-    private val PROGRESSO_RE = Regex("""(\d{1,4})\s*/\s*(\d{1,4})""")
+    private val PROGRESSO_RE = Regex("""(\d{1,4})\s*(?:[/·]\s*|\s+de\s+)(\d{1,4})""", RegexOption.IGNORE_CASE)
     private val PORCENTO_RE = Regex("""(\d{1,3})\s*%""")
     private val PACOTES_PROIBIDOS = listOf(
         "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
@@ -167,13 +167,29 @@ object CicloTrabalho {
             "seções ${pref.getInt("secoes", 0)} · missões 100% ${pref.getInt("missoes_100", 0)}"
     }
 
+    private fun energiaBaixa(ctx: Context): Boolean {
+        val nivel = AdaptiveBatteryGovernor.getBatteryLevel(ctx)
+        return nivel in 0..20
+    }
+
+    private fun motivoPausa(ctx: Context): String? = when {
+        !CopilotSettings.tarefasAuto -> "tarefas automáticas desligadas"
+        CopilotCoreState.isSystemPaused -> "sistema pausado"
+        energiaBaixa(ctx) -> "bateria baixa (<=20%)"
+        else -> null
+    }
+
     fun status(ctx: Context): String {
-        if (!p(ctx).getBoolean("ativo", false)) {
-            val r = p(ctx).getString("resumo", "").orEmpty()
-            return if (r.isBlank()) "Turno parado · ${TarefasAutomaticas.status(ctx)}"
-            else "Turno parado · último: $r"
+        val pref = p(ctx)
+        if (!pref.getBoolean("ativo", false)) {
+            val r = pref.getString("resumo", "").orEmpty()
+            val pausa = motivoPausa(ctx)
+            val base = if (r.isBlank()) "Turno parado · ${TarefasAutomaticas.status(ctx)}" else "Turno parado · último: $r"
+            return if (pausa != null) "$base · pausa: $pausa" else base
         }
-        return "Trabalhando · ${minutosRestantes(ctx)}min restantes · ${statusCurto(ctx)}"
+        val pausa = motivoPausa(ctx)
+        val base = "Trabalhando · ${minutosRestantes(ctx)}min restantes · ${statusCurto(ctx)}"
+        return if (pausa != null) "$base · aguardando: $pausa" else base
     }
 
     fun mapaAprendido(ctx: Context): String {
@@ -195,12 +211,20 @@ object CicloTrabalho {
         val ctx = svc.applicationContext
         if (CopilotCoreState.isSystemPaused) {
             logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
+            p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
             return
         }
         if (!CopilotSettings.tarefasAuto) {
             logUmaVez(ctx, "desligado", "ciclo em espera · tarefas automáticas desligadas")
+            p(ctx).edit().putString("motivo_pausa", "tarefas automáticas desligadas").apply()
             return
         }
+        if (energiaBaixa(ctx)) {
+            logUmaVez(ctx, "energia", "ciclo em espera · bateria baixa (<=20%) para proteger autonomia")
+            p(ctx).edit().putString("motivo_pausa", "bateria baixa (<=20%)").apply()
+            return
+        }
+        p(ctx).edit().remove("motivo_pausa").apply()
 
         val alvo = TarefasAutomaticas.appAlvo(ctx)
         if (alvo == null) {
