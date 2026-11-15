@@ -387,9 +387,17 @@ class MascotOverlayService : Service() {
 
     private fun iniciarWakeWordSePermitido() {
         try {
-            // Nunca escuta sozinho: só com a chave wakeWordAtivo (padrão DESLIGADO).
-            if (!CopilotSettings.wakeWordAtivo) return
+            // Só ativa quando o humano ligar a escuta por palavra-chave "Mascote".
+            if (!CopilotSettings.wakeWordAtivo) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
+            }
             if (!CopilotSettings.vozAtiva) return
+            // Em modo livre: nunca ativa o mic sozinho (não interfere com música)
+            if (ModosTrabalho.ehLivre(this)) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
+            }
             // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
             val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
             if (am.isMusicActive) {
@@ -417,13 +425,16 @@ class MascotOverlayService : Service() {
                                 wm.addView(rootContainer, params)
                             }
                         } catch (_: Exception) {}
-                        // Ouvidos: se wake-word deveria estar ativo mas caiu, reinicia; se mídia toca, pausa.
+                        // Ouvidos: só mantém/paralisa conforme configuração e mídia (sem religar sozinho).
                         try {
                             if (::audioEngine.isInitialized) {
                                 val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                                if (am.isMusicActive && audioEngine.isWakeWordActive()) {
+                                if (!CopilotSettings.wakeWordAtivo && audioEngine.isWakeWordActive()) {
                                     audioEngine.stopWakeWord()
-                                } else if (CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive()) {
+                                } else if (am.isMusicActive && audioEngine.isWakeWordActive()) {
+                                    audioEngine.stopWakeWord()
+                                } else if (CopilotSettings.wakeWordAtivo && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
+                                    // retoma escuta por palavra-chave quando permitido (ex.: mídia parou)
                                     iniciarWakeWordSePermitido()
                                 }
                             }

@@ -310,6 +310,33 @@ object WakeCommandDispatcher {
             return
         }
 
+        // 3.5 PESQUISAR / BUSCAR na web
+        val prefixosBusca = listOf("pesquisar ", "pesquisa ", "buscar ", "busca ", "procurar ", "procura ", "pesquisar por ", "buscar por ", "procurar por ")
+        val prefixoBusca = prefixosBusca.firstOrNull { cmd.startsWith(it) }
+        if (prefixoBusca != null) {
+            val termo = cmd.removePrefix(prefixoBusca).trim()
+            if (termo.isNotBlank()) {
+                try {
+                    val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                        putExtra("query", termo)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    voiceEngine.speak("Pesquisando $termo.")
+                    MascotOverlayService.instance?.showBubble("🔎 $termo")
+                } catch (_: Exception) {
+                    try {
+                        val uri = android.net.Uri.parse("https://www.google.com/search?q=" + java.net.URLEncoder.encode(termo, "UTF-8"))
+                        context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        voiceEngine.speak("Pesquisando $termo.")
+                    } catch (_: Exception) {
+                        voiceEngine.speak("Não consegui pesquisar agora.")
+                    }
+                }
+                return
+            }
+        }
+
         // X. COMANDOS DE SISTEMA NO CELULAR: configurações, wifi, bluetooth, print
         fun abrirConfig(acao: String, rotulo: String) {
             try {

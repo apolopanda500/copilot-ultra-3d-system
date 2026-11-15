@@ -181,7 +181,7 @@ object CopilotSettings {
 
     /** Wake-word automático com a palavra-chave "mascote" — sempre escutando (a não ser que o humano desligue aqui). */
     var wakeWordAtivo: Boolean
-        get() = p().getBoolean("wake_word_ativo", true)
+        get() = p().getBoolean("wake_word_ativo", false)
         set(v) = p().edit().putBoolean("wake_word_ativo", v).apply()
 
     /** Modo teste: liga Ultra + nível máx + equipado + tudo ON (alternância do botão). */
