@@ -225,7 +225,12 @@ object CicloTrabalho {
             logUmaVez(ctx, "modo_livre", "modo livre · mascote não toca, não atrapalha")
             return
         }
-        if (CopilotCoreState.isSystemPaused) {
+        // Humano em app pessoal (YouTube, música, etc.): para o ciclo e não reabre nada.
+        val pkgAtual = svc.rootInActiveWindow?.packageName?.toString()
+        if (pkgAtual != null && AdSweeper.ehAppPessoal(pkgAtual)) {
+            if (ativo(ctx)) parar(ctx, "app pessoal em uso")
+            return
+        }
             logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
             p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
             return
@@ -281,7 +286,7 @@ object CicloTrabalho {
 
         // 1) Fora do app alvo
         if (pkg == null || !pkg.startsWith(alvo.substringBeforeLast('.', alvo))) {
-            if (ativo(ctx)) {
+            if (ativo(ctx) && HumanIdleWatcher.segundosSemHumano() >= 120) {
                 val ultimo = p(ctx).getLong("ultima_reabertura", 0L)
                 if (System.currentTimeMillis() - ultimo > COOLDOWN_REABRIR_MS) {
                     p(ctx).edit().putLong("ultima_reabertura", System.currentTimeMillis()).apply()
