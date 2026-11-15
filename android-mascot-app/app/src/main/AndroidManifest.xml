@@ -31,19 +31,27 @@
             android:launchMode="singleTask" />
 
         <!-- Dashboard de métricas -->
-        <activity android:name=".DashboardActivity" android:exported="false" />
-        <!-- Histórico de ações -->
-        <activity android:name=".HistoryActivity" android:exported="false" />
-        <!-- Tela Inicial / Dashboard Nativo Completo -->
+        <!-- Tela Inicial de Segurança (Login / Criar Conta) -->
         <activity
-            android:name=".MainActivity"
+            android:name=".LoginActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize|stateHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Dashboard de métricas -->
+        <activity android:name=".DashboardActivity" android:exported="false" />
+        <!-- Histórico de ações -->
+        <activity android:name=".HistoryActivity" android:exported="false" />
+        <!-- Tela Principal (dentro da sessão) -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
 
         <!-- Servico Flutuante 3D Imortal (24/7) -->
         <service

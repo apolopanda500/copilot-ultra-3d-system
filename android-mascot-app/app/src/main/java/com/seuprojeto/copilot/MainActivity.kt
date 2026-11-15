@@ -107,6 +107,15 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Segurança padrão: sessão encerrada + conta existe + senha exigida → volta para o login
+        if (AccountManager.accountExiste(this) && AccountManager.exigirSenha(this) && !AccountManager.sessaoAtiva(this)) {
+            startActivity(Intent(this, LoginActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            })
+            finish()
+            return
+        }
+
         // Onboarding: se o setup ainda nao foi concluido, redireciona
         val onboarded = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
             .getBoolean("onboarding_completed", false)
@@ -1286,6 +1295,142 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // ========== CONTA (segurança padrão, tela inicial) ==========
+        val contaCard = CopilotDesignSystem.createCard(this)
+        contaCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONTA"))
+        contaCard.addView(TextView(this).apply {
+            text = "${AccountManager.nome(this@MainActivity)}  ·  ${AccountManager.email(this@MainActivity)}"
+            textSize = 13f
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setPadding(22, 4, 22, 0)
+        })
+        contaCard.addView(TextView(this).apply {
+            text = "Senha salva só neste celular (PBKDF2 + sal). Sessão: ${if (AccountManager.sessaoAtiva(this@MainActivity)) "ativa" else "encerrada"}"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 8)
+        })
+        val btnExigir = CopilotDesignSystem.createPrimaryButton(
+            this, if (AccountManager.exigirSenha(this)) "🔒 EXIGIR SENHA AO ABRIR: ON" else "🔓 EXIGIR SENHA AO ABRIR: OFF",
+            Color.parseColor(if (AccountManager.exigirSenha(this)) "#22C55E" else "#F59E0B")
+        ) {
+            AccountManager.setExigirSenha(this, !AccountManager.exigirSenha(this))
+            recarregarAbaAjustes()
+        }
+        contaCard.addView(btnExigir)
+        contaCard.addView(CopilotDesignSystem.createPrimaryButton(this, "ALTERAR SENHA", CopilotDesignSystem.COLOR_PRIMARY) {
+            mostrarDialogoAlterarSenha()
+        })
+        contaCard.addView(CopilotDesignSystem.createPrimaryButton(this, "SAIR DA CONTA", CopilotDesignSystem.COLOR_ULTRA) {
+            AccountManager.sair(this)
+            startActivity(Intent(this, LoginActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            })
+            finish()
+        })
+        contaCard.addView(CopilotDesignSystem.createPrimaryButton(this, "EXCLUIR CONTA (apaga senha local)", CopilotDesignSystem.COLOR_ALERT) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Excluir conta?")
+                .setMessage("Apaga a conta e a senha salvas neste celular. Não afeta a nuvem nem as corretoras.")
+                .setPositiveButton("EXCLUIR") { _, _ ->
+                    AccountManager.excluirConta(this)
+                    startActivity(Intent(this, LoginActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    })
+                    finish()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
+        v.addView(contaCard)
+
+        // ========== CORRETORAS (cofre criptografado no celular) ==========
+        val brokerCard = CopilotDesignSystem.createCard(this)
+        brokerCard.addView(CopilotDesignSystem.createSectionTitle(this, "CORRETORAS (COFRE CRIPTOGRAFADO)"))
+        brokerCard.addView(TextView(this).apply {
+            text = "Chaves salvas SÓ neste celular (AES-256/GCM, Android Keystore). Nada é enviado a terceiros por aqui. A execução real de ordens continua via Hub → fila MT5 → EA no seu terminal. Teste de conexão é feito direto para a corretora."
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 10)
+        })
+        BrokerVault.Broker.values().forEach { broker ->
+            brokerCard.addView(TextView(this).apply {
+                text = broker.rotulo + if (BrokerVault.temChave(this@MainActivity, broker))
+                    "  ·  salva: ${BrokerVault.maskKey(this@MainActivity, broker)}" else "  ·  não configurada"
+                textSize = 12f
+                setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+                setTextColor(if (BrokerVault.temChave(this@MainActivity, broker)) Color.parseColor("#22C55E") else CopilotDesignSystem.COLOR_TEXT_MUTED)
+                setPadding(22, 8, 22, 2)
+            })
+            val keyEdit = EditText(this).apply {
+                hint = if (broker == BrokerVault.Broker.WEBHOOK) "URL do webhook (https://…)" else "API Key"
+                setHintTextColor(Color.parseColor("#64748B"))
+                setTextColor(CopilotDesignSystem.COLOR_TEXT)
+                textSize = 12f
+                setPadding(22, 10, 22, 10)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0D1424")); cornerRadius = 10f; setStroke(1, CopilotDesignSystem.COLOR_BORDER)
+                }
+            }
+            brokerCard.addView(keyEdit)
+            val secretEdit = EditText(this).apply {
+                hint = if (broker == BrokerVault.Broker.WEBHOOK) "Segredo (opcional p/ webhook)" else "API Secret"
+                setHintTextColor(Color.parseColor("#64748B"))
+                setTextColor(CopilotDesignSystem.COLOR_TEXT)
+                textSize = 12f
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setPadding(22, 10, 22, 10)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0D1424")); cornerRadius = 10f; setStroke(1, CopilotDesignSystem.COLOR_BORDER)
+                }
+                if (broker == BrokerVault.Broker.WEBHOOK) visibility = android.view.View.GONE
+            }
+            brokerCard.addView(secretEdit)
+            val statusTxt = TextView(this).apply {
+                text = ""
+                textSize = 10f
+                setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                setPadding(22, 4, 22, 0)
+            }
+            if (BrokerVault.temChave(this@MainActivity, broker)) {
+                statusTxt.text = "Chave salva (oculta). Toque em TESTAR para validar."
+            }
+            brokerCard.addView(statusTxt)
+            val rowBtns = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 3f
+                setPadding(0, 4, 0, 4)
+            }
+            rowBtns.addView(CopilotDesignSystem.createPrimaryButton(this, "SALVAR", Color.parseColor("#334155")) {
+                val k = keyEdit.text.toString().trim(); val s = secretEdit.text.toString().trim()
+                if (k.isBlank()) { statusTxt.text = "Preencha a chave/URL."; statusTxt.setTextColor(Color.parseColor("#F59E0B")); return@createPrimaryButton }
+                BrokerVault.salvar(this@MainActivity, broker, k, s)
+                statusTxt.text = "Salva (criptografada). Teste com o botão ao lado."
+                statusTxt.setTextColor(Color.parseColor("#22C55E"))
+                recarregarAbaAjustes()
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(0, 0, 3, 0) })
+            rowBtns.addView(CopilotDesignSystem.createPrimaryButton(this, "TESTAR", Color.parseColor("#0EA5E9")) {
+                statusTxt.text = "Testando conexão…"
+                statusTxt.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                Thread {
+                    val resultado = BrokerVault.testar(this@MainActivity, broker)
+                    runOnUiThread {
+                        statusTxt.text = resultado
+                        statusTxt.setTextColor(Color.parseColor(if (resultado.startsWith("OK")) "#22C55E" else "#EF4444"))
+                    }
+                }.start()
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(3, 0, 3, 0) })
+            rowBtns.addView(CopilotDesignSystem.createPrimaryButton(this, "LIMPAR", Color.parseColor("#475569")) {
+                BrokerVault.limpar(this@MainActivity, broker)
+                keyEdit.setText(""); secretEdit.setText("")
+                statusTxt.text = "Removida do cofre."
+                statusTxt.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(3, 0, 0, 0) })
+            brokerCard.addView(rowBtns)
+        }
+        v.addView(brokerCard)
+
         // ---------- REFAZER O TUTORIAL DE PRIMEIRO ACESSO ----------
         val tutCard = CopilotDesignSystem.createCard(this)
         tutCard.addView(CopilotDesignSystem.createSectionTitle(this, "PRIMEIRO ACESSO"))
@@ -1388,9 +1533,9 @@ class MainActivity : AppCompatActivity() {
         testeCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODO TESTE"))
         testeCard.addView(TextView(this).apply {
             text = if (modoTesteOn)
-                "ATIVADO — Ultra + nível máx + itens equipados + tudo ON."
+                "ATIVADO — Ultra + nível máximo + tudo ON."
             else
-                "INATIVO — toque para ativar tudo: Ultra, nível máx, todos os equipamentos."
+                "INATIVO — toque para ativar: Ultra, nível máximo, tudo ON."
             textSize = 12f
             setTextColor(if (modoTesteOn) Color.parseColor("#F59E0B") else CopilotDesignSystem.COLOR_TEXT_MUTED)
             setTypeface(if (modoTesteOn) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT)
@@ -1565,6 +1710,43 @@ class MainActivity : AppCompatActivity() {
         }
 
     /** Troca a aba Ajustes por uma versão atualizada (reflete o estado salvo). */
+    /** Diálogo de alteração de senha (atual → nova → confirmar). */
+    private fun mostrarDialogoAlterarSenha() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        fun campo(dica: String) = EditText(this).apply {
+            hint = dica
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(24, 16, 24, 16)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 10) }
+        }
+        val atual = campo("Senha atual")
+        val nova = campo("Nova senha (mín. 6 caracteres)")
+        val confirmar = campo("Confirmar nova senha")
+        container.addView(atual); container.addView(nova); container.addView(confirmar)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Alterar senha")
+            .setView(container)
+            .setPositiveButton("Salvar") { _, _ ->
+                val a = atual.text.toString(); val n = nova.text.toString(); val c = confirmar.text.toString()
+                when {
+                    n.length < 6 -> aviso("A nova senha deve ter pelo menos 6 caracteres.")
+                    n != c -> aviso("A confirmação não bate com a nova senha.")
+                    !AccountManager.trocarSenha(this, a, n) -> aviso("Senha atual incorreta.")
+                    else -> aviso("Senha alterada com sucesso.")
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun aviso(texto: String) {
+        android.widget.Toast.makeText(this, texto, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     private fun recarregarAbaAjustes() {
         val parent = tabAjustes.parent as? FrameLayout ?: return
         val novo = buildTabAjustes()
