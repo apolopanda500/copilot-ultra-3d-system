@@ -49,6 +49,14 @@ class LoginActivity : AppCompatActivity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
+        // Mascote sempre presente: aparece também na tela de login e fora do app.
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            try {
+                val svc = Intent(this, MascotOverlayService::class.java)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            } catch (_: Exception) {}
+        }
+
         // Sessão salva (local criptografada + espelho na nuvem): entra direto.
         if (SessaoManager.entrarAutomatico(this)) {
             irParaApp()

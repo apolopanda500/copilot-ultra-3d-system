@@ -12,6 +12,7 @@ package com.seuprojeto.copilot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
@@ -42,6 +43,18 @@ class CopilotAccessibilityService : AccessibilityService() {
     private var adCls: String? = null
     private var adTitulo: CharSequence? = null
 
+    // Ciclo de trabalho autônomo (estudo + missões + vídeos + anúncios)
+    private val trabalhoHandler = Handler(Looper.getMainLooper())
+    private val trabalhoLoop = object : Runnable {
+        override fun run() {
+            try {
+                CicloTrabalho.tick(this@CopilotAccessibilityService)
+            } catch (_: Exception) {
+            }
+            trabalhoHandler.postDelayed(this, 2_000L)
+        }
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!CopilotCoreState.isSystemPaused) {
@@ -65,17 +78,33 @@ class CopilotAccessibilityService : AccessibilityService() {
         instance = this
         // Garante que o AdSweeper/Ads nao chamem CopilotSettings sem init (NPE)
         CopilotSettings.init(applicationContext)
+        // Build novo instalado: zera os contadores do turno (medição honesta).
+        CicloTrabalho.verificarVersao(applicationContext)
+        // Mascote sempre presente: se a sobreposição está liberada, mantém o serviço vivo.
+        if (android.provider.Settings.canDrawOverlays(applicationContext)) {
+            try {
+                val svc = Intent(applicationContext, MascotOverlayService::class.java)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(svc)
+                } else {
+                    startService(svc)
+                }
+            } catch (_: Exception) {}
+        }
         // 24/7: dia vira às 00:00 de São Paulo; mascote é revivido se cair.
         MissionEngine.resetarDiaSePreciso(applicationContext)
         LivingMemory.garantirDigestDiario(applicationContext)
         AutoRevive.agendar(applicationContext)
         adHandler.removeCallbacks(heartbeat)
         adHandler.postDelayed(heartbeat, 10_000L)
+        trabalhoHandler.removeCallbacks(trabalhoLoop)
+        trabalhoHandler.postDelayed(trabalhoLoop, 5_000L)
     }
 
     override fun onDestroy() {
         adHandler.removeCallbacks(heartbeat)
         adHandler.removeCallbacks(adFaxina)
+        trabalhoHandler.removeCallbacks(trabalhoLoop)
         super.onDestroy()
     }
 
@@ -161,12 +190,14 @@ class CopilotAccessibilityService : AccessibilityService() {
             if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
 
             // 2. Tarefas de recompensa: coleta recompensas / avanca videos
-            val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
-            if (avancou) {
-                ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
-                MissionEngine.registrar(applicationContext, "tarefas", 1)
-                LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
-                return
+            if (!CicloTrabalho.ativo(applicationContext)) {
+                val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
+                if (avancou) {
+                    ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
+                    MissionEngine.registrar(applicationContext, "tarefas", 1)
+                    LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
+                    return
+                }
             }
         }
     }
@@ -186,7 +217,8 @@ class CopilotAccessibilityService : AccessibilityService() {
             cls = cls,
             titulo = titulo,
             larguraTela = dm.widthPixels,
-            alturaTela = dm.heightPixels
+            alturaTela = dm.heightPixels,
+            ctx = applicationContext
         ) { x, y ->
             MascotOverlayService.instance?.flyToAndTouch(x, y) { performPhysicalTap(x, y) }
                 ?: performPhysicalTap(x, y)
@@ -195,6 +227,7 @@ class CopilotAccessibilityService : AccessibilityService() {
             ScreenEventLog.registrar("ADS", pkg ?: "anuncio fechado")
             CopilotSettings.adsFechadosHoje = CopilotSettings.adsFechadosHoje + 1
             MissionEngine.registrar(applicationContext, "ads", 1)
+            CicloTrabalho.registrarAd(applicationContext)
             LivingMemory.registrar(applicationContext, "ADS", "Anúncio fechado em ${pkg ?: "app"} (\"$tocado\").")
             // Ganho de XP por fechar anuncio (+15 AGI) e evolucao visual se subir de nivel.
             val (leveledUp, stats) = MascotGamerProgression.addXp(this, 15, "AGI")
@@ -313,6 +346,56 @@ class CopilotAccessibilityService : AccessibilityService() {
             return false
         }
         return ok
+    }
+
+    /**
+     * Visão real: captura a tela e retorna imagem em Base64 (JPEG) para enviar à IA.
+     * Usado pelo comando "ver/analisar a tela" (hub aceita imagem_b64).
+     */
+    fun capturarScreenshotBase64(): String? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        var base64: String? = null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        try {
+            takeScreenshot(0, java.util.concurrent.Executors.newSingleThreadExecutor(),
+                object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
+                        try {
+                            val hw = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                            if (hw != null) {
+                                // Hardware buffer -> software bitmap para comprimir
+                                val sw = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                hw.recycle()
+                                result.hardwareBuffer.close()
+                                val bmp = sw ?: return
+                                // Reduz resolução para caber no payload da nuvem (máx ~1280px no lado maior)
+                                val maxSide = 1280
+                                val w = bmp.width
+                                val h = bmp.height
+                                val scaled = if (w > maxSide || h > maxSide) {
+                                    val ratio = minOf(maxSide.toFloat() / w, maxSide.toFloat() / h)
+                                    android.graphics.Bitmap.createScaledBitmap(bmp, (w * ratio).toInt().coerceAtLeast(1), (h * ratio).toInt().coerceAtLeast(1), true)
+                                } else bmp
+                                val baos = java.io.ByteArrayOutputStream()
+                                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, baos)
+                                base64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                                if (scaled !== bmp) scaled.recycle()
+                                bmp.recycle()
+                            } else {
+                                try { result.hardwareBuffer.close() } catch (_: Exception) {}
+                            }
+                        } catch (_: Exception) {}
+                        latch.countDown()
+                    }
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                })
+            latch.await(4, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            return null
+        }
+        return base64
     }
 
     override fun onInterrupt() {

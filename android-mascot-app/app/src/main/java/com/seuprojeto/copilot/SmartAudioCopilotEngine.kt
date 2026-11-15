@@ -42,6 +42,12 @@ class SmartAudioCopilotEngine(
     // Hook para a animacao de fala do mascote (lip-sync)
     var onSpeakingStateChanged: ((Boolean) -> Unit)? = null
 
+    // ---- Wake-word (ouvidos sempre atentos): escuta contínua e reage a "mascote"/"copilot" ----
+    var onWakeWordDetected: (() -> Unit)? = null
+    private var wakeWordMode = false
+    private var wakeWordRestartAttempts = 0
+    private val wakeWordKeys = listOf("mascote", "copiloto", "copilot", "ei mascote", "ei copiloto", "ok mascote")
+
     init {
         initTtsWithEchoLock()
     }
@@ -87,6 +93,8 @@ class SmartAudioCopilotEngine(
         // Aguarda a reverberacao antes de liberar novo ciclo
         mainHandler.postDelayed({
             isMascotSpeaking = false
+            // Wake-word: retoma a escuta contínua assim que o mascote termina de falar
+            if (wakeWordMode && !isListening) scheduleWakeWordRestart(250L)
         }, 350L)
     }
 
@@ -115,7 +123,8 @@ class SmartAudioCopilotEngine(
     fun listenOnce() {
         if (isMascotSpeaking) return
         if (isListening) {
-            stopListening()
+            // Em modo wake-word, "parar" apenas pausa o ciclo; o usuário pode religar via UI
+            if (!wakeWordMode) stopListening() else stopWakeWord()
             return
         }
         isListening = true
@@ -134,35 +143,87 @@ class SmartAudioCopilotEngine(
         }
     }
 
+    /** Inicia escuta contínua por wake-word ("mascote"/"copilot"). */
+    fun startWakeWord() {
+        wakeWordMode = true
+        wakeWordRestartAttempts = 0
+        if (isMascotSpeaking || isListening) return
+        isListening = true
+        mainHandler.post { startRecognizer() }
+    }
+
+    /** Para a escuta contínua por wake-word. */
+    fun stopWakeWord() {
+        wakeWordMode = false
+        stopListening()
+    }
+
+    fun isWakeWordActive(): Boolean = wakeWordMode
+
+    private fun scheduleWakeWordRestart(delayMs: Long = 700L) {
+        if (!wakeWordMode) return
+        mainHandler.postDelayed({
+            if (!wakeWordMode || isMascotSpeaking || isListening) return@postDelayed
+            isListening = true
+            startRecognizer()
+        }, delayMs)
+    }
+
     private fun startRecognizer() {
         try {
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onResults(results: Bundle?) {
+                        isListening = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val best = matches?.firstOrNull()?.lowercase(Locale("pt", "BR"))
-                        if (!best.isNullOrBlank()) {
-                            val cmd = best.removePrefix("mascote").trim()
-                            onCommandHeard(if (cmd.isEmpty()) "ativar" else cmd)
+                        val best = matches?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
+                        if (wakeWordMode) {
+                            handleWakeWordResult(best)
+                        } else {
+                            if (best.isNotBlank()) {
+                                val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot").trim()
+                                onCommandHeard(if (cmd.isEmpty()) "ativar" else cmd)
+                            }
                         }
-                        stopListening()
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        // intencionalmente vazio: nada de alinganhamento automatico
+                        if (!wakeWordMode) return
+                        // Detecção rápida do wake-word antes do resultado final
+                        val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
+                        val key = wakeWordKeys.firstOrNull { partial.contains(it) }
+                        if (key != null) {
+                            // Acorda visualmente; o comando final ainda virá em onResults
+                            onWakeWordDetected?.invoke()
+                        }
                     }
 
                     override fun onError(error: Int) {
-                        // Silencio, erro ou fala perdida: fecha o microfone limpo
-                        stopListening()
+                        isListening = false
+                        if (wakeWordMode) {
+                            // Silêncio/timeout/no-match são normais no loop contínuo: reinicia com backoff leve
+                            val backoff = when (error) {
+                                SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                                SpeechRecognizer.ERROR_CLIENT -> 1200L
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> return
+                                else -> 600L
+                            }
+                            wakeWordRestartAttempts = (wakeWordRestartAttempts + 1).coerceAtMost(10)
+                            scheduleWakeWordRestart(backoff + (wakeWordRestartAttempts * 40L).coerceAtMost(800L))
+                        }
                     }
 
-                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        if (wakeWordMode) wakeWordRestartAttempts = 0
+                    }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
+                    override fun onEndOfSpeech() {
+                        // Em push-to-talk aguardamos onResults/onError; em wake-word o reinício fica no handler acima
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
             }
@@ -170,12 +231,35 @@ class SmartAudioCopilotEngine(
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, wakeWordMode)
+                if (wakeWordMode) {
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                }
             }
             recognizer?.startListening(intent)
         } catch (_: Exception) {
-            stopListening()
+            isListening = false
+            if (wakeWordMode) scheduleWakeWordRestart(1500L)
         }
+    }
+
+    private fun handleWakeWordResult(texto: String) {
+        if (texto.isBlank()) {
+            scheduleWakeWordRestart(300L)
+            return
+        }
+        val key = wakeWordKeys.firstOrNull { texto.contains(it) }
+        if (key != null) {
+            onWakeWordDetected?.invoke()
+            val idx = texto.indexOf(key)
+            val resto = texto.substring(idx + key.length).trim().trimStart(',', '.', ':', ';')
+            onCommandHeard(if (resto.isEmpty()) "ativar" else resto)
+        }
+        // Continua ouvindo em loop contínuo (wake-word sempre atento)
+        scheduleWakeWordRestart(350L)
     }
 
     private fun requestDuckingFocus(duck: Boolean) {

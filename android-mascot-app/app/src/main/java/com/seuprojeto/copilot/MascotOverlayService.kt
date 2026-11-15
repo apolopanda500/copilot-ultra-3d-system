@@ -159,17 +159,18 @@ class MascotOverlayService : Service() {
 
         visualEngine = MascotVisualEngine(this, rootContainer, avatarView)
 
-        // Motor de audio unificado: wake-word offline + TTS anti-eco + convivencia com outros apps
+        // Motor de audio unificado: wake-word + TTS anti-eco + convivencia com outros apps
         audioEngine = SmartAudioCopilotEngine(this) { comandoLimpo ->
             WakeCommandDispatcher.dispatch(
                 context = this,
                 comando = comandoLimpo,
                 voiceEngine = audioEngine,
-                onSendToCloud = { cmd -> enviarParaNuvem(cmd) }
+                onSendToCloud = { cmd: String, visao: Boolean -> enviarParaNuvem(cmd, visao) }
             )
         }
         audioEngine.onSpeakingStateChanged = { falando -> setTalkingState(falando) }
-        // NAO inicia escuta continua: o microfone so abre quando o usuario toca no mascote para falar (Push-to-Talk)
+        audioEngine.onWakeWordDetected = { onWakeWordAlert() }
+        iniciarWakeWordSePermitido()
 
         secretController = SecretUnlockController(
             context = this,
@@ -230,6 +231,7 @@ class MascotOverlayService : Service() {
         audioEngine.aplicarPersona()
         iniciarPasseioOcioso()
         agendarEmojiPensamento()
+        iniciarWatchdog()
     }
 
     // =====================================================================
@@ -241,14 +243,20 @@ class MascotOverlayService : Service() {
     private var ultimaFalaOciosaMs = 0L
     private var caminhando = false
 
+    // Watchdog interno (flag compartilhada watchdogArmed): monitora saúde do serviço
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+    private var watchdogRunnable: Runnable? = null
+
     private fun iniciarPasseioOcioso() {
         pararPasseioOcioso()
         val r = object : Runnable {
             override fun run() {
                 try {
-                    // Passeia a cada ciclo (independente de ociosidade): o mascote está sempre vivo.
                     if (!CopilotCoreState.isSystemPaused) {
-                        darUmPasseio()
+                        val podePassear = !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre()
+                        if (podePassear) {
+                            darUmPasseio()
+                        }
                         comentarSeOcioso()
                         // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
                         AutopilotEngine.ciclo(applicationContext)
@@ -267,7 +275,7 @@ class MascotOverlayService : Service() {
         passeioRunnable = null
     }
 
-    /** Move a janela para um ponto aleatorio VALIDO da tela inteira. */
+    /** Move a janela para um ponto aleatorio VALIDO da tela inteira (curva Bezier + sway). */
     private fun darUmPasseio() {
         if (caminhando) return
         caminhando = true
@@ -276,49 +284,120 @@ class MascotOverlayService : Service() {
         val maxX = (largura - params.width).coerceAtLeast(0)
         val maxY = (altura - params.height).coerceAtLeast(0)
 
-        // "passeioTotal" usa a tela inteira; senao mantem a faixa superior
+        // "passeioTotal" usa a tela inteira; senão mantém a faixa superior
         val alvoY = if (CopilotSettings.passeioTotal) (0..maxY).random()
         else (0..(maxY * 0.45f).toInt().coerceAtLeast(0)).random()
         val alvoX = (0..maxX).random()
 
-        // Evita saltos minusculos (parece nervoso)
+        // Evita saltos minúsculos (parece nervoso)
         if (Math.abs(alvoX - params.x) < 120 && Math.abs(alvoY - params.y) < 120) {
             caminhando = false
             return
         }
 
-        // Inclinacao de quem esta andando
-        visualEngine.activeNode?.playAnimation("Walk", 1f, true)
-        val destinoX = alvoX.toFloat()
-        val destinoY = alvoY.toFloat()
+        val startX = params.x.toFloat()
+        val startY = params.y.toFloat()
+        val destX = alvoX.toFloat()
+        val destY = alvoY.toFloat()
+        // Ponto de controle da curva de Bezier (arco suave) + leve balanço lateral
+        val ctrlX = (startX + destX) / 2f + ((-80..80).random()).toFloat()
+        val ctrlY = ((startY + destY) / 2f - (60..160).random()).coerceIn(0f, maxY.toFloat())
 
-        flightXAnim?.cancel()
-        flightXAnim = SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
-            spring = SpringForce(destinoX).apply { stiffness = SpringForce.STIFFNESS_LOW }
-            addUpdateListener { _, v, _ ->
-                params.x = v.toInt()
-                wm.updateViewLayout(rootContainer, params)
+        visualEngine.activeNode?.playAnimation("Walk", 1f, true)
+        if (::avatarView.isInitialized) avatarView.olharPara(destX, destY)
+
+        flightXAnim?.cancel(); flightYAnim?.cancel()
+        flightXAnim = null; flightYAnim = null
+
+        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (900L..1500L).random()
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                val inv = 1f - t
+                // Quadrática: B(t) = (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
+                val x = inv * inv * startX + 2f * inv * t * ctrlX + t * t * destX
+                val y = inv * inv * startY + 2f * inv * t * ctrlY + t * t * destY
+                params.x = x.toInt().coerceIn(0, maxX)
+                params.y = y.toInt().coerceIn(0, maxY)
+                try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+                // Sway corporal durante o passo (liga o motor visual)
+                try {
+                    visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(
+                        0f,
+                        (kotlin.math.sin(t * Math.PI * 4).toFloat() * 8f),
+                        (kotlin.math.sin(t * Math.PI * 2).toFloat() * 3f)
+                    )
+                } catch (_: Exception) {}
             }
-            start()
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    caminhando = false
+                    try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
+                    visualEngine.playIdleSafely()
+                }
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    caminhando = false
+                    try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
+                }
+            })
         }
-        flightYAnim?.cancel()
-        flightYAnim = SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
-            spring = SpringForce(destinoY).apply { stiffness = SpringForce.STIFFNESS_LOW }
-            addUpdateListener { _, v, _ ->
-                params.y = v.toInt()
-                wm.updateViewLayout(rootContainer, params)
-            }
-            addEndListener { _, _, _, _ ->
-                caminhando = false
-                visualEngine.playIdleSafely()
-            }
-            start()
-        }
+        anim.start()
     }
 
     /** Silencio proposital — o usuário nao quer o copiloto falando sem ele acionar. */
     private fun comentarSeOcioso() {
         // Nenhum audio automatico. Somente o usuario dispara as falas.
+    }
+
+    // =====================================================================
+    // OUVIDOS (wake-word) + WATCHDOG + VISÃO
+    // =====================================================================
+
+    private fun iniciarWakeWordSePermitido() {
+        try {
+            if (!CopilotSettings.vozAtiva) return
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
+            audioEngine.startWakeWord()
+        } catch (_: Exception) {}
+    }
+
+    private fun iniciarWatchdog() {
+        pararWatchdog()
+        val r = object : Runnable {
+            override fun run() {
+                try {
+                    if (watchdogArmed) {
+                        // Saúde do overlay: se a view sumiu, tenta reanexar
+                        try {
+                            if (::rootContainer.isInitialized && rootContainer.parent == null && ::params.isInitialized) {
+                                wm.addView(rootContainer, params)
+                            }
+                        } catch (_: Exception) {}
+                        // Ouvidos: se wake-word deveria estar ativo mas caiu, reinicia
+                        try {
+                            if (CopilotSettings.vozAtiva && ::audioEngine.isInitialized && !audioEngine.isWakeWordActive()) {
+                                iniciarWakeWordSePermitido()
+                            }
+                        } catch (_: Exception) {}
+                        // Garante que AutoRevive continue agendado enquanto serviço desejado
+                        try { AutoRevive.marcarDesejado(applicationContext, true) } catch (_: Exception) {}
+                    }
+                } catch (_: Exception) {}
+                watchdogHandler.postDelayed(this, 30_000L)
+            }
+        }
+        watchdogRunnable = r
+        watchdogHandler.postDelayed(r, 30_000L)
+    }
+
+    private fun pararWatchdog() {
+        watchdogRunnable?.let { watchdogHandler.removeCallbacks(it) }
+        watchdogRunnable = null
     }
 
     private fun realScreenHeight(): Int {
@@ -408,6 +487,9 @@ class MascotOverlayService : Service() {
     fun onWakeWordAlert() {
         visualEngine.spawnEmojiReaction("\uD83D\uDC42") // ouvido
         hudView.burstParticles(14)
+        // Acorda e fica pronto para atender (o comando vem logo em seguida pelo recognizer)
+        try { wakeUpAndRoam() } catch (_: Exception) {}
+        showBubble("Te ouvi! 👂")
     }
 
     fun wakeUpAndRoam() {
@@ -700,7 +782,7 @@ class MascotOverlayService : Service() {
         }
     }
 
-    private fun enviarParaNuvem(texto: String) {
+    private fun enviarParaNuvem(texto: String, incluirVisao: Boolean = false) {
         // Sem "inteligencia automatica" o copilot responde pelas regras locais.
         if (!CopilotSettings.autoInteligencia) {
             audioEngine.speak("Modo local ativo. Vou seguir as regras do aparelho.")
@@ -710,37 +792,53 @@ class MascotOverlayService : Service() {
         // Pose "trabalhando" enquanto a IA processa
         skeletalAnimator?.animateWorkingLoop()
 
-        // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
-        val tagMapDescription = CopilotAccessibilityService.instance?.rebuildSoMMap().orEmpty()
+        Thread {
+            try {
+                // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
+                val tagMapDescription = CopilotAccessibilityService.instance?.rebuildSoMMap().orEmpty()
 
-        val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
-        val token = DynamicEndpointManager.getToken(this)
-        val payload = JSONObject().apply {
-            put("modo", CopilotCoreState.currentMode.name)
-            put("texto", texto)
-            put("ui_tree", tagMapDescription)
-        }
-        val req = Request.Builder().url(url)
-            .addHeader("x-token", token)
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        OkHttpClient().newCall(req).enqueue(object : Callback {
-            override fun onFailure(call: okhttp3.Call, e: IOException) {
-                Handler(Looper.getMainLooper()).post {
-                    skeletalAnimator?.resetToIdlePose()
-                    audioEngine.speak("Erro de rede na nuvem.")
-                }
-            }
-            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                // Animators/TTS so podem rodar na thread principal — nunca na thread do OkHttp
-                Handler(Looper.getMainLooper()).post {
-                    response.use { res ->
-                        val resp = JSONObject(res.body?.string() ?: "{}").optString("resposta", "")
-                        processarRespostaDaNuvem(resp)
+                val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
+                val token = DynamicEndpointManager.getToken(this)
+                val payload = JSONObject().apply {
+                    put("modo", CopilotCoreState.currentMode.name)
+                    put("texto", texto)
+                    put("ui_tree", tagMapDescription)
+                    // Visão real: screenshot em base64 enviado ao hub (aceita imagem_b64)
+                    if (incluirVisao) {
+                        try {
+                            val img = CopilotAccessibilityService.instance?.capturarScreenshotBase64()
+                            if (!img.isNullOrBlank()) put("imagem_b64", img)
+                        } catch (_: Exception) {}
                     }
                 }
+                val req = Request.Builder().url(url)
+                    .addHeader("x-token", token)
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                OkHttpClient().newCall(req).enqueue(object : Callback {
+                    override fun onFailure(call: okhttp3.Call, e: IOException) {
+                        Handler(Looper.getMainLooper()).post {
+                            skeletalAnimator?.resetToIdlePose()
+                            audioEngine.speak("Erro de rede na nuvem.")
+                        }
+                    }
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        // Animators/TTS so podem rodar na thread principal — nunca na thread do OkHttp
+                        Handler(Looper.getMainLooper()).post {
+                            response.use { res ->
+                                val resp = JSONObject(res.body?.string() ?: "{}").optString("resposta", "")
+                                processarRespostaDaNuvem(resp)
+                            }
+                        }
+                    }
+                })
+            } catch (_: Exception) {
+                Handler(Looper.getMainLooper()).post {
+                    skeletalAnimator?.resetToIdlePose()
+                    audioEngine.speak("Falha ao preparar o envio para a nuvem.")
+                }
             }
-        })
+        }.start()
     }
 
     // Processa as tags de acao devolvidas pela nuvem e executa uma a uma
@@ -826,7 +924,7 @@ class MascotOverlayService : Service() {
         }
         val notif = NotificationCompat.Builder(this, chId)
             .setContentTitle("Copilot 3D Ativo")
-            .setContentText("Diga 'Mascote' a qualquer hora | Volume (-) 3x = parada de emergencia")
+            .setContentText("Ouvidos ativos: diga 'Mascote' ou toque para falar | Volume (-) 3x = emergência")
             .setSmallIcon(R.drawable.ic_launcher_custom)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -870,9 +968,11 @@ class MascotOverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         pararPasseioOcioso()
+        pararWatchdog()
         presenceController.stopOrganicIdleLife()
+        try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
         try { wm.removeView(rootContainer) } catch (_: Exception) {}
-        audioEngine.shutdown()
+        try { audioEngine.shutdown() } catch (_: Exception) {}
         instance = null
     }
 }

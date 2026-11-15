@@ -20,7 +20,7 @@ object WakeCommandDispatcher {
         context: Context,
         comando: String,
         voiceEngine: SmartAudioCopilotEngine,
-        onSendToCloud: (String) -> Unit
+        onSendToCloud: (String, Boolean) -> Unit
     ) {
         val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
 
@@ -132,13 +132,23 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 7. VARREDURA DE ANUNCIAS: manda a nuvem analisar a tela e fechar
+        // 7. VARREDURA DE ANUNCIAS / VISÃO DA TELA: manda a nuvem analisar a tela (com screenshot)
         if (cmd.contains("varrer anúncios") || cmd.contains("varrer anuncios") ||
             cmd.contains("fechar anúncios") || cmd.contains("fechar anuncios") ||
             cmd.contains("limpar tela")
         ) {
             voiceEngine.speak("Analisando a tela e fechando os anuncios chatos.")
-            onSendToCloud("Analise a tela e feche todos os anuncios chatos com seguranca")
+            onSendToCloud("Analise a tela e feche todos os anuncios chatos com seguranca", true)
+            return
+        }
+        if (cmd.contains("o que você vê") || cmd.contains("o que voce ve") ||
+            cmd.contains("ver a tela") || cmd.contains("ver tela") ||
+            cmd.contains("analise a tela") || cmd.contains("analisar a tela") ||
+            cmd.contains("olha a tela") || cmd.contains("enxergar a tela")
+        ) {
+            voiceEngine.speak("Estou olhando a sua tela agora.")
+            MascotOverlayService.instance?.showBubble("👀 Vendo a tela...")
+            onSendToCloud("Descreva o que você vê na tela agora e sugira a próxima ação útil.", true)
             return
         }
 
@@ -147,21 +157,21 @@ object WakeCommandDispatcher {
             val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
             if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
             voiceEngine.speak("Enviando ordem de compra.")
-            onSendToCloud("ABRIR ORDEM BUY ativo XAUUSD lote 0.01 slpts 150 tppts 150")
+            onSendToCloud("ABRIR ORDEM BUY ativo XAUUSD lote 0.01 slpts 150 tppts 150", false)
             return
         }
         if (cmd.contains("vender") || cmd.contains("venda") || cmd.contains("abrir venda") || cmd.contains("venda scalp")) {
             val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
             if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
             voiceEngine.speak("Enviando ordem de venda.")
-            onSendToCloud("ABRIR ORDEM SELL ativo XAUUSD lote 0.01 slpts 150 tppts 150")
+            onSendToCloud("ABRIR ORDEM SELL ativo XAUUSD lote 0.01 slpts 150 tppts 150", false)
             return
         }
         if (cmd.contains("fechar tudo") || cmd.contains("fechar todas")) {
             val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
             if (!ultra) { voiceEngine.speak("Operação exige Modo Ultra. Ative com 8 toques no canto."); return }
             voiceEngine.speak("Fechando todas as posições.")
-            onSendToCloud("CLOSE_ALL")
+            onSendToCloud("CLOSE_ALL", false)
             return
         }
 
@@ -199,7 +209,7 @@ object WakeCommandDispatcher {
 
         // 9. Sem intenção local: acorda e envia para o Cérebro MCP na nuvem
         MascotOverlayService.instance?.wakeUpAndRoam()
-        onSendToCloud(cmd)
+        onSendToCloud(cmd, false)
     }
 
     /**

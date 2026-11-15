@@ -61,6 +61,13 @@ object AdSweeper {
     private var chaveAnuncio = ""
     private var inicioAnuncioMs = 0L
     private var deteccaoNova = false
+    private var esperaExtraMs = 0L
+    private var formatoAtual = Anuncios.Formato.DESCONHECIDO
+    private var segundosAtual = 0
+
+    /** Formato/tempo do anúncio que está na tela agora (para o painel). */
+    fun formatoEmCena(): String = if (chaveAnuncio.isEmpty()) "" else formatoAtual.rotulo +
+        if (segundosAtual > 0) " · ${segundosAtual}s" else ""
 
     fun reset() {
         falhas.clear()
@@ -73,19 +80,23 @@ object AdSweeper {
         chaveAnuncio = ""
         inicioAnuncioMs = 0L
         deteccaoNova = false
+        esperaExtraMs = 0L
+        formatoAtual = Anuncios.Formato.DESCONHECIDO
+        segundosAtual = 0
     }
 
     /** Segundos restantes até poder tentar fechar (0 = já pode). */
     fun segundosRestantes(): Int {
         if (chaveAnuncio.isEmpty()) return 0
-        val falta = (inicioAnuncioMs + CopilotSettings.segundosEsperaAnuncio * 1000L) - System.currentTimeMillis()
+        val espera = maxOf(CopilotSettings.segundosEsperaAnuncio * 1000L, esperaExtraMs)
+        val falta = (inicioAnuncioMs + espera) - System.currentTimeMillis()
         return (falta / 1000L).toInt().coerceAtLeast(0)
     }
 
     /** Enquanto verdadeiro, o serviço continua rechecando a tela sozinho. */
     fun emEspera(): Boolean {
         if (chaveAnuncio.isEmpty()) return false
-        val limite = CopilotSettings.segundosEsperaAnuncio * 1000L + 15_000L
+        val limite = maxOf(CopilotSettings.segundosEsperaAnuncio * 1000L, esperaExtraMs) + 15_000L
         return System.currentTimeMillis() - inicioAnuncioMs < limite
     }
 
@@ -156,6 +167,7 @@ object AdSweeper {
         titulo: CharSequence?,
         larguraTela: Int,
         alturaTela: Int,
+        ctx: android.content.Context? = null,
         tap: (Float, Float) -> Unit
     ): String? {
         if (!CopilotSettings.fecharAnuncios) return null
@@ -172,12 +184,19 @@ object AdSweeper {
 
         // ---- Espera obrigatória: o X do anúncio costuma aparecer só depois ----
         val agora = System.currentTimeMillis()
-        if (pkg.orEmpty() != chaveAnuncio) {
-            chaveAnuncio = pkg.orEmpty()
+        val chave = "${pkg.orEmpty()}|${cls.orEmpty()}"
+        if (chave != chaveAnuncio) {
+            chaveAnuncio = chave
             inicioAnuncioMs = agora
             deteccaoNova = true
+            formatoAtual = Anuncios.classificar(root, pkg, cls)
+            segundosAtual = Anuncios.segundosDeEspera(root)
+            // Espera = o que o anúncio exige + 2s de folga (nunca menos que o configurado)
+            val exigida = ((segundosAtual + 2).coerceAtLeast(0) * 1000L).coerceAtMost(60_000L)
+            esperaExtraMs = exigida
+            if (ctx != null) Anuncios.registrar(ctx, formatoAtual, segundosAtual, pkg)
         }
-        val esperaMs = CopilotSettings.segundosEsperaAnuncio * 1000L
+        val esperaMs = maxOf(CopilotSettings.segundosEsperaAnuncio * 1000L, esperaExtraMs)
         if (agora - inicioAnuncioMs < esperaMs) return null
 
         // economia: no máximo um toque a cada 1,2 s

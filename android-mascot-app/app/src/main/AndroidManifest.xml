@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     package="com.seuprojeto.copilot">
 
     <!-- Permissoes de Sobreposicao, Rede, Voz, Bateria 24/7 e Vibracao -->
@@ -13,8 +14,29 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Necessario para detectar/abrir apps de videos-recompensas instalados (Android 11+) -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Visibilidade de pacotes (fallback caso QUERY_ALL_PACKAGES seja filtrado) -->
+    <queries>
+        <package android:name="com.kwai.video" />
+        <package android:name="com.kwai.video.lite" />
+        <package android:name="com.kwai" />
+        <package android:name="com.bucks.drama.earn" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.smile.gifmaker" />
+        <package android:name="com.likee.video" />
+        <package android:name="com.snackvideo" />
+        <package android:name="com.yotadata" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"

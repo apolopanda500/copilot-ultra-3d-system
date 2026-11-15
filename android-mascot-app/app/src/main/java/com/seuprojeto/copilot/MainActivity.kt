@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtAppList: TextView
     private lateinit var txtLogsTela: TextView
     private lateinit var txtTarefasStatus: TextView
+    private lateinit var txtTarefasHistorico: TextView
     private var telaRefresher: Runnable? = null
     private var periodoMissoes: MissionPeriodo = MissionPeriodo.DIA
 
@@ -169,6 +170,7 @@ class MainActivity : AppCompatActivity() {
             val msg = TarefasAutomaticas.iniciar(this)
             val abriu = !msg.startsWith("Nenhum") && !msg.startsWith("O app") && !msg.startsWith("Não")
             if (abriu) {
+                CicloTrabalho.iniciar(this, 60)
                 prefs.edit().putBoolean(chave, true).apply()
                 MascotOverlayService.instance?.showBubble("▶️ tarefas de hoje iniciadas")
             }
@@ -391,35 +393,47 @@ class MainActivity : AppCompatActivity() {
 
         // ---------- PRIMEIRAS TAREFAS (reais, no app instalado) ----------
         val tarefasCard = CopilotDesignSystem.createCard(this)
-        tarefasCard.addView(CopilotDesignSystem.createSectionTitle(this, "PRIMEIRAS TAREFAS"))
+        tarefasCard.addView(CopilotDesignSystem.createSectionTitle(this, "TAREFAS AUTÔNOMAS"))
         txtTarefasStatus = TextView(this).apply {
-            text = TarefasAutomaticas.status(this@MainActivity)
+            text = CicloTrabalho.status(this@MainActivity)
             textSize = 12f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
             setPadding(0, 4, 0, 6)
         }
         tarefasCard.addView(txtTarefasStatus)
         tarefasCard.addView(TextView(this).apply {
-            text = "Abre o app de vídeos/recompensas instalado e trabalha no turno automático: avança vídeos, detecta anúncios, espera os segundos de segurança e coleta o que aparecer. Tudo com eventos reais."
+            text = "Estuda a tela, aprende as seções (missões, tarefas, ganhos, baús), assiste vídeos, avança o feed, coleta recompensas e fecha anúncios com espera de segurança. Turno completo de 60 minutos, sem tocar em instalar/comprar/sacar."
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 0, 0, 8)
         })
         tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "▶️ INICIAR PRIMEIRA TAREFA", CopilotDesignSystem.COLOR_SUCCESS
+            this, "▶️ INICIAR TURNO DE 60 MIN", CopilotDesignSystem.COLOR_SUCCESS
         ) {
             val msg = TarefasAutomaticas.iniciar(this)
+            CicloTrabalho.iniciar(this, 60)
             aviso(msg)
-            if (::txtTarefasStatus.isInitialized) txtTarefasStatus.text = TarefasAutomaticas.status(this)
+            recarregarAbaInicio()
         })
-        if (TarefasAutomaticas.emAndamento(this)) {
+        if (CicloTrabalho.ativo(this)) {
             tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
                 this, "⏹ PARAR TURNO", Color.parseColor("#F59E0B")
             ) {
+                CicloTrabalho.parar(this, "parado pelo usuário")
                 TarefasAutomaticas.parar(this)
-                if (::txtTarefasStatus.isInitialized) txtTarefasStatus.text = TarefasAutomaticas.status(this)
+                recarregarAbaInicio()
             })
         }
+        txtTarefasHistorico = TextView(this).apply {
+            text = "Aprendizado: ${CicloTrabalho.mapaAprendido(this@MainActivity)}\n" +
+                CicloTrabalho.historico(this@MainActivity, 8)
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 6, 0, 2)
+        }
+        tarefasCard.addView(txtTarefasHistorico)
         v.addView(tarefasCard)
 
         // ---------- PERMISSÕES (real, ao vivo) ----------
@@ -1952,6 +1966,18 @@ class MainActivity : AppCompatActivity() {
         selectTab(currentTab) // mantem o foco na aba em que o usuario estava
     }
 
+    /** Troca a aba Núcleo por uma versão atualizada (preserva a rolagem). */
+    private fun recarregarAbaInicio() {
+        val parent = tabInicio.parent as? FrameLayout ?: return
+        val scrollYAnt = tabInicio.scrollY
+        val novo = buildTabInicio()
+        parent.removeView(tabInicio)
+        parent.addView(novo)
+        novo.scrollY = scrollYAnt
+        tabInicio = novo
+        selectTab(currentTab)
+    }
+
     /** Troca a aba Arena por uma versão atualizada (preserva a posição de rolagem atual). */
     private fun recarregarAbaArena() {
         val parent = tabArena.parent as? FrameLayout ?: return
@@ -2067,7 +2093,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (::txtTarefasStatus.isInitialized) {
-            txtTarefasStatus.text = TarefasAutomaticas.status(this)
+            txtTarefasStatus.text = CicloTrabalho.status(this)
+        }
+        if (::txtTarefasHistorico.isInitialized) {
+            txtTarefasHistorico.text = "Missões (por retorno):\n" + CicloTrabalho.missoesResumo(this) +
+                "\n\nAnúncios estudados:\n" + Anuncios.resumo(this) +
+                "\n\nAprendizado: ${CicloTrabalho.mapaAprendido(this)}\n" +
+                CicloTrabalho.historico(this, 6)
         }
     }
 
