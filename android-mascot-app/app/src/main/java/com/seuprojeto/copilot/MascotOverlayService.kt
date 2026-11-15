@@ -256,9 +256,17 @@ class MascotOverlayService : Service() {
             override fun run() {
                 try {
                     if (!CopilotCoreState.isSystemPaused) {
-                        val podePassear = !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre()
+                        val modoLivre = ModosTrabalho.ehLivre(applicationContext)
+                        val podePassear = modoLivre || !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre()
                         if (podePassear) {
                             darUmPasseio()
+                        }
+                        // Em modo livre: expressões/emojis/olhar mesmo sem passear
+                        if (modoLivre) {
+                            try {
+                                val emojis = listOf("😊", "🤔", "👀", "✨", "🚶", "💭", "🌟")
+                                visualEngine.spawnEmojiReaction(emojis.random())
+                            } catch (_: Exception) {}
                         }
                         comentarSeOcioso()
                         // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
@@ -266,7 +274,7 @@ class MascotOverlayService : Service() {
                     }
                 } catch (_: Exception) {
                 }
-                passeioHandler.postDelayed(this, 45_000L)
+                passeioHandler.postDelayed(this, if (ModosTrabalho.ehLivre(applicationContext)) 25_000L else 45_000L)
             }
         }
         passeioRunnable = r
@@ -338,6 +346,12 @@ class MascotOverlayService : Service() {
                     caminhando = false
                     try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
                     visualEngine.playIdleSafely()
+                    if (ModosTrabalho.ehLivre(this@MascotOverlayService)) {
+                        try {
+                            val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "💭")
+                            showBubble(pensamentos.random())
+                        } catch (_: Exception) {}
+                    }
                 }
                 override fun onAnimationCancel(animation: android.animation.Animator) {
                     caminhando = false
