@@ -41,9 +41,10 @@ enum class ModoTrabalho(
     companion object {
         private val LEGADO_INTEGRAL = setOf("estudo", "social", "saude", "criativo", "vigilancia")
         fun porId(id: String?): ModoTrabalho = when {
-            id == null -> LIVRE
+            id == null -> INTEGRAL
+            id == "livre" -> INTEGRAL
             id in LEGADO_INTEGRAL -> INTEGRAL
-            else -> values().firstOrNull { it.id == id } ?: LIVRE
+            else -> values().firstOrNull { it.id == id } ?: INTEGRAL
         }
     }
 }
@@ -56,7 +57,7 @@ object ModosTrabalho {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun modoAtual(ctx: Context): ModoTrabalho =
-        ModoTrabalho.porId(p(ctx).getString("modo_atual", ModoTrabalho.LIVRE.id))
+        ModoTrabalho.porId(p(ctx).getString("modo_atual", ModoTrabalho.INTEGRAL.id))
 
     fun setModo(ctx: Context, modo: ModoTrabalho) {
         p(ctx).edit().putString("modo_atual", modo.id).apply()
@@ -116,9 +117,9 @@ object ModosTrabalho {
         return ModoTrabalho.values().map { it to (it == atual) }
     }
 
-    /** Desativa todos os modos (volta para LIVRE). */
+    /** Garante modo Integral ativo. */
     fun desativarTodos(ctx: Context) {
-        setModo(ctx, ModoTrabalho.LIVRE)
+        setModo(ctx, ModoTrabalho.INTEGRAL)
     }
 
     /** Histórico de ativações. */

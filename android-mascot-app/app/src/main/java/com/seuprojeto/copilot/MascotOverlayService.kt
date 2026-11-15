@@ -256,43 +256,40 @@ class MascotOverlayService : Service() {
             override fun run() {
                 try {
                     if (!CopilotCoreState.isSystemPaused) {
-                        val modoLivre = ModosTrabalho.ehLivre(applicationContext)
-                        val podePassear = modoLivre || !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre()
+                        val podePassear = !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre() || true
                         if (podePassear) {
                             darUmPasseio()
                         }
-                        // Modo livre: interações espontâneas visuais (sem tocar na tela do usuário)
-                        if (modoLivre) {
-                            try {
-                                val emojis = listOf("😊", "🤔", "😄", "✨", "🎵", "👀", "🌟", "😌", "💭")
-                                visualEngine.spawnEmojiReaction(emojis.random())
-                            } catch (_: Exception) {}
-                            try {
-                                val roll = (0..99).random()
-                                when {
-                                    roll < 20 && ::avatarView.isInitialized -> {
-                                        val x = (0..realScreenWidth()).random().toFloat()
-                                        val y = (0..realScreenHeight()).random().toFloat()
-                                        avatarView.olharPara(x, y)
-                                    }
-                                    roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(700L)
-                                    roll < 45 -> {
-                                        val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Modo livre")
-                                        showBubble(msgs.random())
-                                    }
-                                    roll < 55 -> {
-                                        try { presenceController.enterFreeRoamingMode(visualEngine.activeNode) } catch (_: Exception) {}
-                                    }
+                        // Interações espontâneas visuais livres (sem tocar na tela do usuário)
+                        try {
+                            val emojis = listOf("😊", "🤔", "😄", "✨", "🎵", "👀", "🌟", "😌", "💭")
+                            visualEngine.spawnEmojiReaction(emojis.random())
+                        } catch (_: Exception) {}
+                        try {
+                            val roll = (0..99).random()
+                            when {
+                                roll < 20 && ::avatarView.isInitialized -> {
+                                    val x = (0..realScreenWidth()).random().toFloat()
+                                    val y = (0..realScreenHeight()).random().toFloat()
+                                    avatarView.olharPara(x, y)
                                 }
-                            } catch (_: Exception) {}
-                        }
+                                roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(700L)
+                                roll < 45 -> {
+                                    val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Estou aqui")
+                                    showBubble(msgs.random())
+                                }
+                                roll < 55 -> {
+                                    try { presenceController.enterFreeRoamingMode(visualEngine.activeNode) } catch (_: Exception) {}
+                                }
+                            }
+                        } catch (_: Exception) {}
                         comentarSeOcioso()
                         // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
                         AutopilotEngine.ciclo(applicationContext)
                     }
                 } catch (_: Exception) {
                 }
-                passeioHandler.postDelayed(this, if (ModosTrabalho.ehLivre(applicationContext)) 14_000L else 22_000L)
+                passeioHandler.postDelayed(this, 14_000L)
             }
         }
         passeioRunnable = r
@@ -366,12 +363,10 @@ class MascotOverlayService : Service() {
                     caminhando = false
                     try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
                     visualEngine.playIdleSafely()
-                    if (ModosTrabalho.ehLivre(this@MascotOverlayService)) {
-                        try {
-                            val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "💭")
-                            showBubble(pensamentos.random())
-                        } catch (_: Exception) {}
-                    }
+                    try {
+                        val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "😊")
+                        showBubble(pensamentos.random())
+                    } catch (_: Exception) {}
                 }
                 override fun onAnimationCancel(animation: android.animation.Animator) {
                     caminhando = false
@@ -534,33 +529,23 @@ class MascotOverlayService : Service() {
     fun isEcoMode(): Boolean = isEco
 
     fun setTouchPassThrough(passThrough: Boolean) {
-        // Em modo livre: não atrapalha toques do humano, mas permanece visível.
-        // Se alguém pedir "tocável" (false), agenda reativação do pass-through
-        // após 3s para não travar o humano em YouTube/música.
-        val forcarFantasma = ModosTrabalho.ehLivre(this) && !passThrough
-        if (forcarFantasma) {
-            // permite tocar por 3s (ex: arrastar), depois volta a não interferir
-            Handler(Looper.getMainLooper()).postDelayed({ setTouchPassThrough(true) }, 3000L)
-        }
-        if (passThrough || forcarFantasma) {
+        // Mascote tocável para arrastar/interagir (desbloqueio de modos, gestos).
+        // passThrough=true ainda pode ser usado temporariamente em ações automáticas específicas.
+        if (passThrough) {
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            rootContainer.alpha = if (ModosTrabalho.ehLivre(this)) 1.0f else 0.85f
         } else {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            rootContainer.alpha = 1.0f
         }
+        rootContainer.alpha = 1.0f
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
-    /** Atualiza o pass-through de toque conforme o modo de trabalho.
-     *  Em modo livre, o mascote não intercepta toques (não atrapalha), mas permanece visível. */
+    /** Atualiza estado visual/interação do mascote conforme modo. */
     fun atualizarModoLivre() {
-        val livre = ModosTrabalho.ehLivre(this)
-        setTouchPassThrough(livre)
-        if (livre) {
-            try { wakeUpAndRoam() } catch (_: Exception) {}
-            try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
-        }
+        // Mantém o mascote visível e tocável para o humano (arrastar, interações, desbloqueios).
+        setTouchPassThrough(false)
+        try { wakeUpAndRoam() } catch (_: Exception) {}
+        try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
     }
 
     fun pararWakeWord() {

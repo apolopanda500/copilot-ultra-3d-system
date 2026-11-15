@@ -128,6 +128,8 @@ class SmartAudioCopilotEngine(
 
     // Push-to-Talk: abre o microfone UMA vez para uma unica frase
     fun listenOnce() {
+        // Só escuta se o usuário ativou em Ajustes → Voz
+        if (!CopilotSettings.vozAtiva) return
         if (isMascotSpeaking) return
         if (isListening) {
             // Em modo wake-word, "parar" apenas pausa o ciclo; o usuário pode religar via UI
@@ -152,6 +154,8 @@ class SmartAudioCopilotEngine(
 
     /** Inicia escuta contínua por wake-word ("mascote"/"copilot"). */
     fun startWakeWord() {
+        // Só escuta se o usuário ativou em Ajustes → Voz
+        if (!CopilotSettings.vozAtiva) return
         wakeWordMode = true
         wakeWordRestartAttempts = 0
         if (isMascotSpeaking || isListening) return
@@ -210,8 +214,8 @@ class SmartAudioCopilotEngine(
                         android.util.Log.i("CopilotVoice", "RECONHECEU (wake): \"$best\"")
                         try {
                             if (wakeWordMode) {
-                                if (!commandHandledInSession) handleWakeWordResult(best)
-                                else scheduleWakeWordRestart(250L)
+                                // Sempre processa no resultado final (comando via parcial desativado para evitar falsos positivos)
+                                handleWakeWordResult(best)
                             } else {
                                 if (best.isNotBlank()) {
                                     val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot").trim()
@@ -230,18 +234,12 @@ class SmartAudioCopilotEngine(
                             ?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
                         if (partial.isBlank()) return
                         val normal = partial.trim()
+                        // Apenas alerta visual quando começa com "mascote"; comando só no resultado final (evita falsos positivos)
                         val key = wakeWordKeys.firstOrNull { k ->
-                            normal == k || normal.startsWith("$k ") || normal.contains(" $k ") || normal.endsWith(" $k")
+                            normal == k || normal.startsWith("$k ") || normal.startsWith("$k,") || normal.startsWith("$k:")
                         }
                         if (key != null) {
                             onWakeWordDetected?.invoke()
-                            val idx = normal.indexOf(key)
-                            val resto = normal.substring(idx + key.length).trim().trimStart(',', '.', ':', ';', '-', '—')
-                            if (resto.isNotBlank() && resto.split("\\s+".toRegex()).size >= 1) {
-                                commandHandledInSession = true
-                                try { recognizer?.stopListening() } catch (_: Exception) {}
-                                onCommandHeard(resto)
-                            }
                         }
                     }
 
@@ -307,25 +305,23 @@ class SmartAudioCopilotEngine(
 
     private fun handleWakeWordResult(texto: String) {
         if (texto.isBlank()) {
-            scheduleWakeWordRestart(250L)
+            scheduleWakeWordRestart(300L)
             return
         }
         val normal = texto.lowercase(Locale("pt", "BR")).trim()
-        // REGRA DE OURO: NUNCA executa nada sem a palavra-chave "mascote".
-        // Usa detecção por palavra (evita falso positivo em ruído/texto aleatório).
+        // REGRA DE OURO: só executa se a frase COMEÇAR com "mascote" (evita ativação por ruído/áudio de fundo).
         val key = wakeWordKeys.firstOrNull { k ->
-            normal == k || normal.startsWith("$k ") || normal.contains(" $k ") || normal.endsWith(" $k")
+            normal == k || normal.startsWith("$k ") || normal.startsWith("$k,") || normal.startsWith("$k:") || normal.startsWith("$k-")
         }
         if (key != null) {
-            val idx = normal.indexOf(key)
-            val resto = normal.substring(idx + key.length).trim().trimStart(',', '.', ':', ';', '-', '—')
+            val resto = normal.removePrefix(key).trim().trimStart(',', '.', ':', ';', '-', '—')
             onWakeWordDetected?.invoke()
             if (resto.isNotBlank()) onCommandHeard(resto)
-            scheduleWakeWordRestart(250L)
+            scheduleWakeWordRestart(300L)
             return
         }
-        // Sem "mascote": ignora e volta a aguardar rapidamente (tempo real)
-        scheduleWakeWordRestart(350L)
+        // Sem "mascote" no início: ignora e volta a aguardar
+        scheduleWakeWordRestart(400L)
     }
 
     private fun requestDuckingFocus(duck: Boolean) {

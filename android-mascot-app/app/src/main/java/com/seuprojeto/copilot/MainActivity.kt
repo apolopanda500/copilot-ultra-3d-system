@@ -486,11 +486,10 @@ class MainActivity : AppCompatActivity() {
             recarregarAbaInicio()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 40)))
 
-        // Desativar (voltar ao modo livre)
-        modosCard.addView(CopilotDesignSystem.createPrimaryButton(this, "🚶 VOLTAR AO MODO LIVRE", Color.parseColor("#334155")) {
-            ModosTrabalho.desativarTodos(this@MainActivity)
-            recarregarAbaInicio()
-        })
+        // Modo Integral ativo (modo livre removido)
+        if (!ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.INTEGRAL)) {
+            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.INTEGRAL)
+        }
         v.addView(modosCard)
 
         // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------
