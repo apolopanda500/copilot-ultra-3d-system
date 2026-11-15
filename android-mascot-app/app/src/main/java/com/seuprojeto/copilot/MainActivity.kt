@@ -708,65 +708,233 @@ class MainActivity : AppCompatActivity() {
         genderCard.addView(genderRow)
         v.addView(genderCard)
 
-        // === APARÊNCIA & CLASSES (3 botões: formato, cores, emblema de classe) ===
-        val formatoEmUso = TiposMascote.values().getOrElse(CopilotSettings.tipoIndex) { TiposMascote.ROBO }
-        val corEmUso = MascoteArte.PALETAS.getOrElse(CopilotSettings.paletaIndex) { MascoteArte.PALETAS[0] }
-        val classeEmUso = MascotWardrobe.byId(CopilotSettings.classe)
+        // === APARÊNCIA & CLASSES (seleção ampliada em cards/listas) ===
+        val aparenciaCard = CopilotDesignSystem.createCard(this)
+        aparenciaCard.addView(CopilotDesignSystem.createSectionTitle(this, "APARÊNCIA & CLASSES"))
+        aparenciaCard.addView(TextView(this).apply {
+            text = "Toque nos cards para escolher corpo, cor, classe, traje, voz e tamanho. Mudanças aplicam na hora."
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(22, 2, 22, 10)
+        })
 
-        val formatoBtn = CopilotDesignSystem.createPrimaryButton(
-            this, "🤖 ${formatoEmUso.rotulo}", Color.parseColor("#3B82F6")
-        ) {}
-        formatoBtn.setOnClickListener {
-            val tipos = TiposMascote.values()
-            CopilotSettings.tipoIndex = ((CopilotSettings.tipoIndex + 1) + tipos.size).mod(tipos.size)
-            formatoBtn.text = "🤖 ${tipos[CopilotSettings.tipoIndex].rotulo}"
-            MascotOverlayService.instance?.aplicarConfiguracoes()
+        fun selecionadoBg(sel: Boolean, corBorda: Int = CopilotDesignSystem.COLOR_PRIMARY): GradientDrawable =
+            GradientDrawable().apply {
+                setColor(if (sel) Color.parseColor("#172554") else Color.parseColor("#0D1424"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
+                setStroke(
+                    CopilotDesignSystem.dp(this@MainActivity, if (sel) 2 else 1),
+                    if (sel) corBorda else CopilotDesignSystem.COLOR_BORDER
+                )
+            }
+
+        fun addSubtitulo(container: LinearLayout, texto: String) {
+            container.addView(TextView(this).apply {
+                text = texto
+                textSize = 12f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(CopilotDesignSystem.COLOR_TEXT)
+                setPadding(8, 14, 8, 6)
+            })
         }
 
-        val corBtn = CopilotDesignSystem.createPrimaryButton(
-            this, "🎨 ${corEmUso.nome}", Color.parseColor("#8B5CF6")
-        ) {}
-        corBtn.setOnClickListener {
-            val paletas = MascoteArte.PALETAS
-            CopilotSettings.paletaIndex = (CopilotSettings.paletaIndex + 1).mod(paletas.size)
-            corBtn.text = "🎨 ${paletas[CopilotSettings.paletaIndex].nome}"
-            MascotOverlayService.instance?.aplicarConfiguracoes()
+        fun criarGrid(colunas: Int): GridLayout = GridLayout(this).apply {
+            columnCount = colunas
+            useDefaultMargins = false
         }
 
-        val classeBtn = CopilotDesignSystem.createPrimaryButton(
-            this, "${classeEmUso.emblema} ${classeEmUso.rotulo}", Color.parseColor("#EAB308")
-        ) {}
-        classeBtn.setOnClickListener {
-            val classes = MascotClass.values()
-            val atual = MascotWardrobe.byId(CopilotSettings.classe)
-            val idx = (classes.indexOf(atual) + 1).mod(classes.size)
-            CopilotSettings.classe = classes[idx].id
-            classeBtn.text = "${classes[idx].emblema} ${classes[idx].rotulo}"
-            MascotOverlayService.instance?.aplicarConfiguracoes()
+        fun cardOpcao(
+            titulo: String,
+            subtitulo: String?,
+            selecionado: Boolean,
+            corDestaque: Int,
+            onClick: () -> Unit
+        ): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = selecionadoBg(selecionado, corDestaque)
+            setPadding(10, 10, 10, 10)
+            isClickable = true
+            isFocusable = true
+            addView(TextView(this@MainActivity).apply {
+                text = titulo
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTypeface(if (selecionado) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+                setTextColor(if (selecionado) Color.WHITE else CopilotDesignSystem.COLOR_TEXT)
+                maxLines = 2
+            })
+            if (!subtitulo.isNullOrBlank()) {
+                addView(TextView(this@MainActivity).apply {
+                    text = subtitulo
+                    textSize = 9f
+                    gravity = Gravity.CENTER
+                    setTextColor(if (selecionado) Color.parseColor("#BFDBFE") else CopilotDesignSystem.COLOR_TEXT_MUTED)
+                    setPadding(0, 2, 0, 0)
+                    maxLines = 2
+                })
+            }
+            setOnClickListener { onClick() }
         }
 
-        val cardAP = CopilotDesignSystem.createCard(this)
-        cardAP.addView(CopilotDesignSystem.createSectionTitle(this, "APARÊNCIA & CLASSES"))
-        val rowAP = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = 3f
+        // --- Corpos / Formas (Tipos + MascotCorpo) ---
+        addSubtitulo(aparenciaCard, "Corpos e formas")
+        val gridCorpos = criarGrid(3)
+        val corpoSelecionadoId = CopilotSettings.corpoId
+        MascotCorpo.values().forEachIndexed { idx, corpo ->
+            val tipoCompativel = when (corpo) {
+                MascotCorpo.ROBO_PEQUENO -> TiposMascote.ROBO
+                MascotCorpo.GATA_FOFINHA -> TiposMascote.GATA
+                MascotCorpo.DRAGAO_MIRIM -> TiposMascote.DRAGAO
+                MascotCorpo.ALIEN_VERDE -> TiposMascote.ALIEN
+                MascotCorpo.ASTRONAUTA_ESPACO -> TiposMascote.ASTRONAUTA
+                MascotCorpo.ANJO_LUMINOSO -> TiposMascote.ANJO
+                MascotCorpo.NINJA_SOMBRA -> TiposMascote.NINJA
+                MascotCorpo.CIBORGUE_DOURADO -> TiposMascote.CIBORGUE
+                MascotCorpo.FADA_NATUREZA -> TiposMascote.FADA
+                MascotCorpo.SAMURAI_ETERNO -> TiposMascote.SAMURAI
+                MascotCorpo.DEMONIO_FOGO -> TiposMascote.DEMONIO
+                MascotCorpo.MAGO_COSMICO -> TiposMascote.MAGO
+            }
+            val selecionado = if (corpoSelecionadoId.isNotBlank()) corpoSelecionadoId == corpo.id
+                else CopilotSettings.tipoIndex == tipoCompativel.ordinal
+            val card = cardOpcao(
+                corpo.rotulo,
+                "Nv ${corpo.nivelMinimo}",
+                selecionado,
+                Color.parseColor("#3B82F6")
+            ) {
+                CopilotSettings.corpoId = corpo.id
+                CopilotSettings.tipoIndex = tipoCompativel.ordinal
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaArena()
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(idx % 3, 1f)
+                rowSpec = GridLayout.spec(idx / 3)
+                setMargins(4, 4, 4, 4)
+            }
+            gridCorpos.addView(card, lp)
         }
-        rowAP.addView(formatoBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(0, 0, 4, 0) })
-        rowAP.addView(corBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(2, 0, 2, 0) })
-        rowAP.addView(classeBtn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 56), 1f).apply { setMargins(4, 0, 0, 0) })
-        cardAP.addView(rowAP)
-        v.addView(cardAP)
+        aparenciaCard.addView(gridCorpos)
 
-        // ---------- CATALOGO DE APARENCIAS (cards + lista) ----------
-        val catalogoCard = CopilotDesignSystem.createCard(this)
-        catalogoCard.addView(CopilotDesignSystem.createSectionTitle(this, "CATALOGO DE APARENCIAS"))
-        catalogoCard.addView(TextView(this).apply {
-            text = "TIPOS: " + TiposMascote.values().size + " | ROUPAS: " + MascotClass.values().size + " | VOZES: " + VoicePersona.values().size + " | PALETAS: " + MascoteArte.PALETAS.size
+        // --- Paletas / Cores ---
+        addSubtitulo(aparenciaCard, "Cores e paletas")
+        val gridPaletas = criarGrid(3)
+        MascoteArte.PALETAS.forEachIndexed { idx, paleta ->
+            val selecionado = CopilotSettings.paletaIndex == idx
+            val card = cardOpcao(paleta.nome, if (selecionado) "Selecionada" else "Toque para aplicar", selecionado, paleta.olho) {
+                CopilotSettings.paletaIndex = idx
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaArena()
+            }
+            // barra de cor da paleta
+            val barraCor = android.view.View(this).apply {
+                setBackgroundColor(paleta.olho)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this@MainActivity, 4)).apply {
+                    setMargins(0, 6, 0, 0)
+                }
+            }
+            card.addView(barraCor)
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(idx % 3, 1f)
+                rowSpec = GridLayout.spec(idx / 3)
+                setMargins(4, 4, 4, 4)
+            }
+            gridPaletas.addView(card, lp)
+        }
+        aparenciaCard.addView(gridPaletas)
+
+        // --- Classes / Emblemas ---
+        addSubtitulo(aparenciaCard, "Classes e emblemas")
+        val gridClasses = criarGrid(3)
+        MascotClass.values().forEachIndexed { idx, cls ->
+            val selecionado = MascotWardrobe.byId(CopilotSettings.classe).id == cls.id
+            val card = cardOpcao("${cls.emblema} ${cls.rotulo}", if (selecionado) "Equipada" else "Toque para equipar", selecionado, cls.cor) {
+                CopilotSettings.classe = cls.id
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaArena()
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(idx % 3, 1f)
+                rowSpec = GridLayout.spec(idx / 3)
+                setMargins(4, 4, 4, 4)
+            }
+            gridClasses.addView(card, lp)
+        }
+        aparenciaCard.addView(gridClasses)
+
+        // --- Roupas / Trajes ---
+        addSubtitulo(aparenciaCard, "Roupas e trajes")
+        val gridRoupas = criarGrid(2)
+        MascotRoupa.values().forEachIndexed { idx, roupa ->
+            val selecionado = CopilotSettings.roupaId == roupa.id
+            val card = cardOpcao(roupa.rotulo, roupa.descricao + " · Nv ${roupa.nivelMinimo}", selecionado, Color.parseColor("#F59E0B")) {
+                CopilotSettings.roupaId = roupa.id
+                recarregarAbaArena()
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(idx % 2, 1f)
+                rowSpec = GridLayout.spec(idx / 2)
+                setMargins(4, 4, 4, 4)
+            }
+            gridRoupas.addView(card, lp)
+        }
+        aparenciaCard.addView(gridRoupas)
+
+        // --- Vozes / Personalidades ---
+        addSubtitulo(aparenciaCard, "Vozes e personalidades")
+        val gridVozes = criarGrid(3)
+        VoicePersona.values().forEachIndexed { idx, voz ->
+            val selecionado = CopilotSettings.voicePersona == voz
+            val card = cardOpcao(voz.rotulo, "pitch ${"%.2f".format(voz.pitch)}", selecionado, Color.parseColor("#8B5CF6")) {
+                CopilotSettings.voicePersona = voz
+                try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
+                recarregarAbaArena()
+            }
+            val lp = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(idx % 3, 1f)
+                rowSpec = GridLayout.spec(idx / 3)
+                setMargins(4, 4, 4, 4)
+            }
+            gridVozes.addView(card, lp)
+        }
+        aparenciaCard.addView(gridVozes)
+
+        // --- Tamanho ---
+        addSubtitulo(aparenciaCard, "Tamanho do mascote")
+        val rowTamanho = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 3f }
+        MascotSize.values().forEach { tamanho ->
+            val selecionado = CopilotSettings.mascotSize == tamanho
+            rowTamanho.addView(CopilotDesignSystem.createPrimaryButton(
+                this, if (selecionado) "✓ ${tamanho.rotulo}" else tamanho.rotulo,
+                if (selecionado) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
+            ) {
+                CopilotSettings.mascotSize = tamanho
+                MascotOverlayService.instance?.aplicarConfiguracoes()
+                recarregarAbaArena()
+                if (currentTab == 3) recarregarAbaAjustes()
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 48), 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        aparenciaCard.addView(rowTamanho)
+
+        aparenciaCard.addView(TextView(this).apply {
+            text = "Catálogo: ${MascotCorpo.values().size} corpos · ${MascoteArte.PALETAS.size} paletas · ${MascotClass.values().size} classes · ${MascotRoupa.values().size} trajes · ${VoicePersona.values().size} vozes"
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 4, 22, 8)
+            setPadding(8, 12, 8, 2)
         })
-        v.addView(catalogoCard)
+        v.addView(aparenciaCard)
 
         // === HERO SHEET: Level + XP + Estatísticas ===
         val statsHerói = MascotGamerProgression.getStats(this)

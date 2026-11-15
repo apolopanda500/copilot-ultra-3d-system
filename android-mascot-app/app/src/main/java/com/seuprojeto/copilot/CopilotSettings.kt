@@ -142,7 +142,15 @@ object CopilotSettings {
         get() = p().getString("classe", MascotClass.GUERREIRO.id) ?: MascotClass.GUERREIRO.id
         set(v) = p().edit().putString("classe", v).apply()
 
-    /** Índice da sequência combinada de APARÊNCIA (9 trajes + 10 paletas + 4 classes). */
+    /** Corpo/forma expandida do mascote (ver MascotCorpo). */
+    var corpoId: String
+        get() = p().getString("corpo_id", "") ?: ""
+        set(v) = p().edit().putString("corpo_id", v).apply()
+
+    /** Roupa/traje selecionado (ver MascotRoupa). */
+    var roupaId: String
+        get() = p().getString("roupa_id", "") ?: ""
+        set(v) = p().edit().putString("roupa_id", v).apply()
 
     // ---------------- COMPORTAMENTO ----------------
     /** IA sempre ativa (decide tudo); desligado = regras locais. */

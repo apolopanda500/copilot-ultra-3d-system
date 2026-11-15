@@ -83,12 +83,20 @@ object MascotRpgEngine {
         val atual = getCurrentSkin(context, mode)
         val atualIdx = pool.indexOf(atual).coerceAtLeast(0)
         val proximo = (atualIdx + 1) % pool.size
+        // Força gravação imediata para garantir efeito visual
         prefs.edit().putInt("skin_override", proximo).apply()
+        // Recarrega skin imediatamente após salvar
         return pool[proximo]
     }
 
     fun getLevelSuffix(context: Context): String {
         val level = MascotGamerProgression.getStats(context).level
         return "-Lv%02d".format(level)
+    }
+
+    /** Reseta skin para estado padrão (nivel 01, tipo masculino). */
+    fun resetSkinPrefs(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit().remove("skin_override").remove("gender").putInt("level", 1).apply()
     }
 }

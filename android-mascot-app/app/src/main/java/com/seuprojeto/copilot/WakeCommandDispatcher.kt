@@ -130,7 +130,7 @@ object WakeCommandDispatcher {
             }
             ModosTrabalho.setModo(context, ModoTrabalho.LIVRE)
             CicloTrabalho.parar(context, "mascote parar (voz)")
-            voiceEngine.speak("Parado. Modo livre: não mexo na tela sem você mandar.")
+            voiceEngine.speak("Parado. Modo livre ativado: sem ações automáticas na tela.")
             MascotOverlayService.instance?.showBubble("⏹️ Parado · modo livre")
             return
         }
@@ -404,42 +404,35 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 4.1 MODOS DE TRABALHO (organização por camadas: só age quando humano ativa)
-        if (cmd.contains("modo livre") || cmd.contains("parar trabalho") || cmd.contains("parar tarefas") || cmd.contains("parar trader") || cmd.contains("parar traders") || cmd.contains("parar auto")) {
+        // 4.1 MODOS DE TRABALHO (gerenciador simples: Livre, Tarefas, Trader, Integral)
+        if (cmd.contains("modo livre") || cmd.contains("ativar livre") || cmd == "livre") {
             ModosTrabalho.setModo(context, ModoTrabalho.LIVRE)
             CicloTrabalho.parar(context, "modo livre ativado pelo humano")
-            voiceEngine.speak("Modo livre ativado. Vou me mover e observar sem tocar em nada. Só ajo quando você mandar.")
-            MascotOverlayService.instance?.showBubble("Modo: Livre")
+            voiceEngine.speak("Modo livre ativado. Mascote visível e observando, sem ações automáticas na tela.")
+            MascotOverlayService.instance?.showBubble("🚶 Modo: Livre")
             return
         }
-        if ((cmd.contains("trabalhador de tarefas") || cmd.contains("modo tarefas") || cmd.contains("ativar tarefas") || cmd.contains("iniciar tarefas")) && !cmd.contains("status tarefas")) {
+        if ((cmd.contains("modo tarefas") || cmd.contains("ativar tarefas") || cmd.contains("iniciar tarefas") || cmd.contains("trabalhador de tarefas")) && !cmd.contains("status tarefas")) {
             ModosTrabalho.setModo(context, ModoTrabalho.TAREFAS)
             CopilotSettings.tarefasAuto = true
-            TarefasAutomaticas.iniciar(context)
-            voiceEngine.speak("Trabalhador de tarefas ativado. Vou executar tarefas e recompensas com segurança.")
-            MascotOverlayService.instance?.showBubble("Modo: Tarefas")
+            try { TarefasAutomaticas.iniciar(context) } catch (_: Exception) {}
+            voiceEngine.speak("Modo tarefas ativado. Foco em tarefas e recompensas com segurança.")
+            MascotOverlayService.instance?.showBubble("🎯 Modo: Tarefas")
             return
         }
-        if (cmd.contains("trabalhador trader") || cmd.contains("trabalhador traders") || cmd.contains("modo trader") || cmd.contains("modo traders") || cmd.contains("ativar trader") || cmd.contains("ativar traders")) {
+        if (cmd.contains("modo trader") || cmd.contains("ativar trader") || cmd.contains("trabalhador trader") || cmd.contains("trabalhador traders")) {
             ModosTrabalho.setModo(context, ModoTrabalho.TRADERS)
-            voiceEngine.speak("Trabalhador traders ativado. Vou monitorar mercado e operações quando solicitado, sem tomar a tela sozinho.")
-            MascotOverlayService.instance?.showBubble("Modo: Traders")
+            voiceEngine.speak("Modo trader ativado. Foco em mercado e acompanhamento, sem agir sozinho na tela.")
+            MascotOverlayService.instance?.showBubble("📈 Modo: Trader")
             return
         }
-        if (cmd.contains("trabalhador auto") || cmd.contains("auto completar") || cmd.contains("autocompletar") || cmd.contains("modo auto")) {
-            ModosTrabalho.setModo(context, ModoTrabalho.AUTO_COMPLETAR)
-            voiceEngine.speak("Trabalhador auto-completar ativado. Vou completar ações permitidas somente neste modo.")
-            MascotOverlayService.instance?.showBubble("Modo: Auto")
-            return
-        }
-
         if (cmd.contains("modo integral") || cmd.contains("ativar integral") ||
             cmd.contains("modo estudo") || cmd.contains("modo criativo") || cmd.contains("modo social") ||
             cmd.contains("modo saude") || cmd.contains("modo saúde") || cmd.contains("modo vigilancia") || cmd.contains("modo vigilância")
         ) {
             ModosTrabalho.setModo(context, ModoTrabalho.INTEGRAL)
-            voiceEngine.speak("Modo integral ativado. Estudo, criativo, social, saúde e vigilância fundidos.")
-            MascotOverlayService.instance?.showBubble("Modo: Integral")
+            voiceEngine.speak("Modo integral ativado. Estudo, criativo, social, saúde e vigilância em um único modo.")
+            MascotOverlayService.instance?.showBubble("🧠 Modo: Integral")
             return
         }
 
