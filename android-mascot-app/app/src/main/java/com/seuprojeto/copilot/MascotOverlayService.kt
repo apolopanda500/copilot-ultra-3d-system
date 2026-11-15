@@ -390,8 +390,12 @@ class MascotOverlayService : Service() {
             // Nunca escuta sozinho: só com a chave wakeWordAtivo (padrão DESLIGADO).
             if (!CopilotSettings.wakeWordAtivo) return
             if (!CopilotSettings.vozAtiva) return
-            // Em modo livre: não escuta (não interfere com música/YouTube)
-            if (ModosTrabalho.ehLivre(this)) return
+            // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (am.isMusicActive) {
+                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
+                return
+            }
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -413,10 +417,15 @@ class MascotOverlayService : Service() {
                                 wm.addView(rootContainer, params)
                             }
                         } catch (_: Exception) {}
-                        // Ouvidos: se wake-word deveria estar ativo mas caiu, reinicia
+                        // Ouvidos: se wake-word deveria estar ativo mas caiu, reinicia; se mídia toca, pausa.
                         try {
-                            if (CopilotSettings.vozAtiva && ::audioEngine.isInitialized && !audioEngine.isWakeWordActive()) {
-                                iniciarWakeWordSePermitido()
+                            if (::audioEngine.isInitialized) {
+                                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                                if (am.isMusicActive && audioEngine.isWakeWordActive()) {
+                                    audioEngine.stopWakeWord()
+                                } else if (CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive()) {
+                                    iniciarWakeWordSePermitido()
+                                }
                             }
                         } catch (_: Exception) {}
                         // Garante que AutoRevive continue agendado enquanto serviço desejado

@@ -61,7 +61,7 @@ class SmartAudioCopilotEngine(
                 aplicarPersona()
 
                 val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
                 tts?.setAudioAttributes(attrs)
@@ -102,8 +102,11 @@ class SmartAudioCopilotEngine(
     fun speak(text: String) {
         if (text.isBlank()) return
         if (!CopilotSettings.vozAtiva) return
-        // Em modo livre: não fala (não atrapalha música/YouTube)
-        if (ModosTrabalho.ehLivre(context)) return
+        // Se houver mídia tocando, evita falar automaticamente por cima (TTS pode disputar áudio em alguns devices).
+        try {
+            val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (am.isMusicActive) return
+        } catch (_: Exception) {}
         isMascotSpeaking = true
         onSpeakingStateChanged?.invoke(true)
         mainHandler.post { recognizer?.cancel() }
@@ -151,6 +154,10 @@ class SmartAudioCopilotEngine(
         wakeWordMode = true
         wakeWordRestartAttempts = 0
         if (isMascotSpeaking || isListening) return
+        if (isMediaActive()) {
+            scheduleWakeWordRestart(3000L)
+            return
+        }
         isListening = true
         mainHandler.post { startRecognizer() }
     }
@@ -167,6 +174,10 @@ class SmartAudioCopilotEngine(
         if (!wakeWordMode) return
         mainHandler.postDelayed({
             if (!wakeWordMode || isMascotSpeaking || isListening) return@postDelayed
+            if (isMediaActive()) {
+                scheduleWakeWordRestart(3000L)
+                return@postDelayed
+            }
             isListening = true
             startRecognizer()
         }, delayMs)
@@ -179,11 +190,11 @@ class SmartAudioCopilotEngine(
     }
 
     private fun startRecognizer() {
-        // Push-to-talk não abre o mic por cima de música/vídeo (não interrompe a mídia).
-        // O wake-word ("mascote") continua ativo mesmo com música tocando — é o canal hands-free.
-        if (isMediaActive() && !wakeWordMode) {
+        // Nunca abrir microfone automaticamente com mídia tocando: o reconhecimento
+        // rouba áudio focus e pausa YouTube/música. Escuta manual (push-to-talk) é permitida.
+        if (isMediaActive() && wakeWordMode) {
             isListening = false
-            scheduleWakeWordRestart(1500L)
+            scheduleWakeWordRestart(3000L)
             return
         }
         try {
@@ -291,17 +302,8 @@ class SmartAudioCopilotEngine(
     }
 
     private fun requestDuckingFocus(duck: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                ).build()
-            if (duck) audioManager.requestAudioFocus(focusRequest)
-            else audioManager.abandonAudioFocusRequest(focusRequest)
-        }
+        // Não solicitar áudio focus: evita pausar/abaixar música e YouTube.
+        // O anti-eco é tratado cancelando o reconhecimento durante a fala.
     }
 
     fun shutdown() {

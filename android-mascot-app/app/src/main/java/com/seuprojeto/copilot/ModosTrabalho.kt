@@ -12,11 +12,7 @@
  *   TAREFAS        → trabalhador em tarefas/recompensas
  *   TRADERS        → trabalhador traders (mercado, setups, ordens)
  *   AUTO_COMPLETAR → auto-completa ações em apps instalados
- *   ESTUDO         → estuda telas, aprende rotas, memoriza
- *   SOCIAL         → interage com redes/mensagens (só leitura, nunca envia)
- *   SAUDE          → monitora clima, lembretes, bem-estar
- *   CRIATIVO       → cria artes 2D/3D, vozes, animações
- *   VIGILANCIA     → vigia tela, detecta anúncios, alerta
+ *   INTEGRAL       → fundido: estudo + criativo + social (só leitura) + saúde + vigilância
  *   LIVRE          → modo livre normal (movimento, sem tocar sozinho)
  *
  * Cada modo tem: ícone, descrição, prioridade, ações permitidas, horário sugerido.
@@ -40,14 +36,15 @@ enum class ModoTrabalho(
     TAREFAS("tarefas", "Trabalhador em Tarefas", "🎯", "Autônomo em apps de tarefas/recompensas.", 100, "08:00-22:00"),
     TRADERS("traders", "Trabalhador Traders", "📈", "Autônomo em mercado, setups e ordens.", 90, "09:00-18:00"),
     AUTO_COMPLETAR("auto", "Trabalhador Auto-Completar", "⚡", "Auto-completa ações em apps instalados.", 80, "08:00-23:00"),
-    ESTUDO("estudo", "Estudante", "📚", "Estuda telas, aprende rotas, memoriza.", 70, "06:00-23:00"),
-    SOCIAL("social", "Social (só leitura)", "💬", "Lê redes/mensagens, nunca envia.", 50, "08:00-22:00"),
-    SAUDE("saude", "Saúde & Bem-estar", "❤️", "Monitora clima, lembretes, bem-estar.", 60, "06:00-23:00"),
-    CRIATIVO("criativo", "Criativo", "🎨", "Cria artes 2D/3D, vozes, animações.", 40, "08:00-23:00"),
-    VIGILANCIA("vigilancia", "Vigilância", "👁️", "Vigia tela, detecta anúncios, alerta.", 30, "Sempre");
+    INTEGRAL("integral", "Integral (Estudo+Criativo+Social+Saúde+Vigilância)", "🧠", "Modo fundido: estuda e memoriza, cria, acompanha social (só leitura), cuida de bem-estar e vigia a tela/anúncios.", 60, "Sempre");
 
     companion object {
-        fun porId(id: String?): ModoTrabalho = values().firstOrNull { it.id == id } ?: LIVRE
+        private val LEGADO_INTEGRAL = setOf("estudo", "social", "saude", "criativo", "vigilancia")
+        fun porId(id: String?): ModoTrabalho = when {
+            id == null -> LIVRE
+            id in LEGADO_INTEGRAL -> INTEGRAL
+            else -> values().firstOrNull { it.id == id } ?: LIVRE
+        }
     }
 }
 
