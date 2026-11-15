@@ -248,6 +248,12 @@ object CicloTrabalho {
             return
         }
         p(ctx).edit().remove("motivo_pausa").apply()
+        val alvo = TarefasAutomaticas.appAlvo(ctx)
+        if (alvo == null) {
+            logUmaVez(ctx, "sem_alvo", "ciclo em espera · nenhum app de recompensas detectado")
+            return
+        }
+        batida(ctx)
         val raiz = svc.rootInActiveWindow
         val pkg = raiz?.packageName?.toString()
         if (pkg != null && AdSweeper.ehAppPessoal(pkg)) {
