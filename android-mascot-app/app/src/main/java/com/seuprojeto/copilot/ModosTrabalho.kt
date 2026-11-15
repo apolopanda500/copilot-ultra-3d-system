@@ -5,31 +5,46 @@
  * CONTATO / WHATSAPP: +55 (21) 98315-8911
  * E-MAIL: rickjax123@gmail.com
  * ============================================================================
- * MODOS DE TRABALHO AUTÔNOMO do Copilot.
+ * MODOS DE TRABALHO COMPLETOS — cadeia organizada por camadas.
  *
- * Modo padrão: LIVRE (normal) — mascote se move e interage na tela, mas NÃO toca
- * em nada sozinho; só toca quando o humano manda o comando (voz/texto) e ativa
- * um dos modos de trabalho.
+ * Modo padrão: LIVRE (normal) — mascote se move, não toca sozinho.
+ * Modos de trabalho (ativados por comando humano):
+ *   TAREFAS        → trabalhador em tarefas/recompensas
+ *   TRADERS        → trabalhador traders (mercado, setups, ordens)
+ *   AUTO_COMPLETAR → auto-completa ações em apps instalados
+ *   ESTUDO         → estuda telas, aprende rotas, memoriza
+ *   SOCIAL         → interage com redes/mensagens (só leitura, nunca envia)
+ *   SAUDE          → monitora clima, lembretes, bem-estar
+ *   CRIATIVO       → cria artes 2D/3D, vozes, animações
+ *   VIGILANCIA     → vigia tela, detecta anúncios, alerta
+ *   LIVRE          → modo livre normal (movimento, sem tocar sozinho)
  *
- * Modos (ativados por comando humano):
- *   TAREFAS      → trabalhador em tarefas (apps de recompensa, missões, anúncios)
- *   TRADERS      → trabalhador traders (mercado, setups, ordens via Hub/MT5)
- *   AUTO_COMPLETAR → auto-completar (ações automáticas em apps instalados)
- *   LIVRE        → modo livre normal (movimento, sem tocar sozinho)
- *
- * O copilot fica "vivo" dia a dia: sabe tudo que está acontecendo (ScreenEventLog,
- * HumanIdleWatcher, LivingMemory, CicloVida) e só age autonomamente nos modos ativos.
+ * Cada modo tem: ícone, descrição, prioridade, ações permitidas, horário sugerido.
+ * O copilot fica "vivo" dia a dia, camada por camada, sessão por sessão.
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
+import java.util.Calendar
 
-enum class ModoTrabalho(val id: String, val rotulo: String, val descricao: String) {
-    LIVRE("livre", "Modo Livre (Normal)", "Se move e observa sem tocar sozinho. Só age quando o humano mandar ou ativar um modo."),
-    TAREFAS("tarefas", "Trabalhador em Tarefas", "Executa tarefas/recompensas em apps-alvo, com pausas de segurança."),
-    TRADERS("traders", "Trabalhador Traders", "Monitora mercado, setups e operações via Hub/MT5 quando ativado."),
-    AUTO_COMPLETAR("auto", "Trabalhador Auto-Completar", "Auto-completa ações em apps permitidos quando ativado.");
+enum class ModoTrabalho(
+    val id: String,
+    val rotulo: String,
+    val icone: String,
+    val descricao: String,
+    val prioridade: Int,
+    val horarioSugerido: String
+) {
+    LIVRE("livre", "Modo Livre (Normal)", "🚶", "Move-se e interage sem tocar sozinho. Só toca quando o humano manda.", 0, "Sempre"),
+    TAREFAS("tarefas", "Trabalhador em Tarefas", "🎯", "Autônomo em apps de tarefas/recompensas.", 100, "08:00-22:00"),
+    TRADERS("traders", "Trabalhador Traders", "📈", "Autônomo em mercado, setups e ordens.", 90, "09:00-18:00"),
+    AUTO_COMPLETAR("auto", "Trabalhador Auto-Completar", "⚡", "Auto-completa ações em apps instalados.", 80, "08:00-23:00"),
+    ESTUDO("estudo", "Estudante", "📚", "Estuda telas, aprende rotas, memoriza.", 70, "06:00-23:00"),
+    SOCIAL("social", "Social (só leitura)", "💬", "Lê redes/mensagens, nunca envia.", 50, "08:00-22:00"),
+    SAUDE("saude", "Saúde & Bem-estar", "❤️", "Monitora clima, lembretes, bem-estar.", 60, "06:00-23:00"),
+    CRIATIVO("criativo", "Criativo", "🎨", "Cria artes 2D/3D, vozes, animações.", 40, "08:00-23:00"),
+    VIGILANCIA("vigilancia", "Vigilância", "👁️", "Vigia tela, detecta anúncios, alerta.", 30, "Sempre");
 
     companion object {
         fun porId(id: String?): ModoTrabalho = values().firstOrNull { it.id == id } ?: LIVRE
@@ -48,20 +63,66 @@ object ModosTrabalho {
 
     fun setModo(ctx: Context, modo: ModoTrabalho) {
         p(ctx).edit().putString("modo_atual", modo.id).apply()
-        if (modo == ModoTrabalho.LIVRE) {
-            // Modo livre = sem execução autônoma de trabalho/tela
-            CopilotSettings.tarefasAuto = false
-        }
-        LivingMemory.registrar(ctx, "MODOS", "Modo de trabalho alterado para ${modo.rotulo}.")
+        p(ctx).edit().putLong("ultima_ativacao", System.currentTimeMillis()).apply()
+        registrarAtivacao(ctx, modo)
+        LivingMemory.registrar(ctx, "MODOS", "Modo de trabalho alterado para ${modo.rotulo} (${modo.icone}).")
     }
 
     fun ehLivre(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.LIVRE
+
     fun ehAtivo(ctx: Context): Boolean = modoAtual(ctx) != ModoTrabalho.LIVRE
-    fun permiteTarefas(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.TAREFAS
-    fun permiteTraders(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.TRADERS
-    fun permiteAutoCompletar(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.AUTO_COMPLETAR
 
-    fun podeAgirNaTela(ctx: Context): Boolean = modoAtual(ctx) != ModoTrabalho.LIVRE
+    /** O copilot pode agir na tela (modo de trabalho ativo, não livre). */
+    fun podeAgirNaTela(ctx: Context): Boolean = ehAtivo(ctx)
 
-    fun resumo(ctx: Context): String = "Modo: ${modoAtual(ctx).rotulo} · ${modoAtual(ctx).descricao}"
+    /** Permite ações de tarefas/recompensas. */
+    fun permiteTarefas(ctx: Context): Boolean =
+        ehModo(ctx, ModoTrabalho.TAREFAS) || ehModo(ctx, ModoTrabalho.AUTO_COMPLETAR)
+
+    fun ehModo(ctx: Context, modo: ModoTrabalho): Boolean = modoAtual(ctx) == modo
+
+    /** Horário sugerido para o modo (ex: "08:00-22:00"). */
+    fun horarioOk(ctx: Context): Boolean {
+        val modo = modoAtual(ctx)
+        if (modo.horarioSugerido == "Sempre") return true
+        val partes = modo.horarioSugerido.split("-")
+        if (partes.size != 2) return true
+        val agora = Calendar.getInstance()
+        val minAtual = agora.get(Calendar.HOUR_OF_DAY) * 60 + agora.get(Calendar.MINUTE)
+        val inicio = partes[0].split(":").let { it[0].toInt() * 60 + it[1].toInt() }
+        val fim = partes[1].split(":").let { it[0].toInt() * 60 + it[1].toInt() }
+        return minAtual in inicio..fim
+    }
+
+    /** Resumo completo do modo atual. */
+    fun resumo(ctx: Context): String {
+        val m = modoAtual(ctx)
+        val horario = if (horarioOk(ctx)) "✅ horário ok" else "⏰ fora do horário sugerido"
+        return "${m.icone} ${m.rotulo}\n${m.descricao}\n$horario · prioridade ${m.prioridade}"
+    }
+
+    /** Lista todos os modos com status. */
+    fun listarModos(ctx: Context): List<Pair<ModoTrabalho, Boolean>> {
+        val atual = modoAtual(ctx)
+        return ModoTrabalho.values().map { it to (it == atual) }
+    }
+
+    /** Desativa todos os modos (volta para LIVRE). */
+    fun desativarTodos(ctx: Context) {
+        setModo(ctx, ModoTrabalho.LIVRE)
+    }
+
+    /** Histórico de ativações. */
+    fun historico(ctx: Context, limite: Int = 10): String {
+        val linhas = p(ctx).getString("historico_modos", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        return if (linhas.isEmpty()) "Sem histórico de modos."
+        else linhas.takeLast(limite).joinToString("\n")
+    }
+
+    fun registrarAtivacao(ctx: Context, modo: ModoTrabalho) {
+        val agora = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        val atual = p(ctx).getString("historico_modos", "").orEmpty()
+        val novo = "$atual\n[$agora] ${modo.icone} ${modo.rotulo}".trim()
+        p(ctx).edit().putString("historico_modos", novo).apply()
+    }
 }
