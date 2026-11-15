@@ -26,10 +26,10 @@ package com.seuprojeto.copilot
 import android.content.Context
 
 enum class ModoTrabalho(val id: String, val rotulo: String, val descricao: String) {
-    LIVRE("livre", "Modo Livre (Normal)", "Move-se e interage sem tocar sozinho. Só toca quando o humano manda."),
-    TAREFAS("tarefas", "Trabalhador em Tarefas", "Autônomo em apps de tarefas/recompensas."),
-    TRADERS("traders", "Trabalhador Traders", "Autônomo em mercado, setups e ordens."),
-    AUTO_COMPLETAR("auto", "Trabalhador Auto-Completar", "Auto-completa ações em apps instalados.");
+    LIVRE("livre", "Modo Livre (Normal)", "Se move e observa sem tocar sozinho. Só age quando o humano mandar ou ativar um modo."),
+    TAREFAS("tarefas", "Trabalhador em Tarefas", "Executa tarefas/recompensas em apps-alvo, com pausas de segurança."),
+    TRADERS("traders", "Trabalhador Traders", "Monitora mercado, setups e operações via Hub/MT5 quando ativado."),
+    AUTO_COMPLETAR("auto", "Trabalhador Auto-Completar", "Auto-completa ações em apps permitidos quando ativado.");
 
     companion object {
         fun porId(id: String?): ModoTrabalho = values().firstOrNull { it.id == id } ?: LIVRE
@@ -48,12 +48,20 @@ object ModosTrabalho {
 
     fun setModo(ctx: Context, modo: ModoTrabalho) {
         p(ctx).edit().putString("modo_atual", modo.id).apply()
+        if (modo == ModoTrabalho.LIVRE) {
+            // Modo livre = sem execução autônoma de trabalho/tela
+            CopilotSettings.tarefasAuto = false
+        }
         LivingMemory.registrar(ctx, "MODOS", "Modo de trabalho alterado para ${modo.rotulo}.")
     }
 
     fun ehLivre(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.LIVRE
-
     fun ehAtivo(ctx: Context): Boolean = modoAtual(ctx) != ModoTrabalho.LIVRE
+    fun permiteTarefas(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.TAREFAS
+    fun permiteTraders(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.TRADERS
+    fun permiteAutoCompletar(ctx: Context): Boolean = modoAtual(ctx) == ModoTrabalho.AUTO_COMPLETAR
+
+    fun podeAgirNaTela(ctx: Context): Boolean = modoAtual(ctx) != ModoTrabalho.LIVRE
 
     fun resumo(ctx: Context): String = "Modo: ${modoAtual(ctx).rotulo} · ${modoAtual(ctx).descricao}"
 }

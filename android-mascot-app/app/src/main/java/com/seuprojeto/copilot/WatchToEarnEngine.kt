@@ -158,6 +158,7 @@ object WatchToEarnEngine {
      */
     fun tryAdvance(root: AccessibilityNodeInfo?, pkg: String?, context: Context): Boolean {
         if (!isEnabled()) return false
+        if (!ModosTrabalho.permiteTarefas(context)) return false
         if (root == null) return false
         if (!isContextoAlvo(pkg)) return false
         if (metaBatida(context)) return false           // meta diária batida: PARAR

@@ -68,6 +68,10 @@ class CopilotAccessibilityService : AccessibilityService() {
     private val adFaxina = object : Runnable {
         override fun run() {
             if (CopilotCoreState.isSystemPaused) return
+            if (!ModosTrabalho.podeAgirNaTela(applicationContext)) {
+                AdSweeper.resetarEspera()
+                return
+            }
             val fechou = tentarFecharAnuncioAtual()
             if (!fechou && AdSweeper.emEspera()) adHandler.postDelayed(this, 1_000L)
         }
@@ -190,19 +194,23 @@ class CopilotAccessibilityService : AccessibilityService() {
         val root: AccessibilityNodeInfo = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString()
 
-        // Faxina de anúncios chatos: detecta, aguarda os segundos configurados e fecha.
-        if (event != null && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                    event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-            if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
+        // Ações autônomas na tela só quando um modo de trabalho está ATIVADO pelo humano.
+        // No modo LIVRE: observa/entende, mas não toca/fecha/clica sozinho.
+        if (ModosTrabalho.podeAgirNaTela(applicationContext)) {
+            // Faxina de anúncios chatos: detecta, aguarda os segundos configurados e fecha.
+            if (event != null && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                        event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+                if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
 
-            // 2. Tarefas de recompensa: coleta recompensas / avanca videos
-            if (!CicloTrabalho.ativo(applicationContext)) {
-                val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
-                if (avancou) {
-                    ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
-                    MissionEngine.registrar(applicationContext, "tarefas", 1)
-                    LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
-                    return
+                // 2. Tarefas de recompensa: coleta recompensas / avanca videos (somente modo TAREFAS)
+                if (!CicloTrabalho.ativo(applicationContext) && ModosTrabalho.permiteTarefas(applicationContext)) {
+                    val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
+                    if (avancou) {
+                        ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
+                        MissionEngine.registrar(applicationContext, "tarefas", 1)
+                        LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
+                        return
+                    }
                 }
             }
         }
@@ -216,6 +224,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         titulo: CharSequence?
     ): Boolean {
         if (!CopilotSettings.fecharAnuncios) return false
+        if (!ModosTrabalho.podeAgirNaTela(applicationContext)) return false
         val dm = resources.displayMetrics
         val tocado = AdSweeper.tentarFechar(
             root = root,

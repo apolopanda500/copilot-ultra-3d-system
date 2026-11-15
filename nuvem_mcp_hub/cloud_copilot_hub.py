@@ -553,6 +553,21 @@ def health():
         "sessoes_contas": len(sessoes_contas),
     }
 
+
+@app.get("/media/imagem-gratis")
+def imagem_gratis(prompt: str, largura: int = 512, altura: int = 512, seed: Optional[int] = None, modelo: str = "flux"):
+    """Gera URL de imagem IA gratuita (Pollinations, sem chave). Útil para avatares/roupas/ícones do mascote."""
+    from urllib.parse import quote
+    p = (prompt or "").strip()
+    if not p:
+        raise HTTPException(status_code=400, detail="prompt vazio")
+    w = max(64, min(int(largura or 512), 1536))
+    h = max(64, min(int(altura or 512), 1536))
+    m = (modelo or "flux").strip() or "flux"
+    s = seed if seed is not None else int(time.time())
+    url = f"https://image.pollinations.ai/prompt/{quote(p)}?width={w}&height={h}&seed={s}&model={quote(m)}&nologo=true"
+    return {"status": "OK", "provider": "pollinations", "gratis": True, "url": url, "prompt": p, "seed": s}
+
 @app.get("/mt5/status")
 def mt5_status(x_token: str = Header(None)):
     _validar_token(x_token)
@@ -614,12 +629,17 @@ def system_version():
         "app_build": "1.0.0-HC",
         "engine": "Copilot_Ultra_3D_Omnipotent_Hub",
         "models": [
-            "gemini-2.5-flash" if os.getenv("GEMINI_API_KEY") else None,
-            "groq-llama-3.3-70b" if os.getenv("GROQ_API_KEY") else None,
+            os.getenv("GEMINI_MODEL", "gemini-3.8-flash") if os.getenv("GEMINI_API_KEY") else None,
+            os.getenv("GROQ_MODEL", "openai/gpt-oss-120b") if os.getenv("GROQ_API_KEY") else None,
             "PennyLane-4Qubit-VQC",
             "CCXT-multi-broker",
             "MT5-pull-EA",
         ],
+        "free_capabilities": {
+            "image_generation": "/media/imagem-gratis (Pollinations, sem chave)",
+            "tts_android": "Android TTS nativo no app (offline/voz do sistema)",
+            "hosting": "Render free tier + keepalive workflow (/health)",
+        },
         "server_time": _dt.datetime.now().isoformat(),
         "build_timestamp": _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }

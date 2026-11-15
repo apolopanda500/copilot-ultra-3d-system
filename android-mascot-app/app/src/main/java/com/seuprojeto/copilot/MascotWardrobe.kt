@@ -18,7 +18,13 @@ enum class MascotClass(val id: String, val rotulo: String, val cor: Int, val emb
     GUERREIRO("guerreiro", "Guerreiro", 0xFFEF4444.toInt(), "⚔"),
     ARCANO("arcano", "Arcano", 0xFF8B5CF6.toInt(), "✦"),
     SOMBRA("sombra", "Sombra", 0xFF334155.toInt(), "☾"),
-    GUARDIÃO("guardiao", "Guardião", 0xFF3B82F6.toInt(), "🛡")
+    GUARDIÃO("guardiao", "Guardião", 0xFF3B82F6.toInt(), "🛡"),
+    CACADOR("cacador", "Caçador", 0xFF22C55E.toInt(), "🏹"),
+    MEDICO("medico", "Médico", 0xFF10B981.toInt(), "⚕"),
+    ENGENHEIRO("engenheiro", "Engenheiro", 0xFFF59E0B.toInt(), "⚙"),
+    BERSERKER("berserker", "Berserker", 0xFFDC2626.toInt(), "🔥"),
+    PALADINO("paladino", "Paladino", 0xFFEAB308.toInt(), "☀"),
+    ASSASSINO("assassino", "Assassino", 0xFF1F2937.toInt(), "🗡")
 }
 
 object MascotWardrobe {

@@ -1678,6 +1678,7 @@ class MainActivity : AppCompatActivity() {
                 VoicePersona.CINEMA -> CopilotDesignSystem.COLOR_PRIMARY
                 VoicePersona.MECHA -> Color.parseColor("#EF4444")
                 VoicePersona.ROBOTICO -> Color.parseColor("#22C55E")
+                else -> Color.parseColor("#334155")
             }
             val btn = buildVoiceButton(persona.rotulo, cor)
             btn.setOnClickListener {
@@ -1689,6 +1690,7 @@ class MainActivity : AppCompatActivity() {
                         VoicePersona.CINEMA -> "Cena aberta. Vamos operar?"
                         VoicePersona.MECHA -> "Mecha online. Missão iniciada."
                         VoicePersona.ROBOTICO -> "Robô online. Aguardando objetivo."
+                        else -> "${persona.rotulo} ativo. Missão em andamento."
                     }
                 )
             }

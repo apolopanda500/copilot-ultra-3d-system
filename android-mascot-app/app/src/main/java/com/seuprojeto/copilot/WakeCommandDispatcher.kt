@@ -105,9 +105,45 @@ object WakeCommandDispatcher {
         }
 
         // 4. STATUS do sistema (sem trocar aparencia): nivel, XP, modo, posicao
+        if (cmd.contains("status modo") || cmd.contains("modo atual") || cmd.contains("status trabalho") || cmd.contains("status do trabalho")) {
+            val msg = ModosTrabalho.resumo(context) + " · " + CicloTrabalho.status(context)
+            voiceEngine.speak(msg.take(350))
+            MascotOverlayService.instance?.showBubble(ModosTrabalho.modoAtual(context).rotulo)
+            return
+        }
         if (cmd.contains("status") || cmd.contains("relatório") || cmd.contains("relatorio") || cmd.contains("como vão as coisas")) {
             MascotOverlayService.instance?.announceStatus()
+            voiceEngine.speak(ModosTrabalho.resumo(context).take(180))
             MascotOverlayService.instance?.showBubble("📊 Status atualizado")
+            return
+        }
+
+        // 4.1 MODOS DE TRABALHO (organização por camadas: só age quando humano ativa)
+        if (cmd.contains("modo livre") || cmd.contains("parar trabalho") || cmd.contains("parar tarefas") || cmd.contains("parar trader") || cmd.contains("parar traders") || cmd.contains("parar auto")) {
+            ModosTrabalho.setModo(context, ModoTrabalho.LIVRE)
+            CicloTrabalho.parar(context, "modo livre ativado pelo humano")
+            voiceEngine.speak("Modo livre ativado. Vou me mover e observar sem tocar em nada. Só ajo quando você mandar.")
+            MascotOverlayService.instance?.showBubble("Modo: Livre")
+            return
+        }
+        if ((cmd.contains("trabalhador de tarefas") || cmd.contains("modo tarefas") || cmd.contains("ativar tarefas") || cmd.contains("iniciar tarefas")) && !cmd.contains("status tarefas")) {
+            ModosTrabalho.setModo(context, ModoTrabalho.TAREFAS)
+            CopilotSettings.tarefasAuto = true
+            TarefasAutomaticas.iniciar(context)
+            voiceEngine.speak("Trabalhador de tarefas ativado. Vou executar tarefas e recompensas com segurança.")
+            MascotOverlayService.instance?.showBubble("Modo: Tarefas")
+            return
+        }
+        if (cmd.contains("trabalhador trader") || cmd.contains("trabalhador traders") || cmd.contains("modo trader") || cmd.contains("modo traders") || cmd.contains("ativar trader") || cmd.contains("ativar traders")) {
+            ModosTrabalho.setModo(context, ModoTrabalho.TRADERS)
+            voiceEngine.speak("Trabalhador traders ativado. Vou monitorar mercado e operações quando solicitado, sem tomar a tela sozinho.")
+            MascotOverlayService.instance?.showBubble("Modo: Traders")
+            return
+        }
+        if (cmd.contains("trabalhador auto") || cmd.contains("auto completar") || cmd.contains("autocompletar") || cmd.contains("modo auto")) {
+            ModosTrabalho.setModo(context, ModoTrabalho.AUTO_COMPLETAR)
+            voiceEngine.speak("Trabalhador auto-completar ativado. Vou completar ações permitidas somente neste modo.")
+            MascotOverlayService.instance?.showBubble("Modo: Auto")
             return
         }
 
@@ -119,11 +155,20 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 6. TAREFAS: liga/desliga motor local de automacao de tarefas
-        if (cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas")) {
-            val ativo = WatchToEarnEngine.toggle()
-            voiceEngine.speak(if (ativo) "Auto-Tarefas ativado: vou avançar vídeos e coletar recompensas quando possível." else "Auto-Tarefas desativado.")
-            MascotOverlayService.instance?.showBubble(if (ativo) "✅ Tarefas ON" else "❌ Tarefas OFF")
+        // 6. TAREFAS: compatibilidade - ativa/desativa modo trabalhador de tarefas
+        if ((cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas")) && !cmd.contains("status tarefas")) {
+            val novoModo = if (ModosTrabalho.permiteTarefas(context)) ModoTrabalho.LIVRE else ModoTrabalho.TAREFAS
+            ModosTrabalho.setModo(context, novoModo)
+            if (novoModo == ModoTrabalho.TAREFAS) {
+                CopilotSettings.tarefasAuto = true
+                TarefasAutomaticas.iniciar(context)
+                voiceEngine.speak("Trabalhador de tarefas ativado. Executo tarefas apenas neste modo.")
+                MascotOverlayService.instance?.showBubble("✅ Modo: Tarefas")
+            } else {
+                CicloTrabalho.parar(context, "modo livre")
+                voiceEngine.speak("Modo livre ativado. Não vou tocar na tela sozinho.")
+                MascotOverlayService.instance?.showBubble("✅ Modo: Livre")
+            }
             return
         }
         if (cmd.contains("status tarefas") || cmd.contains("tarefas feito") || cmd.contains("relatório tarefas") || cmd.contains("relatorio tarefas")) {
