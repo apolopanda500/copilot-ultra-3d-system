@@ -30,6 +30,19 @@ object HumanIdleWatcher {
     /** Pacote do copilot: os eventos dele não são "presença humana". */
     private var ownPackage: String = "com.seuprojeto.copilot"
 
+    /** Quando o ciclo autônomo está trabalhando, ele mesmo não marca "humano" (suas ações não o afastam). */
+    @Volatile
+    var autonomoAtivo = false
+        private set
+
+    fun marcarAutonomia() {
+        autonomoAtivo = true
+    }
+
+    fun marcarFimAutonomia() {
+        autonomoAtivo = false
+    }
+
     fun configure(packageName: String) {
         ownPackage = packageName
     }
@@ -38,10 +51,12 @@ object HumanIdleWatcher {
         lastHumanTouchMs = System.currentTimeMillis()
     }
 
-    fun markHumanIfExternal(packageName: CharSequence?) {
+    fun markHumanIfExternal(packageName: CharSequence?): Boolean {
         val pkg = packageName?.toString().orEmpty()
-        if (pkg.isNotEmpty() && pkg == ownPackage) return
+        if (pkg.isNotEmpty() && pkg == ownPackage) return false
+        if (autonomoAtivo) return false // ciclo autônomo em ação: ignora a marca
         markHuman()
+        return true
     }
 
     fun segundosSemHumano(): Long =

@@ -110,6 +110,14 @@ object CicloTrabalho {
     fun ativo(ctx: Context): Boolean {
         if (!p(ctx).getBoolean("ativo", false)) return false
         if (System.currentTimeMillis() >= p(ctx).getLong("fim", 0L)) {
+            // Ciclos infinitos e renováveis: se as condições permitirem, renova o turno
+            // automaticamente em vez de parar (cadeia completa, dia após dia).
+            if (CopilotSettings.tarefasAuto && !CopilotCoreState.isSystemPaused && !energiaBaixa(ctx)) {
+                iniciar(ctx, DURACAO_PADRAO_MIN)
+                log(ctx, "TURNO RENOVADO · ${DURACAO_PADRAO_MIN}min · ciclo infinito")
+                LivingMemory.registrar(ctx, "TURNO", "Turno renovado automaticamente (ciclo infinito).")
+                return true
+            }
             parar(ctx, "turno concluído")
             return false
         }
@@ -117,6 +125,7 @@ object CicloTrabalho {
     }
 
     fun iniciar(ctx: Context, minutos: Int = DURACAO_PADRAO_MIN): Boolean {
+        HumanIdleWatcher.marcarAutonomia()
         val agora = System.currentTimeMillis()
         p(ctx).edit()
             .putBoolean("ativo", true)
@@ -137,6 +146,7 @@ object CicloTrabalho {
     }
 
     fun parar(ctx: Context, motivo: String = "parado") {
+        HumanIdleWatcher.marcarFimAutonomia()
         if (!p(ctx).getBoolean("ativo", false)) return
         val resumo = statusCurto(ctx)
         p(ctx).edit()
@@ -287,9 +297,9 @@ object CicloTrabalho {
         val ultimaAcao = p(ctx).getLong("ultima_acao", 0L)
 
         // BOOST: ciclos mais rápidos para acelerar a coleta de recompensas.
-        val intervaloAcao = if (CopilotSettings.modoBoost) 1_200L else INTERVALO_ACAO_MS
-        val janelaDedupe = if (CopilotSettings.modoBoost) 20_000L else 90_000L
-        val intervaloSwipe = if (CopilotSettings.modoBoost) 8_000L else INTERVALO_SWIPE_MS
+        val intervaloAcao = if (CopilotSettings.modoBoost) 800L else INTERVALO_ACAO_MS
+        val janelaDedupe = if (CopilotSettings.modoBoost) 15_000L else 90_000L
+        val intervaloSwipe = if (CopilotSettings.modoBoost) 5_000L else INTERVALO_SWIPE_MS
 
         // 4) ESTUDO: varre a tela e alimenta o mapa
         val nos = varrer(raiz)
@@ -760,6 +770,7 @@ object CicloTrabalho {
         ultimaBatida = agora
         val estado = if (ativo(ctx)) "ATIVO" else "ocioso"
         Log.i(TAG, "batida · $estado · alvo ${TarefasAutomaticas.appAlvo(ctx)}")
+        if (ativo(ctx)) CicloVida.avancarDominio(ctx)
     }
 
     fun historico(ctx: Context, limite: Int = 12): String {

@@ -157,13 +157,13 @@ object CopilotSettings {
 
     /** Limite diario de ações (clicks/tarefas). */
     var tarefasMaxAcoes: Int
-        get() = p().getInt("tarefas_max_acoes", 40)
-        set(v) = p().edit().putInt("tarefas_max_acoes", v.coerceIn(1, 500)).apply()
+        get() = p().getInt("tarefas_max_acoes", 500)
+        set(v) = p().edit().putInt("tarefas_max_acoes", v.coerceIn(1, 5000)).apply()
 
     /** Limite diario de recompensas coletadas. */
     var tarefasMaxRecompensas: Int
-        get() = p().getInt("tarefas_max_recompensas", 12)
-        set(v) = p().edit().putInt("tarefas_max_recompensas", v.coerceIn(1, 200)).apply()
+        get() = p().getInt("tarefas_max_recompensas", 200)
+        set(v) = p().edit().putInt("tarefas_max_recompensas", v.coerceIn(1, 5000)).apply()
 
     /** Booster do ciclo: acelera ações de tarefa/coleta, swipes e dedupe (trabalho mais rápido). */
     var modoBoost: Boolean

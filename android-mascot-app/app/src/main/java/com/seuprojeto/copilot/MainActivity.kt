@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtLogsTela: TextView
     private lateinit var txtTarefasStatus: TextView
     private lateinit var txtTarefasHistorico: TextView
+    private lateinit var txtLogsCard: TextView
     private var telaRefresher: Runnable? = null
     private var periodoMissoes: MissionPeriodo = MissionPeriodo.DIA
 
@@ -491,6 +492,19 @@ class MainActivity : AppCompatActivity() {
         }
         appsCard.addView(txtLogsTela)
         v.addView(appsCard)
+
+        // ---------- LOGS (TODOS EM UMA SÓ PÁGINA — eventos, tarefas, anúncios, IA, trading) ----------
+        val logsCard = CopilotDesignSystem.createCard(this)
+        logsCard.addView(CopilotDesignSystem.createSectionTitle(this, "LOGS · TUDO EM UM SÓ LUGAR"))
+        txtLogsCard = TextView(this).apply {
+            text = "Aguardando logs…"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(22, 6, 22, 10)
+        }
+        logsCard.addView(txtLogsCard)
+        v.addView(logsCard)
 
         // Atualização contínua (1,5s) enquanto a tela estiver aberta
         telaRefresher = object : Runnable {
@@ -915,27 +929,8 @@ class MainActivity : AppCompatActivity() {
         ))
         if (MOSTRAR_EXTRAS) v.addView(attrsCard)
 
-        // Habilidades (tabela)
-        val skillsCard = CopilotDesignSystem.createCard(this)
-        skillsCard.addView(CopilotDesignSystem.createSectionTitle(this, "HABILIDADES"))
-        skillsCard.addView(CopilotDesignSystem.createStructuredTable(
-            this,
-            listOf(
-                "Caçador de Anúncios" to "Nível 1",
-                "Sintonia Neural" to "Nível 2",
-                "Mestre de Setups" to "Nível 3",
-                "Arquiteto de Bots" to "Nível 5",
-                "Sobrecarga Ultra" to "Nível 8",
-            )
-        ))
-        skillsCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "📈 TREINAR UM SETUP (+40 XP)",
-            Color.parseColor("#7C3AED")
-        ) {
-            // Ganho de XP simulado localmente (persistência via NeuralMemoryDatabase)
-            NeuralMemoryDatabase(this).storeMemory("XP_GAIN", "+40 XP por estudo de setup de trading")
-        })
-        if (MOSTRAR_EXTRAS) v.addView(skillsCard)
+        // Card de Habilidades removido — conteúdo simulado/falso, sem botão real.
+        // (Treino de setup é feito pelo ciclo autônomo com dados reais de candles.)
 
         scroll.addView(v)
         return scroll
@@ -1205,18 +1200,6 @@ class MainActivity : AppCompatActivity() {
         newsCard.addView(newsTxt)
         v.addView(newsCard)
 
-        // ---------- LOG DE TRADING (evento real com horário) ----------
-        val logCard = CopilotDesignSystem.createCard(this)
-        logCard.addView(CopilotDesignSystem.createSectionTitle(this, "LOG DE TRADING"))
-        val logTxt = TextView(this).apply {
-            text = if (mercadoLog.isEmpty()) "Sessão iniciada — aguardando dados reais…" else mercadoLog.joinToString("\n")
-            textSize = 11f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 4, 22, 8)
-        }
-        logCard.addView(logTxt)
-        v.addView(logCard)
-
         // ---------- SETUP DA IA (TEMPO REAL - indicadores sobre candles reais) ----------
         val aiCard = CopilotDesignSystem.createCard(this)
         aiCard.addView(CopilotDesignSystem.createSectionTitle(this, "SETUP DA IA (TEMPO REAL)"))
@@ -1366,7 +1349,6 @@ class MainActivity : AppCompatActivity() {
                 logMercado("Cotações: ${quotes.size} ativos reais carregados")
                 if (eventos.isNotEmpty()) logMercado("Calendário: ${eventos.size} eventos reais desta semana")
                 if (noticias.isNotEmpty()) logMercado("Notícias: ${noticias.size} manchetes reais")
-                logTxt.text = mercadoLog.joinToString("\n")
             }
         }.start()
 
@@ -1701,7 +1683,14 @@ class MainActivity : AppCompatActivity() {
             btn.setOnClickListener {
                 CopilotSettings.voicePersona = persona
                 MascotOverlayService.instance?.aplicarConfiguracoes()
-                MascotOverlayService.instance?.falar("Exemplo de voz ${persona.rotulo}")
+                MascotOverlayService.instance?.falar(
+                    when (persona) {
+                        VoicePersona.ANIME -> "Anime online! Bora capturar recompensas?"
+                        VoicePersona.CINEMA -> "Cena aberta. Vamos operar?"
+                        VoicePersona.MECHA -> "Mecha online. Missão iniciada."
+                        VoicePersona.ROBOTICO -> "Robô online. Aguardando objetivo."
+                    }
+                )
             }
             voiceRow.addView(btn, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 60), 1f)
                 .apply { setMargins(2, 0, 2, 0) })
@@ -2096,10 +2085,40 @@ class MainActivity : AppCompatActivity() {
             txtTarefasStatus.text = CicloTrabalho.status(this)
         }
         if (::txtTarefasHistorico.isInitialized) {
-            txtTarefasHistorico.text = "Missões (por retorno):\n" + CicloTrabalho.missoesResumo(this) +
+            val eventosLog = ScreenEventLog.snapshot().take(15).joinToString("\n") { e ->
+                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "📺"; "TAREFA" -> "🎯"; else -> "•" }
+                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
+                "%s %s %s".format(hms(e.ts), icone, detalhe)
+            }
+            txtTarefasHistorico.text = "EVENTOS DA TELA:\n" + (if (eventosLog.isBlank()) "Sem eventos ainda." else eventosLog) +
+                "\n\nMissões (por retorno):\n" + CicloTrabalho.missoesResumo(this) +
                 "\n\nAnúncios estudados:\n" + Anuncios.resumo(this) +
                 "\n\nAprendizado: ${CicloTrabalho.mapaAprendido(this)}\n" +
                 CicloTrabalho.historico(this, 6)
+        }
+
+        if (::txtLogsCard.isInitialized) {
+            val eventosLog = ScreenEventLog.snapshot().take(15).joinToString("\n") { e ->
+                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "📺"; "TAREFA" -> "🎯"; else -> "•" }
+                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
+                "%s %s %s".format(
+                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(e.ts)),
+                    icone,
+                    detalhe
+                )
+            }
+            txtLogsCard.text = buildString {
+                append("LOG DE TRADING:\n")
+                mercadoLog.forEach { append(it).append("\n") }
+                append("EVENTOS DA TELA:\n")
+                append(if (eventosLog.isBlank()) "Sem eventos ainda." else eventosLog)
+                append("\n\nMISSÕES (por retorno):\n")
+                append(CicloTrabalho.missoesResumo(this@MainActivity))
+                append("\n\nANÚNCIOS estudados:\n")
+                append(Anuncios.resumo(this@MainActivity))
+                append("\n\nAPRENDIZADO: ${CicloTrabalho.mapaAprendido(this@MainActivity)}\n")
+                append(CicloTrabalho.historico(this@MainActivity, 6))
+            }
         }
     }
 

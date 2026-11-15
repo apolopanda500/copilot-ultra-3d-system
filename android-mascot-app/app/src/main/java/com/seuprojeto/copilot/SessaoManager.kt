@@ -180,7 +180,7 @@ object SessaoManager {
                     ok = res.isSuccessful
                     msg = when {
                         ok -> "espelhada no Hub"
-                        res.code == 401 -> "Hub recusou o token (401)"
+                        res.code == 401 -> "Hub recusou (401): ${res.body?.string()?.take(80)?.replace("\"","") ?: "token"}"
                         res.code == 404 -> "Hub sem endpoint de sessão (atualize o servidor)"
                         else -> "Hub respondeu ${res.code}"
                     }
