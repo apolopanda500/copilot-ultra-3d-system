@@ -134,9 +134,85 @@ object AdSweeper {
             val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
             if (txt.contains("patrocinado") || txt.contains("publicidade") ||
                 txt.contains("anúncio") || txt.contains("anuncio") ||
-                txt.contains("advertisement") || txt.contains("skip in")
+                txt.contains("advertisement") || txt.contains("skip in") ||
+                // Interstitiais de oferta/cassino que fingem ser recompensa:
+                txt.contains("jogo responsável") || txt.contains("jogo responsavel") ||
+                txt.contains("cadastre-se agora") || txt.contains("cadastre se agora") ||
+                txt.contains("bônus grátis") || txt.contains("bonus gratis") ||
+                txt.contains("baixe agora") || txt.contains("baixar agora")
             ) return true
             for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+        }
+        return false
+    }
+
+    /** Marcadores de janela de INFORMAÇÃO (recompensa disponível, missão concluída, avisos). */
+    private val MARCADORES_INFO = listOf(
+        "informação", "informacao", "info", "detalhes", "saiba mais",
+        "parabéns", "parabens", "completou", "concluída", "concluida", "finalizada",
+        "recebeu", "recompensa dispon", "recompensa recebida", "coleta", "coletado",
+        "resgate", "resgatado", "aviso", "notice", "dica:", "missão concluída",
+        "missao concluida", "meta atingida", "bônus liberado", "bonus liberado"
+    )
+
+    /** Última tentativa de toque no X (para julgar sucesso/armadilha na próxima checagem). */
+    private var ultimaTentativaPkg: String? = null
+    private var ultimaTentativaX = 0
+    private var ultimaTentativaY = 0
+    private var ultimaTentativaMs = 0L
+
+    private fun prefsAd(ctx: android.content.Context) =
+        ctx.getSharedPreferences("copilot_ad_learn", android.content.Context.MODE_PRIVATE)
+
+    /** Verdadeiro se a tela tem sinais de janela de informação/popup de recompensa. */
+    private fun ehJanelaDeInfo(root: AccessibilityNodeInfo): Boolean {
+        val fila = ArrayDeque<AccessibilityNodeInfo>()
+        fila.add(root)
+        var visitados = 0
+        var achados = 0
+        while (fila.isNotEmpty() && visitados < 250) {
+            val n = fila.removeFirst()
+            visitados++
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+            if (MARCADORES_INFO.any { txt.contains(it) }) achados++
+        }
+        return achados >= 1
+    }
+
+    private fun coordAprendida(ctx: android.content.Context, pkg: String?): Pair<Int, Int>? {
+        val raw = prefsAd(ctx).getString("aprendido:${pkg.orEmpty()}", null) ?: return null
+        val parts = raw.split(",")
+        val x = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val y = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        return x to y
+    }
+
+    /** Chamado na próxima checagem: julga a tentativa anterior (sucesso ou X-armadilha). */
+    private fun julgarTentativaAnterior(ctx: android.content.Context?, aindaTemPopup: Boolean) {
+        val agora = System.currentTimeMillis()
+        val pkg = ultimaTentativaPkg ?: return
+        if (agora - ultimaTentativaMs < 4_000L) return // ainda cedo para julgar
+        if (ctx == null) { ultimaTentativaPkg = null; return }
+        val key = "armadilha:$pkg|x|$ultimaTentativaX|$ultimaTentativaY"
+        if (aindaTemPopup) {
+            // Tela não mudou após o toque → X-armadilha. Memoriza para sempre (2+ = bloqueado).
+            val n = prefsAd(ctx).getInt(key, 0) + 1
+            prefsAd(ctx).edit().putInt(key, n).apply()
+            registrarFalha("x", ultimaTentativaX, ultimaTentativaY)
+        } else {
+            // Popup sumiu → X verdadeiro: aprende a posição para este app.
+            prefsAd(ctx).edit().putString("aprendido:$pkg", "$ultimaTentativaX,$ultimaTentativaY").apply()
+        }
+        ultimaTentativaPkg = null
+    }
+
+    /** chave = "rotulo|x|y" — mesma estrutura gravada como "armadilha:<pkg>|<chave>". */
+    private fun bloqueado(chave: String, ctx: android.content.Context? = null, pkg: String? = null): Boolean {
+        val quando = falhas[chave] ?: 0L
+        if (System.currentTimeMillis() - quando < 120_000L) return true
+        if (ctx != null && pkg != null) {
+            if (prefsAd(ctx).getInt("armadilha:$pkg|$chave", 0) >= 2) return true
         }
         return false
     }
@@ -177,7 +253,11 @@ object AdSweeper {
             return null
         }
         val contextoDeAd = ehContextoDeAnuncio(pkg, cls, titulo) || anuncioNaArvore(root)
-        if (!contextoDeAd) {
+        // Janela de informação/recompensa (não-ad) também é fechável — com as mesmas travas.
+        val contextoInfo = !contextoDeAd && ctx != null && ehJanelaDeInfo(root)
+        // Julga a tentativa anterior (sucesso → aprende o X; armadilha → memoriza e nunca repete)
+        julgarTentativaAnterior(ctx, contextoDeAd || contextoInfo)
+        if (!contextoDeAd && !contextoInfo) {
             resetarEspera()
             return null
         }
@@ -185,7 +265,7 @@ object AdSweeper {
         // Detecção e tentativa imediata (automática), sem espera manual.
         val agora = System.currentTimeMillis()
         val chave = "${pkg.orEmpty()}|${cls.orEmpty()}"
-        if (chave != chaveAnuncio) {
+        if (contextoDeAd && chave != chaveAnuncio) {
             chaveAnuncio = chave
             inicioAnuncioMs = agora
             deteccaoNova = true
@@ -213,7 +293,7 @@ object AdSweeper {
             val rotulo = txt.ifEmpty { desc }
             if (rotulo.isEmpty() || ehArmadilha(rotulo)) continue
             if (!ehFechar(rotulo) && rotulo.length > 2) continue
-            if (!ehFechar(rotulo) && !(rotulo == "x" || rotulo == "✕")) continue
+            if (!ehFechar(rotulo) && !(rotulo == "x" || rotulo == "✕" || rotulo == "×" || rotulo == "✖" || rotulo == "⨉" || rotulo == "╳")) continue
             if (!n.isClickable && n.parent?.isClickable != true) continue
 
             val r = Rect()
@@ -222,19 +302,30 @@ object AdSweeper {
             if (r.width() > larguraTela * 0.22f || r.height() > alturaTela * 0.22f) continue
 
             val chave = "${rotulo.lowercase()}|${r.centerX()}|${r.centerY()}"
-            if (bloqueado(chave)) continue
+            if (bloqueado(chave, ctx, pkg)) continue
 
             // nota: canto + pequeno + no topo = melhor
             val centroX = r.centerX()
             val centroY = r.centerY()
             val canto = (abs(centroX - larguraTela / 2f) / (larguraTela / 2f)) +
                 (abs(centroY - alturaTela / 2f) / (alturaTela / 2f))
-            val nota = (canto * 10).toInt() + if (rotulo.lowercase().contains("fechar")) 6 else 0
+            var nota = (canto * 10).toInt() + if (rotulo.lowercase().contains("fechar")) 6 else 0
+            // X já aprendido para este app: confiança total
+            val aprendida = if (ctx != null) coordAprendida(ctx, pkg) else null
+            if (aprendida != null) {
+                val d = Math.hypot((centroX - aprendida.first).toDouble(), (centroY - aprendida.second).toDouble())
+                if (d < 80.0) nota += 40
+            }
             candidatos.add(Candidato(rotulo, r, nota))
         }
 
         val melhor = candidatos.maxByOrNull { it.nota } ?: return null
         ultimoToqueMs = agora
+        // Memoriza a tentativa para julgar depois (sucesso → aprende; sem mudança → armadilha)
+        ultimaTentativaPkg = pkg
+        ultimaTentativaX = melhor.rect.centerX()
+        ultimaTentativaY = melhor.rect.centerY()
+        ultimaTentativaMs = agora
         tap(melhor.rect.centerX().toFloat(), melhor.rect.centerY().toFloat())
         return melhor.texto
     }

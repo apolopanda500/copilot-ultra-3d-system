@@ -73,9 +73,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtStatusXp: TextView
     private lateinit var txtAppForeground: TextView
     private lateinit var txtAppList: TextView
-    private lateinit var txtLogsTela: TextView
     private lateinit var txtTarefasStatus: TextView
-    private lateinit var txtTarefasHistorico: TextView
     private lateinit var txtLogsCard: TextView
     private var telaRefresher: Runnable? = null
     private var periodoMissoes: MissionPeriodo = MissionPeriodo.DIA
@@ -446,16 +444,15 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 6, 22, 4)
         })
-        val rowTarefas = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 2f }
-        rowTarefas.addView(CopilotDesignSystem.createPrimaryButton(this, "🎯 TAREFAS", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TAREFAS)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
+        val tarefasAtivo = ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.TAREFAS) ||
+            ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)
+        modosCard.addView(CopilotDesignSystem.createPrimaryButton(
+            this, if (tarefasAtivo) "🎯 TAREFAS & AUTO-COMPLETAR ✓" else "🎯 TAREFAS & AUTO-COMPLETAR",
+            if (tarefasAtivo) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
+        ) {
             ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.TAREFAS)
             recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        rowTarefas.addView(CopilotDesignSystem.createPrimaryButton(this, "⚡ AUTO-COMPLETAR", if (ModosTrabalho.ehModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")) {
-            ModosTrabalho.setModo(this@MainActivity, ModoTrabalho.AUTO_COMPLETAR)
-            recarregarAbaInicio()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f).apply { setMargins(2, 0, 2, 0) })
-        modosCard.addView(rowTarefas)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this, 40)))
 
         // Área: Mercado & Traders
         modosCard.addView(TextView(this).apply {
@@ -1072,15 +1069,12 @@ class MainActivity : AppCompatActivity() {
     // ABA 3: MERCADO UNIVERSAL — cotações, candles, calendário e notícias REAIS
     // =====================================================================
 
-    /** Log real da sessão de trading (eventos com horário). */
-    private val mercadoLog = mutableListOf<String>()
     private var mercadoGeracao = 0
     private var mercadoAutoRunnable: Runnable? = null
 
+    /** Log unificado: tudo entra no ScreenEventLog (card único de logs). */
     private fun logMercado(msg: String) {
-        val agora = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-        mercadoLog.add(0, "[$agora] $msg")
-        if (mercadoLog.size > 14) mercadoLog.removeAt(mercadoLog.size - 1)
+        ScreenEventLog.registrar("MERCADO", msg.take(120))
     }
 
     private fun fmtPreco(v: Double): String = when {
@@ -1813,16 +1807,18 @@ class MainActivity : AppCompatActivity() {
                 .apply { setMargins(2, 0, 2, 0) })
         }
         voiceCard.addView(voiceRow)
-
-        val vozAtiva = CopilotSettings.vozAtiva
+        val wakeOn = CopilotSettings.wakeWordAtivo
         voiceCard.addView(CopilotDesignSystem.createPrimaryButton(
             this,
-            if (vozAtiva) "🔇 SILENCIAR VOZ" else "🔊 ATIVAR VOZ",
-            if (vozAtiva) Color.parseColor("#334155") else Color.parseColor("#059669")
+            if (wakeOn) "🎙️ MIC CONTÍNUO: LIGADO (ouve 'mascote')" else "🎙️ MIC CONTÍNUO: DESLIGADO (só toque/segure)",
+            if (wakeOn) Color.parseColor("#059669") else Color.parseColor("#334155")
         ) {
-            CopilotSettings.vozAtiva = !CopilotSettings.vozAtiva
+            CopilotSettings.wakeWordAtivo = !CopilotSettings.wakeWordAtivo
+            MascotOverlayService.instance?.aplicarWakeWord()
             recarregarAbaAjustes()
         })
+
+        // Voz agora é controlada pelo MODO TESTE (card abaixo) — sem botão duplicado
         v.addView(voiceCard)
         // ---- MODO TESTE: liga/desliga tudo (visível e instantâneo) ----
         val modoTesteOn = CopilotSettings.modoTesteAtivo
@@ -1830,9 +1826,9 @@ class MainActivity : AppCompatActivity() {
         testeCard.addView(CopilotDesignSystem.createSectionTitle(this, "MODO TESTE"))
         testeCard.addView(TextView(this).apply {
             text = if (modoTesteOn)
-                "ATIVADO — Ultra + nível máximo + tudo ON."
+                "ATIVADO — Ultra + nível máximo + voz + tudo ON."
             else
-                "INATIVO — toque para ativar: Ultra, nível máximo, tudo ON."
+                "INATIVO — toque para ativar: Ultra, nível máximo, voz, tudo ON."
             textSize = 12f
             setTextColor(if (modoTesteOn) Color.parseColor("#F59E0B") else CopilotDesignSystem.COLOR_TEXT_MUTED)
             setTypeface(if (modoTesteOn) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT)
@@ -1880,15 +1876,7 @@ class MainActivity : AppCompatActivity() {
         mascoteCard.addView(sizeRow)
         v.addView(mascoteCard)
 
-        val tutorialCard = CopilotDesignSystem.createCard(this)
-        tutorialCard.addView(CopilotDesignSystem.createSectionTitle(this, "📚 TUTORIAL & AJUDA"))
-        tutorialCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "❓ ABRIR TUTORIAL & PERMISSÕES",
-            CopilotDesignSystem.COLOR_PRIMARY
-        ) {
-            startActivity(Intent(this, OnboardingWizardActivity::class.java))
-        })
-        if (MOSTRAR_EXTRAS) v.addView(tutorialCard)
+        // (Tutorial & permissões já existe no card PRIMEIRO ACESSO acima — botão único)
 
         // --- CARTAO DE BATERIA & 24/7 ---
         val batteryCard = CopilotDesignSystem.createCard(this)
@@ -2084,6 +2072,7 @@ class MainActivity : AppCompatActivity() {
             CopilotCoreState.currentMode = CopilotMode.NORMAL
             CopilotSettings.modoUltra = false
             CopilotSettings.modoTesteAtivo = false
+            CopilotSettings.vozAtiva = false
             MascotOverlayService.instance?.falar("Modo teste desativado.")
         } else {
             // Ativa: tudo ON, nível máximo, todos os equipamentos, Ultra
@@ -2097,6 +2086,7 @@ class MainActivity : AppCompatActivity() {
             CopilotSettings.fecharAnuncios = true
             CopilotSettings.modoLivreQuandoOcioso = true
             CopilotSettings.passeioTotal = true
+            CopilotSettings.vozAtiva = true
             MascotOverlayService.instance?.falar("Modo teste ativado. Tudo ligado.")
         }
         MascotOverlayService.instance?.aplicarConfiguracoes()
@@ -2167,47 +2157,26 @@ class MainActivity : AppCompatActivity() {
                 "Aguardando o primeiro evento da tela"
         }
 
-        if (::txtLogsTela.isInitialized) {
-            txtLogsTela.text = if (eventos.isEmpty())
-                "Sem eventos ainda. O mascote registra janelas, anúncios fechados e recompensas aqui."
-            else eventos.take(10).joinToString("\n") { e ->
-                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "🧹"; "TAREFA" -> "🎁"; else -> "•" }
-                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
-                "%s %s %s".format(hms(e.ts), icone, detalhe)
+        fun formatarEventos(limite: Int): String = eventos.take(limite).joinToString("\n") { e ->
+            val icone = when (e.tipo) {
+                "APP" -> "📱"; "ADS" -> "📺"; "TAREFA" -> "🎯"; "MERCADO" -> "📈"
+                "CLIMA" -> "🌤️"; "ARTE" -> "🎨"; else -> "•"
             }
+            val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
+            "%s %s %s".format(hms(e.ts), icone, detalhe)
         }
 
         if (::txtTarefasStatus.isInitialized) {
             txtTarefasStatus.text = CicloTrabalho.status(this)
         }
-        if (::txtTarefasHistorico.isInitialized) {
-            val eventosLog = ScreenEventLog.snapshot().take(15).joinToString("\n") { e ->
-                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "📺"; "TAREFA" -> "🎯"; else -> "•" }
-                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
-                "%s %s %s".format(hms(e.ts), icone, detalhe)
-            }
-            txtTarefasHistorico.text = "EVENTOS DA TELA:\n" + (if (eventosLog.isBlank()) "Sem eventos ainda." else eventosLog) +
-                "\n\nMissões (por retorno):\n" + CicloTrabalho.missoesResumo(this) +
-                "\n\nAnúncios estudados:\n" + Anuncios.resumo(this) +
-                "\n\nAprendizado: ${CicloTrabalho.mapaAprendido(this)}\n" +
-                CicloTrabalho.historico(this, 6)
-        }
 
         if (::txtLogsCard.isInitialized) {
-            val eventosLog = ScreenEventLog.snapshot().take(15).joinToString("\n") { e ->
-                val icone = when (e.tipo) { "APP" -> "📱"; "ADS" -> "📺"; "TAREFA" -> "🎯"; else -> "•" }
-                val detalhe = if (e.tipo == "APP") appLabel(e.detalhe) else e.detalhe
-                "%s %s %s".format(
-                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(e.ts)),
-                    icone,
-                    detalhe
-                )
-            }
             txtLogsCard.text = buildString {
-                append("LOG DE TRADING:\n")
-                mercadoLog.forEach { append(it).append("\n") }
-                append("EVENTOS DA TELA:\n")
-                append(if (eventosLog.isBlank()) "Sem eventos ainda." else eventosLog)
+                append("EVENTOS (tela · mercado · tarefas · anúncios):\n")
+                val log = formatarEventos(20)
+                append(if (log.isBlank()) "Sem eventos ainda." else log)
+                append("\n\nPLANO AO VIVO (melhores ofertas primeiro):\n")
+                append(PlanoMissoes.resumo(this@MainActivity))
                 append("\n\nMISSÕES (por retorno):\n")
                 append(CicloTrabalho.missoesResumo(this@MainActivity))
                 append("\n\nANÚNCIOS estudados:\n")

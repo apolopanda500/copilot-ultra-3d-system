@@ -241,4 +241,86 @@ class MascotVisualEngine(
         mainHandler.postDelayed({ avatarView.squashAndStretch() }, 240L)
         mainHandler.postDelayed({ avatarView.squashAndStretch() }, 480L)
     }
+
+    /** Giro completo de 360° com pico de escala no meio. */
+    fun playSpin() {
+        spawnEmojiReaction("🌀")
+        val base = activeNode.scale ?: scaled(1f)
+        val big = Scale(base.x * 1.25f, base.y * 1.25f, base.z * 1.25f)
+        val frames = 12
+        for (i in 0..frames) {
+            mainHandler.postDelayed({
+                val t = i / frames.toFloat()
+                val angulo = t * 360f
+                val flip = if (t < 0.5f) t * 2f else (1f - t) * 2f
+                val s = Scale(
+                    base.x + (big.x - base.x) * flip,
+                    base.y + (big.y - base.y) * flip,
+                    base.z + (big.z - base.z) * flip
+                )
+                activeNode.rotation = Rotation(0f, angulo, if (t < 0.5f) 12f * flip else -12f * flip)
+                activeNode.scale = s
+                avatarView.invalidate()
+            }, (i * 45L))
+        }
+        mainHandler.postDelayed({
+            activeNode.rotation = Rotation(0f, 0f, 0f)
+            activeNode.scale = base
+            avatarView.invalidate()
+        }, frames * 45L + 60L)
+    }
+
+    /** Chuva de 10 emojis aleatórios (festa no toque). */
+    fun playEmojiRain() {
+        val chuva = listOf("🎉", "✨", "💖", "🌟", "💫", "⭐", "🥳", "💛", "💜", "💙", "🎊", "😄")
+        for (i in 0 until 10) {
+            mainHandler.postDelayed({ spawnEmojiReaction(chuva.random()) }, i * 140L)
+        }
+        avatarView.squashAndStretch()
+    }
+
+    /**
+     * TRANSFORMAÇÃO ULTRA: sequência épica em 3 atos.
+     * 1) Encolhe (carga) → 2) Giro 720° + explosão de escala → 3) Coroa e chuva dourada.
+     */
+    fun playTransformUltra() {
+        spawnEmojiReaction("⚡")
+        val base = activeNode.scale ?: scaled(1f)
+        // Ato 1 · carga (0-500ms): encolhe pulsando
+        val cargas = listOf(0.85f, 0.72f, 0.85f, 0.72f, 0.9f)
+        cargas.forEachIndexed { i, f ->
+            mainHandler.postDelayed({
+                activeNode.scale = Scale(base.x * f, base.y * f, base.z * f)
+                activeNode.rotation = Rotation(0f, 0f, if (i % 2 == 0) 8f else -8f)
+                avatarView.invalidate()
+            }, i * 100L)
+        }
+        // Ato 2 · explosão (500-1600ms): giro 720° + escala até 1.6x
+        val passos = 16
+        for (i in 0..passos) {
+            mainHandler.postDelayed({
+                val t = i / passos.toFloat()
+                val angulo = t * 720f
+                val pico = if (t < 0.5f) t * 2f else (1f - t) * 2f
+                val mult = 1f + 0.6f * pico
+                activeNode.rotation = Rotation(if (pico > 0.5f) 25f else 0f, angulo, 0f)
+                activeNode.scale = Scale(base.x * mult, base.y * mult, base.z * mult)
+                avatarView.invalidate()
+            }, 500L + i * 70L)
+        }
+        // Ato 3 · coroação (1600-2600ms): coroa + chuva dourada + volta ao normal
+        mainHandler.postDelayed({
+            spawnEmojiReaction("👑")
+            listOf("👑", "✨", "🌟", "💛", "👑", "💫", "✨", "⭐").forEachIndexed { i, e ->
+                mainHandler.postDelayed({ spawnEmojiReaction(e) }, i * 130L)
+            }
+            activeNode.rotation = Rotation(0f, 0f, 0f)
+            activeNode.scale = Scale(base.x * 1.1f, base.y * 1.1f, base.z * 1.1f)
+            avatarView.invalidate()
+        }, 1700L)
+        mainHandler.postDelayed({
+            activeNode.scale = base
+            avatarView.invalidate()
+        }, 3200L)
+    }
 }

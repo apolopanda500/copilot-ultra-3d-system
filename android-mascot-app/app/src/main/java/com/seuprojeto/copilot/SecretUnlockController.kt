@@ -49,14 +49,8 @@ class SecretUnlockController(
         taps = if (now - lastTap > TAP_TIMEOUT_MS) 1 else taps + 1
         lastTap = now
 
-        // Reacoes progressivas (4 -> 5 -> 6 -> 7 -> 8)
+        // Reações progressivas no CANTO: a partir do 5º toque a contagem vira 5 → 6 → 7 → 8 Ultra
         when (taps) {
-            4 -> {
-                vibrate(60L)
-                visualEngine.activeNode?.rotation = Rotation(0f, -25f, 0f)
-                visualEngine.spawnEmojiReaction("4️⃣ ⚠️")
-                onProgressReaction(4, "4")
-            }
             5 -> {
                 vibrate(90L)
                 visualEngine.activeNode?.rotation = Rotation(0f, 25f, 0f)
@@ -88,13 +82,19 @@ class SecretUnlockController(
 
                 visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
                 visualEngine.activeNode?.scale = visualEngine.scaled(1f)
+                // TRANSFORMAÇÃO REAL: sequência épica de 3 atos ao ligar/desligar o Ultra
+                if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) {
+                    visualEngine.playTransformUltra()
+                } else {
+                    visualEngine.playBow()
+                }
                 visualEngine.spawnEmojiReaction(
                     if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "8️⃣ 👑🚀" else "8️⃣ 🛡️"
                 )
                 onModeUnlocked(CopilotCoreState.currentMode)
             }
         }
-        return taps >= 4
+        return taps >= 5
     }
 
     private fun vibrate(ms: Long) {

@@ -30,7 +30,7 @@ object CicloTrabalho {
     private const val TAG = "CopilotTask"
     private const val DURACAO_PADRAO_MIN = 60
     private const val INTERVALO_ACAO_MS = 3_200L
-    private const val INTERVALO_SWIPE_MS = 13_000L
+    private const val INTERVALO_SWIPE_MS = 28_000L
     private const val COOLDOWN_REABRIR_MS = 120_000L
 
     // Seções que o copilot procura e aprende sozinho
@@ -219,14 +219,6 @@ object CicloTrabalho {
             else chaves.take(12).joinToString(" · ") { "$it (${json.optInt(it)})" }
         } catch (_: Exception) {
             "Mapa em construção."
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // LOOP PRINCIPAL (chamado a cada ~2s pela acessibilidade)
-    // ------------------------------------------------------------------
-    fun tick(svc: CopilotAccessibilityService) {
-        val ctx = svc.applicationContext
         if (CopilotCoreState.isSystemPaused) {
             logUmaVez(ctx, "pausado", "ciclo em espera · sistema pausado")
             p(ctx).edit().putString("motivo_pausa", "sistema pausado").apply()
@@ -256,10 +248,6 @@ object CicloTrabalho {
             return
         }
         p(ctx).edit().remove("motivo_pausa").apply()
-        val alvo = TarefasAutomaticas.appAlvo(ctx)
-        if (alvo == null) {
-            logUmaVez(ctx, "sem_alvo", "ciclo em espera · nenhum app de recompensas detectado")
-            return
         }
         batida(ctx)
         val raiz = svc.rootInActiveWindow
@@ -318,7 +306,7 @@ object CicloTrabalho {
         // BOOST: ciclos mais rápidos para acelerar a coleta de recompensas.
         val intervaloAcao = if (CopilotSettings.modoBoost) 800L else INTERVALO_ACAO_MS
         val janelaDedupe = if (CopilotSettings.modoBoost) 15_000L else 90_000L
-        val intervaloSwipe = if (CopilotSettings.modoBoost) 5_000L else INTERVALO_SWIPE_MS
+        val intervaloSwipe = if (CopilotSettings.modoBoost) 12_000L else INTERVALO_SWIPE_MS
 
         // 4) ESTUDO: varre a tela e alimenta o mapa
         val nos = varrer(raiz)
@@ -380,7 +368,7 @@ object CicloTrabalho {
         // 5) Coleta (prioridade máxima) — cada rótulo só é tocado uma vez por janela
         if (agora - ultimaAcao >= intervaloAcao) {
             val coletar = nos.firstOrNull {
-                casa(it.label, COLETAR) && !casa(it.label, PERIGOSOS) &&
+                casa(it.label, COLETAR) && !casa(it.label, PERIGOSOS) && !ehIscaDeAnuncio(it.label) &&
                     !contemContagem(it.label) && it.label.length <= 16 && podeClicar(ctx, it.label, janelaDedupe)
             }
             if (coletar != null && clicar(svc, coletar)) {
@@ -414,7 +402,7 @@ object CicloTrabalho {
                 val idx = nos.indexOfFirst { normalizar(it.label).take(18) == chaveFoco }
                 if (idx >= 0) {
                     val acao = nos.subList(idx, minOf(idx + 8, nos.size)).firstOrNull {
-                        casa(it.label, ACOES_MISSAO) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label, janelaDedupe)
+                        casa(it.label, ACOES_MISSAO) && !casa(it.label, PERIGOSOS) && !ehIscaDeAnuncio(it.label) && podeClicar(ctx, it.label, janelaDedupe)
                     }
                     if (acao != null && clicar(svc, acao)) {
                         p(ctx).edit()
@@ -436,13 +424,26 @@ object CicloTrabalho {
             val ultimaSecaoMs = p(ctx).getLong("ultima_secao_ms", 0L)
             val recente = ultimaSecao.isNotBlank() && agora - ultimaSecaoMs < 180_000L
             val candidatas = nos.filter {
-                casa(it.label, SECOES) && !casa(it.label, PERIGOSOS) &&
+                casa(it.label, SECOES) && !casa(it.label, PERIGOSOS) && !ehIscaDeAnuncio(it.label) &&
                     it.label.length in 3..32 && !contemContagem(it.label) && podeClicar(ctx, it.label, janelaDedupe)
             }
             // Raciocínio: prioriza a seção que mais rendeu; se foi a última usada,
             // escolhe a segunda melhor para não girar em círculos.
+            // Com plano ativo, prioriza a página de missões/recompensas (onde o plano é executado).
+            val planoAtivo = p(ctx).getString("foco_missao", "").orEmpty().isNotBlank()
+            fun bonusPlano(label: String): Int {
+                if (!planoAtivo) return 0
+                val t = label.lowercase()
+                return when {
+                    t.contains("miss") || t.contains("mission") -> 4
+                    t.contains("tarefa") || t.contains("task") -> 3
+                    t.contains("ganho") || t.contains("recompensa") || t.contains("reward") -> 2
+                    t.contains("bônus") || t.contains("bonus") || t.contains("baú") || t.contains("bau") -> 1
+                    else -> 0
+                }
+            }
             val ordenadas = candidatas.sortedByDescending {
-                p(ctx).getInt("setups_" + normalizar(it.label), 0)
+                p(ctx).getInt("setups_" + normalizar(it.label), 0) + bonusPlano(it.label) * 10
             }
             val secao = (if (recente) ordenadas.firstOrNull {
                 normalizar(it.label) != normalizar(ultimaSecao)
@@ -467,17 +468,33 @@ object CicloTrabalho {
         // 7) Assistir tarefa de vídeo
         if (agora - ultimaAcao >= intervaloAcao) {
             val assistir = nos.firstOrNull {
-                casa(it.label, ASSISTIR) && !casa(it.label, PERIGOSOS) && podeClicar(ctx, it.label, janelaDedupe)
+                casa(it.label, ASSISTIR) && !casa(it.label, PERIGOSOS) && !ehIscaDeAnuncio(it.label) && podeClicar(ctx, it.label, janelaDedupe)
             }
             if (assistir != null && clicar(svc, assistir)) {
                 p(ctx).edit()
                     .putLong("ultima_acao", agora)
+                    .putLong("ultimo_swipe", agora)
                     .putInt("cliques", p(ctx).getInt("cliques", 0) + 1)
                     .apply()
                 MissionEngine.registrar(ctx, "cmds", 1)
-                log(ctx, "INICIOU VÍDEO DE TAREFA · \"${assistir.label}\"")
+                log(ctx, "INICIOU VÍDEO DE TAREFA · \"${assistir.label}\" · aguardando o vídeo terminar antes de avançar")
                 return
             }
+        }
+
+        // 9) Tela de detalhes/informação de missão ou recompensa: nada a coletar aqui →
+        //    volta para a lista depois de ~45s parado (senão o ciclo trava nessa tela).
+        val ultimaAcaoFinal = p(ctx).getLong("ultima_acao", 0L)
+        val ultimoBackFinal = p(ctx).getLong("ultimo_back", 0L)
+        val textoDetalhe = nos.joinToString(" ") { it.label.lowercase() }
+        val telaDeInfo = listOf(
+            "detalhe", "descri", "regras", "informa", "recompensa de missão",
+            "missão concluída", "missao concluida", "detalhes da tarefa"
+        ).any { textoDetalhe.contains(it) }
+        if (telaDeInfo && agora - ultimaAcaoFinal > 45_000L && agora - ultimoBackFinal > 45_000L && !telaDeAnuncio(nos)) {
+            p(ctx).edit().putLong("ultimo_back", agora).apply()
+            svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            log(ctx, "TELA DE DETALHES · voltando para a lista de missões")
         }
 
         // 8) Feed: avança um vídeo a cada ~15s — só em telas de vídeo/feed,
@@ -640,6 +657,7 @@ object CicloTrabalho {
                 log(ctx, "MISSÃO EM 100% · \"${titulo.take(40)}\" · coleta liberada")
                 LivingMemory.registrar(ctx, "MISSÃO", "Missão concluída: ${titulo.take(50)}")
                 ScreenEventLog.registrar("TAREFA", "missão 100% · ${titulo.take(30)}")
+                PlanoMissoes.registrarConclusao(ctx, titulo)
             }
         }
 
@@ -657,6 +675,7 @@ object CicloTrabalho {
         if (mudou) pref.edit().putString("missoes", mapa.toString()).apply()
 
         // escolhe o foco: maior score entre as que ainda não chegaram a 100%
+        PlanoMissoes.reconstruir(ctx)
         var melhorTitulo = ""
         var melhorScore = 0.0
         mapa.keys().forEach { k ->
@@ -703,6 +722,22 @@ object CicloTrabalho {
         val t = label.lowercase()
         return chaves.any { t.contains(it) }
     }
+
+    /**
+     * Isca de anúncio: banners/cartões que PROMETEM dinheiro/bônus e levam para
+     * lojas/cassinos ("bônus grátis de R$18", "Cadastre-se agora", "Baixar Agora",
+     * "Jogo responsável", "Compras no app"). NUNCA tocar — mesmo casando com SECOES.
+     */
+    private val ISCA_RE = Regex(
+        """(?i)(grátis|gratis).{0,24}(r\$|reais|bônus|bonus|prêmio|premio)|""" +
+        """(r\$|reais).{0,24}(grátis|gratis|ganhe|resgate|baixe)|""" +
+        """cadastre|cadastrar|registre|registre-se|baixe agora|baixar agora|baixe grátis|""" +
+        """instale agora|instalar agora|jogue agora|jogo responsável|jogo responsavel|""" +
+        """compras no app|compre já|claim now|sign up|download now|""" +
+        """\b\d{3}[a-z]?\.com|\.com\.br|app\.?store|play store|google play"""
+    )
+
+    private fun ehIscaDeAnuncio(label: String): Boolean = ISCA_RE.containsMatchIn(label)
 
     private val CONTAGEM = Regex("""\b\d{1,2}\s*s\b""")
 

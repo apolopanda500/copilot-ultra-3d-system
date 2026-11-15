@@ -46,7 +46,8 @@ class SmartAudioCopilotEngine(
     var onWakeWordDetected: (() -> Unit)? = null
     private var wakeWordMode = false
     private var wakeWordRestartAttempts = 0
-    private val wakeWordKeys = listOf("mascote", "copiloto", "copilot", "ei mascote", "ei copiloto", "ok mascote")
+    // Chave de ativação: SOMENTE "mascote" (palavra única eleita pelo humano)
+    private val wakeWordKeys = listOf("mascote", "ei mascote", "ok mascote", "fala mascote", "oi mascote")
 
     init {
         initTtsWithEchoLock()
@@ -178,10 +179,11 @@ class SmartAudioCopilotEngine(
     }
 
     private fun startRecognizer() {
-        // Não abre o microfone por cima de música/vídeo tocando (não interrompe a mídia)
-        if (isMediaActive()) {
+        // Push-to-talk não abre o mic por cima de música/vídeo (não interrompe a mídia).
+        // O wake-word ("mascote") continua ativo mesmo com música tocando — é o canal hands-free.
+        if (isMediaActive() && !wakeWordMode) {
             isListening = false
-            if (wakeWordMode) scheduleWakeWordRestart(1500L)
+            scheduleWakeWordRestart(1500L)
             return
         }
         try {
@@ -192,24 +194,28 @@ class SmartAudioCopilotEngine(
                         isListening = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
-                        if (wakeWordMode) {
-                            handleWakeWordResult(best)
-                        } else {
-                            if (best.isNotBlank()) {
-                                val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot").trim()
-                                onCommandHeard(if (cmd.isEmpty()) "ativar" else cmd)
+                        android.util.Log.i("CopilotVoice", "RECONHECEU (wake): \"$best\"")
+                        try {
+                            if (wakeWordMode) {
+                                handleWakeWordResult(best)
+                            } else {
+                                if (best.isNotBlank()) {
+                                    val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot").trim()
+                                    onCommandHeard(if (cmd.isEmpty()) "ativar" else cmd)
+                                }
                             }
+                        } catch (t: Throwable) {
+                            android.util.Log.e("CopilotVoice", "Falha ao tratar o comando reconhecido", t)
+                            if (wakeWordMode) scheduleWakeWordRestart(600L)
                         }
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
                         if (!wakeWordMode) return
-                        // Detecção rápida do wake-word antes do resultado final
                         val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
                         val key = wakeWordKeys.firstOrNull { partial.contains(it) }
                         if (key != null) {
-                            // Acorda visualmente; o comando final ainda virá em onResults
                             onWakeWordDetected?.invoke()
                         }
                     }
@@ -243,14 +249,20 @@ class SmartAudioCopilotEngine(
             }
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                // Tecnologia Google: modelo livre on-line (mais preciso que offline) + ditado contínuo do Google
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context?.packageName ?: "com.seuprojeto.copilot")
+                putExtra("android.speech.extra.DICTATION_MODE", true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, wakeWordMode)
                 if (wakeWordMode) {
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    // Silêncio maior: o usuário fala o comando inteiro sem ser cortado
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
                 }
             }
             recognizer?.startListening(intent)
@@ -265,12 +277,14 @@ class SmartAudioCopilotEngine(
             scheduleWakeWordRestart(300L)
             return
         }
+        // REGRA DE OURO: NUNCA executa nada sem a palavra-chave "mascote".
+        // Sem isso, a voz do YouTube/Kwai vira comando e o vídeo fica pausando sozinho.
         val key = wakeWordKeys.firstOrNull { texto.contains(it) }
         if (key != null) {
-            onWakeWordDetected?.invoke()
             val idx = texto.indexOf(key)
             val resto = texto.substring(idx + key.length).trim().trimStart(',', '.', ':', ';')
-            onCommandHeard(if (resto.isEmpty()) "ativar" else resto)
+            onWakeWordDetected?.invoke()
+            if (resto.isNotBlank()) onCommandHeard(resto)
         }
         // Continua ouvindo em loop contínuo (wake-word sempre atento)
         scheduleWakeWordRestart(350L)

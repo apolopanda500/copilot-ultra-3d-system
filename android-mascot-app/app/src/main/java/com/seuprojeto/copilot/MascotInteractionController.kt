@@ -16,10 +16,15 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.os.Handler
+import android.os.Looper
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import io.github.sceneview.math.Rotation
+
+import kotlin.math.sin
+import kotlin.math.hypot
 
 class MascotInteractionController(
     private val context: Context,
@@ -29,13 +34,18 @@ class MascotInteractionController(
     private val visualEngine: MascotVisualEngine,
     private val secretController: SecretUnlockController,
     private val presenceController: MascotPresenceController,
-    private val onActivateVoice: () -> Unit,
+    private val onAnnounceStatus: () -> Unit = {},
     private val onGrab: () -> Unit = {},
     private val isMinimized: () -> Boolean = { false },
     private val onRestoreFromCorner: () -> Unit = {},
     private val onMinimizeToCorner: (Int) -> Unit = {}
 ) {
     private var initialX = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // --- Contagem de toques para os comandos (1, 2, 3 toques) — 4+ = só emojis ---
+    private var tapStreak = 0
+    private var tapResolve: Runnable? = null
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
@@ -106,25 +116,57 @@ class MascotInteractionController(
                 visualEngine.spawnEmojiReaction("🛡️")
                 return true
             }
+            // --- MAPA DE TOQUES: 1=reação corporal · 2=voz · 3=status · 4+=só emojis ---
+            tapStreak += 1
+            val n = tapStreak
+            tapResolve?.let { mainHandler.removeCallbacks(it) }
             val relativeY = (e.y / params.height.toFloat()).coerceIn(0f, 1f)
-            visualEngine.reactToBodyTouch(relativeY)
+            // Feedback imediato em qualquer toque (emoji + pulso)
+            visualEngine.spawnEmojiReaction(
+                listOf("😄", "✨", "💖", "🌟", "😊", "👏", "💫").random()
+            )
             visualEngine.avatarView.squashAndStretch()
+            if (n == 1) {
+                // 1 toque · comando: cortucão corporal (reage na hora)
+                visualEngine.reactToBodyTouch(relativeY)
+                hopToque()
+            }
+            // Resolve o comando quando a sequência de toques "fecha" (1.1s sem novo toque)
+            val resolve = Runnable {
+                when (tapStreak) {
+                    2 -> {
+                        // 2 toques · giro festivo (varredura) — SEM toque-voz; fala só por "mascote"
+                        visualEngine.playSpin()
+                        visualEngine.spawnEmojiReaction("🌀")
+                    }
+                    3 -> {
+                        // 3 toques · reverência animada + status em bolha (nunca voz)
+                        onAnnounceStatus()
+                        visualEngine.spawnEmojiReaction("📋")
+                        visualEngine.playBow()
+                    }
+                    else -> if (tapStreak >= 4) {
+                        // 4+ toques · SOMENTE emojis/danças (nenhum comando)
+                        visualEngine.playEmojiRain()
+                        if (tapStreak >= 6) visualEngine.playDance()
+                    }
+                }
+                tapStreak = 0
+            }
+            tapResolve = resolve
+            mainHandler.postDelayed(resolve, 1100L)
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            // No canto do desbloqueio Ultra, ignorar duplo toque
-            if (isInSecretCorner()) return true
-            // Dois toques: ativa o MODO OUVIR — o mascote escuta o comando (voz ou digitacao)
-            onActivateVoice()
-            visualEngine.spawnEmojiReaction("🎙️")
+            // 2 toques já ativam o modo ouvir no onSingleTapConfirmed — não duplicar
             return true
         }
 
         override fun onLongPress(e: MotionEvent) {
-            // Segurar (Push-to-Talk): fala com o Copilot
-            onActivateVoice()
-            visualEngine.spawnEmojiReaction("🎙️")
+            // Seguro vira ANIMAÇÃO de onda — voz somente pela palavra "mascote"
+            visualEngine.playWave()
+            visualEngine.spawnEmojiReaction("👋")
         }
     })
 
@@ -207,6 +249,22 @@ class MascotInteractionController(
                 else -> false
             }
         }
+    }
+
+    /** Pulinho curto e elástico quando o humano toca (fe_base). */
+    private fun hopToque() {
+        val baseY = params.y
+        val hop = (params.height * 0.09f).toInt().coerceAtLeast(24)
+        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420L
+            interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                params.y = baseY - (sin(t * Math.PI) * hop).toInt()
+                try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            }
+        }
+        anim.start()
     }
 
     // Mola suave ao soltar o mascote na tela

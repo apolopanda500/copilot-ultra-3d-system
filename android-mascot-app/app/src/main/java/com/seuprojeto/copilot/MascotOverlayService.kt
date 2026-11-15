@@ -200,7 +200,7 @@ class MascotOverlayService : Service() {
             visualEngine = visualEngine,
             secretController = secretController,
             presenceController = presenceController,
-            onActivateVoice = { wakeUpAndRoam(); audioEngine.listenOnce() },
+            onAnnounceStatus = { mostrarStatusEmBolha() },
             onGrab = { cancelFlight() },
             isMinimized = { minimized },
             onRestoreFromCorner = { restoreFromCorner() },
@@ -274,11 +274,11 @@ class MascotOverlayService : Service() {
                     }
                 } catch (_: Exception) {
                 }
-                passeioHandler.postDelayed(this, if (ModosTrabalho.ehLivre(applicationContext)) 25_000L else 45_000L)
+                passeioHandler.postDelayed(this, if (ModosTrabalho.ehLivre(applicationContext)) 14_000L else 22_000L)
             }
         }
         passeioRunnable = r
-        passeioHandler.postDelayed(r, 20_000L)
+        passeioHandler.postDelayed(r, 10_000L)
     }
 
     private fun pararPasseioOcioso() {
@@ -321,23 +321,25 @@ class MascotOverlayService : Service() {
         flightXAnim = null; flightYAnim = null
 
         val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (900L..1500L).random()
+            duration = (1100L..1800L).random()
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { va ->
                 val t = va.animatedValue as Float
                 val inv = 1f - t
                 // Quadrática: B(t) = (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
                 val x = inv * inv * startX + 2f * inv * t * ctrlX + t * t * destX
-                val y = inv * inv * startY + 2f * inv * t * ctrlY + t * t * destY
+                // Oscilação vertical de passada (2 passos visíveis) — parece humano caminhando
+                val passoBob = kotlin.math.sin(t * Math.PI * 4).toFloat() * 6f
+                val y = inv * inv * startY + 2f * inv * t * ctrlY + t * t * destY + passoBob
                 params.x = x.toInt().coerceIn(0, maxX)
                 params.y = y.toInt().coerceIn(0, maxY)
                 try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
-                // Sway corporal durante o passo (liga o motor visual)
+                // Sway corporal durante o passo (liga o motor visual) — mais amplo e orgânico
                 try {
                     visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(
-                        0f,
-                        (kotlin.math.sin(t * Math.PI * 4).toFloat() * 8f),
-                        (kotlin.math.sin(t * Math.PI * 2).toFloat() * 3f)
+                        kotlin.math.sin(t * Math.PI * 3).toFloat() * 4f,
+                        (kotlin.math.sin(t * Math.PI * 4).toFloat() * 12f),
+                        (kotlin.math.sin(t * Math.PI * 2).toFloat() * 4f)
                     )
                 } catch (_: Exception) {}
             }
@@ -371,9 +373,25 @@ class MascotOverlayService : Service() {
     // OUVIDOS (wake-word) + WATCHDOG + VISÃO
     // =====================================================================
 
+    /** Liga/desliga o mic contínuo (wake-word) sob comando do humano. */
+    fun aplicarWakeWord() {
+        if (!::audioEngine.isInitialized) return
+        try {
+            if (CopilotSettings.wakeWordAtivo) {
+                iniciarWakeWordSePermitido()
+            } else {
+                audioEngine.stopWakeWord()
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun iniciarWakeWordSePermitido() {
         try {
+            // Nunca escuta sozinho: só com a chave wakeWordAtivo (padrão DESLIGADO).
+            if (!CopilotSettings.wakeWordAtivo) return
             if (!CopilotSettings.vozAtiva) return
+            // Em modo livre: não escuta (não interfere com música/YouTube)
+            if (ModosTrabalho.ehLivre(this)) return
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -513,11 +531,14 @@ class MascotOverlayService : Service() {
     // --- Presenca viva: wake-word, estacionar/liberar ---
 
     fun onWakeWordAlert() {
-        visualEngine.spawnEmojiReaction("\uD83D\uDC42") // ouvido
-        hudView.burstParticles(14)
-        // Acorda e fica pronto para atender (o comando vem logo em seguida pelo recognizer)
-        try { wakeUpAndRoam() } catch (_: Exception) {}
-        showBubble("Te ouvi! 👂")
+        try {
+            visualEngine.spawnEmojiReaction("\uD83D\uDC42") // ouvido
+            hudView.burstParticles(14)
+            try { wakeUpAndRoam() } catch (_: Exception) {}
+            showBubble("Te ouvi! 👂")
+        } catch (t: Throwable) {
+            android.util.Log.e("CopilotVoice", "Falha no alerta de wake-word", t)
+        }
     }
 
     fun wakeUpAndRoam() {
@@ -667,6 +688,15 @@ class MascotOverlayService : Service() {
     fun isMinimized(): Boolean = minimized
 
     /** Fala o status do sistema (nível, XP, modo, tamanho) — usado pelo duplo toque e pelo comando "status". */
+    /** Status em BOLHA (sem voz) — usado pelo toque; no comando de voz o dispatcher fala normalmente. */
+    fun mostrarStatusEmBolha() {
+        try {
+            val stats = MascotGamerProgression.getStats(applicationContext)
+            val modo = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "Ultra" else "Normal"
+            showBubble("Nv ${stats.level} · ${stats.currentXp} XP · $modo · ${CopilotSettings.mascotSize.rotulo}")
+        } catch (_: Exception) {}
+    }
+
     fun announceStatus() {
         try {
             wakeUpAndRoam()

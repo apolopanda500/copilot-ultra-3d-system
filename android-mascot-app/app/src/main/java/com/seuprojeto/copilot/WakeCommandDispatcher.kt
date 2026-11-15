@@ -22,10 +22,118 @@ object WakeCommandDispatcher {
         voiceEngine: SmartAudioCopilotEngine,
         onSendToCloud: (String, Boolean) -> Unit
     ) {
-        val cmd = comando.lowercase(java.util.Locale("pt", "BR"))
+        // Comando sem acentos e em minúsculas — casa mesmo com fala imperfeita do reconhecedor
+        DjController.init(context)
+        fun semAcento(s: String): String =            java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "")
+                .lowercase(java.util.Locale("pt", "BR"))
+                .trim()
+        android.util.Log.i("CopilotVoice", "RECONHECEU: \"$comando\"")
+        val cmd = semAcento(comando)
 
         // Meta real: todo comando executado conta para as missões do dia.
         MissionEngine.registrar(context, "cmds", 1)
+
+        // 0.4 CONTROLE DO VÍDEO/MÚSICA COM VOZ — IGNORA frases com negação ("não pausa", "sem parar", "nem próxima")
+        val negated = cmd.contains("nao ") || cmd.contains("não ") || cmd.contains("nem ") || cmd.contains("sem ")
+        if (!negated && (cmd.contains("video") || cmd.contains("vídeo") || cmd.contains("musica") || cmd.contains("música") || cmd.contains("faixa") || cmd.contains("som") || cmd.contains("clip") || cmd.contains("clipe") || cmd.contains("audio") || cmd.contains("áudio"))) {
+            when {
+                cmd.contains("parar") || cmd.contains("pausa") || cmd.contains("pausar") || cmd.contains("para de") || cmd.contains("travar") -> {
+                    if (!DjController.permitirTeclaMidiaAgora()) return
+                    DjController.playPause(context)
+                    voiceEngine.speak("Pausando."); MascotOverlayService.instance?.showBubble("⏸️ Pausado")
+                    return
+                }
+                cmd.contains("proximo") || cmd.contains("próxima") || cmd.contains("avancar") || cmd.contains("pula") -> {
+                    if (!DjController.permitirTeclaMidiaAgora()) return
+                    DjController.proxima(context)
+                    voiceEngine.speak("Próxima."); MascotOverlayService.instance?.showBubble("⏭️ Próxima")
+                    return
+                }
+                cmd.contains("anterior") || cmd.contains("voltar a") || cmd.contains("faixa anterior") || cmd.contains("retrocede") -> {
+                    if (!DjController.permitirTeclaMidiaAgora()) return
+                    DjController.anterior(context)
+                    voiceEngine.speak("Anterior."); MascotOverlayService.instance?.showBubble("⏮️ Anterior")
+                    return
+                }
+            }
+        }
+        // Navegação: SAIR = home · FECHAR = voltar · VOLTAR = voltar
+        // 0.3.5 "MASCOTE TELA CHEIA" — duplo toque no vídeo (YouTube alterna fullscreen; Kwai já é fullscreen)
+        if (cmd.contains("tela cheia") || cmd.contains("tela inteira") || cmd.contains("fullscreen") || cmd.contains("full screen")) {
+            val svc = CopilotAccessibilityService.instance
+            if (svc != null) {
+                val dm = context.resources.displayMetrics
+                val cx = dm.widthPixels / 2f
+                val cy = dm.heightPixels * 0.3f
+                svc.performPhysicalTap(cx, cy)
+                Thread.sleep(90)
+                svc.performPhysicalTap(cx, cy)
+                voiceEngine.speak("Tela cheia.")
+                MascotOverlayService.instance?.showBubble("⛶ Tela cheia")
+            } else {
+                voiceEngine.speak("Serviço de acessibilidade não está ativo.")
+            }
+            return
+        }
+
+        // 0.3 FECHAR / ENCERRAR = matar a janela do app (processo morto), não só minimizar
+        if ((cmd.contains("fechar") || cmd.contains("fecha") || cmd.contains("encerrar") || cmd.contains("encerra"))
+            && !cmd.contains("minimizar")) {
+            // Extrai o nome do app (o que vem depois de fechar/encerrar, ou o app em foco)
+            val nomeApp = cmd.replace(Regex("(?i)(fechar|fecha|encerrar|encerra)\\s*(o|a|as|os)?\\s*"), "").trim()
+            val svc = CopilotAccessibilityService.instance
+            // 1) BACK para fechar a tela atual do app
+            svc?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            // 2) Se mencionou app pelo nome, mata também o processo dele
+            if (nomeApp.isNotBlank()) {
+                val pkg = resolverPacote(context, nomeApp)
+                if (pkg != null) {
+                    try {
+                        (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+                            .killBackgroundProcesses(pkg)
+                    } catch (_: Exception) {}
+                    // 3) HOME para sair de cena por completo
+                    svc?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+                    voiceEngine.speak("Fechei $nomeApp.")
+                    MascotOverlayService.instance?.showBubble("❌ $nomeApp fechado")
+                    return
+                }
+            }
+            voiceEngine.speak("Fechando.")
+            MascotOverlayService.instance?.showBubble("⬅️ Fechou a janela")
+            return
+        }
+
+        // 0.4.0 SAIR / MINIMIZAR = home (YouTube/Kwai entram em Picture-in-Picture se ativado)
+        if (cmd == "sair" || cmd.startsWith("sair do") || cmd.startsWith("sair da") || cmd == "voltar para o inicio" || cmd.startsWith("ir embora") ||
+            cmd.contains("minimizar") || cmd.contains("minimize") || cmd == "minimize" || cmd == "minimiza" || cmd == "minimizar") {
+            CopilotAccessibilityService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+            voiceEngine.speak("Minimizado."); MascotOverlayService.instance?.showBubble("⛶ Minimizado")
+            return
+        }
+        // 0.4.1 VOLTAR = só volta uma tela (não fecha o app)
+        if (cmd == "voltar" || cmd == "volta" || cmd == "back" || cmd.startsWith("voltar para")) {
+            CopilotAccessibilityService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            voiceEngine.speak("Voltando."); MascotOverlayService.instance?.showBubble("⬅️ Voltou")
+            return
+        }
+
+        // 0.5 Comando soberano de parada: "MASCOTE PARAR"
+        if (cmd == "parar" || cmd == "pare" || cmd == "pode parar" || cmd == "chega" || cmd == "cancela" || cmd == "cancelar" || cmd == "silencio" || cmd == "silêncio" || cmd == "para tudo" || cmd == "pare tudo" || cmd == "parar tudo") {
+            // Se há música/vídeo tocando, "parar" também pausa a mídia (play/pause)
+            val amCtx = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            if (amCtx.isMusicActive) {
+                DjController.playPause(context)
+                voiceEngine.speak("Pausando."); MascotOverlayService.instance?.showBubble("⏸️ Pausado")
+                return
+            }
+            ModosTrabalho.setModo(context, ModoTrabalho.LIVRE)
+            CicloTrabalho.parar(context, "mascote parar (voz)")
+            voiceEngine.speak("Parado. Modo livre: não mexo na tela sem você mandar.")
+            MascotOverlayService.instance?.showBubble("⏹️ Parado · modo livre")
+            return
+        }
 
         // 0. SALVAR CONTA / OPERADOR: "conta rickjax123@gmail.com" — persiste e reporta
         val emailRegex = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
@@ -56,9 +164,142 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 3. "mascote abrir [app]" -> abre o APP INSTALADO (nunca o navegador)
-        if (cmd.startsWith("abrir ")) {
-            val appName = cmd.removePrefix("abrir ").trim()
+        // 3.2 "MASCOTE APERTE O PLAY": media key — 1 toque exato por comando, sem tocar na tela
+        if (cmd.contains("play") || cmd.contains("reproduzir") || cmd.contains("assistir") ||
+            cmd.contains("iniciar video") || cmd.contains("iniciar vídeos") || cmd.contains("iniciar o video") ||
+            cmd.contains("iniciar o vídeo") || cmd.contains("ver video") || cmd.contains("ver vídeos") ||
+            cmd.contains("video") && cmd.contains("iniciar") || cmd.contains("vídeo") && cmd.contains("iniciar")) {
+            if (!DjController.permitirTeclaMidiaAgora()) return   // no máximo 1 ação a cada 1,5s
+            DjController.playPause(context)   // tecla de mídia do próprio Android — 1 toque exato
+            voiceEngine.speak("Ok.")
+            MascotOverlayService.instance?.showBubble("⏯️ Play")
+            return
+        }
+
+        // 3.4 MODO DJ / MP3 / CONTROLE DE MÍDIA (Spotify, YouTube, MP3...)
+        if (cmd.contains("modo dj") || cmd.contains("dj mode") || cmd.contains("iniciar dj") || cmd.contains("ativa dj") || cmd.contains("dj na area")) {
+            DjController.modoDjAtivo = true
+            MascotOverlayService.instance?.wakeUpAndRoam()
+            MascotOverlayService.instance?.showBubble("🎧 MODO DJ")
+            voiceEngine.speak(DjController.vinheta() + " Modo DJ ativado! Pode pedir: próxima música, DJ na área, mais alto!")
+            return
+        }
+        if (cmd.contains("desligar dj") || cmd.contains("desativar dj") || cmd.contains("sair do dj") || cmd.contains("fim do dj")) {
+            DjController.modoDjAtivo = false
+            MascotOverlayService.instance?.showBubble("🎧 DJ off")
+            voiceEngine.speak("DJ off. Voltei para o modo normal.")
+            return
+        }
+        if (DjController.modoDjAtivo && (cmd.contains("dj") || cmd.contains("hype") || cmd.contains("anima"))) {
+            voiceEngine.speak(DjController.fraseDj(cmd))
+            MascotOverlayService.instance?.showBubble("🎧 " + DjController.fraseDj(cmd).take(28))
+            return
+        }
+        if (cmd.contains("proxima musica") || cmd.contains("proxima faixa") || cmd.contains("proxima") ||
+            cmd.contains("passa a musica") || cmd.contains("avancar") || cmd.contains("pula a musica") ||
+            cmd.contains("próxima") || cmd.contains("próxima música") || cmd.contains("troca a musica") || cmd.contains("troca a música")) {
+            DjController.proxima(context)
+            voiceEngine.speak("Próxima!")
+            MascotOverlayService.instance?.showBubble("⏭️ Próxima")
+            return
+        }
+        if (cmd.contains("musica anterior") || cmd.contains("anterior") || cmd.contains("volta a musica") ||
+            cmd.contains("musica passada") || cmd.contains("faixa anterior") || cmd.contains("volta a faixa")) {
+            DjController.anterior(context)
+            voiceEngine.speak("Voltei a faixa anterior.")
+            MascotOverlayService.instance?.showBubble("⏮️ Anterior")
+            return
+        }
+        if (cmd.contains("pausar") || cmd.contains("pausa") || cmd.contains("pausar musica") ||
+            cmd.contains("para a musica") || cmd.contains("parar a musica") || cmd.contains("continua a musica") ||
+            cmd.contains("continuar a musica") || cmd.contains("retomar") || cmd.contains("musica continua")) {
+            DjController.playPause(context)
+            voiceEngine.speak("Play/pause.")
+            MascotOverlayService.instance?.showBubble("⏯️ Play/Pause")
+            return
+        }
+        if (cmd.contains("aumentar volume") || cmd.contains("mais alto") || cmd.contains("volume mais alto") ||
+            cmd.contains("aumenta o volume") || cmd.contains("som mais alto") || cmd.contains("volume pra cima") ||
+            cmd.contains("subir volume") || cmd.contains("subir o volume")) {
+            DjController.volumeMais(context)
+            return
+        }
+        if (cmd.contains("diminuir volume") || cmd.contains("menos alto") || cmd.contains("volume mais baixo") ||
+            cmd.contains("diminuir o volume") || cmd.contains("abaixar o volume") || cmd.contains("abaixa o volume") ||
+            cmd.contains("volume pra baixo") || cmd.contains("descer volume")) {
+            DjController.volumeMenos(context)
+            return
+        }
+        if (cmd.contains("volume maximo") || cmd.contains("volume máximo") || cmd.contains("aloca o volume") ||
+            cmd.contains("no talo") || cmd.contains("no maximo") || cmd.contains("no máximo") || cmd.contains("explodir o volume")) {
+            DjController.volumeMaximo(context)
+            voiceEngine.speak("No talo!")
+            return
+        }
+        if (cmd.contains("volume minimo") || cmd.contains("volume mínimo") || cmd.contains("volume zero") ||
+            cmd.contains("quase mudo") || cmd.contains("baixar tudo")) {
+            DjController.volumeMinimo(context)
+            return
+        }
+        if (cmd.contains("mute") || cmd.contains("mudo") || cmd.contains("silencio") || cmd.contains("silêncio") ||
+            cmd.contains("sem som") || cmd.contains("cala o som")) {
+            DjController.volumeMudo(context)
+            voiceEngine.speak("Mudo.")
+            return
+        }
+        // "volume 50", "volume para 80", "volume em 30"
+        Regex("volume (?:para |em |de )?(\\d{1,3})").find(cmd)?.let { m ->
+            val pct = m.groupValues[1].toIntOrNull()
+            if (pct != null) {
+                DjController.volumeDefinirPercentual(context, pct.coerceIn(0, 100))
+                voiceEngine.speak("Volume em $pct por cento.")
+                return
+            }
+        }
+        if (cmd.contains("qual o volume") || cmd.contains("volume atual") || cmd.contains("quanto de volume")) {
+            voiceEngine.speak("Volume em ${DjController.volumeNivel(context)} por cento.")
+            return
+        }
+
+        // 3.1 "mascote fechar [app]": aperta VOLTAR (sai do app) / HOME (se sair não bastar)
+        if (cmd.startsWith("fechar ") || cmd.startsWith("fecha ") || cmd.startsWith("sair do ") || cmd.startsWith("sair da ") || cmd == "voltar" || cmd == "back") {
+            val svc = CopilotAccessibilityService.instance
+            if (svc != null) {
+                svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                voiceEngine.speak("Fechando.")
+                MascotOverlayService.instance?.showBubble("⬅️ Voltar")
+            } else {
+                voiceEngine.speak("O serviço de acessibilidade não está ativo.")
+            }
+            return
+        }
+
+        if (cmd.startsWith("inicio") || cmd.startsWith("home") || cmd == "ir para inicio" || cmd == "ir para o inicio") {
+            val svc = CopilotAccessibilityService.instance
+            if (svc != null) {
+                svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+                voiceEngine.speak("Voltando para a tela inicial.")
+            }
+            return
+        }
+
+        if (cmd == "appswitch" || cmd.contains("aplicativos recentes") || cmd.contains("aba aberta") || cmd.contains("apps abertos")) {
+            val svc = CopilotAccessibilityService.instance
+            if (svc != null) {
+                svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+                voiceEngine.speak("Mostrando os apps recentes.")
+            }
+            return
+        }
+
+        // 3. "mascote abrir apps X" -> abre o APP INSTALADO (nunca o navegador)
+        val prefixosAbrir = listOf(
+            "abrir o ", "abrir a ", "abrir os ", "abrir as ", "abrir app ", "abrir aplicativo ",
+            "abrir ", "abre o ", "abre a ", "abre ", "lança o ", "lanca o ", "lança ", "lanca ", "iniciar o ", "inicia o "
+        )
+        val prefixoUsado = prefixosAbrir.firstOrNull { cmd.startsWith(it) }
+        if (prefixoUsado != null) {
+            val appName = cmd.removePrefix(prefixoUsado).trim().removePrefix("app ").removePrefix("o ").trim()
             if (launchAppByName(context, appName)) {
                 voiceEngine.speak("Abrindo $appName.")
                 MascotOverlayService.instance?.showBubble("Abrindo $appName...")
@@ -111,10 +352,28 @@ object WakeCommandDispatcher {
             MascotOverlayService.instance?.showBubble(ModosTrabalho.modoAtual(context).rotulo)
             return
         }
-        if (cmd.contains("status") || cmd.contains("relatório") || cmd.contains("relatorio") || cmd.contains("como vão as coisas")) {
+        if (cmd.contains("status") || cmd.contains("relatório") || cmd.contains("relatorio") || cmd.contains("como vão as coisas") ||
+            cmd.contains("situacao") || cmd.contains("situação") || cmd.contains("como esta") || cmd.contains("como tá") || cmd.contains("como ta") || cmd.contains("resumo")) {
             MascotOverlayService.instance?.announceStatus()
             voiceEngine.speak(ModosTrabalho.resumo(context).take(180))
             MascotOverlayService.instance?.showBubble("📊 Status atualizado")
+            return
+        }
+
+        // 4.2 PLANO AO VIVO / MISSÕES: fala qual a melhor oferta agora
+        if (cmd.contains("plano") || cmd.contains("missoes de hoje") || cmd.contains("tarefas de hoje") ||
+            cmd.contains("o que temos") || cmd.contains("melhor oferta") || cmd.contains("pendencias") || cmd.contains("pendências")) {
+            val resumo = PlanoMissoes.resumo(context)
+            val falas = resumo.lineSequence().take(3).joinToString(". ").take(350)
+            voiceEngine.speak("Plano ao vivo. $falas")
+            MascotOverlayService.instance?.showBubble("📋 Plano ao vivo")
+            return
+        }
+        if (cmd.contains("missao prioritaria") || cmd.contains("missao agora") || cmd.contains("missao agora") ||
+            cmd.contains("proximo passo") || cmd.contains("foco") || cmd.contains("melhor missao")) {
+            val passo = PlanoMissoes.passoAtual(context)
+            voiceEngine.speak("Melhor retorno agora: $passo")
+            MascotOverlayService.instance?.showBubble("🎯 ${passo.take(34)}")
             return
         }
 
@@ -147,6 +406,56 @@ object WakeCommandDispatcher {
             return
         }
 
+        // 5.0 ANÁLISE DE MERCADO / OPERAR JUNTOS: abre a corretora e explica como será
+        if (cmd.contains("analisar mercado") || cmd.contains("analise de mercado") || cmd.contains("analise o mercado") ||
+            cmd.contains("vamos operar") || cmd.contains("operar junto") || cmd.contains("operar juntos") || cmd.contains("operar na tela juntos")) {
+            MascotOverlayService.instance?.wakeUpAndRoam()
+            if (launchAppByName(context, "corretora")) {
+                voiceEngine.speak(
+                    "Abrindo a corretora. Vamos operar juntos na tela: você manda comprar, vender, " +
+                    "fechar ou analisar — eu monto e você confirma. Aba Mercado do copilot tem cotações e " +
+                    "análises reais. Só me diga: analisar, comprar, vender ou fechar."
+                )
+            } else {
+                voiceEngine.speak("Não achei a corretora instalada. Instale o MetaTrader 5 e eu analiso o mercado com você.")
+            }
+            MascotOverlayService.instance?.showBubble("📈 Vamos operar")
+            return
+        }
+
+        // 5.4 BIBLIOTECA DE CONHECIMENTO HUMANO E ROBÓTICO
+        if (cmd.contains("biblioteca")) {
+            voiceEngine.speak("Biblioteca de conhecimento. Me pergunte: o que você sabe sobre saúde, dinheiro, tecnologia, robótica, história, ciência, relacionamentos, produtividade, casa ou filosofia.")
+            MascotOverlayService.instance?.showBubble("📚 Temas: " + BibliotecaConhecimento.listarTemas().take(80))
+            return
+        }
+        val prefixosBiblioteca = listOf(
+            "o que voce sabe sobre ", "o que sabe sobre ", "explica ", "explique ",
+            "definicao de ", "definição de ", "conceito de ", "conta sobre ", "fale sobre "
+        )
+        val prefixoB = prefixosBiblioteca.firstOrNull { cmd.startsWith(it) }
+        if (prefixoB != null) {
+            val tema = cmd.removePrefix(prefixoB).trim()
+            val resp = BibliotecaConhecimento.buscar(tema)
+            if (resp != null) {
+                voiceEngine.speak("Sobre $tema. $resp")
+                MascotOverlayService.instance?.showBubble("📚 $tema".take(70))
+            } else {
+                voiceEngine.speak("Ainda não tenho '$tema' na minha biblioteca. Sou bom em: saúde, dinheiro, tecnologia, robótica, história, ciência, relacionamentos, produtividade, casa e filosofia.")
+                MascotOverlayService.instance?.showBubble("📚 Hmm… tema novo")
+            }
+            return
+        }
+
+        // 5.6 DICIONÁRIO DE COMANDOS: lista rápida por voz (o "A a Z" do que existe hoje)
+        if (cmd.contains("dicionario") || cmd.contains("dicionário") || cmd.contains("lista de comandos") ||
+            cmd.contains("quais comandos") || cmd.contains("o que voce entende") || cmd == "comandos") {
+            val lista = "Abrir apps, fechar apps, início, recentes, play, pausar, próxima e anterior música, volume máximo, mínimo e mute, DJ ligar e desligar, tarefas, traders, vigilância, criativo, estudo, social, saúde, modo livre, status, plano, foco, missão, mercado, analisar mercado, clima, arte, print, biblioteca, parar e ativar modo — posso ativar, analisar e operar com você."
+            voiceEngine.speak("Dicionário do mascote. $lista")
+            MascotOverlayService.instance?.showBubble("📖 Dicionário de comandos")
+            return
+        }
+
         // 5. MERCADO & HUB: fala fila MT5 e status da nuvem (sem consumir a fila)
         if (cmd.contains("mercado") || cmd.contains("fila mt5") || cmd.contains("cotação") || cmd.contains("cotacao") || cmd.contains("nuvem")) {
             MascotOverlayService.instance?.wakeUpAndRoam()
@@ -174,7 +483,8 @@ object WakeCommandDispatcher {
         }
 
         // 6. TAREFAS: compatibilidade - ativa/desativa modo trabalhador de tarefas
-        if ((cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas")) && !cmd.contains("status tarefas")) {
+        if ((cmd.contains("tarefas") || cmd.contains("automático") || cmd.contains("auto tarefas") ||
+            cmd.contains("vai trabalhar") || cmd.contains("comeca as tarefas") || cmd.contains("começa as tarefas")) && !cmd.contains("status tarefas")) {
             val novoModo = if (ModosTrabalho.permiteTarefas(context)) ModoTrabalho.LIVRE else ModoTrabalho.TAREFAS
             ModosTrabalho.setModo(context, novoModo)
             if (novoModo == ModoTrabalho.TAREFAS) {
@@ -322,6 +632,12 @@ object WakeCommandDispatcher {
      * 2) busca universal entre os apps instalados pelo nome ou pacote
      */
     private fun launchAppByName(context: Context, name: String): Boolean {
+        val pkg = resolverPacote(context, name) ?: return false
+        return lancarPacote(context, pkg)
+    }
+
+    /** Resolve um nome de voz para o pacote instalado (aliases + fuzzy search). */
+    private fun resolverPacote(context: Context, name: String): String? {
         val query = normalizar(name)
 
         // 1) Aliases conhecidos (nome de voz -> pacote). Só usados se INSTALADOS.
@@ -340,6 +656,11 @@ object WakeCommandDispatcher {
             "metatrader" to "net.metaquotes.metatrader5",
             "mt5" to "net.metaquotes.metatrader5",
             "mt 5" to "net.metaquotes.metatrader5",
+            "metatrader 5" to "net.metaquotes.metatrader5",
+            "corretora" to "net.metaquotes.metatrader5",
+            "bolsa" to "net.metaquotes.metatrader5",
+            "trade" to "net.metaquotes.metatrader5",
+            "trader" to "net.metaquotes.metatrader5",
             "spotify" to "com.spotify.music",
             "gmail" to "com.google.android.gm",
             "email" to "com.google.android.gm",
@@ -361,7 +682,7 @@ object WakeCommandDispatcher {
             "santander" to "com.santander.app"
         )
         val pkgAlias = aliases.entries.firstOrNull { (k, _) -> query.contains(k) }?.value
-        if (pkgAlias != null && lancarPacote(context, pkgAlias)) return true
+        if (pkgAlias != null && lancarPacote(context, pkgAlias)) return pkgAlias
 
         // 2) Busca universal nos apps instalados (launcher): nome ou pacote contém a consulta
         try {
@@ -383,12 +704,10 @@ object WakeCommandDispatcher {
                 else if (idxPkg >= 0) placar = 50 - idxPkg
                 if (placar >= 0) matches.add(Match(pkg, placar))
             }
-            val melhor = matches.sortedByDescending { it.placar }.firstOrNull()
-            if (melhor != null && lancarPacote(context, melhor.pkg)) return true
+            return matches.sortedByDescending { it.placar }.firstOrNull()?.pkg
         } catch (_: Exception) {
+            return null
         }
-
-        return false
     }
 
     /** Remove acentos e pontuacao para busca tolerante ("Zapzap", "Instágram"). */
