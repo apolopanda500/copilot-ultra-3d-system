@@ -438,29 +438,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 4), 0, 0)
         }
         hero.addView(txtHeroResumo)
-
-        btnMascote = CopilotDesignSystem.createPrimaryButton(
-            this, "🚀 INVOCAR MASCOTE NA TELA",
-            CopilotDesignSystem.COLOR_PRIMARY
-        ) {
-            if (MascotOverlayService.instance != null) {
-                AutoRevive.marcarDesejado(this, false)
-                stopService(Intent(this, MascotOverlayService::class.java))
-                atualizarStatusPainel()
-                return@createPrimaryButton
-            }
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                ))
-                return@createPrimaryButton
-            }
-            val i = Intent(this, MascotOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-            atualizarStatusPainel()
-        }
-        hero.addView(btnMascote)
         v.addView(hero)
 
         // ---------- PRIMEIRAS TAREFAS (reais, no app instalado) ----------
@@ -480,22 +457,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 0, 0, 8)
         })
-        tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
-            this, "▶ INICIAR TURNO (SEM LIMITE)", CopilotDesignSystem.COLOR_SUCCESS
-        ) {
-            CicloTrabalho.iniciar(this, 0)
-            TarefasAutomaticas.iniciar(this)
-            recarregarAbaInicio()
-        })
-        if (CicloTrabalho.ativo(this)) {
-            tarefasCard.addView(CopilotDesignSystem.createPrimaryButton(
-                this, "⏹ PARAR TURNO", Color.parseColor("#F59E0B")
-            ) {
-                CicloTrabalho.parar(this, "parado pelo usuário")
-                TarefasAutomaticas.parar(this)
-                recarregarAbaInicio()
-            })
-        }
+        // Botões iniciar/parar turno ficam apenas no CONTROLE RÁPIDO (sem duplicidade).
         v.addView(tarefasCard)
 
         // ---------- DETECÇÃO AUTOMÁTICA DE APPS POR MODO (zero configuração) ----------
@@ -730,38 +692,7 @@ class MainActivity : AppCompatActivity() {
 
         v.addView(buildAparenciaClassesCard { recarregarAbaArena() })
 
-        // === OPERAÇÃO REAL: Hub → EA → MetaTrader (sem botão decorativo) ===
-        val opCard = CopilotDesignSystem.createCard(this)
-        opCard.addView(CopilotDesignSystem.createSectionTitle(this, "OPERAÇÃO MT5"))
-        val opInfo = TextView(this).apply {
-            text = "Fila do Hub: consultando…"
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            includeFontPadding = false
-            setPadding(0, 2, 0, 8)
-        }
-        opCard.addView(opInfo)
-        val opRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = 2f
-        }
-        opRow.addView(CopilotDesignSystem.createButton(this, "Abrir MetaTrader 5", CopilotDesignSystem.Tone.PRIMARY, true, true) {
-            abrirMetaTrader()
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 2, 4, 2) })
-        opRow.addView(CopilotDesignSystem.createButton(this, "Atualizar fila", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
-            consultarMt5(opInfo)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 2, 0, 2) })
-        opCard.addView(opRow)
-        opCard.addView(TextView(this).apply {
-            text = "As ordens saem pelo Hub e são executadas pelo EA no terminal MT5 do PC. No celular você acompanha preço, conta e ordens."
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(0, 6, 0, 0)
-        })
-        opCard.post { consultarMt5(opInfo) }
-        v.addView(opCard)
-
+        // (OPERAÇÃO MT5 movida para a aba Mercado)
         // === SELOS & TÍTULOS DE PROGRESSO (validados por nível) ===
         val statsSelo = MascotGamerProgression.getStats(this)
         val selosCard = CopilotDesignSystem.createCard(this)
@@ -1052,18 +983,41 @@ class MainActivity : AppCompatActivity() {
         }
         val geracao = ++mercadoGeracao
 
-        // ========== STATUS RÁPIDO DA PONTE MT5 (apenas Conectado / Aguardando) ==========
+        // ========== MT5 (Hub → EA → Terminal) — operação limpa na aba Mercado ==========
         val ponteCard = CopilotDesignSystem.createCard(this)
-        ponteCard.addView(CopilotDesignSystem.createSectionTitle(this, "PONTE MT5"))
+        ponteCard.addView(CopilotDesignSystem.createSectionTitle(this, "OPERAÇÃO MT5"))
         val ponteTxt = TextView(this).apply {
-            text = "⏳ Aguardando dispositivo e ordens do Hub…"
+            text = "⏳ Aguardando…"
             textSize = 12f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
             setPadding(0, 2, 0, 4)
         }
         ponteCard.addView(ponteTxt)
-        ponteCard.post { consultarPonteMt5Simples(ponteTxt) }
+        val filaInfo = TextView(this).apply {
+            text = "Fila do Hub: consultando…"
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 0, 0, 6)
+        }
+        ponteCard.addView(filaInfo)
+        val ponteRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+        }
+        ponteRow.addView(CopilotDesignSystem.createButton(this, "Abrir MetaTrader 5", CopilotDesignSystem.Tone.PRIMARY, true, true) {
+            abrirMetaTrader()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 2, 4, 2) })
+        ponteRow.addView(CopilotDesignSystem.createButton(this, "Atualizar fila", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+            consultarPonteMt5Simples(ponteTxt)
+            consultarMt5(filaInfo)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 2, 0, 2) })
+        ponteCard.addView(ponteRow)
+        ponteCard.post {
+            consultarPonteMt5Simples(ponteTxt)
+            consultarMt5(filaInfo)
+        }
         v.addView(ponteCard)
 
         val operatorPrefs = getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)

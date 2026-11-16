@@ -34,7 +34,9 @@ class MascotPresenceController(
     private val rootContainer: android.view.View,
     private val params: WindowManager.LayoutParams,
     private val screenWidthProvider: () -> Int,
-    private val baseScaleProvider: () -> Float = { 1f }
+    private val baseScaleProvider: () -> Float = { 1f },
+    /** Movimento único via SmoothMascotMotionController (sem spring paralelo). */
+    private val onMoverSuave: (x: Float, y: Float) -> Unit = { _, _ -> }
 ) {
     var currentState: PresenceState = PresenceState.FREE_ROAMING
         private set
@@ -67,19 +69,14 @@ class MascotPresenceController(
         currentState = PresenceState.DOCKED_SENTINEL
 
         val isLeftCloser = (params.x + params.width / 2) < (screenWidth / 2)
-        val targetEdgeX = if (isLeftCloser) -30f else (screenWidth - params.width + 30).toFloat()
-
-        SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
-            spring = SpringForce(targetEdgeX).apply {
-                stiffness = SpringForce.STIFFNESS_LOW
-                dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
-            }
-            addUpdateListener { _, value, _ ->
-                params.x = value.toInt()
-                windowManager.updateViewLayout(rootContainer, params)
-            }
-            start()
+        // Mantém ~42% do rosto VISÍVEL na borda — nunca some totalmente da tela.
+        val visivel = (params.width * 0.42f).toInt().coerceAtLeast(48)
+        val targetEdgeX = if (isLeftCloser) {
+            -(params.width - visivel).toFloat()
+        } else {
+            (screenWidth - visivel).toFloat()
         }
+        onMoverSuave(targetEdgeX, params.y.toFloat())
 
         rootContainer.animate().alpha(0.78f).setDuration(300L).start()
         mascotNode?.scale = poseScale(0.85f)
@@ -102,17 +99,7 @@ class MascotPresenceController(
             params.x > screenWidth - params.width -> (screenWidth - params.width - 40).toFloat()
             else -> params.x.toFloat()
         }
-        SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
-            spring = SpringForce(pullInsideX).apply {
-                stiffness = SpringForce.STIFFNESS_MEDIUM
-                dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
-            }
-            addUpdateListener { _, value, _ ->
-                params.x = value.toInt()
-                windowManager.updateViewLayout(rootContainer, params)
-            }
-            start()
-        }
+        onMoverSuave(pullInsideX, params.y.toFloat())
 
         startOrganicIdleLife(mascotNode)
     }

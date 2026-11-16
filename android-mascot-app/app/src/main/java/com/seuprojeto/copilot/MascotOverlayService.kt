@@ -293,7 +293,8 @@ class MascotOverlayService : Service() {
             rootContainer = rootContainer,
             params = params,
             screenWidthProvider = { realScreenWidth() },
-            baseScaleProvider = { visualEngine.baseScale }
+            baseScaleProvider = { visualEngine.baseScale },
+            onMoverSuave = { x, y -> motionController?.moverPara(x, y) }
         )
 
         // WifiLock suave: impede o Android de desligar o radio Wi-Fi durante o sono
@@ -734,7 +735,11 @@ class MascotOverlayService : Service() {
             try { wakeUpAndRoam() } catch (_: Exception) {}
             showBubble("Te ouvi! 👂")
         } catch (t: Throwable) {
-            android.util.Log.e("CopilotVoice", "Falha no alerta de wake-word", t)
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA,
+                "Falha no alerta de wake-word",
+                t.message ?: "erro desconhecido"
+            )
         }
     }
 
@@ -866,9 +871,17 @@ class MascotOverlayService : Service() {
 
             bolha.animate().alpha(1f).setDuration(220L).start()
             bolha.animarEDesaparecer { removerBolha(bolha) }
-            android.util.Log.d("MascotBubble", "nuvem unificada ${bolha.measuredWidth}x$altura na janela única")
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
+                "Nuvem unificada exibida",
+                "${bolha.measuredWidth}x$altura na janela única"
+            )
         } catch (e: Exception) {
-            android.util.Log.e("MascotBubble", "falha ao mostrar nuvem unificada", e)
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA,
+                "Falha ao mostrar a nuvem",
+                e.message ?: "erro desconhecido"
+            )
         }
     }
 
@@ -885,7 +898,7 @@ class MascotOverlayService : Service() {
     private fun agendarEmojiPensamento() {
         Handler(Looper.getMainLooper()).postDelayed({
             try {
-                if (!CopilotCoreState.isSystemPaused) {
+                if (!CopilotCoreState.isSystemPaused && !minimized) {
                     val emojis = listOf("\uD83D\uDCAD", "\uD83E\uDD14", "✨", "\uD83C\uDFAE", "⚡", "\uD83D\uDCA1", "\uD83E\uDDE0")
                     visualEngine.spawnEmojiReaction(visualEngine.emojiVivo(emojis))
                 }
@@ -895,7 +908,8 @@ class MascotOverlayService : Service() {
     }
 
     fun dockToEdge() {
-        presenceController.enterDockedSentinelMode(visualEngine.activeNode)
+        // Usa o MESMO modo de canto (rosto visível preso na borda).
+        if (!minimized) minimizeToCorner(cantoMaisProximo())
         setTargetFps(30f)
         hudView.setVoiceActivity(false)
     }

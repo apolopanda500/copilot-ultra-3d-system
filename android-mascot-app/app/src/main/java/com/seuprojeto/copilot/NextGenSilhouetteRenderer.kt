@@ -31,6 +31,15 @@ import kotlin.math.sin
 
 object NextGenSilhouetteRenderer {
 
+    // Caches de frame para evitar alocação por desenho (crítico para 60 FPS)
+    private val crestPath = Path()
+    private val rimClipPath = Path()
+    private val crestPaintCached = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaintCached = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var crestGradient: LinearGradient? = null
+    private var crestGradientKey: Int = 0
+    private var rimGradient: LinearGradient? = null
+
     /** Pinturas reutilizadas para evitar allocates no onDraw */
     private val paintCorpo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -783,21 +792,13 @@ object NextGenSilhouetteRenderer {
         // ---------- 4. NÚCLEO DE ENERGIA NO PEITO (pulsa forte) ----------
         val pulso = 1f + sin(fase * 3.2f) * 0.22f
         val coreR = r * 0.20f * pulso
-        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                0f, r * 0.33f, coreR * 2.1f,
-                intArrayOf(
-                    Color.argb(255, 255, 255, 255),
-                    comAlfa(corPrim, 240),
-                    comAlfa(corPrim, 120),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.35f, 0.65f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawCircle(0f, r * 0.33f, coreR * 2.1f, core)
-        core.shader = null
+        // Núcleo em camadas (sem alocação de Shader por frame)
+        paintFill.color = comAlfa(corPrim, 46)
+        canvas.drawCircle(0f, r * 0.33f, coreR * 2.1f, paintFill)
+        paintFill.color = comAlfa(corPrim, 140)
+        canvas.drawCircle(0f, r * 0.33f, coreR * 1.35f, paintFill)
+        paintFill.color = comAlfa(Color.WHITE, 245)
+        canvas.drawCircle(0f, r * 0.33f, coreR * 0.62f, paintFill)
         // Anel fino ao redor do núcleo (gira com a fase)
         paintNeon.color = comAlfa(Color.WHITE, 200)
         paintNeon.strokeWidth = r * 0.022f
@@ -806,22 +807,27 @@ object NextGenSilhouetteRenderer {
 
         // ---------- 5. CRISTA / MOICANO DE ENERGIA NO TOPO (balança orgânico) ----------
         val crestSway = sin(fase * 1.1f) * r * 0.035f
-        val crest = Path().apply {
-            moveTo(-r * 0.16f + crestSway, -r * 0.70f)
-            lineTo(crestSway, -r * 1.18f)
-            lineTo(r * 0.16f + crestSway, -r * 0.70f)
-            close()
-        }
-        val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, -r * 1.2f, 0f, -r * 0.65f,
+        crestPath.rewind()
+        crestPath.moveTo(-r * 0.16f + crestSway, -r * 0.70f)
+        crestPath.lineTo(crestSway, -r * 1.18f)
+        crestPath.lineTo(r * 0.16f + crestSway, -r * 0.70f)
+        crestPath.close()
+        // Gradiente cacheado por cor primária (não aloca por frame)
+        if (crestGradientKey != corPrim || crestGradient == null) {
+            crestGradient = LinearGradient(
+                0f, -1.2f * 1f, 0f, -0.65f,
                 intArrayOf(Color.argb(255, 255, 255, 255), comAlfa(corPrim, 235), comAlfa(corPrim, 60)),
                 floatArrayOf(0f, 0.35f, 1f),
                 Shader.TileMode.CLAMP
             )
+            crestGradientKey = corPrim
         }
-        canvas.drawPath(crest, crestPaint)
-        crestPaint.shader = null
+        crestPaintCached.shader = crestGradient
+        // Escala do gradiente relativa a r (matriz de transformação)
+        val crestMatrix = android.graphics.Matrix()
+        crestMatrix.setScale(r, r)
+        crestGradient?.setLocalMatrix(crestMatrix)
+        canvas.drawPath(crestPath, crestPaintCached)
 
         // ---------- 6. ESTRELAS DE FAÍSCA ORBITANDO removidas (sem elementos soltos em volta) ----------
 
@@ -837,10 +843,10 @@ object NextGenSilhouetteRenderer {
         )
 
         // ---------- 8. SOMBRA SUAVE ANCORADA EM CIMA ----------
-        // Feixe de luz vindo de cima (rim lighting)
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f, -r * 0.8f, 0f, r * 0.8f,
+        // Feixe de luz vindo de cima (rim lighting) — gradiente cacheado
+        if (rimGradient == null) {
+            rimGradient = LinearGradient(
+                0f, -0.8f, 0f, 0.8f,
                 intArrayOf(
                     Color.argb(110, 255, 255, 255),
                     Color.TRANSPARENT,
@@ -850,15 +856,17 @@ object NextGenSilhouetteRenderer {
                 Shader.TileMode.CLAMP
             )
         }
-        // Path de recorte circular (mantém o feixe dentro do corpo)
-        val rimClip = Path().apply {
-            addCircle(0f, 0f, r * 0.95f, Path.Direction.CW)
-        }
+        val rimMatrix = android.graphics.Matrix()
+        rimMatrix.setScale(r, r)
+        rimGradient?.setLocalMatrix(rimMatrix)
+        rimPaintCached.shader = rimGradient
+        // Path de recorte circular (reutilizado, sem alocação por frame)
+        rimClipPath.rewind()
+        rimClipPath.addCircle(0f, 0f, r * 0.95f, Path.Direction.CW)
         canvas.save()
-        canvas.clipPath(rimClip)
-        canvas.drawRect(-r, -r, r, r, rim)
+        canvas.clipPath(rimClipPath)
+        canvas.drawRect(-r, -r, r, r, rimPaintCached)
         canvas.restore()
-        rim.shader = null
     }
 
     /** Estrela de 4 pontas para as faíscas orbitais (desenhada pequena). */
