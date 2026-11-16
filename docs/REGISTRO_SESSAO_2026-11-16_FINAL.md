@@ -125,3 +125,24 @@ gh release list --limit 5
 
 **Hub:** `https://copilot-ultra-3d-hub.onrender.com` (Render Free — dorme, acorda em ~50 s na primeira requisição).
 **Token:** manter `COPILOT_TOKEN` = Hub ApiToken = Android `CLOUD_HUB_TOKEN`; **nunca commitar**.
+
+---
+
+## 10. Atualização final — Play de vídeos e comandos de voz (commit `2d2946d`)
+
+**Causa raiz do "não apertava o Play":**
+1. `WatchToEarnEngine.isPermitido()` tinha `"play"` na lista de botões **proibidos** — qualquer botão Play era ignorado.
+2. `WatchToEarnEngine.isContextoAlvo()` só aceitava uma lista fixa de 5 pacotes.
+3. `CopilotAccessibilityService` só chamava `tryAdvance()` quando o turno estava **parado** (`!CicloTrabalho.ativo`).
+4. `ModosTrabalho.permiteTarefas()`/`podeAgirNaTela()` ignoravam o `SmartWorkModesEngine` (modo 1-toque "Executor"), então com o modo clássico em LIVRE nenhuma ação de tela acontecia.
+
+**Correções aplicadas:**
+- `play`, `reproduzir`, `play agora` passaram para a lista de botões **permitidos** (mantidos bloqueados: instalar/baixar/comprar/jogar/play store).
+- Contexto-alvo ampliado: apps de vídeo/recompensa detectados por `TarefasAutomaticas.appAlvo()` ou por heurística de pacote.
+- Automação de recompensas agora roda **também com o turno ativo**.
+- `ModosTrabalho` consulta `SmartWorkModesEngine.modoAtivo` — selecionar **Executor / Piloto Integral / Gamer** habilita ações de tela.
+- `WakeCommandDispatcher.tapPlayNaTela()`: comando de voz "play/assistir/tocar música" **aperta o botão Play visível** via acessibilidade (ACTION_CLICK ou toque físico no centro do botão), com fallback para tecla de mídia.
+- Frases de mídia ampliadas: `tocar`, `ouvir música`, `colocar música`, `iniciar música`, `ver vídeo`, etc.
+- Push-to-talk mostra a frase reconhecida na bolha (`🎙️ "..."`), facilitando diagnosticar comandos não executados.
+
+**Validação:** build `:app:assembleRelease` OK, instalado no `R9XY1016R6V` sem crash, validadores 15/15 e Doctor360 7/7. A execução da fala real depende do usuário falar no aparelho (não automatizável via ADB).
