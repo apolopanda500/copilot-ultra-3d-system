@@ -39,6 +39,12 @@ class MascotAvatarView(context: Context) : View(context) {
     var acaoCotidianaAtual: com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote =
         com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote.LENDO_DADOS
 
+    /** Altura do topo REAL da cabeça desenhada (px, relativa à janela do overlay). */
+    fun topoRealDaCabecaPx(): Float {
+        val r = min(width, height) * 0.255f * CopilotSettings.mascotSize.fator
+        return (height * 0.54f) - r * 1.2f
+    }
+
     /** Peek/Edge-Dock: mostra apenas o rosto espiando pela borda da tela. */
     var modoApenasRostoEscondido: Boolean = false
     private var inclinacaoEspiada: Float = 0f

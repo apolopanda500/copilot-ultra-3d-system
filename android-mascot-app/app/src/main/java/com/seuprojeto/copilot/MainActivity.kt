@@ -1965,15 +1965,18 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** Cards de aparência divididos em seções limpas e independentes (sem mega-card único). */
     private fun buildAparenciaClassesCard(onRefresh: () -> Unit): LinearLayout {
-        val aparenciaCard = CopilotDesignSystem.createCard(this)
-        aparenciaCard.addView(CopilotDesignSystem.createSectionTitle(this, "APARÊNCIA & CLASSES"))
-        aparenciaCard.addView(TextView(this).apply {
-            text = "Toque nos cards para escolher corpo, cor, classe, traje, voz e tamanho. Mudanças aplicam na hora."
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        v.addView(TextView(this).apply {
+            text = "Estilize o corpo, a cor, a classe, o traje e a voz do seu mascote. Tudo aplicado na hora."
             textSize = 11f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 2, 22, 10)
+            setPadding(8, 2, 8, 10)
         })
+
+        val cardCorpos = CopilotDesignSystem.createCard(this)
+        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & PALETAS"))
 
         fun selecionadoBg(sel: Boolean, corBorda: Int = CopilotDesignSystem.COLOR_PRIMARY): GradientDrawable =
             GradientDrawable().apply {
@@ -1984,16 +1987,6 @@ class MainActivity : AppCompatActivity() {
                     if (sel) corBorda else CopilotDesignSystem.COLOR_BORDER
                 )
             }
-
-        fun addSubtitulo(container: LinearLayout, texto: String) {
-            container.addView(TextView(this).apply {
-                text = texto
-                textSize = 12f
-                setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(CopilotDesignSystem.COLOR_TEXT)
-                setPadding(8, 14, 8, 6)
-            })
-        }
 
         fun criarGrid(colunas: Int): GridLayout = GridLayout(this).apply {
             columnCount = colunas
@@ -2034,7 +2027,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
         }
 
-        addSubtitulo(aparenciaCard, "Corpos e formas")
+        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & FORMAS"))
         val gridCorpos = criarGrid(3)
         val corpoSelecionadoId = CopilotSettings.corpoId
         MascotCorpo.values().forEachIndexed { idx, corpo ->
@@ -2074,9 +2067,9 @@ class MainActivity : AppCompatActivity() {
             }
             gridCorpos.addView(card, lp)
         }
-        aparenciaCard.addView(gridCorpos)
+        cardCorpos.addView(gridCorpos)
 
-        addSubtitulo(aparenciaCard, "Cores e paletas")
+        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORES & PALETAS"))
         val gridPaletas = criarGrid(3)
         MascoteArte.PALETAS.forEachIndexed { idx, paleta ->
             val selecionado = CopilotSettings.paletaIndex == idx
@@ -2101,9 +2094,11 @@ class MainActivity : AppCompatActivity() {
             }
             gridPaletas.addView(card, lp)
         }
-        aparenciaCard.addView(gridPaletas)
+        cardCorpos.addView(gridPaletas)
+        v.addView(cardCorpos)
 
-        addSubtitulo(aparenciaCard, "Classes e emblemas")
+        val cardClasses = CopilotDesignSystem.createCard(this)
+        cardClasses.addView(CopilotDesignSystem.createSectionTitle(this, "CLASSES & EMBLEMAS"))
         val gridClasses = criarGrid(3)
         MascotClass.values().forEachIndexed { idx, cls ->
             val selecionado = MascotWardrobe.byId(CopilotSettings.classe).id == cls.id
@@ -2121,9 +2116,11 @@ class MainActivity : AppCompatActivity() {
             }
             gridClasses.addView(card, lp)
         }
-        aparenciaCard.addView(gridClasses)
+        cardClasses.addView(gridClasses)
+        v.addView(cardClasses)
 
-        addSubtitulo(aparenciaCard, "Roupas e trajes")
+        val cardRoupas = CopilotDesignSystem.createCard(this)
+        cardRoupas.addView(CopilotDesignSystem.createSectionTitle(this, "ROUPAS & TRAJES"))
         val gridRoupas = criarGrid(2)
         MascotRoupa.values().forEachIndexed { idx, roupa ->
             val selecionado = CopilotSettings.roupaId == roupa.id
@@ -2142,9 +2139,11 @@ class MainActivity : AppCompatActivity() {
             }
             gridRoupas.addView(card, lp)
         }
-        aparenciaCard.addView(gridRoupas)
+        cardRoupas.addView(gridRoupas)
+        v.addView(cardRoupas)
 
-        addSubtitulo(aparenciaCard, "Voz e personalidade")
+        val cardVoz = CopilotDesignSystem.createCard(this)
+        cardVoz.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & PERSONALIDADE"))
         val vozAtual = CopilotSettings.voicePersona
         val vozRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2170,22 +2169,23 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Cancelar", null)
                 .show()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        aparenciaCard.addView(vozRow)
+        cardVoz.addView(vozRow)
 
-        aparenciaCard.addView(TextView(this).apply {
+        cardVoz.addView(TextView(this).apply {
             text = "Tamanho do mascote fica em SISTEMA, CONTA & VOZ — sem controle duplicado aqui."
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(8, 10, 8, 2)
         })
 
-        aparenciaCard.addView(TextView(this).apply {
+        cardVoz.addView(TextView(this).apply {
             text = "Catálogo: ${MascotCorpo.values().size} corpos · ${MascoteArte.PALETAS.size} paletas · ${MascotClass.values().size} classes · ${MascotRoupa.values().size} trajes · ${VoicePersona.values().size} vozes"
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(8, 12, 8, 2)
         })
-        return aparenciaCard
+        v.addView(cardVoz)
+        return v
     }
 
     // ABA 4: AJUSTES
@@ -2389,15 +2389,21 @@ class MainActivity : AppCompatActivity() {
             ).apply { setMargins(0, 0, 0, CopilotDesignSystem.dp(this@MainActivity, 8)) }
         }
         val urlEdit = campo(DynamicEndpointManager.getUrl(this), "URL do Hub (https://…)")
-        val tokenEdit = campo(DynamicEndpointManager.getToken(this), "Token secreto (COPILOT_TOKEN)")
+        // Token nunca é exibido: campo de senha vazio; preencha só se quiser trocar
+        val tokenEdit = campo("", "Token secreto (já salvo neste aparelho)").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
         serverCard.addView(urlEdit)
         serverCard.addView(tokenEdit)
         par(
             serverCard,
             botao("Salvar conexão", CopilotDesignSystem.Tone.SUCCESS) {
+                val novoToken = tokenEdit.text.toString().trim()
                 prefs.edit()
                     .putString("url", urlEdit.text.toString().trim())
-                    .putString("token", tokenEdit.text.toString().trim())
+                    .apply {
+                        if (novoToken.isNotBlank()) putString("token", novoToken)
+                    }
                     .apply()
                 aviso("Conexão salva. Teste para confirmar.")
             },

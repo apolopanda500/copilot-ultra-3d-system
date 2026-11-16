@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ============================================================================
  * PROJETO: Copilot Ultra 3D System
  * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
@@ -37,7 +37,8 @@ import kotlinx.coroutines.withContext
 class MascotVisualEngine(
     private val context: Context,
     private val container: FrameLayout,
-    val avatarView: MascotAvatarView
+    val avatarView: MascotAvatarView,
+    private val onExpandWindow: (() -> Unit)? = null
 ) {
     val activeNode: MascotPose = avatarView.pose
 
@@ -45,6 +46,19 @@ class MascotVisualEngine(
     val baseScale: Float = 0.60f
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // HistÃ³rico para nunca repetir o mesmo emoji logo em seguida
+    private val historicoEmojis = ArrayDeque<String>()
+
+    /** Escolhe um emoji GARANTIDAMENTE diferente dos Ãºltimos (filas sem repetiÃ§Ã£o). */
+    fun emojiVivo(candidatos: List<String>): String {
+        if (candidatos.isEmpty()) return "âœ¨"
+        val disponiveis = candidatos.filter { it !in historicoEmojis }
+        val escolhido = if (disponiveis.isNotEmpty()) disponiveis.random() else candidatos.random()
+        if (historicoEmojis.size >= 8) historicoEmojis.removeLast()
+        historicoEmojis.addFirst(escolhido)
+        return escolhido
+    }
 
     fun applySkin(skin: RpgMascotSkin, onLoaded: (() -> Unit)? = null) {
         CoroutineScope(Dispatchers.Main).launch {
@@ -95,7 +109,7 @@ class MascotVisualEngine(
         CopilotSettings.tipoIndex = novo
         if (tipos[novo] == TiposMascote.GATA) CopilotSettings.genero = "feminino"
         avatarView.aplicarAparenciaSalva()
-        spawnEmojiReaction("👕")
+        spawnEmojiReaction("ðŸ‘•")
         return MascotRpgEngine.getCurrentSkin(context, CopilotCoreState.currentMode)
     }
 
@@ -108,29 +122,33 @@ class MascotVisualEngine(
 
     fun spawnEmojiReaction(emoji: String) {
         if (container.width == 0 || container.height == 0) return
+        // Abre espaÃ§o suficiente acima da janela para o emoji subir por inteiro
+        try { onExpandWindow?.invoke() } catch (_: Exception) {}
+
         val emojiView = TextView(context).apply {
             text = emoji
-            textSize = 34f // emoji maior e mais visivel
-            setShadowLayer(6f, 0f, 3f, Color.BLACK)
+            textSize = 46f // emoji maior e mais vivo
+            setShadowLayer(9f, 0f, 4f, Color.BLACK)
         }
 
         val lp = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = ((container.width / 2) - 34).coerceAtLeast(0)
-            topMargin = (container.height / 4).coerceAtLeast(0)
+            leftMargin = ((container.width / 2) - 42).coerceAtLeast(0)
+            topMargin = (container.height * 0.30f).toInt().coerceAtLeast(0)
         }
 
         container.addView(emojiView, lp)
 
-        val moveUp = ObjectAnimator.ofFloat(emojiView, "translationY", 0f, -230f)
+        val moveUp = ObjectAnimator.ofFloat(emojiView, "translationY", 0f, -280f)
         val fadeOut = ObjectAnimator.ofFloat(emojiView, "alpha", 1f, 0f)
-        val scaleX = ObjectAnimator.ofFloat(emojiView, "scaleX", 0.6f, 1.3f, 1.0f)
-        val scaleY = ObjectAnimator.ofFloat(emojiView, "scaleY", 0.6f, 1.3f, 1.0f)
+        val scaleX = ObjectAnimator.ofFloat(emojiView, "scaleX", 0.6f, 1.35f, 1.0f)
+        val scaleY = ObjectAnimator.ofFloat(emojiView, "scaleY", 0.6f, 1.35f, 1.0f)
+        val wobble = ObjectAnimator.ofFloat(emojiView, "rotation", -18f, 16f, -10f, 6f, -2f, 0f)
 
         AnimatorSet().apply {
-            playTogether(moveUp, fadeOut, scaleX, scaleY)
+            playTogether(moveUp, fadeOut, scaleX, scaleY, wobble)
             duration = 2500L // 2.5x mais tempo na tela para acompanhar o mascote
             interpolator = DecelerateInterpolator()
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -140,7 +158,7 @@ class MascotVisualEngine(
             })
             start()
         }
-        // Garantia: remove também por tempo, mesmo com animações desligadas no aparelho
+        // Garantia: remove tambÃ©m por tempo, mesmo com animaÃ§Ãµes desligadas no aparelho
         mainHandler.postDelayed({ try { container.removeView(emojiView) } catch (_: Exception) {} }, 2700L)
     }
 
@@ -171,7 +189,7 @@ class MascotVisualEngine(
 
     // Reacoes corporais: cabeca, tronco, pes
     fun reactToBodyTouch(relativeY: Float) {
-        // Toque real: o corpo responde (squash + braços) na hora
+        // Toque real: o corpo responde (squash + braÃ§os) na hora
         avatarView.acenar(1200L)
         avatarView.squashAndStretch()
         val funEmojisTopo = listOf("\u2764\uFE0F", "\uD83D\uDE0D", "\u2B50", "\u2728", "\uD83D\uDC98")
@@ -179,17 +197,17 @@ class MascotVisualEngine(
         val funEmojisPernas = listOf("\u26A1", "\uD83E\uDD38", "\uD83D\uDD25", "\uD83D\uDCAA", "\uD83D\uDC9B")
         when {
             relativeY < 0.35f -> {
-                spawnEmojiReaction(funEmojisTopo.random())
+                spawnEmojiReaction(emojiVivo(funEmojisTopo))
                 activeNode.rotation = Rotation(10f, 20f, 0f)
                 avatarView.humor = "aberto"
             }
             relativeY <= 0.70f -> {
-                spawnEmojiReaction(funEmojisPeito.random())
+                spawnEmojiReaction(emojiVivo(funEmojisPeito))
                 activeNode.rotation = Rotation(0f, -15f, 0f)
                 avatarView.humor = "neutro"
             }
             else -> {
-                spawnEmojiReaction(funEmojisPernas.random())
+                spawnEmojiReaction(emojiVivo(funEmojisPernas))
                 activeNode.position = Position(0f, -0.35f, 0f)
                 avatarView.humor = "aberto"
             }
@@ -206,9 +224,9 @@ class MascotVisualEngine(
 
     // -------- MOVIMENTOS COMPLEXOS (executados por voz/gesto) --------
 
-    /** Acena: pulso de rotação alternado nas "mãos". */
+    /** Acena: pulso de rotaÃ§Ã£o alternado nas "mÃ£os". */
     fun playWave() {
-        spawnEmojiReaction("👋")
+        spawnEmojiReaction("ðŸ‘‹")
         avatarView.acenar(1600L)
         activeNode.rotation = Rotation(10f, 28f, 0f)
         mainHandler.postDelayed({ activeNode.rotation = Rotation(10f, -28f, 0f) }, 180L)
@@ -216,9 +234,9 @@ class MascotVisualEngine(
         mainHandler.postDelayed({ activeNode.rotation = Rotation(0f, 0f, 0f) }, 620L)
     }
 
-    /** Dança curta: pulsação e balanço lateral. */
+    /** DanÃ§a curta: pulsaÃ§Ã£o e balanÃ§o lateral. */
     fun playDance() {
-        spawnEmojiReaction("💃")
+        spawnEmojiReaction("ðŸ’ƒ")
         avatarView.acenar(2400L)
         var count = 0
         val tick = object : Runnable {
@@ -234,24 +252,24 @@ class MascotVisualEngine(
         mainHandler.post(tick)
     }
 
-    /** Reverência: inclina o corpo para frente. */
+    /** ReverÃªncia: inclina o corpo para frente. */
     fun playBow() {
-        spawnEmojiReaction("🙇")
+        spawnEmojiReaction("ðŸ™‡")
         activeNode.rotation = Rotation(55f, 0f, 0f)
         mainHandler.postDelayed({ activeNode.rotation = Rotation(0f, 0f, 0f) }, 620L)
     }
 
-    /** Pulo elástico: 2 squash & stretch seguidos. */
+    /** Pulo elÃ¡stico: 2 squash & stretch seguidos. */
     fun playJump() {
-        spawnEmojiReaction("🦘")
+        spawnEmojiReaction("ðŸ¦˜")
         avatarView.squashAndStretch()
         mainHandler.postDelayed({ avatarView.squashAndStretch() }, 240L)
         mainHandler.postDelayed({ avatarView.squashAndStretch() }, 480L)
     }
 
-    /** Giro completo de 360° com pico de escala no meio. */
+    /** Giro completo de 360Â° com pico de escala no meio. */
     fun playSpin() {
-        spawnEmojiReaction("🌀")
+        spawnEmojiReaction("ðŸŒ€")
         val base = activeNode.scale ?: scaled(1f)
         val big = Scale(base.x * 1.25f, base.y * 1.25f, base.z * 1.25f)
         val frames = 12
@@ -277,23 +295,23 @@ class MascotVisualEngine(
         }, frames * 45L + 60L)
     }
 
-    /** Chuva de 10 emojis aleatórios (festa no toque). */
+    /** Chuva de 10 emojis aleatÃ³rios (festa no toque). */
     fun playEmojiRain() {
-        val chuva = listOf("🎉", "✨", "💖", "🌟", "💫", "⭐", "🥳", "💛", "💜", "💙", "🎊", "😄")
+        val chuva = listOf("ðŸŽ‰", "âœ¨", "ðŸ’–", "ðŸŒŸ", "ðŸ’«", "â­", "ðŸ¥³", "ðŸ’›", "ðŸ’œ", "ðŸ’™", "ðŸŽŠ", "ðŸ˜„")
         for (i in 0 until 10) {
-            mainHandler.postDelayed({ spawnEmojiReaction(chuva.random()) }, i * 140L)
+            mainHandler.postDelayed({ spawnEmojiReaction(emojiVivo(chuva)) }, i * 140L)
         }
         avatarView.squashAndStretch()
     }
 
     /**
-     * TRANSFORMAÇÃO ULTRA: sequência épica em 3 atos.
-     * 1) Encolhe (carga) → 2) Giro 720° + explosão de escala → 3) Coroa e chuva dourada.
+     * TRANSFORMAÃ‡ÃƒO ULTRA: sequÃªncia Ã©pica em 3 atos.
+     * 1) Encolhe (carga) â†’ 2) Giro 720Â° + explosÃ£o de escala â†’ 3) Coroa e chuva dourada.
      */
     fun playTransformUltra() {
-        spawnEmojiReaction("⚡")
+        spawnEmojiReaction("âš¡")
         val base = activeNode.scale ?: scaled(1f)
-        // Ato 1 · carga (0-500ms): encolhe pulsando
+        // Ato 1 Â· carga (0-500ms): encolhe pulsando
         val cargas = listOf(0.85f, 0.72f, 0.85f, 0.72f, 0.9f)
         cargas.forEachIndexed { i, f ->
             mainHandler.postDelayed({
@@ -302,7 +320,7 @@ class MascotVisualEngine(
                 avatarView.invalidate()
             }, i * 100L)
         }
-        // Ato 2 · explosão (500-1600ms): giro 720° + escala até 1.6x
+        // Ato 2 Â· explosÃ£o (500-1600ms): giro 720Â° + escala atÃ© 1.6x
         val passos = 16
         for (i in 0..passos) {
             mainHandler.postDelayed({
@@ -315,10 +333,10 @@ class MascotVisualEngine(
                 avatarView.invalidate()
             }, 500L + i * 70L)
         }
-        // Ato 3 · coroação (1600-2600ms): coroa + chuva dourada + volta ao normal
+        // Ato 3 Â· coroaÃ§Ã£o (1600-2600ms): coroa + chuva dourada + volta ao normal
         mainHandler.postDelayed({
-            spawnEmojiReaction("👑")
-            listOf("👑", "✨", "🌟", "💛", "👑", "💫", "✨", "⭐").forEachIndexed { i, e ->
+            spawnEmojiReaction("ðŸ‘‘")
+            listOf("ðŸ‘‘", "âœ¨", "ðŸŒŸ", "ðŸ’›", "ðŸ‘‘", "ðŸ’«", "âœ¨", "â­").forEachIndexed { i, e ->
                 mainHandler.postDelayed({ spawnEmojiReaction(e) }, i * 130L)
             }
             activeNode.rotation = Rotation(0f, 0f, 0f)

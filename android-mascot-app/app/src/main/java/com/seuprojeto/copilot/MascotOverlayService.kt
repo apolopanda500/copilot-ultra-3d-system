@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ============================================================================
  * PROJETO: Copilot Ultra 3D System
  * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
@@ -27,6 +27,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.app.NotificationCompat
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -74,7 +75,8 @@ class MascotOverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var params: WindowManager.LayoutParams
-    private lateinit var rootContainer: FrameLayout
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var corpoContainer: FrameLayout
     private lateinit var avatarView: MascotAvatarView
     private var minimized = false
     private var beforeMinWidth = 260
@@ -86,14 +88,12 @@ class MascotOverlayService : Service() {
     private var autonomiaLoop: com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop? = null
     private var realEngine: RealActionAndThoughtEngine? = null
     private var bolhaAtual: MascotBubbleView? = null
-    // Container UNIFICADO: a nuvem é filha da mesma janela do mascote (zero descolamento).
-    // Geometria base (sem nuvem) guardada para expandir/recolher a janela ao falar.
+    // Container UNIFICADO (LinearLayout vertical): nuvem em cima, mascote embaixo,
+    // irmÃ£os na MESMA janela â€” o Android mantÃ©m colados sem recalcular x/y da bolha.
     private var baseWinW = 0
     private var baseWinH = 0
-    private var baseWinX = 0
-    private var baseWinY = 0
-    private var bolhaAlturaExpansao = 0
-    private var janelaExpandida = false
+    private var bolhaAlturaAtual = 0
+    private var bolhaLarguraAdicional = 0
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
     private lateinit var secretController: SecretUnlockController
@@ -130,7 +130,7 @@ class MascotOverlayService : Service() {
         instance = this
         startImmortalNotification()
         DynamicEndpointManager.syncFromCloud(this)
-        // 24/7: se o Android matar o serviço, o alarme revive. Dia vira às 00:00 de SP.
+        // 24/7: se o Android matar o serviÃ§o, o alarme revive. Dia vira Ã s 00:00 de SP.
         AutoRevive.marcarDesejado(this, true)
         MissionEngine.resetarDiaSePreciso(this)
         LivingMemory.garantirDigestDiario(this)
@@ -160,28 +160,38 @@ class MascotOverlayService : Service() {
             }
         }
 
-        // Geometria base da janela (sem nuvem) — capturada antes de qualquer expansão
+        // Tamanho base do mascote (mantÃ©m o desenho idÃªntico ao da janela anterior)
         baseWinW = params.width
         baseWinH = params.height
-        baseWinX = params.x
-        baseWinY = params.y
 
-        // Container raiz: mascote desenhado em Canvas (sem SurfaceView) + camada de emojis.
-        // A nuvem entra aqui dentro como FILHA: mesma janela = move junto, sem desvio.
-        rootContainer = FrameLayout(this).apply {
+        // Container ÃšNICO da janela: LinearLayout vertical com a NUVEM no topo e o
+        // MASCOTE logo abaixo. IrmÃ£os na mesma janela => movem juntos no mesmo frame,
+        // sem calcular x/y separados nem gravity conflitante.
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
             isFocusable = false
             clipChildren = false
             clipToPadding = false
         }
         rootContainer.setBackgroundColor(Color.TRANSPARENT)
+
+        // Corpo: FrameLayout mantÃ©m avatar + HUD de partÃ­culas sobrepostos.
+        corpoContainer = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(baseWinW, baseWinH).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        }
         avatarView = MascotAvatarView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        rootContainer.addView(avatarView)
+        corpoContainer.addView(avatarView)
 
         // Banco de memoria local (SQLite) + HUD de particulas de energia
         memoryDb = NeuralMemoryDatabase(this)
@@ -191,12 +201,13 @@ class MascotOverlayService : Service() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        rootContainer.addView(hudView)
+        corpoContainer.addView(hudView)
+        rootContainer.addView(corpoContainer)
 
-        visualEngine = MascotVisualEngine(this, rootContainer, avatarView)
+        visualEngine = MascotVisualEngine(this, corpoContainer, avatarView) { expandWindowForEmoji() }
 
         // Ciclo vital 24h: acorda/trabalha/descansa/dorme, clima+mercado em tempo real.
-        // Toda animação cotidiana fica ancorada ao corpo do avatar (DailyLifeActionsFX).
+        // Toda animaÃ§Ã£o cotidiana fica ancorada ao corpo do avatar (DailyLifeActionsFX).
         try {
             cicloVital = LivingCompanionCycle(
                 context = this,
@@ -212,7 +223,7 @@ class MascotOverlayService : Service() {
             }
         } catch (_: Exception) {}
 
-        // Motor Real (Anti-Repetição + Ações Reais): só pensa/executa sobre fatos reais
+        // Motor Real (Anti-RepetiÃ§Ã£o + AÃ§Ãµes Reais): sÃ³ pensa/executa sobre fatos reais
         try {
             val mirror = com.seuprojeto.copilot.data.memory.HumanMirroringEngine(this)
             val llm = LocalOfflineLlmRunner(this)
@@ -262,7 +273,7 @@ class MascotOverlayService : Service() {
         secretController = SecretUnlockController(
             context = this,
             visualEngine = visualEngine,
-            onProgressReaction = { _, _ -> /* reações já tratadas pelo controller */ },
+            onProgressReaction = { _, _ -> /* reaÃ§Ãµes jÃ¡ tratadas pelo controller */ },
             onModeUnlocked = { newMode ->
                 val msg = if (newMode == CopilotMode.ULTRA_SECRET) "Modo Ultra ativado e pronto." else "Modo Normal restaurado."
                 CopilotSettings.modoUltra = newMode == CopilotMode.ULTRA_SECRET
@@ -312,19 +323,19 @@ class MascotOverlayService : Service() {
                     val cmd = comando.uppercase().trim()
                     when (cmd) {
                         "FALAR" -> {
-                            try { showBubble("🎙️ $payload") } catch (_: Exception) {}
+                            try { showBubble("ðŸŽ™ï¸ $payload") } catch (_: Exception) {}
                             try { audioEngine.speak(payload) } catch (_: Exception) {}
                         }
                         "ALERTA" -> {
-                            try { showBubble("🚨 ALERTA: $payload") } catch (_: Exception) {}
-                            try { visualEngine.spawnEmojiReaction("⚡") } catch (_: Exception) {}
-                            try { audioEngine.speak("Atenção: $payload") } catch (_: Exception) {}
+                            try { showBubble("ðŸš¨ ALERTA: $payload") } catch (_: Exception) {}
+                            try { visualEngine.spawnEmojiReaction("âš¡") } catch (_: Exception) {}
+                            try { audioEngine.speak("AtenÃ§Ã£o: $payload") } catch (_: Exception) {}
                         }
                         "MODO" -> {
                             val alvo = ModoTrabalho.porId(payload.trim().lowercase())
                             ModosTrabalho.setModo(applicationContext, alvo)
                             val aviso = "Modo alterado remotamente para ${alvo.rotulo}."
-                            try { showBubble("⚙️ $aviso") } catch (_: Exception) {}
+                            try { showBubble("âš™ï¸ $aviso") } catch (_: Exception) {}
                             try { audioEngine.speak(aviso) } catch (_: Exception) {}
                         }
                         "RADAR" -> {
@@ -332,14 +343,14 @@ class MascotOverlayService : Service() {
                             val resumo = if (sinais.isEmpty()) {
                                 "Radar limpo. Nenhum alerta critico no momento."
                             } else {
-                                "Radar detectou ${sinais.size} sinais ativos. Principal: ${sinais.first().label} — ${sinais.first().detail}."
+                                "Radar detectou ${sinais.size} sinais ativos. Principal: ${sinais.first().label} â€” ${sinais.first().detail}."
                             }
-                            try { showBubble("📡 $resumo") } catch (_: Exception) {}
+                            try { showBubble("ðŸ“¡ $resumo") } catch (_: Exception) {}
                             try { audioEngine.speak(resumo) } catch (_: Exception) {}
                             try { UnifiedEcosystemRouter.registrarEventoRealEAtualizarTudo(applicationContext, MasterProgressionSystem.EventoReal.VARREDURA_RADAR, "Varredura remota") } catch (_: Exception) {}
                         }
                         else -> {
-                            try { showBubble("📩 $payload") } catch (_: Exception) {}
+                            try { showBubble("ðŸ“© $payload") } catch (_: Exception) {}
                         }
                     }
                 }
@@ -355,10 +366,10 @@ class MascotOverlayService : Service() {
         }
 
         // Controlador de movimento suave (~60 FPS via Choreographer): aceleracao
-        // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
+        // amortecida exponencial + micro-flutuaÃ§Ã£o orgÃ¢nica (respiraÃ§Ã£o/passarela).
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
             onChegou = { onChegadaAoDestino() }
-            // Sem onMovimento: a nuvem é filha da janela e acompanha o mascote automaticamente.
+            // Sem onMovimento: a nuvem Ã© filha da janela e acompanha o mascote automaticamente.
         }
         motionController?.iniciar()
 
@@ -376,7 +387,7 @@ class MascotOverlayService : Service() {
                 motionController?.arrastandoPeloUsuario = true
             },
             onRelease = {
-                // Devolve o controle ao motor de movimento: ressincroniza com a posição real do dedo
+                // Devolve o controle ao motor de movimento: ressincroniza com a posiÃ§Ã£o real do dedo
                 motionController?.arrastandoPeloUsuario = false
                 motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
             },
@@ -402,7 +413,7 @@ class MascotOverlayService : Service() {
 
         wm.addView(rootContainer, params)
 
-        // Modo livre por padrão: mascote fantasma (não atrapalha toques)
+        // Modo livre por padrÃ£o: mascote fantasma (nÃ£o atrapalha toques)
         atualizarModoLivre()
 
         // Relogio de presenca humana: depois de N minutos sem ninguem tocar no
@@ -426,7 +437,7 @@ class MascotOverlayService : Service() {
     private var ultimaFalaOciosaMs = 0L
     private var caminhando = false
 
-    // Watchdog interno (flag compartilhada watchdogArmed): monitora saúde do serviço
+    // Watchdog interno (flag compartilhada watchdogArmed): monitora saÃºde do serviÃ§o
     private val watchdogHandler = Handler(Looper.getMainLooper())
     private var watchdogRunnable: Runnable? = null
 
@@ -440,10 +451,10 @@ class MascotOverlayService : Service() {
                         if (podePassear) {
                             darUmPasseio()
                         }
-                        // Interações espontâneas visuais livres (sem tocar na tela do usuário)
+                        // InteraÃ§Ãµes espontÃ¢neas visuais livres (sem tocar na tela do usuÃ¡rio)
                         try {
-                            val emojis = listOf("😊", "🤔", "😄", "✨", "🎵", "👀", "🌟", "😌", "💭")
-                            visualEngine.spawnEmojiReaction(emojis.random())
+                            val emojis = listOf("ðŸ˜Š", "ðŸ¤”", "ðŸ˜„", "âœ¨", "ðŸŽµ", "ðŸ‘€", "ðŸŒŸ", "ðŸ˜Œ", "ðŸ’­")
+                            visualEngine.spawnEmojiReaction(visualEngine.emojiVivo(emojis))
                         } catch (_: Exception) {}
                         try {
                             val roll = (0..99).random()
@@ -455,7 +466,7 @@ class MascotOverlayService : Service() {
                                 }
                                 roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(900L)
                                 roll < 45 -> {
-                                    val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Estou aqui")
+                                    val msgs = listOf("Por aqui...", "Tudo tranquilo âœ¨", "SÃ³ observando ðŸ‘€", "Hmm...", "Estou aqui")
                                     showBubble(msgs.random())
                                 }
                                 roll < 55 -> {
@@ -464,7 +475,7 @@ class MascotOverlayService : Service() {
                             }
                         } catch (_: Exception) {}
                         comentarSeOcioso()
-                        // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
+                        // Autopilot 24/7: relÃ³gio, virada do dia em SP e memÃ³ria viva.
                         AutopilotEngine.ciclo(applicationContext)
                     }
                 } catch (_: Exception) {
@@ -490,12 +501,12 @@ class MascotOverlayService : Service() {
         val maxX = (largura - params.width).coerceAtLeast(0)
         val maxY = (altura - params.height).coerceAtLeast(0)
 
-        // "passeioTotal" usa a tela inteira; senão mantém a faixa superior
+        // "passeioTotal" usa a tela inteira; senÃ£o mantÃ©m a faixa superior
         val alvoY = if (CopilotSettings.passeioTotal) (0..maxY).random()
         else (0..(maxY * 0.45f).toInt().coerceAtLeast(0)).random()
         val alvoX = (0..maxX).random()
 
-        // Evita saltos minúsculos (parece nervoso)
+        // Evita saltos minÃºsculos (parece nervoso)
         if (Math.abs(alvoX - params.x) < 120 && Math.abs(alvoY - params.y) < 120) {
             caminhando = false
             return
@@ -523,21 +534,21 @@ class MascotOverlayService : Service() {
         try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
         visualEngine.playIdleSafely()
         try {
-            val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "😊")
+            val pensamentos = listOf("Hmm...", "Olhando ao redor ðŸ‘€", "Tudo calmo", "âœ¨", "ðŸ˜Š")
             showBubble(pensamentos.random())
         } catch (_: Exception) {}
     }
 
-    /** Silencio proposital — o usuário nao quer o copiloto falando sem ele acionar. */
+    /** Silencio proposital â€” o usuÃ¡rio nao quer o copiloto falando sem ele acionar. */
     private fun comentarSeOcioso() {
         // Nenhum audio automatico. Somente o usuario dispara as falas.
     }
 
     // =====================================================================
-    // OUVIDOS (wake-word) + WATCHDOG + VISÃO
+    // OUVIDOS (wake-word) + WATCHDOG + VISÃƒO
     // =====================================================================
 
-    /** Liga/desliga o mic contínuo (wake-word) sob comando do humano. */
+    /** Liga/desliga o mic contÃ­nuo (wake-word) sob comando do humano. */
     fun aplicarWakeWord() {
         if (!::audioEngine.isInitialized) return
         try {
@@ -557,7 +568,7 @@ class MascotOverlayService : Service() {
                 if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
                 return
             }
-            // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
+            // NÃ£o escuta continuamente com mÃ­dia tocando (evita roubar Ã¡udio focus e pausar vÃ­deo/mÃºsica)
             val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
             if (am.isMusicActive) {
                 if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
@@ -578,13 +589,13 @@ class MascotOverlayService : Service() {
             override fun run() {
                 try {
                     if (watchdogArmed) {
-                        // Saúde do overlay: se a view sumiu, tenta reanexar
+                        // SaÃºde do overlay: se a view sumiu, tenta reanexar
                         try {
                             if (::rootContainer.isInitialized && rootContainer.parent == null && ::params.isInitialized) {
                                 wm.addView(rootContainer, params)
                             }
                         } catch (_: Exception) {}
-                        // Ouvidos: aguarda palavra-chave "Mascote" quando possível (sem mídia, voz ativa).
+                        // Ouvidos: aguarda palavra-chave "Mascote" quando possÃ­vel (sem mÃ­dia, voz ativa).
                         try {
                             if (::audioEngine.isInitialized) {
                                 val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -597,7 +608,7 @@ class MascotOverlayService : Service() {
                                 }
                             }
                         } catch (_: Exception) {}
-                        // Garante que AutoRevive continue agendado enquanto serviço desejado
+                        // Garante que AutoRevive continue agendado enquanto serviÃ§o desejado
                         try { AutoRevive.marcarDesejado(applicationContext, true) } catch (_: Exception) {}
                     }
                 } catch (_: Exception) {}
@@ -663,12 +674,12 @@ class MascotOverlayService : Service() {
 
     private fun applySurfaceFrameRate(fps: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        // O sceneview 2.x expõe Surface via camada Filament nativa; tentamos varios caminhos
+        // O sceneview 2.x expÃµe Surface via camada Filament nativa; tentamos varios caminhos
         try {
             val surface = getSceneSurfaceReflective() ?: return
             surface.setFrameRate(fps, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         } catch (_: Exception) {
-            // Versao do sceneview nao expoe a Surface publica — ignorar silenciosamente
+            // Versao do sceneview nao expoe a Surface publica â€” ignorar silenciosamente
         }
     }
 
@@ -680,14 +691,14 @@ class MascotOverlayService : Service() {
     fun isEcoMode(): Boolean = isEco
 
     fun setTouchPassThrough(passThrough: Boolean) {
-        // Mascote tocável para arrastar/interagir (desbloqueio de modos, gestos).
+        // Mascote tocÃ¡vel para arrastar/interagir (desbloqueio de modos, gestos).
         // passThrough=true: adiciona FLAG_NOT_TOUCHABLE (toques passam por cima)
-        // passThrough=false: remove FLAG_NOT_TOUCHABLE (mascote fica tocável)
+        // passThrough=false: remove FLAG_NOT_TOUCHABLE (mascote fica tocÃ¡vel)
         if (passThrough) {
             // adiciona flag: converte para Int e usa OR
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         } else {
-            // remove flag: usa AND com inversão do flag
+            // remove flag: usa AND com inversÃ£o do flag
             // Use a constante diretamente para evitar problemas de tipo
             val notFlag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             params.flags = params.flags and notFlag
@@ -696,9 +707,9 @@ class MascotOverlayService : Service() {
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
-    /** Atualiza estado visual/interação do mascote conforme modo. */
+    /** Atualiza estado visual/interaÃ§Ã£o do mascote conforme modo. */
     fun atualizarModoLivre() {
-        // Mantém o mascote visível e tocável para o humano (arrastar, interações, desbloqueios).
+        // MantÃ©m o mascote visÃ­vel e tocÃ¡vel para o humano (arrastar, interaÃ§Ãµes, desbloqueios).
         setTouchPassThrough(false)
         try { wakeUpAndRoam() } catch (_: Exception) {}
         try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
@@ -715,7 +726,7 @@ class MascotOverlayService : Service() {
             visualEngine.spawnEmojiReaction("\uD83D\uDC42") // ouvido
             hudView.burstParticles(14)
             try { wakeUpAndRoam() } catch (_: Exception) {}
-            showBubble("Te ouvi! 👂")
+            showBubble("Te ouvi! ðŸ‘‚")
         } catch (t: Throwable) {
             android.util.Log.e("CopilotVoice", "Falha no alerta de wake-word", t)
         }
@@ -731,14 +742,39 @@ class MascotOverlayService : Service() {
         showBubble("To aqui! \uD83D\uDC42")
     }
 
-    // --- Peek/Edge-Dock: mascote recolhido na borda, só o rosto espiando ---
+    // --- ExpansÃ£o temporÃ¡ria da janela do overlay para o emoji subir inteiro ---
+    private var emojiWindowExpanded = false
+    private var emojiSavedX = 0
+    private var emojiSavedY = 0
+    private var emojiSavedHeight = 0
+
+    private fun expandWindowForEmoji() {
+        if (emojiWindowExpanded) return
+        emojiWindowExpanded = true
+        emojiSavedX = params.x
+        emojiSavedY = params.y
+        emojiSavedHeight = params.height
+        val expandPx = (170 * resources.displayMetrics.density).toInt()
+        params.y = (params.y - expandPx).coerceAtLeast(0)
+        params.height = emojiSavedHeight + (emojiSavedY - params.y)
+        try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+        Handler(Looper.getMainLooper()).postDelayed({
+            params.x = emojiSavedX
+            params.y = emojiSavedY
+            params.height = emojiSavedHeight
+            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            emojiWindowExpanded = false
+        }, 2700L)
+    }
+
+    // --- Peek/Edge-Dock: mascote recolhido na borda, sÃ³ o rosto espiando ---
     @Volatile
     var isMascoteMinimizadoBorda: Boolean = false
         private set
 
     /**
      * Alterna entre modo normal (inteiro) e Peek Mode (rosto espiando pela borda,
-     * ~42% da largura visível, corpo/armas/aura ocultos).
+     * ~42% da largura visÃ­vel, corpo/armas/aura ocultos).
      */
     fun alternarMinimizarNaBorda() {
         val dm = resources.displayMetrics
@@ -780,84 +816,59 @@ class MascotOverlayService : Service() {
             params.x = destinoRestauradoX
             try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
             motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
-            // A nuvem é reconstruída naturalmente pelo próximo pensamento/fala.
+            // A nuvem Ã© reconstruÃ­da naturalmente pelo prÃ³ximo pensamento/fala.
             reanimarCorpo()
         }
 
         avatarView.invalidate()
     }
 
-    /** Captura a geometria da janela sem nuvem (antes de qualquer expansão). */
-    private fun capturarGeometriaBaseSePreciso() {
-        if (!janelaExpandida) {
-            baseWinW = params.width
-            baseWinH = params.height
-            baseWinX = params.x
-            baseWinY = params.y
-        }
-    }
-
     /**
-     * Expande a janela do mascote para acomodar a nuvem ACIMA do corpo, dentro da
-     * MESMA janela. O avatar mantém o tamanho original, ancorado na parte de baixo:
-     * nuvem e mascote se movem juntos no mesmo frame, sem descolamento nem atraso.
+     * Nuvem = PRIMEIRO filho do LinearLayout vertical (topo); o corpo Ã© o segundo.
+     * O bottomMargin negativo encosta a ponta da nuvem na cabeÃ§a do mascote.
+     *
+     * A janela ÃšNICA cresce e se desloca UMA VEZ para compensar a nuvem, mantendo
+     * o mascote na mesma posiÃ§Ã£o da tela. Nunca mexemos na origem/gravity da bolha.
      */
-    private fun expandirContainerParaNuvem(bolha: MascotBubbleView, largura: Int, altura: Int) {
-        capturarGeometriaBaseSePreciso()
+    private fun adicionarNuvemNaJanelaUnica(bolha: MascotBubbleView, altura: Int) {
+        val encoste = (18 * resources.displayMetrics.density).toInt()
+        val deslocamento = (altura - encoste).coerceAtLeast(0)
+        val novaLargura = maxOf(baseWinW, bolha.measuredWidth)
 
-        val dm = resources.displayMetrics
-        val gap = (8 * dm.density).toInt()
-        val novaW = maxOf(baseWinW, largura)
-        val novaH = baseWinH + altura + gap
-        val novaX = (baseWinX + baseWinW / 2 - novaW / 2)
-            .coerceIn(0, (dm.widthPixels - novaW).coerceAtLeast(0))
-        val novaY = maxOf(0, baseWinY - altura - gap)
+        bolha.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = -encoste
+        }
 
-        bolha.layoutParams = FrameLayout.LayoutParams(
-            largura, altura, Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        )
-        val corpoLp = FrameLayout.LayoutParams(
-            baseWinW, baseWinH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        )
-        avatarView.layoutParams = corpoLp
-        hudView.layoutParams = FrameLayout.LayoutParams(
-            baseWinW, baseWinH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        )
-        rootContainer.addView(bolha)
+        bolhaLarguraAdicional = novaLargura - baseWinW
+        bolhaAlturaAtual = deslocamento
+        params.width = novaLargura
+        params.height = baseWinH + deslocamento
+        params.x = maxOf(0, params.x - bolhaLarguraAdicional / 2)
+        params.y = maxOf(0, params.y - deslocamento)
 
-        params.width = novaW
-        params.height = novaH
-        params.x = novaX
-        params.y = novaY
-        janelaExpandida = true
-        bolhaAlturaExpansao = altura + gap
+        rootContainer.addView(bolha, 0) // nuvem acima do corpo
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
-    /** Volta à geometria original da janela quando a nuvem sai da tela. */
-    private fun recolherContainerDaNuvem() {
-        if (!janelaExpandida) return
-        // O mascote pode ter se movido enquanto falava: recalcula a base pela geometria atual.
-        baseWinX = params.x + params.width / 2 - baseWinW / 2
-        baseWinY = params.y + bolhaAlturaExpansao
+    /** Devolve a janela Ãºnica ao tamanho original quando a nuvem sai. */
+    private fun removerNuvemDaJanelaUnica() {
+        if (bolhaAlturaAtual == 0 && bolhaLarguraAdicional == 0) return
         params.width = baseWinW
         params.height = baseWinH
-        params.x = baseWinX.coerceIn(0, (resources.displayMetrics.widthPixels - baseWinW).coerceAtLeast(0))
-        params.y = maxOf(0, baseWinY)
-        janelaExpandida = false
-        bolhaAlturaExpansao = 0
-        avatarView.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        )
-        hudView.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        )
+        params.x = params.x + bolhaLarguraAdicional / 2
+        params.y = params.y + bolhaAlturaAtual
+        bolhaAlturaAtual = 0
+        bolhaLarguraAdicional = 0
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
     /**
-     * Balão de fala/pensamento acima do mascote (fica legível ~6 s).
-     * A nuvem é FILHA da janela do mascote: mesma janela, mesmo frame — nunca desalinha.
+     * BalÃ£o de fala/pensamento acima do mascote (legÃ­vel por ~6 s).
+     * Nuvem e mascote sÃ£o irmÃ£os na MESMA janela: zero descolamento e zero atraso.
      */
     fun showBubble(texto: String) {
         try {
@@ -869,31 +880,29 @@ class MascotOverlayService : Service() {
             val bolha = MascotBubbleView(this, texto)
             bolha.alpha = 0f
 
-            // Mede antes de expandir: o tamanho real do texto define a janela.
             bolha.measure(
                 android.view.View.MeasureSpec.makeMeasureSpec(larguraMax, android.view.View.MeasureSpec.AT_MOST),
                 android.view.View.MeasureSpec.makeMeasureSpec(dm.heightPixels, android.view.View.MeasureSpec.AT_MOST)
             )
-            val largura = bolha.measuredWidth.coerceIn(120, larguraMax)
             val altura = bolha.measuredHeight.coerceAtLeast(56)
-            expandirContainerParaNuvem(bolha, largura, altura)
+            adicionarNuvemNaJanelaUnica(bolha, altura)
             bolhaAtual = bolha
 
             bolha.animate().alpha(1f).setDuration(220L).start()
             bolha.animarEDesaparecer { removerBolha(bolha) }
-            android.util.Log.d("MascotBubble", "nuvem unificada ${largura}x${altura} na mesma janela")
+            android.util.Log.d("MascotBubble", "nuvem unificada ${bolha.measuredWidth}x$altura na janela Ãºnica")
         } catch (e: Exception) {
             android.util.Log.e("MascotBubble", "falha ao mostrar nuvem unificada", e)
         }
     }
 
-    /** Remove a nuvem e recolhe a janela ao tamanho original do mascote. */
+    /** Remove a nuvem atual (sem afetar o mascote). */
     private fun removerBolha(alvo: MascotBubbleView? = null) {
         val b = alvo ?: bolhaAtual ?: return
         try { b.animate().cancel() } catch (_: Exception) {}
         try { rootContainer.removeView(b) } catch (_: Exception) {}
         if (bolhaAtual === b) bolhaAtual = null
-        recolherContainerDaNuvem()
+        removerNuvemDaJanelaUnica()
     }
 
     /** Agendador de emojis de pensamento fora de hora. */
@@ -901,8 +910,8 @@ class MascotOverlayService : Service() {
         Handler(Looper.getMainLooper()).postDelayed({
             try {
                 if (!CopilotCoreState.isSystemPaused) {
-                    val emojis = listOf("\uD83D\uDCAD", "\uD83E\uDD14", "✨", "\uD83C\uDFAE", "⚡", "\uD83D\uDCA1", "\uD83E\uDDE0")
-                    visualEngine.spawnEmojiReaction(emojis.random())
+                    val emojis = listOf("\uD83D\uDCAD", "\uD83E\uDD14", "âœ¨", "\uD83C\uDFAE", "âš¡", "\uD83D\uDCA1", "\uD83E\uDDE0")
+                    visualEngine.spawnEmojiReaction(visualEngine.emojiVivo(emojis))
                 }
             } catch (_: Exception) {}
             agendarEmojiPensamento()
@@ -932,7 +941,7 @@ class MascotOverlayService : Service() {
 
     fun isSkeletalReady(): Boolean = skeletalAnimator != null
 
-    /** Avança o traje 3D visível do mascote (usado pelo botão de trocar aparência). */
+    /** AvanÃ§a o traje 3D visÃ­vel do mascote (usado pelo botÃ£o de trocar aparÃªncia). */
     fun cycleSkin(): String? = try {
         visualEngine.cycleNextNormalSkin()
     } catch (_: Exception) {
@@ -961,14 +970,14 @@ class MascotOverlayService : Service() {
         }
     }
 
-    /** Dá um "reset" visível no corpo do mascote (usado ao alternar Ultra/Normal). */
+    /** DÃ¡ um "reset" visÃ­vel no corpo do mascote (usado ao alternar Ultra/Normal). */
     fun reanimarCorpo() {
         try {
             avatarView.aplicarAparenciaSalva()
             avatarView.squashAndStretch()
             avatarView.acenar(1400L)
             visualEngine.playIdleSafely()
-            visualEngine.spawnEmojiReaction("✨")
+            visualEngine.spawnEmojiReaction("âœ¨")
             setTargetFps(60f)
         } catch (_: Exception) {
         }
@@ -1006,7 +1015,7 @@ class MascotOverlayService : Service() {
         wm.updateViewLayout(rootContainer, params)
     }
 
-    /** Devolve o mascote do canto para a tela — no lugar onde o dedo estiver arrastando. */
+    /** Devolve o mascote do canto para a tela â€” no lugar onde o dedo estiver arrastando. */
     fun restoreFromCorner() {
         if (!minimized) return
         minimized = false
@@ -1026,13 +1035,13 @@ class MascotOverlayService : Service() {
 
     fun isMinimized(): Boolean = minimized
 
-    /** Fala o status do sistema (nível, XP, modo, tamanho) — usado pelo duplo toque e pelo comando "status". */
-    /** Status em BOLHA (sem voz) — usado pelo toque; no comando de voz o dispatcher fala normalmente. */
+    /** Fala o status do sistema (nÃ­vel, XP, modo, tamanho) â€” usado pelo duplo toque e pelo comando "status". */
+    /** Status em BOLHA (sem voz) â€” usado pelo toque; no comando de voz o dispatcher fala normalmente. */
     fun mostrarStatusEmBolha() {
         try {
             val stats = MascotGamerProgression.getStats(applicationContext)
             val modo = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "Ultra" else "Normal"
-            showBubble("Nv ${stats.level} · ${stats.currentXp} XP · $modo · ${CopilotSettings.mascotSize.rotulo}")
+            showBubble("Nv ${stats.level} Â· ${stats.currentXp} XP Â· $modo Â· ${CopilotSettings.mascotSize.rotulo}")
         } catch (_: Exception) {}
     }
 
@@ -1042,7 +1051,7 @@ class MascotOverlayService : Service() {
             val stats = MascotGamerProgression.getStats(applicationContext)
             val modo = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "Ultra" else "Normal"
             val posicao = if (minimized) "espiando no canto" else "solto na tela"
-            audioEngine.speak("Sistema: nível ${stats.level} com ${stats.currentXp} de XP. Modo $modo. Tamanho ${CopilotSettings.mascotSize.rotulo}. Posição: $posicao.")
+            audioEngine.speak("Sistema: nÃ­vel ${stats.level} com ${stats.currentXp} de XP. Modo $modo. Tamanho ${CopilotSettings.mascotSize.rotulo}. PosiÃ§Ã£o: $posicao.")
         } catch (_: Exception) {
         }
     }
@@ -1155,7 +1164,7 @@ class MascotOverlayService : Service() {
                     clicked = true
                     skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
                         setTouchPassThrough(false)
-                        visualEngine.spawnEmojiReaction("🎯")
+                        visualEngine.spawnEmojiReaction("ðŸŽ¯")
                         if (::avatarView.isInitialized) avatarView.acenar(900L)
                         onArrive()
                         // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
@@ -1166,7 +1175,7 @@ class MascotOverlayService : Service() {
                         }, 250L)
                     } ?: run {
                         setTouchPassThrough(false)
-                        visualEngine.spawnEmojiReaction("🎯")
+                        visualEngine.spawnEmojiReaction("ðŸŽ¯")
                         onArrive()
                         Handler(Looper.getMainLooper()).postDelayed({
                             setTouchPassThrough(false)
@@ -1191,7 +1200,7 @@ class MascotOverlayService : Service() {
 
         Thread {
             try {
-                // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
+                // ReconstrÃ³i o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
                 val tagMapDescription = CopilotAccessibilityService.instance?.rebuildSoMMap().orEmpty()
 
                 val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
@@ -1200,7 +1209,7 @@ class MascotOverlayService : Service() {
                     put("modo", CopilotCoreState.currentMode.name)
                     put("texto", texto)
                     put("ui_tree", tagMapDescription)
-                    // Visão real: screenshot em base64 enviado ao hub (aceita imagem_b64)
+                    // VisÃ£o real: screenshot em base64 enviado ao hub (aceita imagem_b64)
                     if (incluirVisao) {
                         try {
                             val img = CopilotAccessibilityService.instance?.capturarScreenshotBase64()
@@ -1220,7 +1229,7 @@ class MascotOverlayService : Service() {
                         }
                     }
                     override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                        // Animators/TTS so podem rodar na thread principal — nunca na thread do OkHttp
+                        // Animators/TTS so podem rodar na thread principal â€” nunca na thread do OkHttp
                         Handler(Looper.getMainLooper()).post {
                             response.use { res ->
                                 val resp = JSONObject(res.body?.string() ?: "{}").optString("resposta", "")
@@ -1321,7 +1330,7 @@ class MascotOverlayService : Service() {
         }
         val notif = NotificationCompat.Builder(this, chId)
             .setContentTitle("Copilot 3D Ativo")
-            .setContentText("Ouvidos ativos: diga 'Mascote' ou toque para falar | Volume (-) 3x = emergência")
+            .setContentText("Ouvidos ativos: diga 'Mascote' ou toque para falar | Volume (-) 3x = emergÃªncia")
             .setSmallIcon(R.drawable.ic_launcher_custom)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
