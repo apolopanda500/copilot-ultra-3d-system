@@ -37,6 +37,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import okhttp3.Callback
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -350,6 +351,68 @@ class MainActivity : AppCompatActivity() {
             )
         } catch (_: Exception) { /* card de modos nunca derruba a aba */ }
 
+        // ---------- BARRA DE CONTROLE RÁPIDO (3 botões padronizados) ----------
+        val controleCard = CopilotDesignSystem.createCard(this)
+        controleCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONTROLE RÁPIDO"))
+        val ctrlRow = CopilotDesignSystem.createGridRow(this, 3)
+        fun botaoCtrl(rotulo: String, tone: CopilotDesignSystem.Tone, onClick: () -> Unit): android.widget.Button =
+            CopilotDesignSystem.createButton(this, rotulo, tone, true, true, onClick)
+        ctrlRow.addView(botaoCtrl("🎭 Mascote", CopilotDesignSystem.Tone.PRIMARY) {
+            if (MascotOverlayService.instance != null) {
+                AutoRevive.marcarDesejado(this, false)
+                stopService(Intent(this, MascotOverlayService::class.java))
+            } else if (Settings.canDrawOverlays(this)) {
+                val i = Intent(this, MascotOverlayService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+            } else {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+            atualizarStatusPainel()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 4, 0) })
+        ctrlRow.addView(botaoCtrl(if (CicloTrabalho.ativo(this)) "⏸ Turno" else "▶ Turno", CopilotDesignSystem.Tone.SUCCESS) {
+            if (CicloTrabalho.ativo(this)) {
+                CicloTrabalho.parar(this, "parado rápido")
+                TarefasAutomaticas.parar(this)
+            } else {
+                CicloTrabalho.iniciar(this, 0)
+                TarefasAutomaticas.iniciar(this)
+            }
+            recarregarAbaInicio()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) })
+        ctrlRow.addView(botaoCtrl(if (CopilotSettings.modoUltra) "🛡️ Normal" else "🔥 Ultra", CopilotDesignSystem.Tone.WARNING) {
+            toggleUltraMode()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 0, 0) })
+        controleCard.addView(ctrlRow)
+        v.addView(controleCard)
+
+        // ---------- JORNADA DO PILOTO (barra de progresso 1–25) ----------
+        run {
+            val jornadaCard = CopilotDesignSystem.createCard(this)
+            jornadaCard.addView(CopilotDesignSystem.createSectionTitle(this, "JORNADA DO PILOTO"))
+            val nivel = com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.obterNivel(this).coerceIn(1, 25)
+            val xp = com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.obterXpAtual(this)
+            val patente = com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.obterPatenteAtual(this).titulo
+            jornadaCard.addView(TextView(this).apply {
+                text = "Nível $nivel/25  ·  $patente  ·  $xp XP"
+                textSize = 13f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+                setPadding(0, 2, 0, 8)
+            })
+            val barra = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                weightSum = 25f
+                background = GradientDrawable().apply { setColor(Color.parseColor("#0D1424")); cornerRadius = 8f }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this@MainActivity, 10))
+            }
+            barra.addView(android.view.View(this).apply {
+                setBackgroundColor(CopilotDesignSystem.COLOR_PRIMARY)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, nivel.toFloat())
+            })
+            jornadaCard.addView(barra)
+            v.addView(jornadaCard)
+        }
+
         // Hero — só o essencial, sem repetir o que já aparece nos cards abaixo
         val hero = CopilotDesignSystem.createCard(this)
         hero.addView(TextView(this).apply {
@@ -456,58 +519,39 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(autoAppsCard)
 
-        // ---------- PERMISSÕES (real, ao vivo) ----------
-
-
-        val chipsCard = CopilotDesignSystem.createCard(this)
-        chipsCard.addView(CopilotDesignSystem.createSectionTitle(this, "PERMISSÕES"))
-
-        fun statusRow(texto: String): TextView = TextView(this).apply {
-            text = texto
-            textSize = 13f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(0, 6, 0, 6)
+        // ---------- BARRA DE PÍLULAS DE STATUS (compacta) ----------
+        run {
+            val pills = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, 0, CopilotDesignSystem.dp(this@MainActivity, 14))
+                }
+            }
+            fun pill(texto: String, cor: Int): TextView = TextView(this).apply {
+                text = texto
+                textSize = 11f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(cor)
+                setPadding(CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7), CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#111A2E"))
+                    cornerRadius = 20f
+                    setStroke(1, cor)
+                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
+                gravity = android.view.Gravity.CENTER
+                maxLines = 1
+            }
+            val mascoteAtivo = MascotOverlayService.instance != null
+            pills.addView(pill(if (mascoteAtivo) "● Online" else "○ Offline", if (mascoteAtivo) Color.parseColor("#22C55E") else Color.parseColor("#64748B")))
+            pills.addView(pill(if (CopilotSettings.modoUltra) "🔥 Ultra" else "🛡️ Normal", if (CopilotSettings.modoUltra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY))
+            val nv = com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.obterNivel(this).coerceIn(1, 25)
+            pills.addView(pill("Lv. $nv/25", CopilotDesignSystem.COLOR_PRIMARY))
+            v.addView(pills)
         }
-        txtStatusOverlay = statusRow("● Sobreposição: verificando…")
-        txtStatusAccess = statusRow("● Acessibilidade: verificando…")
-        txtStatusMic = statusRow("● Microfone: verificando…")
-        txtStatusNotif = statusRow("● Notificações: verificando…")
-        txtStatusMascote = statusRow("○ Mascote: recolhido (toque em INVOCAR)")
-        txtStatusMode = statusRow("● Modo: NORMAL")
-        txtStatusXp = statusRow("● Herói: nível —")
-        chipsCard.addView(txtStatusOverlay)
-        chipsCard.addView(txtStatusAccess)
-        chipsCard.addView(txtStatusMic)
-        chipsCard.addView(txtStatusNotif)
-        chipsCard.addView(txtStatusMascote)
-        chipsCard.addView(txtStatusMode)
-        chipsCard.addView(txtStatusXp)
+
+        // ---------- CENTRAL DE ATIVIDADES (cards visuais com ícones) ----------
         DynamicEndpointManager.aplicarPadroes(this)
-        v.addView(chipsCard)
-
-        // ---------- ATIVIDADE DA TELA (apps + logs em um só lugar) ----------
-        val appsCard = CopilotDesignSystem.createCard(this)
-        appsCard.addView(CopilotDesignSystem.createSectionTitle(this, "ATIVIDADE DA TELA (AO VIVO)"))
-        txtAppForeground = TextView(this).apply {
-            text = "Em primeiro plano: —"
-            textSize = 13f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
-            setPadding(22, 6, 22, 4)
-        }
-        appsCard.addView(txtAppForeground)
-        txtAppList = TextView(this).apply {
-            text = "Nenhum app registrado ainda.\nUse o celular — cada app aberto aparece aqui ao vivo."
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 4, 22, 4)
-        }
-        appsCard.addView(txtAppList)
-        v.addView(appsCard)
-
-        // ---------- CENTRAL DE ATIVIDADES (visual limpo, sem cara de terminal) ----------
-        txtLogsCard = TextView(this).apply { text = "" }
         v.addView(com.seuprojeto.copilot.ui.design.ActivityCenterCard(this))
 
         // Atualização contínua (1,5s) enquanto a tela estiver aberta
@@ -685,26 +729,6 @@ class MainActivity : AppCompatActivity() {
         v.addView(genderCard)
 
         v.addView(buildAparenciaClassesCard { recarregarAbaArena() })
-
-        // === HERO SHEET: Level + XP + Estatísticas ===
-        val statsHerói = MascotGamerProgression.getStats(this)
-        val xpHojeHj = MascotInventory.xpHoje(this)
-        val heroCard = CopilotDesignSystem.createCard(this)
-        heroCard.addView(CopilotDesignSystem.createSectionTitle(this, "HERÓI & JORNADA"))
-        heroCard.addView(CopilotDesignSystem.createStructuredTable(
-            this,
-            listOf(
-                "Modo" to if (CopilotSettings.modoUltra) "ULTRA" else "Normal",
-                "Nivel" to "${statsHerói.level} / 10",
-                "XP atual" to "${statsHerói.currentXp} / ${statsHerói.xpToNextLevel}",
-                "XP hoje" to "$xpHojeHj XP",
-                "Patente" to statsHerói.rankTitle,
-                "INT" to "${statsHerói.statInteligencia}",
-                "AGI" to "${statsHerói.statAgilidade}",
-                "PRE" to "${statsHerói.statPrecisao}",
-            )
-        ))
-        v.addView(heroCard)
 
         // === OPERAÇÃO REAL: Hub → EA → MetaTrader (sem botão decorativo) ===
         val opCard = CopilotDesignSystem.createCard(this)
@@ -1027,6 +1051,20 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val geracao = ++mercadoGeracao
+
+        // ========== STATUS RÁPIDO DA PONTE MT5 (apenas Conectado / Aguardando) ==========
+        val ponteCard = CopilotDesignSystem.createCard(this)
+        ponteCard.addView(CopilotDesignSystem.createSectionTitle(this, "PONTE MT5"))
+        val ponteTxt = TextView(this).apply {
+            text = "⏳ Aguardando dispositivo e ordens do Hub…"
+            textSize = 12f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setPadding(0, 2, 0, 4)
+        }
+        ponteCard.addView(ponteTxt)
+        ponteCard.post { consultarPonteMt5Simples(ponteTxt) }
+        v.addView(ponteCard)
 
         val operatorPrefs = getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
         if (operatorPrefs.getString("operator_id", null).isNullOrBlank()) {
@@ -1901,6 +1939,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Consulta o status REAL da fila MT5 no Hub e mostra no card de operação. */
+    /** Status rápido e limpo da ponte MT5: apenas Conectado / Aguardando. */
+    private fun consultarPonteMt5Simples(info: android.widget.TextView) {
+        info.text = "⏳ Aguardando…"
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val base = DynamicEndpointManager.getUrl(this)
+            val token = DynamicEndpointManager.getToken(this)
+            try {
+                val req = okhttp3.Request.Builder().url("$base/mt5/status")
+                    .addHeader("x-token", token).get().build()
+                OkHttpClient().newCall(req).execute().use { res ->
+                    val ok = res.isSuccessful
+                    main.post {
+                        info.text = if (ok) "● Conectado — dispositivo e Hub sincronizados" else "⏳ Aguardando (HTTP ${res.code})"
+                        info.setTextColor(if (ok) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_TEXT_MUTED)
+                    }
+                }
+            } catch (_: Exception) {
+                main.post {
+                    info.text = "⏳ Aguardando — sem resposta do dispositivo/Hub"
+                    info.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                }
+            }
+        }.start()
+    }
+
     private fun consultarMt5(info: android.widget.TextView) {
         info.text = "Fila do Hub: consultando…"
         val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -2214,19 +2278,18 @@ class MainActivity : AppCompatActivity() {
         // ---------------- Cabeçalho da seção sistema ----------------
         val sistemaIntro = CopilotDesignSystem.createCard(this)
         sistemaIntro.addView(CopilotDesignSystem.createSectionTitle(this, "SISTEMA, CONTA & VOZ"))
-        subtitulo(sistemaIntro, "Conta, conexões, operação MT5, voz, mascote, bateria e desenvolvedor — tudo em um só lugar.")
+        subtitulo(sistemaIntro, "Conta, operação MT5, voz, backup e mascote — tudo em um só lugar.")
         v.addView(sistemaIntro)
 
         // ---------------- CONTA ----------------
         val contaCard = CopilotDesignSystem.createCard(this)
         contaCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONTA & SEGURANÇA"))
-        contaCard.addView(CopilotDesignSystem.createStructuredTable(this, listOf(
-            "Operador" to AccountManager.nome(this),
-            "E-mail" to AccountManager.email(this),
-            "Sessão" to if (AccountManager.sessaoAtiva(this)) "ativa" else "encerrada",
-            "Login automático" to SessaoManager.statusLocal(this),
-            "Nuvem" to SessaoManager.statusNuvem(this),
-        )))
+        contaCard.addView(TextView(this).apply {
+            text = "Sessão ${if (AccountManager.sessaoAtiva(this@MainActivity)) "ativa" else "encerrada"} neste aparelho"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(0, 2, 0, 8)
+        })
         val sessaoSalva = SessaoManager.sessaoLembradaValida(this)
         par(
             contaCard,
@@ -2287,28 +2350,6 @@ class MainActivity : AppCompatActivity() {
         )
         v.addView(contaCard)
 
-        // ---------------- CONEXÕES (status real + teste) ----------------
-        val conexoesCard = CopilotDesignSystem.createCard(this)
-        conexoesCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONEXÕES"))
-        fun conexaoRow(): TextView = TextView(this).apply {
-            text = "● aguardando teste…"
-            textSize = 12f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(2, 5, 2, 5)
-        }
-        val hubTxt = conexaoRow()
-        val mt5Txt = conexaoRow()
-        val dadosTxt = conexaoRow()
-        conexoesCard.addView(hubTxt)
-        conexoesCard.addView(mt5Txt)
-        conexoesCard.addView(dadosTxt)
-        conexoesCard.addView(botao("Testar conexões agora", CopilotDesignSystem.Tone.PRIMARY) {
-            testarConexoes(hubTxt, mt5Txt, dadosTxt)
-        })
-        subtitulo(conexoesCard, "Chaves das corretoras e tokens ficam guardados no sistema, nunca na tela.")
-        conexoesCard.post { testarConexoes(hubTxt, mt5Txt, dadosTxt) }
-        v.addView(conexoesCard)
-
         // ---------------- OPERAR MT5 (cadeia real Hub → EA → terminal) ----------------
         val mt5Card = CopilotDesignSystem.createCard(this)
         mt5Card.addView(CopilotDesignSystem.createSectionTitle(this, "OPERAR MT5"))
@@ -2342,66 +2383,10 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(tutCard)
 
-        // ---------------- SERVIDOR MCP ----------------
-        val serverCard = CopilotDesignSystem.createCard(this)
-        serverCard.addView(CopilotDesignSystem.createSectionTitle(this, "SERVIDOR MCP"))
-        val prefs = getSharedPreferences("copilot_cloud_prefs", Context.MODE_PRIVATE)
-
-        fun campo(valor: String, dica: String): EditText = EditText(this).apply {
-            setText(valor)
-            hint = dica
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            textSize = 13f
-            setSingleLine(true)
-            setPadding(
-                CopilotDesignSystem.dp(this@MainActivity, 14), CopilotDesignSystem.dp(this@MainActivity, 14),
-                CopilotDesignSystem.dp(this@MainActivity, 14), CopilotDesignSystem.dp(this@MainActivity, 14)
-            )
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0D1424"))
-                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
-                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_BORDER)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, CopilotDesignSystem.dp(this@MainActivity, 8)) }
-        }
-        val urlEdit = campo(DynamicEndpointManager.getUrl(this), "URL do Hub (https://…)")
-        // Token nunca é exibido: campo de senha vazio; preencha só se quiser trocar
-        val tokenEdit = campo("", "Token secreto (já salvo neste aparelho)").apply {
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        serverCard.addView(urlEdit)
-        serverCard.addView(tokenEdit)
-        par(
-            serverCard,
-            botao("Salvar conexão", CopilotDesignSystem.Tone.SUCCESS) {
-                val novoToken = tokenEdit.text.toString().trim()
-                prefs.edit()
-                    .putString("url", urlEdit.text.toString().trim())
-                    .apply {
-                        if (novoToken.isNotBlank()) putString("token", novoToken)
-                    }
-                    .apply()
-                aviso("Conexão salva. Teste para confirmar.")
-            },
-            botao("Testar servidor", CopilotDesignSystem.Tone.NEUTRAL) {
-                testarHubRapido(
-                    urlEdit.text.toString().trim().ifBlank { DynamicEndpointManager.getUrl(this) },
-                    tokenEdit.text.toString().trim().ifBlank { DynamicEndpointManager.getToken(this) }
-                )
-            }
-        )
-        // Servidor MCP/tokens: ferramenta técnica — só aparece no Modo Ultra Secret.
-        serverCard.visibility = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET)
-            android.view.View.VISIBLE else android.view.View.GONE
-        v.addView(serverCard)
-
+        // ---------------- VOZ & BACKUP (sem campos técnicos) ----------------
         // ---------------- VOZ ----------------
         val voiceCard = CopilotDesignSystem.createCard(this)
-        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ DO COPILOT"))
+        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & BACKUP"))
         val vozAtivaAtual = CopilotSettings.voicePersona
         voiceCard.addView(TextView(this).apply {
             text = "Voz ativa: ${vozAtivaAtual.rotulo} · pitch ${String.format(java.util.Locale.US, "%.2f", vozAtivaAtual.pitch)} (${VoicePersona.values().size} disponíveis)"
@@ -2432,6 +2417,48 @@ class MainActivity : AppCompatActivity() {
             MascotOverlayService.instance?.aplicarWakeWord()
             recarregarAbaAjustes()
         })
+        voiceCard.addView(botao("💾 SALVAR BACKUP NA NUVEM (Zero-Knowledge)", CopilotDesignSystem.Tone.SUCCESS) {
+            Thread {
+                val ok = runBlocking {
+                    com.seuprojeto.copilot.automation.engine.V7HyperModules.sincronizarBackupZeroKnowledge(
+                        this@MainActivity,
+                        com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO,
+                        null,
+                        null
+                    )
+                }
+                runOnUiThread { aviso(if (ok) "Backup do seu progresso salvo na nuvem." else "Falha ao salvar o backup.") }
+            }.start()
+        })
+        voiceCard.addView(botao("📥 RESTAURAR BACKUP DA NUVEM", CopilotDesignSystem.Tone.NEUTRAL) {
+            val input = EditText(this).apply { hint = "ID do piloto antigo (ex: PILOT-8056)" }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Restaurar backup")
+                .setView(input)
+                .setPositiveButton("Restaurar") { _, _ ->
+                    val id = input.text.toString().trim()
+                    if (id.isNotEmpty()) {
+                        Thread {
+                            val result = runBlocking {
+                                com.seuprojeto.copilot.automation.engine.V7HyperModules.restaurarBackupZeroKnowledge(
+                                    this@MainActivity,
+                                    com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO,
+                                    id
+                                )
+                            }
+                            runOnUiThread {
+                                if (result.isSuccess) {
+                                    aviso("Backup restaurado da nuvem!")
+                                } else {
+                                    aviso("Falha: ${result.exceptionOrNull()?.message ?: "não encontrado"}")
+                                }
+                            }
+                        }.start()
+                    }
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
         v.addView(voiceCard)
 
         // ---------------- MODO TESTE ----------------
@@ -2459,12 +2486,12 @@ class MainActivity : AppCompatActivity() {
         // ---------------- MASCOTE ----------------
         val mascoteCard = CopilotDesignSystem.createCard(this)
         mascoteCard.addView(CopilotDesignSystem.createSectionTitle(this, "MASCOTE"))
-        mascoteCard.addView(CopilotDesignSystem.createStructuredTable(this, listOf(
-            "Presença" to HumanIdleWatcher.resumo(),
-            "Passeio livre após" to "${CopilotSettings.minutosParaLivre} min sem toque",
-            "Tarefas hoje" to "${CopilotSettings.tarefasAcoesHoje} / ${CopilotSettings.tarefasMaxAcoes}",
-            "Anúncios fechados hoje" to "${CopilotSettings.adsFechadosHoje}",
-        )))
+        mascoteCard.addView(TextView(this).apply {
+            text = "Presença 24/7: ${HumanIdleWatcher.resumo()}"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 2, 0, 8)
+        })
         val sizeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = MascotSize.values().size.toFloat()
@@ -2504,13 +2531,12 @@ class MainActivity : AppCompatActivity() {
             currentFps >= 120f -> "120 FPS Ultra-Smooth"
             else -> "${currentFps.toInt()} FPS"
         }
-        batteryCard.addView(CopilotDesignSystem.createStructuredTable(this, listOf(
-            "Nível da bateria" to (if (lvl >= 0) "$lvl%" else "desconhecido"),
-            "Otimização de bateria" to if (optOk) "sem restrições" else "otimizada",
-            "Modo economia" to if (ecoOn) "ativado (15 FPS)" else "normal",
-            "Renderização (motor 3D)" to fpsLabel,
-            "Notificações (FGS)" to if (notifGranted) "permitidas" else "bloqueadas",
-        )))
+        batteryCard.addView(TextView(this).apply {
+            text = "Bateria ${if (lvl >= 0) "$lvl%" else "—"} · Otimização ${if (optOk) "livre" else "otimizada"} · Economia ${if (ecoOn) "ativada" else "desativada"}"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 2, 0, 8)
+        })
         par(
             batteryCard,
             botao(
@@ -2532,16 +2558,7 @@ class MainActivity : AppCompatActivity() {
         )
         v.addView(batteryCard)
 
-        // ---------------- DESENVOLVEDOR ----------------
-        val devCard = CopilotDesignSystem.createCard(this)
-        devCard.addView(CopilotDesignSystem.createSectionTitle(this, "DESENVOLVEDOR"))
-        devCard.addView(CopilotDesignSystem.createStructuredTable(this, listOf(
-            "Desenvolvedor" to "Henrique De Carvalho",
-            "WhatsApp" to "+55 (21) 98315-8911",
-            "E-mail" to "rickjax123@gmail.com",
-            "Versão" to BuildConfig.VERSION_NAME,
-        )))
-        v.addView(devCard)
+        // ---------------- (seção do Desenvolvedor removida: sem dados técnicos na tela) ----------------
 
         return v
     }
