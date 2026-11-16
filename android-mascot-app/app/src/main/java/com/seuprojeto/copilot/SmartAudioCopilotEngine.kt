@@ -330,7 +330,9 @@ class SmartAudioCopilotEngine(
                                 handleWakeWordResult(best)
                             } else {
                                 if (best.isNotBlank()) {
-                                    val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot").trim()
+                                    val cmd = best.removePrefix("mascote").removePrefix("copiloto").removePrefix("copilot")
+                                        .trim().trimStart(',', '.', ':', ';', '-', '—')
+                                    MascotOverlayService.instance?.showBubble("🎙️ \"${best.take(48)}\"")
                                     onCommandHeard(if (cmd.isEmpty()) "ativar" else cmd)
                                 }
                             }

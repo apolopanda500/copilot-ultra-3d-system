@@ -16,6 +16,41 @@ import android.net.Uri
 
 object WakeCommandDispatcher {
 
+    /** Acha e aperta um botão PLAY/REPRODUZIR/ASSISTIR visível na tela (ação real). */
+    private fun tapPlayNaTela(): Boolean {
+        val svc = CopilotAccessibilityService.instance ?: return false
+        val root = svc.rootInActiveWindow ?: return false
+        val fila = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+        fila.add(root)
+        var visitados = 0
+        while (fila.isNotEmpty() && visitados < 400) {
+            val n = fila.removeFirst()
+            visitados++
+            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "")
+                .trim().lowercase(java.util.Locale("pt", "BR"))
+            if (label.length <= 40 && listOf("play", "reproduzir", "assistir", "ver video", "ver vídeo")
+                    .any { label.contains(it) }) {
+                var alvo: android.view.accessibility.AccessibilityNodeInfo? = n
+                var depth = 0
+                while (alvo != null && depth < 5 && !alvo.isClickable) {
+                    alvo = alvo.parent
+                    depth++
+                }
+                if (alvo != null) {
+                    if (alvo.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+                    val r = android.graphics.Rect()
+                    alvo.getBoundsInScreen(r)
+                    if (r.width() > 0 && r.height() > 0) {
+                        svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
     fun dispatch(
         context: Context,
         comando: String,
@@ -170,11 +205,21 @@ object WakeCommandDispatcher {
 
         // 3.2 "MASCOTE APERTE O PLAY": media key — 1 toque exato por comando, sem tocar na tela
         if (cmd.contains("play") || cmd.contains("reproduzir") || cmd.contains("assistir") ||
-            cmd.contains("iniciar video") || cmd.contains("iniciar vídeos") || cmd.contains("iniciar o video") ||
-            cmd.contains("iniciar o vídeo") || cmd.contains("ver video") || cmd.contains("ver vídeos") ||
-            cmd.contains("video") && cmd.contains("iniciar") || cmd.contains("vídeo") && cmd.contains("iniciar")) {
-            if (!DjController.permitirTeclaMidiaAgora()) return   // no máximo 1 ação a cada 1,5s
-            DjController.playPause(context)   // tecla de mídia do próprio Android — 1 toque exato
+            cmd.contains("tocar") || cmd.contains("iniciar video") || cmd.contains("iniciar vídeos") ||
+            cmd.contains("iniciar musica") || cmd.contains("iniciar música") || cmd.contains("ouvir musica") ||
+            cmd.contains("ouvir música") || cmd.contains("colocar musica") || cmd.contains("colocar música") ||
+            cmd.contains("iniciar o video") || cmd.contains("iniciar o vídeo") || cmd.contains("ver video") ||
+            cmd.contains("ver vídeos") || cmd.contains("video") && cmd.contains("iniciar") ||
+            cmd.contains("vídeo") && cmd.contains("iniciar") || cmd.contains("musica") && cmd.contains("iniciar")) {
+            // 1) Aperta o botão PLAY visível na tela (vídeo/música de QUALQUER app).
+            if (tapPlayNaTela()) {
+                voiceEngine.speak("Apertei o play.")
+                MascotOverlayService.instance?.showBubble("▶️ Play apertado")
+                return
+            }
+            // 2) Sem botão visível: tecla de mídia do Android.
+            if (!DjController.permitirTeclaMidiaAgora()) return
+            DjController.playPause(context)
             voiceEngine.speak("Ok.")
             MascotOverlayService.instance?.showBubble("⏯️ Play")
             return

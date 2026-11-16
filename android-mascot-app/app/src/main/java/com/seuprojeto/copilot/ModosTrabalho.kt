@@ -84,12 +84,25 @@ object ModosTrabalho {
 
     fun ehAtivo(ctx: Context): Boolean = modoAtual(ctx) != ModoTrabalho.LIVRE
 
-    /** O copilot pode considerar ações assistidas no contexto do modo atual (nunca sem segurança/comando). */
-    fun podeAgirNaTela(ctx: Context): Boolean = ehAtivo(ctx)
+    /** O copilot pode agir na tela: modo clássico OU modo 1-toque (SmartWorkModesEngine). */
+    fun podeAgirNaTela(ctx: Context): Boolean {
+        if (ehAtivo(ctx)) return true
+        return try {
+            com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id in setOf(
+                "TAREFAS", "AUTO_COMPLETAR", "TRADERS", "VIGILANCIA", "JOGAR_P2E", "SOCIAL", "CRIATIVO", "SAUDE", "ESTUDO"
+            )
+        } catch (_: Exception) { false }
+    }
 
-    /** Permite ações de tarefas/recompensas. */
-    fun permiteTarefas(ctx: Context): Boolean =
-        ehModo(ctx, ModoTrabalho.TAREFAS) || ehModo(ctx, ModoTrabalho.AUTO_COMPLETAR)
+    /** Permite ações de tarefas/recompensas (modo clássico ou 1-toque). */
+    fun permiteTarefas(ctx: Context): Boolean {
+        if (ehModo(ctx, ModoTrabalho.TAREFAS) || ehModo(ctx, ModoTrabalho.AUTO_COMPLETAR)) return true
+        return try {
+            com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id in setOf(
+                "TAREFAS", "AUTO_COMPLETAR", "JOGAR_P2E"
+            )
+        } catch (_: Exception) { false }
+    }
 
     fun ehModo(ctx: Context, modo: ModoTrabalho): Boolean = modoAtual(ctx) == modo
 

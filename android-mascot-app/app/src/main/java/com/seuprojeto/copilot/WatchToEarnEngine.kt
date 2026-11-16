@@ -125,8 +125,15 @@ object WatchToEarnEngine {
         "com.smile.gifmaker"
     )
 
-    private fun isContextoAlvo(pkg: String?): Boolean =
-        pkg != null && PKGS.any { pkg.startsWith(it, ignoreCase = true) }
+    private fun isContextoAlvo(pkg: String?, context: Context): Boolean {
+        if (pkg == null) return false
+        if (pkg.startsWith("com.seuprojeto.copilot") || pkg.startsWith("com.android.")) return false
+        if (PKGS.any { pkg.startsWith(it, ignoreCase = true) }) return true
+        // Qualquer app de vídeo/recompensa detectado pelo motor de tarefas ou pelo matcher automático
+        if (pkg == TarefasAutomaticas.appAlvo(context)) return true
+        val p = pkg.lowercase()
+        return listOf("video", "reward", "earn", "kwai", "drama", "cash", "coin", "snack", "short").any { p.contains(it) }
+    }
 
     private fun isPermitido(texto: String): Boolean {
         val t = texto.lowercase().trim()
@@ -134,17 +141,17 @@ object WatchToEarnEngine {
         if (t.length > 40) return false
         val perigosos = setOf(
             "instalar", "install", "baixar", "download", "comprar", "buy", "jogar",
-            "play", "comprar agora", "shop now", "saiba mais", "learn more", "prosseguir",
-            "continuar", "continue", "atualizar", "update", "yes", "sim", "ok agora"
+            "play store", "google play", "saiba mais", "learn more", "prosseguir",
+            "atualizar", "update", "yes", "sim", "ok agora"
         )
         if (perigosos.any { t.startsWith(it) }) return false
         val bons = setOf(
             "coletar", "reivindicar", "receber", "claim", "check", "concluido",
             "concluído", "completo", "completado", "collect", "ganhar", "ganhar agora",
-            "reward", "assistir", "watch", "ver", "reproduzir", "play now", "missao",
-            "missão", "tarefa", "task", "recompensa", "rewards"
+            "reward", "assistir", "watch", "ver", "reproduzir", "play now", "play agora",
+            "play", "missao", "missão", "tarefa", "task", "recompensa", "rewards"
         )
-        return bons.any { t.contains(it) }
+        return bons.any { t.contains(it) || t == it }
     }
 
     private fun isBotaoClaim(texto: String): Boolean {
@@ -160,7 +167,7 @@ object WatchToEarnEngine {
         if (!isEnabled()) return false
         if (!ModosTrabalho.permiteTarefas(context)) return false
         if (root == null) return false
-        if (!isContextoAlvo(pkg)) return false
+        if (!isContextoAlvo(pkg, context)) return false
         if (metaBatida(context)) return false           // meta diária batida: PARAR
         if (energiaBaixa(context)) return false         // bateria crítica: PARAR
         val agora = System.currentTimeMillis()

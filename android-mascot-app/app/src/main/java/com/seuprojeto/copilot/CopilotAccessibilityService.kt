@@ -243,8 +243,9 @@ class CopilotAccessibilityService : AccessibilityService() {
                         event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
                 if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
 
-                // 2. Tarefas de recompensa: coleta recompensas / avanca videos (somente modo TAREFAS)
-                if (!CicloTrabalho.ativo(applicationContext) && ModosTrabalho.permiteTarefas(applicationContext)) {
+                // 2. Tarefas de recompensa: coleta / PLAY / avança vídeos (modos TAREFAS/1-toque).
+                //    Também corre com o turno ATIVO — é exatamente aí que o play precisa ser apertado.
+                if (ModosTrabalho.permiteTarefas(applicationContext)) {
                     val avancou = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
                     if (avancou) {
                         ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
