@@ -1,0 +1,208 @@
+/**
+ * ============================================================================
+ * PROJETO: Copilot Ultra 3D System (Armas Equipadas & Movimentos Divertidos)
+ * ============================================================================
+ * O mascote SACa suas armas equipadas na mao e executa acrobacias
+ * espontaneas (pirueta, golpe de espada, disparo de energia, dança, malabarismo).
+ *
+ * Toda desenho acontece DENTRO do frame do corpo principal (cx, cy, raio),
+ * garantindo ancoragem total: onde o corpo flutuar, a arma flutua junto.
+ * ============================================================================
+ */
+package com.seuprojeto.copilot.ui.design
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+
+object MascotWeaponsAndMovesFX {
+
+    private val paintArma = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paintBrilho = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    enum class ArmaMascote(val nome: String, val nivelMinimo: Int) {
+        NENHUMA("Maos Livres", 1),
+        LAMINA_PLASMA("Lamina de Plasma Ciano", 2),
+        CAJADO_QUANTICO("Cajado Quantico Orbital", 4),
+        CANHAO_PULSO("Canhao de Pulso Neon", 6),
+        ESPADA_DRAGAO("Espada Solar do Dragao", 10),
+        FOICE_OMEGA("Foice Dimensional Omega", 15);
+
+        val ativaNoNivel: Boolean
+            get() = nivelMinimo <= 10
+    }
+
+    enum class MovimentoDivertido {
+        NENHUM,
+        PIRUETA_360,
+        GOLPE_ESPADA,
+        DISPARO_ENERGIA,
+        DANCINHA_VITORIA,
+        MALABARISMO_ORBE,
+        SALTO_ACROBATICO
+    }
+
+    /**
+     * Desenha a arma equipada na mao do mascote e aplica o movimento divertido.
+     * cx/cy/raio = coordenadas relativas do corpo (0,0 = centro do corpo).
+     */
+    fun desenharArmaEMovimento(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        raio: Float,
+        arma: ArmaMascote,
+        movimento: MovimentoDivertido,
+        progressoMovimento: Float, // 0.0f a 1.0f
+        faseRespiracao: Float
+    ) {
+        canvas.save()
+        canvas.translate(cx, cy)
+
+        var anguloArmaExtra = 0f
+        var escalaGolpe = 1.0f
+
+        when (movimento) {
+            MovimentoDivertido.PIRUETA_360 -> {
+                canvas.rotate(progressoMovimento * 360f)
+            }
+
+            MovimentoDivertido.GOLPE_ESPADA -> {
+                anguloArmaExtra = (kotlin.math.sin(progressoMovimento * kotlin.math.PI.toFloat()) * 135f)
+                escalaGolpe = 1.25f
+                desenharRastroCorte(canvas, raio, progressoMovimento)
+            }
+
+            MovimentoDivertido.DISPARO_ENERGIA -> {
+                desenharProjetilEnergia(canvas, raio, progressoMovimento)
+            }
+
+            MovimentoDivertido.DANCINHA_VITORIA -> {
+                val balanco = kotlin.math.sin(progressoMovimento * 18f) * 14f
+                canvas.rotate(balanco)
+                anguloArmaExtra = -35f + kotlin.math.sin(progressoMovimento * 24f) * 20f
+            }
+
+            MovimentoDivertido.MALABARISMO_ORBE -> {
+                desenharMalabarismoOrbes(canvas, raio, progressoMovimento)
+            }
+
+            MovimentoDivertido.SALTO_ACROBATICO -> {
+                val saltoY = -kotlin.math.sin(progressoMovimento * kotlin.math.PI.toFloat()) * (raio * 0.8f)
+                canvas.translate(0f, saltoY)
+                canvas.rotate(progressoMovimento * 360f)
+            }
+
+            MovimentoDivertido.NENHUM -> {
+                anguloArmaExtra = kotlin.math.sin(faseRespiracao * 2f) * 8f
+            }
+        }
+
+        // 2. Desenha a arma equipada na mao direita do mascote
+        if (arma != ArmaMascote.NENHUMA) {
+            canvas.save()
+            canvas.translate(raio * 0.78f, raio * 0.15f)
+            canvas.rotate(-25f + anguloArmaExtra)
+            canvas.scale(escalaGolpe, escalaGolpe)
+
+            when (arma) {
+                ArmaMascote.LAMINA_PLASMA -> desenharLaminaPlasma(canvas, raio, Color.parseColor("#00E5FF"))
+                ArmaMascote.ESPADA_DRAGAO -> desenharLaminaPlasma(canvas, raio * 1.15f, Color.parseColor("#FF5252"))
+                ArmaMascote.CAJADO_QUANTICO -> desenharCajadoQuantico(canvas, raio, faseRespiracao)
+                ArmaMascote.CANHAO_PULSO -> desenharCanhaoPulso(canvas, raio)
+                ArmaMascote.FOICE_OMEGA -> desenharFoiceOmega(canvas, raio)
+                ArmaMascote.NENHUMA -> { /* nada */ }
+            }
+            canvas.restore()
+        }
+
+        canvas.restore()
+    }
+
+    private fun desenharLaminaPlasma(canvas: Canvas, raio: Float, corLamina: Int) {
+        paintArma.color = Color.parseColor("#334155")
+        canvas.drawRoundRect(-6f, -12f, 6f, 18f, 4f, 4f, paintArma)
+
+        paintArma.color = Color.parseColor("#FFD600")
+        canvas.drawRect(-14f, -16f, 14f, -11f, paintArma)
+
+        paintArma.color = corLamina
+        val lamina = Path().apply {
+            moveTo(-5f, -16f)
+            lineTo(5f, -16f)
+            lineTo(0f, -raio * 1.35f)
+            close()
+        }
+        canvas.drawPath(lamina, paintArma)
+
+        paintArma.color = Color.WHITE
+        canvas.drawLine(0f, -18f, 0f, -raio * 1.15f, paintArma)
+    }
+
+    private fun desenharCajadoQuantico(canvas: Canvas, raio: Float, fase: Float) {
+        paintArma.color = Color.parseColor("#7C4DFF")
+        canvas.drawRect(-4f, -raio * 1.2f, 4f, raio * 0.6f, paintArma)
+
+        val pulso = 10f + kotlin.math.sin(fase * 5f) * 3f
+        paintArma.color = Color.parseColor("#00E5FF")
+        canvas.drawCircle(0f, -raio * 1.32f, pulso, paintArma)
+        paintArma.color = Color.WHITE
+        canvas.drawCircle(0f, -raio * 1.32f, pulso * 0.45f, paintArma)
+    }
+
+    private fun desenharCanhaoPulso(canvas: Canvas, raio: Float) {
+        paintArma.color = Color.parseColor("#1E293B")
+        canvas.drawRoundRect(-10f, -raio * 0.65f, 12f, 14f, 8f, 8f, paintArma)
+
+        paintArma.color = Color.parseColor("#00E676")
+        canvas.drawCircle(1f, -raio * 0.65f, 7f, paintArma)
+    }
+
+    private fun desenharFoiceOmega(canvas: Canvas, raio: Float) {
+        paintArma.color = Color.parseColor("#475569")
+        canvas.drawRect(-4f, -raio * 1.3f, 4f, raio * 0.7f, paintArma)
+
+        paintBrilho.color = Color.parseColor("#D500F9")
+        paintBrilho.strokeWidth = 9f
+        canvas.drawArc(
+            RectF(-raio * 0.9f, -raio * 1.55f, raio * 0.3f, -raio * 0.85f),
+            180f, 150f, false, paintBrilho
+        )
+    }
+
+    private fun desenharRastroCorte(canvas: Canvas, raio: Float, progresso: Float) {
+        val alpha = ((1f - progresso) * 200f).toInt().coerceIn(0, 255)
+        paintBrilho.color = Color.argb(alpha, 0, 229, 255)
+        paintBrilho.strokeWidth = 14f
+        canvas.drawArc(
+            RectF(-raio * 1.5f, -raio * 1.5f, raio * 1.5f, raio * 1.5f),
+            -60f, 140f, false, paintBrilho
+        )
+    }
+
+    private fun desenharProjetilEnergia(canvas: Canvas, raio: Float, progresso: Float) {
+        val dist = raio * (0.9f + progresso * 2.2f)
+        val alpha = ((1f - progresso) * 255f).toInt().coerceIn(0, 255)
+        paintArma.color = Color.argb(alpha, 0, 230, 118)
+        canvas.drawCircle(dist, 0f, 12f, paintArma)
+
+        paintArma.color = Color.argb(alpha, 255, 255, 255)
+        canvas.drawCircle(dist, 0f, 5f, paintArma)
+    }
+
+    private fun desenharMalabarismoOrbes(canvas: Canvas, raio: Float, progresso: Float) {
+        val cores = intArrayOf(Color.CYAN, Color.YELLOW, Color.MAGENTA)
+        for (i in 0..2) {
+            val ang = (progresso * 6.28f) + (i * 2.09f)
+            val ox = kotlin.math.cos(ang) * raio * 0.95f
+            val oy = -raio * 0.9f + kotlin.math.sin(ang) * raio * 0.55f
+            paintArma.color = cores[i]
+            canvas.drawCircle(ox, oy, 8f, paintArma)
+        }
+    }
+}

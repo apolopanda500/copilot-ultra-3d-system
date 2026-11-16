@@ -39,7 +39,9 @@ class MascotInteractionController(
     private val onRelease: () -> Unit = {},
     private val isMinimized: () -> Boolean = { false },
     private val onRestoreFromCorner: () -> Unit = {},
-    private val onMinimizeToCorner: (Int) -> Unit = {}
+    private val onMinimizeToCorner: (Int) -> Unit = {},
+    private val isPeekEdge: () -> Boolean = { false },
+    private val onTogglePeekEdge: () -> Unit = {}
 ) {
     private var initialX = 0
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -50,6 +52,7 @@ class MascotInteractionController(
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
+    private var downTimeMs = 0L
     private var isDragging = false
     private var wasMinimizedOnDown = false
     private var freedThisGesture = false
@@ -178,6 +181,7 @@ class MascotInteractionController(
 
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    downTimeMs = android.os.SystemClock.uptimeMillis()
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX
@@ -218,7 +222,12 @@ class MascotInteractionController(
                 MotionEvent.ACTION_UP -> {
                     wasMinimizedOnDown = false
                     onRelease()
-                    if (!isDragging) {
+                    val duracaoToqueMs = android.os.SystemClock.uptimeMillis() - downTimeMs
+                    try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(context).observarGestoEHorario(duracaoToqueMs, "TOQUE") } catch (_: Exception) {}
+                    // Peek mode ativo: toque no rosto espiando restaura o mascote
+                    if (isPeekEdge() && !isDragging) {
+                        onTogglePeekEdge()
+                    } else if (!isDragging) {
                         // Bolha de rosto (minimizado): toque NAO dispara o gatilho secreto
                         if (!isMinimized()) {
                             // Toque no canto inferior esquerdo: verifica o gatilho secreto progressivo (4-5-6-7-8)
@@ -242,10 +251,16 @@ class MascotInteractionController(
                         if (emCanto && !freedThisGesture) {
                             onMinimizeToCorner(nearestCorner())
                         } else {
-                            // Volta a rotacao frontal com inercia elastica (mascote fica onde soltou)
-                            visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
-                            visualEngine.avatarView.squashAndStretch()
-                            smoothBounceStabilize()
+                            // Peek/Edge-Dock: soltar encostado na borda (25dp) recolhe só o rosto
+                            val margemSnapPx = (25 * context.resources.displayMetrics.density).toInt()
+                            if (!isPeekEdge() && (params.x <= margemSnapPx || params.x + params.width >= sw - margemSnapPx)) {
+                                onTogglePeekEdge()
+                            } else {
+                                // Volta a rotacao frontal com inercia elastica (mascote fica onde soltou)
+                                visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
+                                visualEngine.avatarView.squashAndStretch()
+                                smoothBounceStabilize()
+                            }
                         }
                     }
                     true

@@ -32,6 +32,7 @@ class SmoothMascotMotionController(
     private var rodando = false
     private var ultimoFrameNanos = 0L
     private var tempoVivo = 0f
+    private var ultimoCallbackMovimentoMs = 0L
 
     // Posição real com ponto flutuante (evita "degraus" de pixel inteiro)
     private var posAtualX = layoutParams.x.toFloat()
@@ -48,6 +49,12 @@ class SmoothMascotMotionController(
 
     /** Chamado uma única vez quando o mascote atinge o destino (distância < 2.5px). */
     var onChegou: (() -> Unit)? = null
+
+    /**
+     * Callback quando o mascote se move (roaming ou arrasto). Usado para a bolha
+     * de pensamento acompanhar a cabeça em tempo real.
+     */
+    var onMovimento: (() -> Unit)? = null
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -75,6 +82,13 @@ class SmoothMascotMotionController(
                     layoutParams.x = novoX
                     layoutParams.y = novoY
                     try { windowManager.updateViewLayout(overlayView, layoutParams) } catch (_: Exception) {}
+
+                    // Acompanha o movimento: reposiciona a bolha de pensamento junto
+                    val agoraMs = System.currentTimeMillis()
+                    if (agoraMs - ultimoCallbackMovimentoMs > 60) {
+                        ultimoCallbackMovimentoMs = agoraMs
+                        try { onMovimento?.invoke() } catch (_: Exception) {}
+                    }
                 }
 
                 // 3. Detecta chegada ao destino (uma única vez por viagem)

@@ -47,7 +47,9 @@ object DailyLifeActionsFX {
         when (acao) {
             AcaoCotidianaMascote.LENDO_DADOS -> desenharHolograma(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.TOMANDO_CAFE -> desenharCafe(canvas, cx, cy, r, fase)
-            AcaoCotidianaMascote.MEDITANDO_FLUTUANDO -> desenharMeditacao(canvas, cx, cy, r, fase)
+            AcaoCotidianaMascote.MEDITANDO_FLUTUANDO -> {
+                // Sem anéis/ovais de meditação embaixo do mascote (contorno limpos)
+            }
             AcaoCotidianaMascote.PENSANDO_PROFUNDO -> desenharPensamentos(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.TREINANDO_GOLPES -> desenharTreino(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.ESCANEANDO_AMBIENTE -> desenharRadar(canvas, cx, cy, r, fase)

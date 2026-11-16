@@ -658,6 +658,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun enviarAoCopilotChat(texto: String, logView: android.widget.TextView) {
+        try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(this).observarTextoDoDono(texto) } catch (_: Exception) {}
         val url = "${DynamicEndpointManager.getUrl(this)}/neural/executar"
         val token = DynamicEndpointManager.getToken(this)
         val payload = JSONObject().apply {
@@ -713,24 +714,27 @@ class MainActivity : AppCompatActivity() {
         genderCard.addView(CopilotDesignSystem.createSectionTitle(this, "SEXO & GÊNERO"))
         val genderRow = CopilotDesignSystem.createGridRow(this, 2)
         val generoAtual = CopilotSettings.genero
-        genderRow.addView(CopilotDesignSystem.createChoiceChip(
+        val chipMasculino = CopilotDesignSystem.createChoiceChip(
             this, "Masculino", generoAtual == "masculino", CopilotDesignSystem.COLOR_PRIMARY
         ) {
-            MascotRpgEngine.setGender(this, MascotGender.MASCULINE)
+            // Garante escrita imediata do genero + reset de skin para o masculino (nivel 01)
             CopilotSettings.genero = "masculino"
+            MascotRpgEngine.setGender(this, MascotGender.MASCULINE)
             CopilotSettings.tipoIndex = -1
             MascotOverlayService.instance?.aplicarConfiguracoes()
             recarregarAbaArena()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(0, 0, 5, 0) })
-        genderRow.addView(CopilotDesignSystem.createChoiceChip(
+        }
+        genderRow.addView(chipMasculino, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(0, 0, 5, 0) })
+        val chipFeminino = CopilotDesignSystem.createChoiceChip(
             this, "Feminino", generoAtual == "feminino", Color.parseColor("#BE185D")
         ) {
-            MascotRpgEngine.setGender(this, MascotGender.FEMININE)
             CopilotSettings.genero = "feminino"
+            MascotRpgEngine.setGender(this, MascotGender.FEMININE)
             CopilotSettings.tipoIndex = -1
             MascotOverlayService.instance?.aplicarConfiguracoes()
             recarregarAbaArena()
-        }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(5, 0, 0, 0) })
+        }
+        genderRow.addView(chipFeminino, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f).apply { setMargins(5, 0, 0, 0) })
         genderCard.addView(genderRow)
         v.addView(genderCard)
 
@@ -1809,8 +1813,9 @@ class MainActivity : AppCompatActivity() {
         // Mantém a posição de rolagem: trocar timeframe/ativo não deve voltar ao topo
         val scrollAnterior = tabMercado.scrollY
         val novo = buildTabMercadoSave()
-        parent.removeView(tabMercado)
+        // Sem flash: adiciona a nova aba por cima e só depois remove a antiga
         parent.addView(novo)
+        parent.removeView(tabMercado)
         tabMercado = novo
         selectTab(currentTab)
         novo.post { novo.scrollTo(0, scrollAnterior) }
@@ -2158,6 +2163,8 @@ class MainActivity : AppCompatActivity() {
             val selecionado = CopilotSettings.roupaId == roupa.id
             val card = cardOpcao(roupa.rotulo, roupa.descricao + " · Nv ${roupa.nivelMinimo}", selecionado, Color.parseColor("#F59E0B")) {
                 CopilotSettings.roupaId = roupa.id
+                com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.invalidarCache()
+                MascotOverlayService.instance?.aplicarConfiguracoes()
                 onRefresh()
             }
             val lp = GridLayout.LayoutParams().apply {
@@ -2678,8 +2685,9 @@ class MainActivity : AppCompatActivity() {
             buildTabArenaRpgContent(),
             buildTabAjustesContent()
         )
-        parent.removeView(tabArenaAjustes)
+        // Sem flash: adiciona a nova aba por cima e só depois remove a antiga
         parent.addView(novo)
+        parent.removeView(tabArenaAjustes)
         tabArenaAjustes = novo
         selectTab(currentTab) // mantem o foco na aba em que o usuario estava
         novo.post { novo.scrollTo(0, scrollYAnt) }
@@ -2692,8 +2700,9 @@ class MainActivity : AppCompatActivity() {
         val parent = tabInicio.parent as? FrameLayout ?: return
         val scrollYAnt = tabInicio.scrollY
         val novo = buildTabInicio()
-        parent.removeView(tabInicio)
+        // Sem flash: adiciona a nova aba por cima e só depois remove a antiga
         parent.addView(novo)
+        parent.removeView(tabInicio)
         tabInicio = novo
         selectTab(currentTab)
         novo.post { novo.scrollTo(0, scrollYAnt) }

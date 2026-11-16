@@ -35,9 +35,44 @@ import kotlin.random.Random
  *  - a janela pode passear por toda a tela.
  */
 class MascotAvatarView(context: Context) : View(context) {
-    /** Acao cotidiana atual (Cafe, Lendo, Sono...) — definida pelo LivingCompanionCycle. Ancorada ao corpo. */
+    /** Ação cotidiana atual (Cafe, Lendo, Sono...) — definida pelo LivingCompanionCycle. Ancorada ao corpo. */
     var acaoCotidianaAtual: com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote =
         com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote.LENDO_DADOS
+
+    /** Peek/Edge-Dock: mostra apenas o rosto espiando pela borda da tela. */
+    var modoApenasRostoEscondido: Boolean = false
+    private var inclinacaoEspiada: Float = 0f
+
+    /** Arma e acrobacia atuais (ancoradas ao corpo no desenho). */
+    var armaEquipada: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote =
+        com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.LAMINA_PLASMA
+    private var movimentoAtual: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido =
+        com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.NENHUM
+    private var inicioMovimentoNs: Long = 0L
+    private val DURACAO_MOVIMENTO_NS = 1_400_000_000L
+
+    /** Dispara um movimento divertido ancorado ao corpo (dura ~1.4s). */
+    fun dispararMovimento(movimento: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido) {
+        movimentoAtual = movimento
+        inicioMovimentoNs = System.nanoTime()
+        invalidate()
+    }
+
+    private fun progressoMovimentoAtual(): Float {
+        if (inicioMovimentoNs == 0L) return 1f
+        val p = (System.nanoTime() - inicioMovimentoNs).toFloat() / DURACAO_MOVIMENTO_NS
+        return if (p >= 1f) {
+            movimentoAtual = com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.NENHUM
+            inicioMovimentoNs = 0L
+            1f
+        } else p.coerceIn(0f, 1f)
+    }
+
+    /** Direciona o olhar/inclinação para dentro da tela (curiosíssimo detetive). */
+    fun olharParaDirecaoBorda(espiandoDaEsquerda: Boolean) {
+        inclinacaoEspiada = if (espiandoDaEsquerda) 14f else -14f
+        invalidate()
+    }
 
 
     val pose = MascotPose()
@@ -413,6 +448,23 @@ class MascotAvatarView(context: Context) : View(context) {
         val escY = (1f - esticaAtual * 0.55f) * squashY
         canvas.scale(escX, escY, cx, cy)
 
+        if (modoApenasRostoEscondido) {
+            // PEEK MODE: apenas a cabeça/rosto espiando pela borda (sem corpo/armas/aura)
+            canvas.rotate(inclinacaoEspiada, cx, cy)
+            canvas.scale(1.18f, 1.18f, cx, cy)
+            NextGenSilhouetteRenderer.desenharApenasCabecaERosto(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                raio = r,
+                tipo = tipo,
+                ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
+                fase = phase
+            )
+            canvas.restore()
+            return
+        }
+
         // --- Atualizações de física para o renderer Next-Gen ---
         val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
 
@@ -435,6 +487,23 @@ class MascotAvatarView(context: Context) : View(context) {
             palette = paleta
         )
 
+        // Traje/roupa REAL por cima do corpo (mapeia o traje selecionado do app)
+        com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.desenharTrajeSobreCorpo(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            raio = r,
+            traje = com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.obterTrajeAtivo(context),
+            corPaletaPrimaria = paleta.olho,
+            corPaletaSecundaria = paleta.corpoTopo,
+            faseRespiracao = phase
+        )
+
+        // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
+        com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(
+            canvas, cx, cy, r, armaEquipada, movimentoAtual, progressoMovimentoAtual(), phase
+        )
+
         // Ação cotidiana ancorada (mesmas coordenadas/fase do corpo — acompanha o mascote)
         com.seuprojeto.copilot.ui.design.DailyLifeActionsFX.desenharAcaoCotidiana(
             canvas, cx, cy, r, acaoCotidianaAtual, phase
@@ -444,54 +513,14 @@ class MascotAvatarView(context: Context) : View(context) {
         // Os elementos a seguir são mantidos para compatidade retro ou podem ser removidos
         // em uma versão clean v2.0. Desenhamos a aura simplificada por cima.
         
-        // Aura de energia atras do corpo (sobreposta ao NextGen) — gradiente em cache
-        val maxAura = min(min(cx, width - cx), min(cy, height - cy)) * 0.95f
-        val auraRadius = min(r * 1.5f, maxAura)
-        val auraKey = "${paleta.olho}|$cx|$cy|$auraRadius"
-        if (auraShader == null || auraShaderKey != auraKey) {
-            auraShader = RadialGradient(
-                cx, cy + r * 0.2f, auraRadius,
-                intArrayOf(withAlpha(paleta.olho, 70), withAlpha(paleta.olho, 20), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.4f, 0.8f),
-                Shader.TileMode.CLAMP
-            )
-            auraShaderKey = auraKey
-        }
-        auraPaint.shader = auraShader
-        canvas.drawCircle(cx, cy + r * 0.2f, auraRadius, auraPaint)
-        auraPaint.shader = null
+        // (Aura circular externa removida: contorno 100% limpo, sem bolha atrás do corpo)
 
-        // Desenho retro-compatível: anel de energia na base (pode ficar sobreposto)
-        val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-        ringPaint.color = withAlpha(paleta.olho, if (ultra) 200 else 100)
-        ringPaint.strokeWidth = r * (if (ultra) 0.08f else 0.05f)
-        val ringW = r * 1.3f
-        val ringH = r * 0.3f
-        val ringY = cy + r * 1.0f
-        canvas.drawOval(RectF(cx - ringW, ringY - ringH, cx + ringW, ringY + ringH), ringPaint)
+        // (Anéis de energia na base removidos: sem círculos/ovais em volta ou embaixo do mascote)
 
-        ringPaint.color = withAlpha(paleta.olho, 50)
-        ringPaint.strokeWidth = r * 0.14f
-        canvas.drawOval(RectF(cx - ringW * 1.2f, ringY - ringH * 1.3f, cx + ringW * 1.2f, ringY + ringH * 1.3f), ringPaint)
+        // (Ponto de reflexo viajando no anel removido: era outro ponto solto ciano.)
 
-        // Reflexo do anel (gira com o tempo)
-        val dotX = cx + cos(phase) * ringW
-        val dotY = ringY + sin(phase) * ringH * 0.9f
-        auraPaint.color = withAlpha(paleta.olho, 230)
-        canvas.drawCircle(dotX, dotY, r * 0.055f, auraPaint)
-
-        // Orbita de particulas 5D (energia viva ao redor do mascote) — sem alocar Paint por frame
-        for (i in 0 until 3) {
-            val a = phase * 0.9f + i * (Math.PI.toFloat() * 2f / 3f)
-            val px = cx + cos(a) * r * 1.8f
-            val py = cy + sin(a * 1.3f) * r * 1.3f + r * 0.3f
-            particlePaint.color = withAlpha(paleta.olho, 70)
-            canvas.drawCircle(px, py, r * 0.11f, particlePaint)
-            particlePaint.color = withAlpha(paleta.olho, 190)
-            canvas.drawCircle(px, py, r * 0.055f, particlePaint)
-            particlePaint.color = Color.WHITE
-            canvas.drawCircle(px, py, r * 0.022f, particlePaint)
-        }
+        // (Órbita de partículas 5D removida: pequenos pontos ciano flutuando
+        // perto do mascote confundiam como "ponto solto de status".)
 
         // Brilho especular 4D: reflexo deslizante no rosto (shader em cache)
         val specAlpha = (90 + sin(phase * 0.7f + 1.2f) * 45).toInt().coerceIn(40, 135)

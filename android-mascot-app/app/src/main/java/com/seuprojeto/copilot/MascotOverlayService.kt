@@ -80,7 +80,9 @@ class MascotOverlayService : Service() {
     private var beforeMinY = 260
     private lateinit var visualEngine: MascotVisualEngine
     private var cicloVital: com.seuprojeto.copilot.automation.engine.LivingCompanionCycle? = null
+    private var autonomiaLoop: com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop? = null
     private var bolhaAtual: MascotBubbleView? = null
+    private var bubbleLp: WindowManager.LayoutParams? = null
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
     private lateinit var secretController: SecretUnlockController
@@ -188,6 +190,23 @@ class MascotOverlayService : Service() {
             ).also {
                 it.iniciarCicloVital24h(urlHub = com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO)
             }
+        } catch (_: Exception) {}
+
+        // Autonomia de fundo: pensamentos espontaneos + movimentos visuais ancorados
+        try {
+            val mirror = com.seuprojeto.copilot.data.memory.HumanMirroringEngine(this)
+            autonomiaLoop = com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop(
+                context = this,
+                onExecutarMovimentoVisual = { movimento ->
+                    if (::avatarView.isInitialized) avatarView.dispararMovimento(movimento)
+                },
+                onFalarEspontaneamente = { frase ->
+                    try {
+                        if (!CopilotCoreState.isSystemPaused) showBubble("💭 $frase")
+                    } catch (_: Exception) {}
+                },
+                humanMirror = mirror
+            ).also { it.iniciarVidaPropria { CopilotCoreState.currentMode.name } }
         } catch (_: Exception) {}
 
         // Motor de audio unificado: wake-word + TTS anti-eco + convivencia com outros apps
@@ -302,6 +321,7 @@ class MascotOverlayService : Service() {
         // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
             onChegou = { onChegadaAoDestino() }
+            onMovimento = { posicionarBolhaSobreMascote() }
         }
         motionController?.iniciar()
 
@@ -325,7 +345,9 @@ class MascotOverlayService : Service() {
             },
             isMinimized = { minimized },
             onRestoreFromCorner = { restoreFromCorner() },
-            onMinimizeToCorner = { corner -> minimizeToCorner(corner) }
+            onMinimizeToCorner = { corner -> minimizeToCorner(corner) },
+            isPeekEdge = { isMascoteMinimizadoBorda },
+            onTogglePeekEdge = { alternarMinimizarNaBorda() }
         )
         interactionController.attachToView()
 
@@ -672,6 +694,112 @@ class MascotOverlayService : Service() {
         showBubble("To aqui! \uD83D\uDC42")
     }
 
+    // --- Peek/Edge-Dock: mascote recolhido na borda, só o rosto espiando ---
+    @Volatile
+    var isMascoteMinimizadoBorda: Boolean = false
+        private set
+
+    /**
+     * Alterna entre modo normal (inteiro) e Peek Mode (rosto espiando pela borda,
+     * ~42% da largura visível, corpo/armas/aura ocultos).
+     */
+    fun alternarMinimizarNaBorda() {
+        val dm = resources.displayMetrics
+        val larguraTela = realScreenWidth()
+        val larguraView = rootContainer.width.takeIf { it > 0 } ?: (140 * dm.density).toInt()
+
+        isMascoteMinimizadoBorda = !isMascoteMinimizadoBorda
+        avatarView.modoApenasRostoEscondido = isMascoteMinimizadoBorda
+
+        if (isMascoteMinimizadoBorda) {
+            // Esconde a nuvem enquanto estiver recolhido
+            try { bolhaAtual?.visibility = android.view.View.GONE } catch (_: Exception) {}
+
+            val centroX = params.x + (larguraView / 2)
+            val encostarNaEsquerda = centroX < (larguraTela / 2)
+            val visivelPx = (larguraView * 0.42f).toInt()
+            val destinoBordaX = if (encostarNaEsquerda) {
+                -(larguraView - visivelPx)
+            } else {
+                larguraTela - visivelPx
+            }
+
+            avatarView.olharParaDirecaoBorda(espiandoDaEsquerda = encostarNaEsquerda)
+
+            motionController?.moverPara(destinoBordaX.toFloat(), params.y.toFloat())
+            params.x = destinoBordaX
+            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
+        } else {
+            // Restaura para dentro da tela com folga de 24dp
+            val margemPx = (24 * dm.density).toInt()
+            val destinoRestauradoX = if (params.x < 0) {
+                margemPx
+            } else {
+                (larguraTela - larguraView - margemPx).coerceAtLeast(margemPx)
+            }
+
+            motionController?.moverPara(destinoRestauradoX.toFloat(), params.y.toFloat())
+            params.x = destinoRestauradoX
+            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
+            try { bolhaAtual?.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
+            reanimarCorpo()
+        }
+
+        avatarView.invalidate()
+    }
+
+    /**
+     * Posiciona a nuvem de pensamento colada (10dp) acima da cabeca do mascote
+     * (ou 10dp abaixo caso ele esteja encostado no topo da tela). Usa .measure()
+     * para pegar a altura real antes de posicionar - sem isso a nuvem fica deslocada.
+     */
+    private fun alinharNuvemDePensamentoColada(
+        nuvemView: android.view.View,
+        nuvemParams: WindowManager.LayoutParams
+    ) {
+        val dm = resources.displayMetrics
+        val folgaPx = (6 * dm.density).toInt()
+        val maxLargura = (dm.widthPixels * 0.82f).toInt()
+
+        nuvemView.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(maxLargura, android.view.View.MeasureSpec.AT_MOST),
+            android.view.View.MeasureSpec.makeMeasureSpec(dm.heightPixels, android.view.View.MeasureSpec.AT_MOST)
+        )
+
+        val larguraReal = nuvemView.measuredWidth.coerceAtLeast(120)
+        val alturaReal = nuvemView.measuredHeight.coerceAtLeast(60)
+
+        val centroMascoteX = params.x + (params.width / 2f)
+        val novaX = (centroMascoteX - (larguraReal / 2f)).toInt()
+        nuvemParams.x = novaX.coerceIn(folgaPx, (dm.widthPixels - larguraReal - folgaPx).toInt().coerceAtLeast(folgaPx))
+
+        // A janela do mascote tem margem transparente em cima (asas/efeitos) e embaixo.
+        // Compensa para ancorar a bolha exatamente 6dp acima da cabeça REAL desenhada.
+        val alturaJanela = params.height.takeIf { it > 0 } ?: (190 * dm.density).toInt()
+        val margemTransparenteTopo = (alturaJanela * 0.26f).toInt()
+        val margemTransparenteBase = (alturaJanela * 0.14f).toInt()
+        val topoRealCabecaY = params.y + margemTransparenteTopo
+        val baseRealPesY = params.y + alturaJanela - margemTransparenteBase
+
+        val posicaoAcima = topoRealCabecaY - alturaReal - folgaPx
+        nuvemParams.y = if (posicaoAcima >= folgaPx) {
+            posicaoAcima
+        } else {
+            baseRealPesY + folgaPx
+        }
+
+        try { wm.updateViewLayout(nuvemView, nuvemParams) } catch (_: Exception) {}
+    }
+
+    /** Reposiciona a nuvem de pensamento (10dp acima da cabeca do mascote). */
+    private fun posicionarBolhaSobreMascote() {
+        val bolha = bolhaAtual ?: return
+        val lp = bubbleLp ?: return
+        try { alinharNuvemDePensamentoColada(bolha, lp) } catch (_: Exception) {}
+    }
+
     /**
      * Balão de fala/pensamento acima do mascote (fica legível ~6 s).
      * Usa uma JANELA PRÓPRIA: a janela do mascote tem só 190 px de largura,
@@ -708,11 +836,7 @@ class MascotOverlayService : Service() {
             // Depois de medido, sobe o balão até ficar logo acima do mascote
             bolha.post {
                 try {
-                    val h = bolha.height
-                    if (h > 0) {
-                        lp.y = (params.y - h - (10f * dens).toInt()).coerceAtLeast(12)
-                        wm.updateViewLayout(bolha, lp)
-                    }
+                    alinharNuvemDePensamentoColada(bolha, lp)
                 } catch (_: Exception) {}
             }
 
@@ -1201,6 +1325,7 @@ class MascotOverlayService : Service() {
         super.onDestroy()
         pararPasseioOcioso()
         motionController?.parar()
+        try { autonomiaLoop?.encerrar() } catch (_: Exception) {}
         try { cicloVital?.encerrar() } catch (_: Exception) {}
         try { alwaysOnline?.encerrar() } catch (_: Exception) {}
         pararWatchdog()

@@ -146,6 +146,81 @@ object NextGenSilhouetteRenderer {
         canvas.restore()
     }
 
+    /**
+     * Peek Mode: renderiza apenas a cabeça/rosto e os olhos curiosos
+     * (usado quando o mascote está minimizado na borda da tela).
+     */
+    fun desenharApenasCabecaERosto(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        raio: Float,
+        tipo: TiposMascote,
+        ultraSecret: Boolean,
+        fase: Float
+    ) {
+        val corPrim = if (ultraSecret) Color.parseColor("#FFD700") else coresPrimarias[tipo] ?: Color.WHITE
+        val corSec = if (ultraSecret) Color.parseColor("#FF0055") else coresSecundarias[tipo] ?: Color.WHITE
+
+        canvas.save()
+        canvas.translate(cx, cy)
+
+        val raioCabeca = raio * 0.68f
+        val pulso = sin(fase * 2.5f) * 2.5f
+
+        // 1. Cabeça com sombra/contorno em gradiente radial
+        val paintCabeca = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                -raioCabeca * 0.25f, -raioCabeca * 0.25f + pulso, raioCabeca * 1.3f,
+                intArrayOf(corPrim, corSec),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(0f, pulso, raioCabeca, paintCabeca)
+
+        // 2. Orelhas/apêndices superiores característicos
+        val paintDetalhe = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corSec }
+        if (tipo == TiposMascote.GATA || tipo == TiposMascote.DEMONIO || tipo == TiposMascote.DRAGAO) {
+            val orelhaEsq = Path().apply {
+                moveTo(-raioCabeca * 0.65f, -raioCabeca * 0.55f + pulso)
+                lineTo(-raioCabeca * 0.85f, -raioCabeca * 1.15f + pulso)
+                lineTo(-raioCabeca * 0.20f, -raioCabeca * 0.82f + pulso)
+                close()
+            }
+            val orelhaDir = Path().apply {
+                moveTo(raioCabeca * 0.65f, -raioCabeca * 0.55f + pulso)
+                lineTo(raioCabeca * 0.85f, -raioCabeca * 1.15f + pulso)
+                lineTo(raioCabeca * 0.20f, -raioCabeca * 0.82f + pulso)
+                close()
+            }
+            canvas.drawPath(orelhaEsq, paintDetalhe)
+            canvas.drawPath(orelhaDir, paintDetalhe)
+        }
+
+        // 3. Visor facial escuro
+        val paintVisor = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B0F19") }
+        val rectVisor = RectF(
+            -raioCabeca * 0.72f, -raioCabeca * 0.30f + pulso,
+            raioCabeca * 0.72f, raioCabeca * 0.36f + pulso
+        )
+        canvas.drawRoundRect(rectVisor, raioCabeca * 0.35f, raioCabeca * 0.35f, paintVisor)
+
+        // 4. Olhos brilhantes espiando (pisca periodicamente)
+        val paintOlho = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00E5FF") }
+        val piscar = if ((fase % 4.0f) > 3.85f) 0.15f else 1.0f
+        val alturaOlho = raioCabeca * 0.20f * piscar
+        canvas.drawOval(
+            RectF(-raioCabeca * 0.42f, -alturaOlho + pulso, -raioCabeca * 0.14f, alturaOlho + pulso),
+            paintOlho
+        )
+        canvas.drawOval(
+            RectF(raioCabeca * 0.14f, -alturaOlho + pulso, raioCabeca * 0.42f, alturaOlho + pulso),
+            paintOlho
+        )
+
+        canvas.restore()
+    }
+
     /** --------------------------------------------------------------
      *  1. SILHUETA CORPORAL — Geometria base única por um dos 12 tipos
      * -------------------------------------------------------------- */
@@ -659,17 +734,7 @@ object NextGenSilhouetteRenderer {
         fun comAlfa(cor: Int, alfa: Int) =
             Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
 
-        // ---------- 1. AURA INTERNA (glow 3D pulsante) ----------
-        val auraCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                0f, 0f, r * 1.25f,
-                intArrayOf(comAlfa(corPrim, 60), comAlfa(corPrim, 18), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawCircle(0f, 0f, r * 1.25f, auraCore)
-        auraCore.shader = null
+        // ---------- 1. AURA INTERNA removida (contorno limpo) ----------
 
         // ---------- 2. BRAÇOS ANIMADOS (balanço opósito sinusoidal) ----------
         val swing = sin(fase * 2.3f) * 0.72f
@@ -781,22 +846,7 @@ object NextGenSilhouetteRenderer {
         canvas.drawPath(crest, crestPaint)
         crestPaint.shader = null
 
-        // ---------- 6. ESTRELAS DE FAÍSCAS ORBITANDO (4, com pulsação) ----------
-        for (i in 0 until 4) {
-            val ang = fase * 0.55f + (i * Math.PI.toFloat() / 2f)
-            val orbit = r * 1.38f
-            val sx = cos(ang) * orbit
-            val sy = sin(ang) * orbit * 0.72f + r * 0.1f
-            val sparkleAlpha = (128 + sin(fase * 2.1f + i) * 100).toInt().coerceIn(60, 228)
-            val sparkleR = r * (0.045f + 0.025f * sin(fase * 1.7f + i * 1.3f))
-            val star = starPath2(sparkleR)
-            paintFill.color = Color.argb(sparkleAlpha, 255, 255, 255)
-            canvas.save()
-            canvas.translate(sx, sy)
-            canvas.rotate(fase * 90f + i * 45f)
-            canvas.drawPath(star, paintFill)
-            canvas.restore()
-        }
+        // ---------- 6. ESTRELAS DE FAÍSCA ORBITANDO removidas (sem elementos soltos em volta) ----------
 
         // ---------- 7. REFLEXO VARRENDO A CABEÇA (brilho móvel) ----------
         val sweepX = sin(fase * 0.65f) * r * 0.4f

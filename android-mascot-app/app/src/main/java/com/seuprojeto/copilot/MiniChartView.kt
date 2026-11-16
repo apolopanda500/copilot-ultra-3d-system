@@ -58,22 +58,24 @@ class MiniChartView(
     private var rotuloTf: String = ""
     private var intraday: Boolean = false
 
-    // ---------------- Estado de navegação ----------------
+    // ---------------- Estado de navegação (câmera livre estilo TradingView) ----------------
     private var visibleCount = 60
-    private var offset = 0
+    private var offsetXCandles = 0f        // Câmera livre: 0 = live, >0 = passado, <0 = futuro
     private var panRestante = 0f          // sobra fracionária do arrasto (pan fino)
     private var crosshairIndex = -1
     private var mostrarMedias = true
 
-    // ---------------- Escala de preço (eixo direito livre, estilo TradingView) ----------------
-    private var zoomPreco = 1f            // 1 = enquadramento automático; >1 = zoom in
-    private var offPreco = 0f             // deslocamento vertical da escala (fração do range)
+    // ---------------- Escala de preço livre (eixo direito estilo TradingView) ----------------
+    private var offsetYPreco = 0f          // Offset vertical livre da escala de preço
+    private var zoomHorizontal = 1.0f      // Largura dos candles (pinch horizontal)
+    private var zoomVertical = 1.0f        // Escala de altura dos candles (arraste no eixo/pinch)
     private var precoAuto: Boolean = true
-    private var modoEixoPreco = false     // gesto começou na coluna de preço
+    private var usuarioNavegandoPassado = false
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var arrastandoEixoPreco = false
+    private var isPinching = false
     private var pinchNoEixo = false       // pinça começou na coluna de preço
-    private var zoomPrecoInicial = 1f
-    private var offPrecoInicial = 0f
-    private var lastEixoY = 0f
     private var ultimoToqueMs = 0L
     private var ultimoToqueX = 0f
     private var ultimoToqueY = 0f
@@ -207,9 +209,7 @@ class MiniChartView(
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 // Pinça que começa na coluna de preço controla a ESCALA de preço (eixo Y)
-                pinchNoEixo = modoEixoPreco
-                zoomPrecoInicial = zoomPreco
-                offPrecoInicial = offPreco
+                pinchNoEixo = arrastandoEixoPreco
                 return true
             }
 
@@ -219,7 +219,7 @@ class MiniChartView(
 
                 if (pinchNoEixo) {
                     // Zoom vertical independente do zoom de tempo (eixo de preço livre)
-                    zoomPreco = (zoomPreco * fator).coerceIn(0.2f, 25f)
+                    zoomVertical = (zoomVertical * fator).coerceIn(0.2f, 25f)
                     precoAuto = false
                     invalidate()
                     return true
