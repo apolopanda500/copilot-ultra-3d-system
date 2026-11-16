@@ -276,7 +276,9 @@ class MascotOverlayService : Service() {
         }
         audioEngine.onSpeakingStateChanged = { falando -> setTalkingState(falando) }
         audioEngine.onWakeWordDetected = { onWakeWordAlert() }
-        iniciarWakeWordSePermitido()
+        // Modo manual: microfone NUNCA abre sozinho — somente no duplo toque no mascote.
+        CopilotSettings.wakeWordAtivo = false
+        audioEngine.stopWakeWord()
 
         presenceController = MascotPresenceController(
             windowManager = wm,
@@ -577,18 +579,10 @@ class MascotOverlayService : Service() {
     // OUVIDOS (wake-word) + WATCHDOG + VISÃO
     // =====================================================================
 
-    /** Liga/desliga o mic contínuo (wake-word) sob comando do humano. */
+    /** Microfone contínuo desativado: o mascote só escuta no duplo toque (push-to-talk). */
     fun aplicarWakeWord() {
         if (!::audioEngine.isInitialized) return
-        try {
-            // Microfone contínuo SÓ se o humano ativou "Microfone contínuo" em Voz.
-            // vozAtiva habilita apenas a voz/manual — duplo toque NÃO liga escuta automática.
-            if (CopilotSettings.wakeWordAtivo && CopilotSettings.vozAtiva) {
-                iniciarWakeWordSePermitido()
-            } else {
-                audioEngine.stopWakeWord()
-            }
-        } catch (_: Exception) {}
+        try { audioEngine.stopWakeWord() } catch (_: Exception) {}
     }
 
     private fun iniciarWakeWordSePermitido() {
@@ -628,15 +622,8 @@ class MascotOverlayService : Service() {
                         } catch (_: Exception) {}
                         // Ouvidos: aguarda palavra-chave "Mascote" quando possível (sem mídia, voz ativa).
                         try {
-                            if (::audioEngine.isInitialized) {
-                                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                                if (!CopilotSettings.wakeWordAtivo && audioEngine.isWakeWordActive()) {
-                                    audioEngine.stopWakeWord()
-                                } else if (am.isMusicActive && audioEngine.isWakeWordActive()) {
-                                    audioEngine.stopWakeWord()
-                                } else if (CopilotSettings.wakeWordAtivo && CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
-                                    iniciarWakeWordSePermitido()
-                                }
+                            if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) {
+                                audioEngine.stopWakeWord()
                             }
                         } catch (_: Exception) {}
                         // Garante que AutoRevive continue agendado enquanto serviço desejado

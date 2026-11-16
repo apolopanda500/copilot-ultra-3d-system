@@ -43,6 +43,8 @@ class RealActionAndThoughtEngine(
     private var ultimoPrecoBtcVisto: Double = 0.0
     private var ultimaMensagemSocialId: String = ""
     private var ciclosDesdeUltimoBackup: Int = 0
+    private var ultimoXpVisto: Int = -1
+    private var ultimoNivelVisto: Int = -1
 
     fun iniciarOperacaoRealTempoReal(
         obterModoAtual: () -> String,
@@ -145,22 +147,26 @@ class RealActionAndThoughtEngine(
             ultimoPrecoBtcVisto = precoAtualBtc
         }
 
-        // 3. Auto-Backup criptografado a cada 15 ciclos
-        if (ciclosDesdeUltimoBackup >= 15) {
+        // 3. Auto-Backup criptografado: só a cada 100 ciclos (~30 min) E quando o XP mudou
+        if (ciclosDesdeUltimoBackup >= 100) {
             ciclosDesdeUltimoBackup = 0
             val nivel = MasterProgressionSystem.obterNivel(context)
             val xp = MasterProgressionSystem.obterXpAtual(context)
-            val saveJson = """{"nivel":$nivel,"xp":$xp,"ts":${System.currentTimeMillis()}}"""
-            val okBackup = V7HyperModules.sincronizarBackupZeroKnowledge(
-                context, urlHub, saveJson, SocialMultiverseBridge.obterIdUnicoUsuario(context) + "_PQC"
-            )
-            if (okBackup) {
-                CentralEventHub.registrar(
-                    CategoriaEvento.SISTEMA,
-                    "Auto-Backup PQC",
-                    "Progresso Nível $nivel ($xp XP) salvo na nuvem."
+            if (xp != ultimoXpVisto || nivel != ultimoNivelVisto) {
+                ultimoXpVisto = xp
+                ultimoNivelVisto = nivel
+                val saveJson = """{"nivel":$nivel,"xp":$xp,"ts":${System.currentTimeMillis()}}"""
+                val okBackup = V7HyperModules.sincronizarBackupZeroKnowledge(
+                    context, urlHub, saveJson, SocialMultiverseBridge.obterIdUnicoUsuario(context) + "_PQC"
                 )
-                return "Acabei de salvar um backup criptografado real do seu Nível $nivel na nuvem."
+                if (okBackup) {
+                    CentralEventHub.registrar(
+                        CategoriaEvento.SISTEMA,
+                        "Auto-Backup PQC",
+                        "Progresso Nível $nivel ($xp XP) salvo na nuvem."
+                    )
+                    return "Acabei de salvar um backup criptografado real do seu Nível $nivel na nuvem."
+                }
             }
         }
 

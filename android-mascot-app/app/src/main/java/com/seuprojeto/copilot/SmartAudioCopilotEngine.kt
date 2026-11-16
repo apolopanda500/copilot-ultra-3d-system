@@ -238,6 +238,9 @@ class SmartAudioCopilotEngine(
 
     /** Inicia escuta contínua por wake-word ("mascote"/"copilot"). */
     fun startWakeWord() {
+        // Escuta contínua apenas se o humano ativou explicitamente "Microfone contínuo".
+        // vozAtiva sozinha (ex.: duplo toque) NÃO autoriza microfone automático.
+        if (!CopilotSettings.wakeWordAtivo) return
         // Só escuta se o usuário ativou em Ajustes → Voz
         if (!CopilotSettings.vozAtiva) return
         wakeWordMode = true
