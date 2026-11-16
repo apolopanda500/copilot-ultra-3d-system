@@ -97,7 +97,6 @@ class MascotOverlayService : Service() {
     private var bolhaLarguraAdicional = 0
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
-    private lateinit var secretController: SecretUnlockController
     private lateinit var audioEngine: SmartAudioCopilotEngine
     private lateinit var hudView: MascotReactionHudView
     private lateinit var memoryDb: NeuralMemoryDatabase
@@ -279,18 +278,6 @@ class MascotOverlayService : Service() {
         audioEngine.onWakeWordDetected = { onWakeWordAlert() }
         iniciarWakeWordSePermitido()
 
-        secretController = SecretUnlockController(
-            context = this,
-            visualEngine = visualEngine,
-            onProgressReaction = { _, _ -> /* reações já tratadas pelo controller */ },
-            onModeUnlocked = { newMode ->
-                val msg = if (newMode == CopilotMode.ULTRA_SECRET) "Modo Ultra ativado e pronto." else "Modo Normal restaurado."
-                CopilotSettings.modoUltra = newMode == CopilotMode.ULTRA_SECRET
-                aplicarConfiguracoes()
-                audioEngine.speak(msg)
-            }
-        )
-
         presenceController = MascotPresenceController(
             windowManager = wm,
             rootContainer = rootContainer,
@@ -394,8 +381,24 @@ class MascotOverlayService : Service() {
             rootContainer = rootContainer,
             params = params,
             visualEngine = visualEngine,
-            secretController = secretController,
             presenceController = presenceController,
+            onMicAtivado = {
+                try {
+                    if (CopilotSettings.vozAtiva) {
+                        showBubble("Ouvindo você... fale agora.")
+                        audioEngine.listenOnce()
+                    } else {
+                        showBubble("Microfone desligado — ative em Voz & Backup.")
+                    }
+                } catch (_: Exception) {}
+            },
+            onInteracaoEspecial = {
+                try {
+                    showBubble("Interação especial ativada!")
+                    visualEngine.playBow()
+                    visualEngine.playSpin()
+                } catch (_: Exception) {}
+            },
             onAnnounceStatus = { mostrarStatusEmBolha() },
             onGrab = {
                 cancelFlight()

@@ -29,8 +29,8 @@ class MascotInteractionController(
     private val rootContainer: View,
     private val params: WindowManager.LayoutParams,
     private val visualEngine: MascotVisualEngine,
-    private val secretController: SecretUnlockController,
     private val presenceController: MascotPresenceController,
+    private val onMicRequest: () -> Unit = {},
     private val onAnnounceStatus: () -> Unit = {},
     private val onGrab: () -> Unit = {},
     private val onRelease: () -> Unit = {},
@@ -38,14 +38,19 @@ class MascotInteractionController(
     private val onRestoreFromCorner: () -> Unit = {},
     private val onMinimizeToCorner: (Int) -> Unit = {},
     private val isPeekEdge: () -> Boolean = { false },
-    private val onTogglePeekEdge: () -> Unit = {}
+    private val onTogglePeekEdge: () -> Unit = {},
+    /** 2 toques: abre microfone manual (push-to-talk). */
+    private val onMicAtivado: () -> Unit = {},
+    /** 3+ toques: interação especial (acrobacia + frase). */
+    private val onInteracaoEspecial: () -> Unit = {}
 ) {
     private var initialX = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // --- Contagem de toques para os comandos (1, 2, 3 toques) — 4+ = só emojis ---
-    private var tapStreak = 0
-    private var tapResolve: Runnable? = null
+    // --- Contagem de toques limpos: janela de 320 ms distingue 1 / 2 / 3 toques ---
+    private var contadorToques = 0
+    private var processarToques: Runnable? = null
+    private var longPressDisparado = false
     private var initialY = 0
     private var initialTouchX = 0f
     private var initialTouchY = 0f
@@ -104,70 +109,49 @@ class MascotInteractionController(
         }
     }
 
-    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-
-        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-            // Bolha de rosto (minimizado): um toque devolve o mascote para a tela.
-            if (isMinimized()) {
-                onRestoreFromCorner()
-                return true
-            }
-            // No canto do desbloqueio Ultra, toques são do SEGREDO — não do mascote
-            if (isInSecretCorner()) {
-                visualEngine.spawnEmojiReaction("🛡️")
-                return true
-            }
-            // --- MAPA DE TOQUES: 1=reação corporal · 2=voz · 3=status · 4+=só emojis ---
-            tapStreak += 1
-            val n = tapStreak
-            tapResolve?.let { mainHandler.removeCallbacks(it) }
-            val relativeY = (e.y / params.height.toFloat()).coerceIn(0f, 1f)
-            // Feedback imediato em qualquer toque (emoji + pulso)
-            visualEngine.spawnEmojiReaction(
-                listOf("😄", "✨", "💖", "🌟", "😊", "👏", "💫").random()
-            )
-            visualEngine.avatarView.squashAndStretch()
-            if (n == 1) {
-                // 1 toque · comando: cortucão corporal (reage na hora)
-                visualEngine.reactToBodyTouch(relativeY)
-                hopToque()
-            }
-            // Resolve o comando quando a sequência de toques "fecha" (1.1s sem novo toque)
-            val resolve = Runnable {
-                when (tapStreak) {
-                    2 -> {
-                        // 2 toques · giro festivo (varredura) — SEM toque-voz; fala só por "mascote"
-                        visualEngine.playSpin()
-                        visualEngine.spawnEmojiReaction("🌀")
+    /** Conta toques limpos no ACTION_UP — fora do GestureDetector (que suprime
+     *  onSingleTapConfirmed quando há duplo toque). Janela curta de 320 ms. */
+    private fun registrarToqueLimpo() {
+        contadorToques++
+        processarToques?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            val total = contadorToques
+            contadorToques = 0
+            try {
+                when {
+                    total <= 1 -> {
+                        if (isMinimized()) {
+                            onRestoreFromCorner()
+                        } else {
+                            visualEngine.avatarView.squashAndStretch()
+                            visualEngine.avatarView.dispararMovimento(
+                                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DANCINHA_VITORIA
+                            )
+                            try { visualEngine.playIdleSafely() } catch (_: Exception) {}
+                        }
                     }
-                    3 -> {
-                        // 3 toques · reverência animada + status em bolha (nunca voz)
-                        onAnnounceStatus()
-                        visualEngine.spawnEmojiReaction("📋")
-                        visualEngine.playBow()
-                    }
-                    else -> if (tapStreak >= 4) {
-                        // 4+ toques · SOMENTE emojis/danças (nenhum comando)
-                        visualEngine.playEmojiRain()
-                        if (tapStreak >= 6) visualEngine.playDance()
+                    total == 2 -> onMicAtivado()
+                    else -> {
+                        visualEngine.avatarView.dispararMovimento(
+                            com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.GOLPE_ESPADA
+                        )
+                        onInteracaoEspecial()
                     }
                 }
-                tapStreak = 0
-            }
-            tapResolve = resolve
-            mainHandler.postDelayed(resolve, 1100L)
-            return true
+            } catch (_: Exception) {}
         }
+        processarToques = runnable
+        mainHandler.postDelayed(runnable, 320L)
+    }
 
-        override fun onDoubleTap(e: MotionEvent): Boolean {
-            // 2 toques já ativam o modo ouvir no onSingleTapConfirmed — não duplicar
-            return true
-        }
-
+    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean = true
+        override fun onDoubleTap(e: MotionEvent): Boolean = true
         override fun onLongPress(e: MotionEvent) {
-            // Seguro vira ANIMAÇÃO de onda — voz somente pela palavra "mascote"
-            visualEngine.playWave()
-            visualEngine.spawnEmojiReaction("👋")
+            // Toque longo: esconde no canto mais próximo (só o rosto espiando).
+            longPressDisparado = true
+            contadorToques = 0
+            onMinimizeToCorner(nearestCorner())
         }
     })
 
@@ -184,6 +168,7 @@ class MascotInteractionController(
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
+                    longPressDisparado = false
                     wasMinimizedOnDown = isMinimized()
                     freedThisGesture = false
                     // Toque real: braços reagem na hora
@@ -225,17 +210,9 @@ class MascotInteractionController(
                     if (isPeekEdge() && !isDragging) {
                         onTogglePeekEdge()
                     } else if (!isDragging) {
-                        // Bolha de rosto (minimizado): toque NAO dispara o gatilho secreto
-                        if (!isMinimized()) {
-                            // Toque no canto inferior esquerdo: verifica o gatilho secreto progressivo (4-5-6-7-8)
-                            secretController.registerTouch(
-                                event = event,
-                                winX = params.x,
-                                winY = params.y,
-                                width = params.width,
-                                height = params.height
-                            )
-                        }
+                        // Gatilho secreto de 8 toques REMOVIDO (conflitava com 1/2/3 toques).
+                        // Toque limpo entra na contagem de 320 ms.
+                        if (!longPressDisparado) registrarToqueLimpo()
                     } else {
                         // Soltou: minimiza apenas se o mascote estiver realmente encostando em DUAS bordas (canto).
                         // Se foi libertado no centro (freedThisGesture) ou esta no meio da tela, fica onde esta.
@@ -272,19 +249,6 @@ class MascotInteractionController(
     // Sem mola paralela: o SmoothMascotMotionController já amortecia o soltar.
     private fun smoothBounceStabilize() {}
 
-    private fun hopToque() {
-        val baseY = params.y
-        val hop = (params.height * 0.09f).toInt().coerceAtLeast(24)
-        val inicio = System.nanoTime()
-        val duracaoMs = 520f
-        val tick = object : Runnable {
-            override fun run() {
-                val t = (((System.nanoTime() - inicio) / 1_000_000L) / duracaoMs).coerceIn(0f, 1f)
-                params.y = baseY - (sin(t * Math.PI) * hop).toInt()
-                try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
-                if (t < 1f) rootContainer.postOnAnimation(this) else params.y = baseY
-            }
-        }
-        rootContainer.postOnAnimation(tick)
-    }
+    // Pulo virou efeito visual no Canvas — sem animação paralela da janela.
+    private fun hopToque() { visualEngine.avatarView.squashAndStretch() }
 }

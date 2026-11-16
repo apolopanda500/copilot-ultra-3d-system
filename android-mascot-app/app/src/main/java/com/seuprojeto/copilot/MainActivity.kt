@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabBtnMercado: Button
 
     private lateinit var uiModePill: TextView
+    private var ultimoCliqueModoUltraMs: Long = 0L
     private lateinit var txtMascotState: TextView
     private lateinit var txtHeroResumo: TextView
     private lateinit var btnMascote: Button
@@ -238,10 +239,9 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 20).toFloat()
                 setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_PRIMARY)
             }
-            // Toque alterna Normal/Ultra (o gesto secreto de 8 toques continua valendo)
-            isClickable = true
+            // Indicador visual apenas — toque não alterna o modo (use o botão no final da aba Arena)
+            isClickable = false
             isFocusable = false
-            setOnClickListener { toggleUltraMode() }
         }
         bar.addView(left)
         bar.addView(uiModePill)
@@ -2547,6 +2547,32 @@ class MainActivity : AppCompatActivity() {
         )
         v.addView(batteryCard)
 
+        // ---------------- MODO ULTRA (final da aba) ----------------
+        val cardModoUltra = CopilotDesignSystem.createCard(this)
+        cardModoUltra.addView(CopilotDesignSystem.createSectionTitle(this, "MODO ULTRA & POTÊNCIA MÁXIMA"))
+        val descUltra = TextView(this).apply {
+            text = "Renderização máxima, auras especiais e resposta prioritária do mascote."
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 4, 0, 14)
+        }
+        cardModoUltra.addView(descUltra)
+        var ultimoCliqueUltraMs = 0L
+        val ultraAtivo = CopilotSettings.modoUltra
+        cardModoUltra.addView(
+            CopilotDesignSystem.createButton(
+                context = this,
+                label = if (ultraAtivo) "MODO ULTRA ATIVO (TOQUE PARA NORMAL)" else "ATIVAR MODO ULTRA",
+                tone = if (ultraAtivo) CopilotDesignSystem.Tone.WARNING else CopilotDesignSystem.Tone.PRIMARY
+            ) {
+                val agora = android.os.SystemClock.elapsedRealtime()
+                if (agora - ultimoCliqueUltraMs < 600L) return@createButton
+                ultimoCliqueUltraMs = agora
+                toggleUltraMode()
+            }
+        )
+        v.addView(cardModoUltra)
+
         // ---------------- (seção do Desenvolvedor removida: sem dados técnicos na tela) ----------------
 
         return v
@@ -2709,6 +2735,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Alterna Normal/Ultra sincronizando modo + preferência + visual. */
     private fun toggleUltraMode() {
+        val agora = android.os.SystemClock.elapsedRealtime()
+        if (agora - ultimoCliqueModoUltraMs < 600L) return
+        ultimoCliqueModoUltraMs = agora
+
         val ultraAntes = CopilotSettings.modoUltra
         CopilotCoreState.currentMode = if (ultraAntes) CopilotMode.NORMAL else CopilotMode.ULTRA_SECRET
         CopilotSettings.modoUltra = !ultraAntes
