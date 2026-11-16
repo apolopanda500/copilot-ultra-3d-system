@@ -384,13 +384,19 @@ class MascotOverlayService : Service() {
             presenceController = presenceController,
             onMicAtivado = {
                 try {
-                    if (CopilotSettings.vozAtiva) {
-                        showBubble("Ouvindo você... fale agora.")
-                        audioEngine.listenOnce()
-                    } else {
-                        showBubble("Microfone desligado — ative em Voz & Backup.")
-                    }
-                } catch (_: Exception) {}
+                    // Duplo toque SEMPRE abre o microfone: habilita a voz se ela estiver desligada.
+                    if (!CopilotSettings.vozAtiva) CopilotSettings.vozAtiva = true
+                    audioEngine.aplicarPersona()
+                    audioEngine.liberarParaEscutaManual()
+                    audioEngine.listenOnce()
+                    val ouvindo = audioEngine.isCurrentlyListening
+                    showBubble(
+                        if (ouvindo) "🎙️ Ouvindo você... fale agora."
+                        else "Microfone ocupado — toque duas vezes de novo."
+                    )
+                } catch (e: Exception) {
+                    showBubble("Não foi possível abrir o microfone. Tente de novo.")
+                }
             },
             onInteracaoEspecial = {
                 try {
@@ -498,11 +504,11 @@ class MascotOverlayService : Service() {
                     }
                 } catch (_: Exception) {
                 }
-                passeioHandler.postDelayed(this, 14_000L)
+                passeioHandler.postDelayed(this, 16_000L)
             }
         }
         passeioRunnable = r
-        passeioHandler.postDelayed(r, 10_000L)
+        passeioHandler.postDelayed(r, 16_000L)
     }
 
     private fun pararPasseioOcioso() {

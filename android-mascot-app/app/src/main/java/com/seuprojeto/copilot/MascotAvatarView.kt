@@ -51,7 +51,7 @@ class MascotAvatarView(context: Context) : View(context) {
     private var movimentoAtual: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido =
         com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.NENHUM
     private var inicioMovimentoNs: Long = 0L
-    private val DURACAO_MOVIMENTO_NS = 1_400_000_000L
+    private val DURACAO_MOVIMENTO_NS = 2_200_000_000L
 
     /** Dispara um movimento divertido ancorado ao corpo (dura ~1.4s). */
     fun dispararMovimento(movimento: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido) {
@@ -123,14 +123,14 @@ class MascotAvatarView(context: Context) : View(context) {
     private var alvoPulo = 0f
     private var alvoTilt = 0f
     private var alvoEstica = 0f
-    private var alvoVel = 1.3f
+    private var alvoVel = 0.75f
 
     private var swayX = 5f
     private var swayY = 9f
     private var puloAtual = 0f
     private var tiltAtual = 0f
     private var esticaAtual = 0f
-    private var velAtual = 1.3f
+    private var velAtual = 0.75f
 
     // Cache de shaders (evita criar gradiente a cada frame = sem engasgo)
     private var auraShader: android.graphics.RadialGradient? = null
@@ -193,33 +193,33 @@ class MascotAvatarView(context: Context) : View(context) {
         when (novo) {
             0 -> { // flutuar devagar (respiração)
                 alvoSwayX = 5f; alvoSwayY = 10f; alvoPulo = 0f
-                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 1.05f
+                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 0.55f
                 durMs = Random.nextLong(4200L, 7000L)
             }
             1 -> { // balançar de um lado para o outro
                 alvoSwayX = 18f; alvoSwayY = 5f; alvoPulo = 0f
-                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 2.0f
+                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 1.1f
                 durMs = Random.nextLong(3000L, 5000L)
             }
             2 -> { // pulinhos leves
                 alvoSwayX = 6f; alvoSwayY = 4f; alvoPulo = 8f
-                alvoTilt = 0f; alvoEstica = 0.02f; alvoVel = 2.3f
+                alvoTilt = 0f; alvoEstica = 0.02f; alvoVel = 1.25f
                 durMs = Random.nextLong(2200L, 3400L)
             }
             3 -> { // inclinar a cabeça, curioso
                 alvoSwayX = 7f; alvoSwayY = 8f; alvoPulo = 0f
                 alvoTilt = if (Random.nextBoolean()) 5.5f else -5.5f
-                alvoEstica = 0f; alvoVel = 1.2f
+                alvoEstica = 0f; alvoVel = 0.65f
                 durMs = Random.nextLong(2600L, 4200L)
             }
             4 -> { // espreguiçar (esticar o corpo)
                 alvoSwayX = 4f; alvoSwayY = 6f; alvoPulo = 0f
-                alvoTilt = 0f; alvoEstica = 0.05f; alvoVel = 0.95f
+                alvoTilt = 0f; alvoEstica = 0.05f; alvoVel = 0.5f
                 durMs = Random.nextLong(2800L, 4200L)
             }
             else -> { // ondular / girar de leve
                 alvoSwayX = 13f; alvoSwayY = 7f; alvoPulo = 0f
-                alvoTilt = 0f; alvoEstica = -0.02f; alvoVel = 2.5f
+                alvoTilt = 0f; alvoEstica = -0.02f; alvoVel = 1.3f
                 durMs = Random.nextLong(2600L, 4000L)
             }
         }
