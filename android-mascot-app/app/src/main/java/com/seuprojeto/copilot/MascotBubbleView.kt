@@ -53,19 +53,23 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
         addView(textoView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
-    /** Mantém o balão parado (tempo de leitura) e depois sobe suavemente. */
+    /**
+     * Mantém o balão parado (tempo de leitura) e depois sobe suavemente.
+     * O tempo é controlado por Handler (postDelayed) para funcionar mesmo com
+     * "escala de animação = 0" no aparelho — antes o balão sumia na hora.
+     */
     fun animarEDesaparecer(aoFim: (() -> Unit)? = null) {
-        val fade = ObjectAnimator.ofFloat(this, "alpha", 1f, 0f).setDuration(900L)
-        val subida = ObjectAnimator.ofFloat(this, "translationY", translationY, translationY - 36f).setDuration(900L)
-        val saida = AnimatorSet().apply {
-            playTogether(fade, subida)
-            startDelay = 6000L
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    aoFim?.invoke()
+        postDelayed({
+            try {
+                val fade = ObjectAnimator.ofFloat(this, "alpha", alpha, 0f).setDuration(800L)
+                val subida = ObjectAnimator.ofFloat(this, "translationY", translationY, translationY - 30f).setDuration(800L)
+                AnimatorSet().apply {
+                    playTogether(fade, subida)
+                    start()
                 }
-            })
-        }
-        saida.start()
+            } catch (_: Exception) {}
+            // Remove sempre, mesmo que o sistema tenha desligado as animações
+            postDelayed({ aoFim?.invoke() }, 850L)
+        }, 6000L)
     }
 }

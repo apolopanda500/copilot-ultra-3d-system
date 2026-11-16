@@ -229,6 +229,11 @@ class MascotOverlayService : Service() {
                     } catch (_: Exception) {}
                 },
                 onComandoRemotoRecebido = { comando, payload ->
+                    try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                        com.seuprojeto.copilot.data.memory.CategoriaEvento.MERCADO_MT5,
+                        "Comando remoto: ${comando.uppercase().trim()}",
+                        payload
+                    ) } catch (_: Exception) {}
                     val cmd = comando.uppercase().trim()
                     when (cmd) {
                         "FALAR" -> {
@@ -648,32 +653,63 @@ class MascotOverlayService : Service() {
         showBubble("To aqui! \uD83D\uDC42")
     }
 
-    /** Mini balão de fala/pensamento acima do mascote (fica legível ~6 s). */
+    /**
+     * Balão de fala/pensamento acima do mascote (fica legível ~6 s).
+     * Usa uma JANELA PRÓPRIA: a janela do mascote tem só 190 px de largura,
+     * então um balão dentro dela ficaria cortado e ilegível.
+     */
     fun showBubble(texto: String) {
         try {
             if (texto.isBlank()) return
-            // Um balão por vez: o novo substitui o antigo (sem empilhar na tela)
-            bolhaAtual?.let {
-                try { rootContainer.removeView(it) } catch (_: Exception) {}
-            }
+            removerBolha()
+
+            val dens = resources.displayMetrics.density
+            val sw = realScreenWidth()
+            val larguraMax = (sw * 0.82f).toInt().coerceAtMost((520f * dens).toInt())
             val bolha = MascotBubbleView(this, texto)
-            bolha.elevation = 14f
-            bolha.translationY = -24f
-            bolha.alpha = 0.95f
-            val lp = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP
-            ).apply { setMargins(0, 24, 0, 0) }
-            rootContainer.addView(bolha, lp)
+            bolha.alpha = 0f
+
+            val lp = WindowManager.LayoutParams(
+                larguraMax,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (params.x + params.width / 2 - larguraMax / 2).coerceAtLeast(6)
+                y = (params.y - (86f * dens).toInt()).coerceAtLeast(20)
+            }
+            wm.addView(bolha, lp)
             bolhaAtual = bolha
-            bolha.animate().translationY(0f).alpha(1f).setDuration(200L).withEndAction {
-                bolha.animarEDesaparecer {
-                    try { rootContainer.removeView(bolha) } catch (_: Exception) {}
-                    if (bolhaAtual === bolha) bolhaAtual = null
-                }
-            }.start()
-        } catch (_: Exception) {}
+
+            // Depois de medido, sobe o balão até ficar logo acima do mascote
+            bolha.post {
+                try {
+                    val h = bolha.height
+                    if (h > 0) {
+                        lp.y = (params.y - h - (10f * dens).toInt()).coerceAtLeast(12)
+                        wm.updateViewLayout(bolha, lp)
+                    }
+                } catch (_: Exception) {}
+            }
+
+            bolha.animate().alpha(1f).setDuration(220L).start()
+            bolha.animarEDesaparecer { removerBolha(bolha) }
+            android.util.Log.d("MascotBubble", "balão adicionado x=${lp.x} y=${lp.y} w=${lp.width}")
+        } catch (e: Exception) {
+            android.util.Log.e("MascotBubble", "falha ao mostrar balão", e)
+        }
+    }
+
+    /** Remove o balão atual (sem afetar o mascote). */
+    private fun removerBolha(alvo: MascotBubbleView? = null) {
+        val b = alvo ?: bolhaAtual ?: return
+        try { wm.removeView(b) } catch (_: Exception) {}
+        if (bolhaAtual === b) bolhaAtual = null
     }
 
     /** Agendador de emojis de pensamento fora de hora. */
@@ -1150,6 +1186,7 @@ class MascotOverlayService : Service() {
         pararWatchdog()
         presenceController.stopOrganicIdleLife()
         try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
+        removerBolha()
         try { wm.removeView(rootContainer) } catch (_: Exception) {}
         try { audioEngine.shutdown() } catch (_: Exception) {}
         instance = null

@@ -140,6 +140,8 @@ class MascotVisualEngine(
             })
             start()
         }
+        // Garantia: remove também por tempo, mesmo com animações desligadas no aparelho
+        mainHandler.postDelayed({ try { container.removeView(emojiView) } catch (_: Exception) {} }, 2700L)
     }
 
     // Movimento vivo (importado do mascote-copilot): curva de Bezier + tremor + sway.

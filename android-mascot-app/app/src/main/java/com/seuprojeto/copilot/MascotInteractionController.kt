@@ -185,6 +185,8 @@ class MascotInteractionController(
                     isDragging = false
                     wasMinimizedOnDown = isMinimized()
                     freedThisGesture = false
+                    // Toque real: braços reagem na hora
+                    visualEngine.avatarView.acenar(700L)
                     // O dedo manda: mata qualquer voo automatico em andamento
                     onGrab()
                     true
@@ -253,20 +255,21 @@ class MascotInteractionController(
         }
     }
 
-    /** Pulinho curto e elástico quando o humano toca (fe_base). */
+    /** Pulinho curto e elástico quando o humano toca (tempo real, sem ValueAnimator). */
     private fun hopToque() {
         val baseY = params.y
         val hop = (params.height * 0.09f).toInt().coerceAtLeast(24)
-        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 520L
-            interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
-            addUpdateListener { va ->
-                val t = va.animatedValue as Float
+        val inicio = System.nanoTime()
+        val duracaoMs = 520f
+        val tick = object : Runnable {
+            override fun run() {
+                val t = (((System.nanoTime() - inicio) / 1_000_000L) / duracaoMs).coerceIn(0f, 1f)
                 params.y = baseY - (sin(t * Math.PI) * hop).toInt()
                 try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+                if (t < 1f) rootContainer.postOnAnimation(this) else params.y = baseY
             }
         }
-        anim.start()
+        rootContainer.postOnAnimation(tick)
     }
 
     // Mola suave ao soltar o mascote na tela

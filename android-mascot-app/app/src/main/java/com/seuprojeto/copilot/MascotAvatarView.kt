@@ -125,6 +125,18 @@ class MascotAvatarView(context: Context) : View(context) {
             tiltAtual += (alvoTilt - tiltAtual) * k
             esticaAtual += (alvoEstica - esticaAtual) * k
 
+            // Squash & stretch do toque (tempo real, ~820 ms)
+            if (squashInicioNs != 0L) {
+                val t = ((agora - squashInicioNs) / 1_000_000_000.0).toFloat()
+                if (t >= 0.82f) {
+                    squashX = 1f; squashY = 1f; squashInicioNs = 0L
+                } else {
+                    val amp = sin((t / 0.82f) * Math.PI).toFloat()
+                    squashX = 1f + amp * 0.17f
+                    squashY = 1f - amp * 0.15f
+                }
+            }
+
             invalidate()
             postOnAnimation(this)
         }
@@ -198,7 +210,7 @@ class MascotAvatarView(context: Context) : View(context) {
     /** Escala elastica (squash & stretch) aplicada aos toques/arrasto. */
     private var squashX = 1f
     private var squashY = 1f
-    private var squashOn = false
+    private var squashInicioNs = 0L
 
     private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -247,28 +259,9 @@ class MascotAvatarView(context: Context) : View(context) {
 
     /** Elasticidade squash & stretch: o mascote "sente" cada toque. */
     fun squashAndStretch() {
-        if (squashOn) return
-        squashOn = true
-        ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 820L // squash mais lento e visível
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-            addUpdateListener { anim ->
-                val p = anim.animatedFraction
-                val amp = kotlin.math.sin(p * Math.PI).toFloat()
-                squashX = 1f + amp * 0.17f
-                squashY = 1f - amp * 0.15f
-                invalidate()
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    squashOn = false
-                    squashX = 1f
-                    squashY = 1f
-                    invalidate()
-                }
-            })
-            start()
-        }
+        // Controlado pelo loop de vida (tempo real) — não depende de animações do sistema
+        squashInicioNs = System.nanoTime()
+        invalidate()
     }
 
     // =====================================================================

@@ -639,6 +639,20 @@ class MainActivity : AppCompatActivity() {
             v.addView(socialCard)
         } catch (_: Exception) { /* card social nunca derruba a aba */ }
 
+        // ---------- ARENA GLOBAL v7.0 (Ranking, Clãs, Duelos, Backup PQC) ----------
+        try {
+            val arenaCard = com.seuprojeto.copilot.ui.design.GlobalArenaSocialCard(
+                this,
+                com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO
+            )
+            v.addView(arenaCard)
+        } catch (_: Exception) { /* arena global nunca derruba a aba */ }
+
+        // ---------- CENTRAL ÚNICA DE LOGS & AVISOS ----------
+        try {
+            v.addView(com.seuprojeto.copilot.ui.design.CentralLogsConsoleCard(this))
+        } catch (_: Exception) { /* console de logs nunca derruba a aba */ }
+
         scroll.addView(v)
         return scroll
     }

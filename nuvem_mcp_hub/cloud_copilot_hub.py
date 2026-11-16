@@ -1088,3 +1088,163 @@ setInterval(atualizarPainel, 2500);
 # Ponte de IA 100% gratuita (Puter.ai + Pollinations) - sem API key
 # ============================================================================
 app.include_router(pb.router)
+
+
+# ============================================================================
+# ALWAYS-ONLINE HUB v7.0 - Ranking Global, Clas, Duelos, Backup PQC Zero-Knowledge
+# e Escudo Economico MT5. O servidor nunca ve conteudo decifrado (Zero-Knowledge).
+# ============================================================================
+_BACKUPS_NUVEM_PQC: Dict[str, Any] = {}
+_CLAS_ATIVOS: Dict[str, Any] = {}
+_DUELOS_ATIVOS = _deque(maxlen=40)
+ESCUDO_NOTICIAS_MT5: Dict[str, Any] = {"ativo": False, "motivo": "Mercado normal", "ate_timestamp": 0}
+
+
+class CloudBackupPayload(BaseModel):
+    usuario_id: str
+    pacote_pqc_cifrado: str  # Servidor nunca ve o conteudo real (Zero-Knowledge)
+
+
+class ClaPayload(BaseModel):
+    nome_cla: str
+    lider_id: str
+    lider_nome: str = "Piloto"
+
+
+class DueloPayload(BaseModel):
+    desafiante_id: str
+    desafiante_nome: str = "Piloto"
+    alvo_id: str
+    meta_descricao: str
+    xp_apostado: int = 50
+
+
+class EscudoNoticiasPayload(BaseModel):
+    ativo: bool
+    motivo: str = "Janela de noticias"
+    minutos_duracao: int = 15
+
+
+@app.post("/v7/backup/salvar")
+def salvar_backup_nuvem(dados: CloudBackupPayload):
+    pacote = (dados.pacote_pqc_cifrado or "").strip()
+    if not pacote:
+        raise HTTPException(status_code=400, detail="Pacote vazio.")
+    with _LOCK_MASCOTE:
+        _BACKUPS_NUVEM_PQC[dados.usuario_id] = {
+            "pacote": pacote,
+            "atualizado_br": _agora_br(),
+        }
+        _HISTORICO_EVENTOS.appendleft({
+            "hora": _agora_br(),
+            "tipo": "BACKUP_PQC",
+            "detalhe": f"Backup Zero-Knowledge salvo para {dados.usuario_id}",
+        })
+        _salvar_estado_disco()
+    return {"salvo": True, "usuario_id": dados.usuario_id, "hora": _agora_br()}
+
+
+@app.get("/v7/backup/restaurar/{usuario_id}")
+def restaurar_backup_nuvem(usuario_id: str):
+    item = _BACKUPS_NUVEM_PQC.get(usuario_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Nenhum backup encontrado para este ID.")
+    return {"encontrado": True, **item}
+
+
+@app.get("/v7/ranking")
+def obter_ranking_global():
+    lista = []
+    for dev_id, info in _ESTADO_DISPOSITIVOS.items():
+        tel = info.get("telemetria", {}) or {}
+        lista.append({
+            "id": dev_id,
+            "apelido": tel.get("apelido", dev_id),
+            "nivel": tel.get("nivelRpg", 1),
+            "patente": tel.get("patente", "Recruta Neural"),
+            "titulo": tel.get("tituloAtivo", tel.get("patente", "Recruta Neural")),
+            "xp": tel.get("xpAtual", 0),
+            "cla": tel.get("cla", "Sem Cla"),
+        })
+    lista.sort(key=lambda x: (x["nivel"], x["xp"]), reverse=True)
+    return {"ranking_top_20": lista[:20], "atualizado_br": _agora_br()}
+
+
+@app.post("/v7/cla/criar")
+def criar_ou_entrar_cla(dados: ClaPayload):
+    tag = dados.nome_cla.strip().upper()[:16]
+    if not tag:
+        raise HTTPException(status_code=400, detail="Nome do cla vazio.")
+    with _LOCK_MASCOTE:
+        cla = _CLAS_ATIVOS.setdefault(tag, {"nome": tag, "membros": [], "xp_coletivo": 0})
+        if dados.lider_id not in cla["membros"]:
+            cla["membros"].append(dados.lider_id)
+            cla["xp_coletivo"] += 100
+        _salvar_estado_disco()
+    return {"ok": True, "cla": cla}
+
+
+@app.get("/v7/cla/listar")
+def listar_clas():
+    return {"clas": list(_CLAS_ATIVOS.values()), "atualizado_br": _agora_br()}
+
+
+@app.post("/v7/duelo/desafiar")
+def criar_duelo(dados: DueloPayload):
+    duelo = {
+        "id": f"DUEL-{int(time.time())}",
+        "desafiante": dados.desafiante_nome,
+        "desafiante_id": dados.desafiante_id,
+        "alvo_id": dados.alvo_id,
+        "meta": dados.meta_descricao,
+        "xp": dados.xp_apostado,
+        "status": "ABERTO",
+        "criado_br": _agora_br(),
+    }
+    with _LOCK_MASCOTE:
+        _DUELOS_ATIVOS.appendleft(duelo)
+        if dados.alvo_id not in _CAIXA_ENTRADA:
+            _CAIXA_ENTRADA[dados.alvo_id] = _deque(maxlen=20)
+        _CAIXA_ENTRADA[dados.alvo_id].append({
+            "hora": _agora_br(),
+            "remetente_id": dados.desafiante_id,
+            "remetente_nome": dados.desafiante_nome,
+            "tipo": "DUELO_PVP",
+            "conteudo": f"Desafio de Arena ({dados.xp_apostado} XP): {dados.meta_descricao}",
+        })
+        _HISTORICO_EVENTOS.appendleft({
+            "hora": _agora_br(),
+            "tipo": "DUELO_PVP",
+            "detalhe": f"{dados.desafiante_nome} desafiou {dados.alvo_id} ({dados.xp_apostado} XP)",
+        })
+        _salvar_estado_disco()
+    return {"criado": True, "duelo": duelo}
+
+
+@app.get("/v7/duelo/listar")
+def listar_duelos():
+    return {"duelos": list(_DUELOS_ATIVOS)}
+
+
+@app.post("/v7/mt5/escudo")
+def configurar_escudo_mt5(dados: EscudoNoticiasPayload, x_copilot_token: Optional[str] = Header(default=None)):
+    if _COPILOT_TOKEN and x_copilot_token != _COPILOT_TOKEN:
+        raise HTTPException(status_code=401, detail="Token invalido ou ausente (X-Copilot-Token).")
+    ESCUDO_NOTICIAS_MT5["ativo"] = dados.ativo
+    ESCUDO_NOTICIAS_MT5["motivo"] = dados.motivo
+    ESCUDO_NOTICIAS_MT5["ate_timestamp"] = time.time() + (dados.minutos_duracao * 60) if dados.ativo else 0
+    _HISTORICO_EVENTOS.appendleft({
+        "hora": _agora_br(),
+        "tipo": "ESCUDO_MT5",
+        "detalhe": f"{'ATIVADO' if dados.ativo else 'DESATIVADO'}: {dados.motivo}",
+    })
+    return {"escudo": ESCUDO_NOTICIAS_MT5}
+
+
+@app.get("/v7/mt5/escudo")
+def consultar_escudo_mt5():
+    if ESCUDO_NOTICIAS_MT5["ativo"] and time.time() > ESCUDO_NOTICIAS_MT5["ate_timestamp"]:
+        ESCUDO_NOTICIAS_MT5["ativo"] = False
+        ESCUDO_NOTICIAS_MT5["motivo"] = "Janela de noticia encerrada"
+    return ESCUDO_NOTICIAS_MT5
+
