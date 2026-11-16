@@ -147,6 +147,9 @@ class MascotAvatarView(context: Context) : View(context) {
     private var auraShaderKey = ""
     private var brilhoShader: android.graphics.RadialGradient? = null
     private var brilhoShaderKey = ""
+    private var haloShader: android.graphics.RadialGradient? = null
+    private var haloShaderKey = ""
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val vidaLoop = object : Runnable {
         override fun run() {
@@ -602,10 +605,9 @@ class MascotAvatarView(context: Context) : View(context) {
     }
 
     /**
-     * Desenha METADE do rosto colada no canto (espiar de fora):
-     * - Cantos SUPERIORES: mostra só a parte de CIMA do rosto.
-     * - Cantos INFERIORES: mostra só a parte de BAIXO do rosto.
-     * O resto do corpo fica fora da janela.
+     * Cantos unificados (0=sup-esq, 1=sup-dir, 2=inf-esq, 3=inf-dir):
+     * sempre mostra o TOPO do rosto (olhos) colado na borda — sem modos diferentes,
+     * sem duplicidade e sem aparência "de cabeça cortada ao contrário".
      */
     private fun drawMinimalFace(canvas: Canvas) {
         val w = width.toFloat()
@@ -613,29 +615,25 @@ class MascotAvatarView(context: Context) : View(context) {
         val hr = min(w, h) * 0.60f
         val r = hr / 0.62f
         val fx = if (minimalCorner == 1 || minimalCorner == 3) w - hr * 0.38f else hr * 0.38f
-        val headY = h * 0.5f
-        val cy = headY + r * 0.42f // cabecaY = cy - r*0.42f
+        val headY = h * 0.42f
+        val cy = headY + r * 0.42f
 
         canvas.save()
-        if (minimalCorner == 0 || minimalCorner == 1) {
-            // Cantos superiores: esconde a parte de baixo (ombros/corpo)
-            canvas.clipRect(0f, 0f, w, h * 0.58f)
-        } else {
-            // Cantos inferiores: esconde a parte de cima
-            canvas.clipRect(0f, h * 0.42f, w, h)
-        }
+        // Recorte único para os 4 cantos: preserva os olhos e corta só o corpo.
+        canvas.clipRect(0f, 0f, w, (h * 0.82f).coerceAtMost(h))
 
-        // Halo escuro suave atras do rosto (contrasta em qualquer app)
-        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
+        val key = "$w|$h|$fx|$headY"
+        if (haloShader == null || haloShaderKey != key) {
+            haloShader = RadialGradient(
                 fx, headY, hr * 1.15f,
                 intArrayOf(Color.parseColor("#DD141B2E"), Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
+            haloShaderKey = key
         }
-        canvas.drawCircle(fx, headY, hr * 1.15f, halo)
-        halo.shader = null
+        haloPaint.shader = haloShader
+        canvas.drawCircle(fx, headY, hr * 1.15f, haloPaint)
 
         MascoteArte.desenhar(
             canvas, fx, cy, r,

@@ -254,7 +254,8 @@ class MascotInteractionController(
                             // Peek/Edge-Dock: soltar encostado na borda (25dp) recolhe só o rosto
                             val margemSnapPx = (25 * context.resources.displayMetrics.density).toInt()
                             if (!isPeekEdge() && (params.x <= margemSnapPx || params.x + params.width >= sw - margemSnapPx)) {
-                                onTogglePeekEdge()
+                                // Encaixa no canto pelo MESMO sistema dos 4 cantos (sem peek paralelo)
+                                onMinimizeToCorner(nearestCorner())
                             } else {
                                 // Volta a rotacao frontal com inercia elastica (mascote fica onde soltou)
                                 visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
