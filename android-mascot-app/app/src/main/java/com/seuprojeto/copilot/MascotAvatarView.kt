@@ -35,6 +35,10 @@ import kotlin.random.Random
  *  - a janela pode passear por toda a tela.
  */
 class MascotAvatarView(context: Context) : View(context) {
+    /** Acao cotidiana atual (Cafe, Lendo, Sono...) — definida pelo LivingCompanionCycle. Ancorada ao corpo. */
+    var acaoCotidianaAtual: com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote =
+        com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote.LENDO_DADOS
+
 
     val pose = MascotPose()
 
@@ -429,6 +433,11 @@ class MascotAvatarView(context: Context) : View(context) {
             olharY = expressao.olharY,
             pulsoAudio = pulsoAudio,
             palette = paleta
+        )
+
+        // Ação cotidiana ancorada (mesmas coordenadas/fase do corpo — acompanha o mascote)
+        com.seuprojeto.copilot.ui.design.DailyLifeActionsFX.desenharAcaoCotidiana(
+            canvas, cx, cy, r, acaoCotidianaAtual, phase
         )
 
         // O renderer Next-Gen já desenha a silhueta, rosto, acessórios e lip-sync.

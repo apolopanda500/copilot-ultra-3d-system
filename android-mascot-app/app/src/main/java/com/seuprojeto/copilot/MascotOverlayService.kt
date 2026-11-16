@@ -44,6 +44,7 @@ import org.json.JSONObject
 import com.seuprojeto.copilot.automation.engine.AlwaysOnlineLiveEngine
 import com.seuprojeto.copilot.automation.engine.LiveCloudStatus
 import com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter
+import com.seuprojeto.copilot.automation.engine.LivingCompanionCycle
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import java.io.IOException
 import java.util.regex.Pattern
@@ -78,6 +79,7 @@ class MascotOverlayService : Service() {
     private var beforeMinX = 80
     private var beforeMinY = 260
     private lateinit var visualEngine: MascotVisualEngine
+    private var cicloVital: com.seuprojeto.copilot.automation.engine.LivingCompanionCycle? = null
     private var bolhaAtual: MascotBubbleView? = null
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
@@ -170,6 +172,23 @@ class MascotOverlayService : Service() {
         rootContainer.addView(hudView)
 
         visualEngine = MascotVisualEngine(this, rootContainer, avatarView)
+
+        // Ciclo vital 24h: acorda/trabalha/descansa/dorme, clima+mercado em tempo real.
+        // Toda animação cotidiana fica ancorada ao corpo do avatar (DailyLifeActionsFX).
+        try {
+            cicloVital = LivingCompanionCycle(
+                context = this,
+                onAtualizarVisualAncorado = { _, acao ->
+                    if (::avatarView.isInitialized) avatarView.acaoCotidianaAtual = acao
+                },
+                onNotificarDono = { mensagem, falarVoz ->
+                    try { showBubble(mensagem) } catch (_: Exception) {}
+                    if (falarVoz) try { audioEngine.speak(mensagem) } catch (_: Exception) {}
+                }
+            ).also {
+                it.iniciarCicloVital24h(urlHub = com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO)
+            }
+        } catch (_: Exception) {}
 
         // Motor de audio unificado: wake-word + TTS anti-eco + convivencia com outros apps
         audioEngine = SmartAudioCopilotEngine(this) { comandoLimpo ->
@@ -1182,6 +1201,7 @@ class MascotOverlayService : Service() {
         super.onDestroy()
         pararPasseioOcioso()
         motionController?.parar()
+        try { cicloVital?.encerrar() } catch (_: Exception) {}
         try { alwaysOnline?.encerrar() } catch (_: Exception) {}
         pararWatchdog()
         presenceController.stopOrganicIdleLife()
