@@ -407,7 +407,15 @@ class MiniChartView(
         }
     }
 
-    fun setCandles(        open: List<Double>,
+    override fun onDetachedFromWindow() {
+        pararFling()
+        velocityTracker?.recycle()
+        velocityTracker = null
+        super.onDetachedFromWindow()
+    }
+
+    fun setCandles(
+        open: List<Double>,
         high: List<Double>,
         low: List<Double>,
         close: List<Double>,

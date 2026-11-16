@@ -43,6 +43,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import com.seuprojeto.copilot.automation.engine.AlwaysOnlineLiveEngine
 import com.seuprojeto.copilot.automation.engine.LiveCloudStatus
+import com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter
+import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import java.io.IOException
 import java.util.regex.Pattern
 
@@ -209,27 +211,63 @@ class MascotOverlayService : Service() {
         } catch (_: Exception) { /* sem wifi/permissions: o heartbeat segue mesmo assim */ }
 
         // Motor ALWAYS-ONLINE: pulso continuo a cada 10s com a nuvem (heartbeat +
-        // telemetria + fila de comandos da ponte MT5). Reconecta automaticamente
+        // telemetria real + fila de comandos da ponte MT5). Reconecta automaticamente
         // quando a rede oscila (NetworkCallback + loop tolerante a falhas).
         try {
+            UnifiedEcosystemRouter.onNotificarMascoteUi = { mensagem, falar ->
+                try { showBubble(mensagem) } catch (_: Exception) {}
+                if (falar) try { audioEngine.speak(mensagem) } catch (_: Exception) {}
+            }
             alwaysOnline = AlwaysOnlineLiveEngine(
                 context = applicationContext,
-                urlHubNuvem = DynamicEndpointManager.getUrl(this),
+                urlHubNuvem = UnifiedEcosystemRouter.URL_HUB_PRODUCAO,
                 onStatusAlterado = { status ->
                     telemetryStatusCache = status
+                    if (status.hubNuvemAtivo) try {
+                        UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(applicationContext)
+                    } catch (_: Exception) {}
                 },
                 onComandoRemotoRecebido = { comando, payload ->
-                    try { showBubble("⚡ Nuvem: $payload") } catch (_: Exception) {}
+                    val cmd = comando.uppercase().trim()
+                    when (cmd) {
+                        "FALAR" -> {
+                            try { showBubble("🎙️ $payload") } catch (_: Exception) {}
+                            try { audioEngine.speak(payload) } catch (_: Exception) {}
+                        }
+                        "ALERTA" -> {
+                            try { showBubble("🚨 ALERTA: $payload") } catch (_: Exception) {}
+                            try { visualEngine.spawnEmojiReaction("⚡") } catch (_: Exception) {}
+                            try { audioEngine.speak("Atenção: $payload") } catch (_: Exception) {}
+                        }
+                        "MODO" -> {
+                            val alvo = ModoTrabalho.porId(payload.trim().lowercase())
+                            ModosTrabalho.setModo(applicationContext, alvo)
+                            val aviso = "Modo alterado remotamente para ${alvo.rotulo}."
+                            try { showBubble("⚙️ $aviso") } catch (_: Exception) {}
+                            try { audioEngine.speak(aviso) } catch (_: Exception) {}
+                        }
+                        "RADAR" -> {
+                            val sinais = try { MascotWorldSystem.scanRadar(applicationContext) } catch (_: Exception) { emptyList() }
+                            val resumo = if (sinais.isEmpty()) {
+                                "Radar limpo. Nenhum alerta critico no momento."
+                            } else {
+                                "Radar detectou ${sinais.size} sinais ativos. Principal: ${sinais.first().label} — ${sinais.first().detail}."
+                            }
+                            try { showBubble("📡 $resumo") } catch (_: Exception) {}
+                            try { audioEngine.speak(resumo) } catch (_: Exception) {}
+                            try { UnifiedEcosystemRouter.registrarEventoRealEAtualizarTudo(applicationContext, MasterProgressionSystem.EventoReal.VARREDURA_RADAR, "Varredura remota") } catch (_: Exception) {}
+                        }
+                        else -> {
+                            try { showBubble("📩 $payload") } catch (_: Exception) {}
+                        }
+                    }
                 }
             )
             alwaysOnline?.iniciarModoSempreOnline {
-                val stats = MascotGamerProgression.getStats(applicationContext)
-                JSONObject().apply {
-                    put("modo", CopilotCoreState.currentMode.name)
-                    put("nivelRpg", stats.level)
-                    put("xpAtual", stats.currentXp)
-                    put("xpProximoNivel", stats.xpToNextLevel)
-                }
+                UnifiedEcosystemRouter.gerarPayloadTelemetriaReal(
+                    applicationContext,
+                    ModosTrabalho.modoAtual(applicationContext).id
+                )
             }
         } catch (_: Exception) {
             // Falha silenciosa: o servico de mascote continua funcionando offline-first

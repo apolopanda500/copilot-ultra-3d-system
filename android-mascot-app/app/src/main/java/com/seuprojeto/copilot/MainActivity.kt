@@ -325,10 +325,8 @@ class MainActivity : AppCompatActivity() {
     // ABA 1: NÚCLEO
     // =====================================================================
     private fun buildTabInicio(): ScrollView {
-        val scroll = ScrollView(this).apply {
+        val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-            // Impede que botões/cards roubem foco e façam a tela subir sozinha
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -625,6 +623,18 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(btnSend)
         chatCard.addView(inputRow)
         if (MOSTRAR_EXTRAS) v.addView(chatCard)
+
+        // ---------- PROGRESSÃO REAL & COMUNIDADE ONLINE ----------
+        try {
+            val socialCard = com.seuprojeto.copilot.ui.design.SocialCommunityCard(
+                this,
+                com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.URL_HUB_PRODUCAO
+            )
+            com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.onAtualizarCardsTela = {
+                socialCard.atualizarDadosNaTela()
+            }
+            v.addView(socialCard)
+        } catch (_: Exception) { /* card social nunca derruba a aba */ }
 
         scroll.addView(v)
         return scroll
@@ -1039,10 +1049,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildTabMercadoSave(): ScrollView {
-        val scroll = ScrollView(this).apply {
+        val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-            // Impede que botões/cards roubem foco e façam a tela subir sozinha
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2501,10 +2509,8 @@ class MainActivity : AppCompatActivity() {
         arenaContent: LinearLayout,
         ajustesContent: LinearLayout
     ): ScrollView {
-        val scroll = ScrollView(this).apply {
+        val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-            // Impede que botões/cards roubem foco e façam a tela subir sozinha
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2603,9 +2609,9 @@ class MainActivity : AppCompatActivity() {
         )
         parent.removeView(tabArenaAjustes)
         parent.addView(novo)
-        novo.scrollY = scrollYAnt
         tabArenaAjustes = novo
         selectTab(currentTab) // mantem o foco na aba em que o usuario estava
+        novo.post { novo.scrollTo(0, scrollYAnt) }
     }
 
     private fun recarregarAbaAjustes() = recarregarAbaArenaAjustes()
@@ -2617,9 +2623,9 @@ class MainActivity : AppCompatActivity() {
         val novo = buildTabInicio()
         parent.removeView(tabInicio)
         parent.addView(novo)
-        novo.scrollY = scrollYAnt
         tabInicio = novo
         selectTab(currentTab)
+        novo.post { novo.scrollTo(0, scrollYAnt) }
     }
 
     /** Troca a aba fundida Arena & Ajustes por uma versão atualizada (preserva a posição de rolagem atual). */

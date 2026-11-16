@@ -546,12 +546,22 @@ def mt5_clear(x_token: str = Header(None)):
 
 @app.get("/health")
 def health():
+    """Heart-beat do Hub. Mantém status "ONLINE" exato (o app Android procura por este
+    substring na resposta). Payload extra da v5.0: diagnóstico ao vivo da fila e devices."""
+    with _LOCK_MASCOTE:
+        disp = dict(_ESTADO_DISPOSITIVOS)
+        pendentes = len(_FILA_COMANDOS_MASCOTE)
     return {
         "status": "ONLINE",
+        "version": "5.0",
+        "estado_hub": "VIVO_ONLINE",
         "emergency_stop": EMERGENCY_STOP,
         "fila_mt5": len(fila_ordens_online),
         "memorias": len(memorias_nuvem),
         "sessoes_contas": len(sessoes_contas),
+        "dispositivos_ativos": len(disp),
+        "pendentes_fila": pendentes,
+        "servidor_br": _dt.now(_tz(_td(hours=-3))).strftime("%d/%m/%Y %H:%M:%S (BRT)"),
     }
 
 
@@ -697,93 +707,379 @@ def reset_kill(x_token: str = Header(None)):
 
 
 # ============================================================================
-# ALWAYS-ONLINE HUB — Heartbeat ao vivo + fila de comandos para o mascote Android
+# ALWAYS-ONLINE HUB v5.0 — Command Center: Telemetria ao vivo sem reload,
+# botoes de acao rapida, persistencia em disco e historico de eventos
 # ============================================================================
 import threading as _threading
 from collections import deque as _deque
-from fastapi.responses import HTMLResponse
+from typing import Dict, Any
+from pathlib import Path as _Path
 
-_ESTADO_DISPOSITIVOS = {}
+_FUSO_BR = _tz(_td(hours=-3))
+_COPILOT_TOKEN = os.environ.get("COPILOT_TOKEN", "").strip()
+_STATE_FILE = _Path(__file__).resolve().parent / "hub_persistent_state.json"
+
+_ESTADO_DISPOSITIVOS: Dict[str, Any] = {}
 _FILA_COMANDOS_MASCOTE = _deque(maxlen=50)
+_HISTORICO_EVENTOS = _deque(maxlen=30)
 _LOCK_MASCOTE = _threading.Lock()
+
+
+def _agora_br() -> str:
+    return _dt.now(_FUSO_BR).strftime("%d/%m/%Y %H:%M:%S")
+
+
+def _salvar_estado_disco():
+    try:
+        dados = {
+            "dispositivos": _ESTADO_DISPOSITIVOS,
+            "fila": list(_FILA_COMANDOS_MASCOTE),
+            "historico": list(_HISTORICO_EVENTOS),
+        }
+        _STATE_FILE.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _carregar_estado_disco():
+    if not _STATE_FILE.exists():
+        return
+    try:
+        dados = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+        _ESTADO_DISPOSITIVOS.update(dados.get("dispositivos", {}))
+        _FILA_COMANDOS_MASCOTE.extend(dados.get("fila", []))
+        _HISTORICO_EVENTOS.extend(dados.get("historico", []))
+    except Exception:
+        pass
+
+
+_carregar_estado_disco()
 
 
 class HeartbeatPayload(BaseModel):
     dispositivo: str = "R9XY1016R6V"
     status: str = "VIVO_ONLINE"
-    timestamp: float = 0.0
-    telemetria: dict = {}
+    timestamp: Optional[float] = None
+    telemetria: Dict[str, Any] = {}
+
+
+class ComandoPayload(BaseModel):
+    comando: str = "FALAR"
+    payload: str = ""
+    origem: str = "CONSOLE_WEB"
+
+
+@app.get("/api/live-snapshot")
+def live_snapshot():
+    agora = time.time()
+    dispositivos = {}
+    for dev_id, info in _ESTADO_DISPOSITIVOS.items():
+        ts = info.get("timestamp_unix", agora)
+        segundos = int(agora - ts)
+        dispositivos[dev_id] = {
+            **info,
+            "online_real": segundos <= 45,
+            "segundos_atras": segundos,
+        }
+    return {
+        "servidor_br": _agora_br(),
+        "dispositivos": dispositivos,
+        "fila_pendentes": list(_FILA_COMANDOS_MASCOTE),
+        "historico": list(_HISTORICO_EVENTOS),
+    }
 
 
 @app.post("/heartbeat")
 def heartbeat_android(payload: HeartbeatPayload):
-    """Chamado a cada ~10s pelo AlwaysOnlineLiveEngine.kt. Registra o pulso e devolve
-    o próximo comando da fila (se houver) para o mascote no Android exibir/falar."""
+    agora = time.time()
     with _LOCK_MASCOTE:
         _ESTADO_DISPOSITIVOS[payload.dispositivo] = {
-            "status": "VIVO_ONLINE",
-            "ultimo_pulso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "status": payload.status,
+            "ultimo_pulso_br": _agora_br(),
+            "timestamp_unix": agora,
             "telemetria": payload.telemetria,
         }
         proximo = _FILA_COMANDOS_MASCOTE.popleft() if _FILA_COMANDOS_MASCOTE else None
-    resposta = {"ok": True, "servidor_timestamp": time.time()}
+        if proximo:
+            _HISTORICO_EVENTOS.appendleft({
+                "hora": _agora_br(),
+                "tipo": "ENTREGUE_AO_MASCOTE",
+                "detalhe": f"[{proximo['comando']}] {proximo['payload']} (via {proximo.get('origem', 'WEB')})",
+            })
+        _salvar_estado_disco()
+    resposta = {"ok": True, "servidor_br": _agora_br()}
     if proximo:
         resposta["comando"] = proximo["comando"]
         resposta["payload"] = proximo["payload"]
-    return resposta
-
-
-class ComandoMascote(BaseModel):
-    comando: str = "FALAR"
-    payload: str = ""
+    return JSONResponse(content=resposta)
 
 
 @app.post("/comando")
-def comando_mascote(cmd: ComandoMascote):
-    """Enfileira um comando para o mascote (ex.: FALAR / MODO / ALERTA).
-
-    Sem token: comandos são apenas exibidos/falados no celular, sem impacto
-    financeiro — usados pela ponte MT5 e pelos alertas. O MT5 chama este
-    endpoint direto (WebRequest)."""
+def comando_mascote(cmd: ComandoPayload, x_copilot_token: Optional[str] = Header(default=None)):
+    if _COPILOT_TOKEN and x_copilot_token != _COPILOT_TOKEN:
+        raise HTTPException(status_code=401, detail="Token inválido ou ausente (X-Copilot-Token)")
     with _LOCK_MASCOTE:
-        _FILA_COMANDOS_MASCOTE.append({"comando": cmd.comando, "payload": cmd.payload})
-    return {"enfileirado": True, "comando": cmd.comando, "payload": cmd.payload}
+        item = {
+            "comando": cmd.comando.upper(),
+            "payload": cmd.payload,
+            "origem": cmd.origem,
+            "criado_em": _agora_br(),
+        }
+        _FILA_COMANDOS_MASCOTE.append(item)
+        _HISTORICO_EVENTOS.appendleft({
+            "hora": _agora_br(),
+            "tipo": "ENFILEIRADO",
+            "detalhe": f"[{item['comando']}] {item['payload']} (origem: {item['origem']})",
+        })
+        _salvar_estado_disco()
+    return {"enfileirado": True, "item": item}
 
 
 @app.get("/mascote/fila")
 def mascote_fila_status():
-    """Snapshot do estado dos dispositivos e da fila pendente (para o painel)."""
-    with _LOCK_MASCOTE:
-        resumo = dict(_ESTADO_DISPOSITIVOS)
-        fila = list(_FILA_COMANDOS_MASCOTE)
-    return {"dispositivos": resumo, "fila_pendente": fila}
+    return live_snapshot()
 
 
-@app.get("/")
-def painel_ao_vivo():
-    """Painel web ao vivo (auto-refresh 5s) para acompanhar o celular pelo navegador."""
+# ============================================================================
+# ALWAYS-ONLINE HUB v5.0 — CAMADA SOCIAL MULTIUSUÁRIO
+# Permite que diferentes aparelhos com o mesmo APK apareçam no Hub e
+# conversem/enviem mensagens uns para os outros em tempo real.
+# ============================================================================
+_MENSAGENS_SOCIAIS = _deque(maxlen=60)
+_CAIXA_ENTRADA: Dict[str, _deque] = {}
+
+
+class SocialPingPayload(BaseModel):
+    remetente_id: str
+    remetente_nome: str = "Piloto"
+    destinatario_id: str  # ID do destinatário ou "TODOS" para o mural global
+    tipo: str = "MENSAGEM"  # "MENSAGEM", "PRESENTE_XP", "EMOJI"
+    conteudo: str = ""
+
+
+@app.post("/social/enviar")
+def enviar_interacao_social(dados: SocialPingPayload):
+    evento = {
+        "hora": _agora_br(),
+        "remetente_id": dados.remetente_id,
+        "remetente_nome": dados.remetente_nome,
+        "destinatario_id": dados.destinatario_id,
+        "tipo": dados.tipo,
+        "conteudo": dados.conteudo,
+    }
     with _LOCK_MASCOTE:
-        resumo = json.dumps(_ESTADO_DISPOSITIVOS, indent=2, ensure_ascii=False)
-        fila = json.dumps(list(_FILA_COMANDOS_MASCOTE), indent=2, ensure_ascii=False)
-    html = f"""<!DOCTYPE html>
+        _MENSAGENS_SOCIAIS.appendleft(evento)
+
+        def _entregar(para_id: str):
+            if para_id not in _CAIXA_ENTRADA:
+                _CAIXA_ENTRADA[para_id] = _deque(maxlen=20)
+            _CAIXA_ENTRADA[para_id].append(evento)
+
+        if dados.destinatario_id == "TODOS":
+            for dev_id in list(_ESTADO_DISPOSITIVOS.keys()):
+                if dev_id != dados.remetente_id:
+                    _entregar(dev_id)
+        else:
+            _entregar(dados.destinatario_id)
+
+        _HISTORICO_EVENTOS.appendleft({
+            "hora": _agora_br(),
+            "tipo": "SOCIAL",
+            "detalhe": f"💬 {dados.remetente_nome} -> {dados.destinatario_id}: {dados.conteudo}",
+        })
+        _salvar_estado_disco()
+    return {"enviado": True, "evento": evento}
+
+
+@app.get("/social/feed/{usuario_id}")
+def ler_feed_social(usuario_id: str):
+    agora = time.time()
+    usuarios_online = []
+    with _LOCK_MASCOTE:
+        for dev_id, info in _ESTADO_DISPOSITIVOS.items():
+            if (agora - info.get("timestamp_unix", 0)) <= 60:
+                tel = info.get("telemetria", {}) or {}
+                usuarios_online.append({
+                    "id": dev_id,
+                    "apelido": tel.get("apelido", dev_id),
+                    "nivel": tel.get("nivelRpg", 1),
+                    "skin": tel.get("skin", "ROBO"),
+                    "modo": tel.get("modo", "LIVRE"),
+                })
+        inbox = _CAIXA_ENTRADA.get(usuario_id)
+        novas = list(inbox) if inbox else []
+        if inbox is not None:
+            inbox.clear()
+
+    return {
+        "usuarios_online": usuarios_online,
+        "novas_mensagens_diretas": novas,
+        "mural_global": list(_MENSAGENS_SOCIAIS)[:15],
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+def painel_v5():
+    html = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="refresh" content="5">
-<title>Copilot Ultra 3D — Hub Online 24/7</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Copilot Ultra 3D — Command Center v5.0</title>
 <style>
-    body {{ background:#080B12; color:#F8FAFC; font-family:monospace; padding:24px; }}
-    h1 {{ color:#00E5FF; }}
-    .card {{ background:#131A2A; border:1px solid #2A3B5C; border-radius:12px; padding:16px; margin-top:16px; }}
+:root{--bg:#060911;--card:#0F1626;--border:#1E2D4A;--cyan:#00E5FF;--purple:#7C4DFF;--gold:#FFD600;--green:#00E676;--red:#FF1744;--text:#F8FAFC;--muted:#94A3B8}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;margin:0;padding:18px}
+.wrap{max-width:860px;margin:0 auto}
+.header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--border);padding-bottom:14px}
+.header h1{margin:0;font-size:1.35rem;color:var(--cyan);letter-spacing:1px}
+.clock{font-family:monospace;color:var(--gold);background:var(--card);padding:6px 12px;border-radius:8px;border:1px solid var(--border);font-size:0.85rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-top:16px;box-shadow:0 10px 30px rgba(0,0,0,0.45)}
+.card h3{margin:0 0 12px 0;font-size:0.95rem;text-transform:uppercase;letter-spacing:0.8px;color:var(--cyan)}
+.dev-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.badge{padding:4px 12px;border-radius:20px;font-size:0.75rem;font-weight:bold}
+.badge-on{background:rgba(0,230,118,0.15);color:var(--green);border:1px solid var(--green)}
+.badge-off{background:rgba(255,23,68,0.15);color:var(--red);border:1px solid var(--red)}
+.grid-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}
+.stat{background:#080C16;border:1px solid #19253D;border-radius:10px;padding:10px;text-align:center}
+.stat span{display:block;font-size:0.7rem;color:var(--muted);margin-bottom:4px}
+.stat strong{font-family:monospace;font-size:1.05rem;color:var(--text)}
+.xp-bar{background:#080C16;height:9px;border-radius:6px;overflow:hidden;margin-top:8px}
+.xp-fill{background:linear-gradient(90deg,var(--cyan),var(--purple));height:100%;transition:width .4s ease}
+.quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:12px}
+.btn-quick{background:#152036;color:var(--text);border:1px solid var(--border);padding:10px;border-radius:10px;cursor:pointer;font-weight:600;font-size:0.8rem;transition:.2s}
+.btn-quick:hover{border-color:var(--cyan);color:var(--cyan)}
+input,select{width:100%;background:#080C16;border:1px solid var(--border);color:var(--text);padding:12px;border-radius:10px;margin-top:8px;font-size:0.95rem}
+.btn-send{width:100%;background:linear-gradient(90deg,var(--cyan),#00B0FF);color:#000;font-weight:bold;border:none;padding:13px;border-radius:10px;margin-top:12px;cursor:pointer;font-size:0.95rem}
+.log-list{list-style:none;padding:0;margin:0;max-height:230px;overflow-y:auto;font-family:monospace;font-size:0.82rem}
+.log-list li{padding:8px 10px;border-bottom:1px solid #162035;display:flex;justify-content:space-between;gap:10px}
+.muted{color:var(--muted);font-size:0.82rem}
 </style>
 </head>
 <body>
-<h1>🛰️ COPILOT ULTRA 3D — HUB NUVEM VIVO (24/7)</h1>
-<p>Atualização automática a cada 5 segundos • Rota / para o painel</p>
-<div class="card"><h3>📱 Dispositivos conectados em tempo real:</h3><pre>{resumo}</pre></div>
-<div class="card"><h3>📥 Fila de comandos para o mascote:</h3><pre>{fila}</pre></div>
-</body></html>"""
+<div class="wrap">
+<div class="header">
+<h1>🛰️ COPILOT ULTRA 3D — COMMAND CENTER v5.0</h1>
+<div class="clock" id="relogioBr">Sincronizando BRT...</div>
+</div>
+
+<div id="painelDispositivos"><div class="card"><p class="muted">Conectando ao fluxo em tempo real...</p></div></div>
+
+<div class="card">
+<h3>⚡ Ações Rápidas &amp; Controle Remoto</h3>
+<div class="quick-grid">
+<button class="btn-quick" onclick="dispararRapido('MODO','TRADERS')">📈 Modo TRADERS</button>
+<button class="btn-quick" onclick="dispararRapido('MODO','LIVRE')">🟢 Modo LIVRE</button>
+<button class="btn-quick" onclick="dispararRapido('MODO','TAREFAS')">📋 Modo TAREFAS</button>
+<button class="btn-quick" onclick="dispararRapido('MODO','VIGILANCIA')">👁️ Vigilância</button>
+<button class="btn-quick" onclick="dispararRapido('FALAR','Status quântico verificado. Sistemas em potência máxima.')">⚛️ Ping de Voz</button>
+<button class="btn-quick" onclick="dispararRapido('RADAR','SCAN_NOW')">📡 Escanear Radar</button>
+</div>
+<select id="cmdTipo">
+<option value="FALAR">🔊 Falar no Celular (TTS + Balão)</option>
+<option value="ALERTA">🚨 Alerta Prioritário na Tela</option>
+<option value="MODO">⚙️ Trocar Modo de Trabalho</option>
+<option value="RADAR">📡 Varredura de Radar</option>
+</select>
+<input type="text" id="cmdTexto" placeholder="Digite a mensagem para o mascote falar..." />
+<input type="password" id="cmdToken" placeholder="Token de segurança (opcional)" />
+<button class="btn-send" onclick="enviarCustom()">ENVIAR PARA O MASCOTE AGORA</button>
+<p id="feedbackEnvio" class="muted" style="margin-top:10px;"></p>
+</div>
+
+<div class="card">
+<h3>📥 Fila Pendente (<span id="qtdFila">0</span>) &amp; Histórico ao Vivo</h3>
+<ul class="log-list" id="listaLogs"><li class="muted">Carregando...</li></ul>
+</div>
+</div>
+
+<script>
+const tokenInput = document.getElementById('cmdToken');
+tokenInput.value = localStorage.getItem('copilot_hub_token') || '';
+tokenInput.addEventListener('change', () => localStorage.setItem('copilot_hub_token', tokenInput.value.trim()));
+
+async function enviarParaHub(comando, payload) {
+    const feedback = document.getElementById('feedbackEnvio');
+    const token = tokenInput.value.trim();
+    feedback.innerText = '⏳ Transmitindo para o Hub...';
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['X-Copilot-Token'] = token;
+        const res = await fetch('/comando', {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({ comando: comando, payload: payload, origem: 'CONSOLE_V5' })
+        });
+        if (res.ok) {
+            feedback.innerText = '✅ [' + comando + '] "' + payload + '" enviado! Entrega no próximo pulso.';
+            atualizarPainel();
+        } else {
+            const err = await res.json();
+            feedback.innerText = '❌ Bloqueado: ' + (err.detail || res.status);
+        }
+    } catch (e) {
+        feedback.innerText = '❌ Erro de rede ao contactar o servidor.';
+    }
+}
+function dispararRapido(comando, payload) { enviarParaHub(comando, payload); }
+function enviarCustom() {
+    const tipo = document.getElementById('cmdTipo').value;
+    const texto = document.getElementById('cmdTexto').value.trim();
+    if (!texto) { document.getElementById('feedbackEnvio').innerText = '⚠️ Escreva uma mensagem.'; return; }
+    enviarParaHub(tipo, texto);
+    document.getElementById('cmdTexto').value = '';
+}
+async function atualizarPainel() {
+    try {
+        const res = await fetch('/api/live-snapshot');
+        if (!res.ok) return;
+        const data = await res.json();
+        document.getElementById('relogioBr').innerText = '🕒 ' + data.servidor_br;
+        document.getElementById('qtdFila').innerText = data.fila_pendentes.length;
+        const devs = Object.entries(data.dispositivos);
+        const container = document.getElementById('painelDispositivos');
+        if (devs.length === 0) {
+            container.innerHTML = '<div class="card"><p class="muted">Nenhum dispositivo conectado ainda.</p></div>';
+        } else {
+            container.innerHTML = devs.map(([id, info]) => {
+                const t = info.telemetria || {};
+                const modo = t.modo || 'LIVRE';
+                const lv = t.nivelRpg || 1;
+                const xp = t.xpAtual || 0;
+                const prox = Math.max(t.xpProximoNivel || 100, 1);
+                const pct = Math.min(Math.round((xp / prox) * 100), 100);
+                const badge = info.online_real
+                    ? '<span class="badge badge-on">● VIVO ONLINE (' + info.segundos_atras + 's atrás)</span>'
+                    : '<span class="badge badge-off">● AGUARDANDO PULSO (' + info.segundos_atras + 's)</span>';
+                const card = '<div class="card"><div class="dev-header">' + badge +
+                    '<span style="font-family:monospace;color:var(--gold);font-weight:bold;">📱 ' + id + '</span></div>' +
+                    '<div class="muted">Último heartbeat: <strong>' + info.ultimo_pulso_br + '</strong></div>' +
+                    '<div class="grid-stats">' +
+                    '<div class="stat"><span>MODO ATIVO</span><strong style="color:var(--cyan);">' + modo + '</strong></div>' +
+                    '<div class="stat"><span>NÍVEL RPG</span><strong style="color:var(--gold);">Lv. ' + lv + '</strong></div>' +
+                    '<div class="stat"><span>PROGRESSO XP</span><strong>' + xp + ' / ' + prox + ' (' + pct + '%)</strong></div>' +
+                    '</div>' +
+                    '<div class="xp-bar"><div class="xp-fill" style="width:' + pct + '%"></div></div>' +
+                    '</div>';
+                return card;
+            }).join('');
+        }
+        const logs = [
+            ...data.fila_pendentes.map(f => '<li><span style="color:var(--gold);">⏳ [FILA] [' + f.comando + '] ' + f.payload +
+                '</span><span class="muted">' + f.criado_em + '</span></li>'),
+            ...data.historico.map(h => '<li><span>' + (h.tipo === 'ENTREGUE_AO_MASCOTE' ? '✅' : '📨') + ' ' + h.detalhe +
+                '</span><span class="muted">' + h.hora + '</span></li>')
+        ].join('') || '<li class="muted">Nenhum evento registrado ainda.</li>';
+        document.getElementById('listaLogs').innerHTML = logs;
+    } catch (e) {}
+}
+atualizarPainel();
+setInterval(atualizarPainel, 2500);
+</script>
+</body>
+</html>"""
     return HTMLResponse(content=html)
+
 
 
 # ============================================================================

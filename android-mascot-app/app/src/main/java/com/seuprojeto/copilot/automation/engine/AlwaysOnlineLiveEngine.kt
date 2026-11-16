@@ -123,7 +123,7 @@ class AlwaysOnlineLiveEngine(
             }
 
             val corpo = JSONObject().apply {
-                put("dispositivo", "R9XY1016R6V")
+                put("dispositivo", com.seuprojeto.copilot.services.external.SocialMultiverseBridge.obterIdUnicoUsuario(context))
                 put("status", "VIVO_ONLINE")
                 put("timestamp", System.currentTimeMillis())
                 put("telemetria", telemetria)
