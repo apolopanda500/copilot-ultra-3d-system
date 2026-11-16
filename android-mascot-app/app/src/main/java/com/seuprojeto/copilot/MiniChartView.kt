@@ -270,9 +270,9 @@ class MiniChartView(
                     gestoVertical = false
                     arrastou = false
                     // Coluna de preço (à direita) = controle direto da escala vertical
-                    modoEixoPreco = width > 0 && event.x >= width - axisW - dp(6f)
-                    if (modoEixoPreco) {
-                        lastEixoY = event.y
+                    arrastandoEixoPreco = width > 0 && event.x >= width - axisW - dp(6f)
+                    if (arrastandoEixoPreco) {
+                        lastTouchY = event.y
                         parent?.requestDisallowInterceptTouchEvent(true)
                     } else {
                         // NÃO bloqueia o pai aqui: só depois de saber que é horizontal
@@ -284,18 +284,18 @@ class MiniChartView(
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
                     // ---- Arrasto no eixo de preço: move a escala livremente ----
-                    if (modoEixoPreco) {
-                        val dy = event.y - lastEixoY
+                    if (arrastandoEixoPreco) {
+                        val dy = event.y - lastTouchY
                         if (abs(dy) > 0f) {
                             val precoH = precoAltura()
                             if (precoH > 0f) {
-                                offPreco += (dy / precoH) * (1f / zoomPreco)
-                                offPreco = offPreco.coerceIn(-3f, 3f)
+                                offsetYPreco += (dy / precoH) * (1f / zoomVertical)
+                                offsetYPreco = offsetYPreco.coerceIn(-3f, 3f)
                                 precoAuto = false
                                 arrastou = true
                                 invalidate()
                             }
-                            lastEixoY = event.y
+                            lastTouchY = event.y
                         }
                         return@setOnTouchListener true
                     }
@@ -328,6 +328,8 @@ class MiniChartView(
 
                     // Pan horizontal contínuo e fino (acumula fração de vela)
                     aplicarPanPixels(dxPasso)
+                    // Marca se o usuário saiu do tempo real para não prender a tela no próximo tick
+                    usuarioNavegandoPassado = kotlin.math.abs(offsetXCandles) > 1.5f
                     lastPanX = event.x
                     lastPanY = event.y
                     true
@@ -363,7 +365,7 @@ class MiniChartView(
                         ultimoToqueY = tapY
                         when {
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
-                            offset > 0 && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
+                            offsetXCandles > 0f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
                             legendaEmaRect.contains(tapX, tapY) -> {
                                 mostrarMedias = !mostrarMedias
                                 invalidate()
@@ -380,11 +382,11 @@ class MiniChartView(
                         }
                     }
                     // Rolagem livre: mantém a inércia do gesto horizontal ao soltar o dedo
-                    if (!modoEixoPreco && !gestoVertical && arrastou) iniciarFling(vx)
+                    if (!arrastandoEixoPreco && !gestoVertical && arrastou) iniciarFling(vx)
                     gestoDefinido = false
                     gestoVertical = false
                     arrastou = false
-                    modoEixoPreco = false
+                    arrastandoEixoPreco = false
                     panRestante = 0f
                     parent?.requestDisallowInterceptTouchEvent(false)
                     true
@@ -396,7 +398,7 @@ class MiniChartView(
                     gestoDefinido = false
                     gestoVertical = false
                     arrastou = false
-                    modoEixoPreco = false
+                    arrastandoEixoPreco = false
                     panRestante = 0f
                     parent?.requestDisallowInterceptTouchEvent(false)
                     true
@@ -427,14 +429,16 @@ class MiniChartView(
         // Guarda: alinha tudo no menor tamanho comum (evita IndexOutOfBounds)
         val n = minOf(open.size, high.size, low.size, close.size)
         val corte = max(0, n - 160)
-        opens = open.subList(corte, n)
-        highs = high.subList(corte, n)
-        lows = low.subList(corte, n)
-        closes = close.subList(corte, n)
-        volumes = if (volume.size >= n) volume.subList(corte, n) else emptyList()
-        times = candlesTimes?.let { t -> if (t.size >= n) t.subList(corte, n) else emptyList() } ?: emptyList()
-        fonte = fonteNome.orEmpty()
-        rotuloTf = timeframeRotulo.orEmpty()
+        atualizarDadosSemPrenderCamera(
+            open.subList(corte, n),
+            high.subList(corte, n),
+            low.subList(corte, n),
+            close.subList(corte, n),
+            if (volume.size >= n) volume.subList(corte, n) else emptyList(),
+            if ((candlesTimes?.size ?: 0) >= n) (candlesTimes?.subList(corte, n) ?: emptyList()) else emptyList(),
+            fonteNome,
+            timeframeRotulo
+        )
         // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
         intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
         crosshairIndex = -1
@@ -443,9 +447,49 @@ class MiniChartView(
         invalidate()
     }
 
+    /**
+     * Atualiza os candles SEM prender a câmera (estilo TradingView):
+     * se o usuário estiver navegando (offset fora do live ou futuro), preserva o offset;
+     * senão, acompanha automaticamente o candle atual (AUTO).
+     */
+    fun atualizarDadosSemPrenderCamera(
+        open: List<Double>,
+        high: List<Double>,
+        low: List<Double>,
+        close: List<Double>,
+        volume: List<Double> = emptyList(),
+        candlesTimes: List<Long>? = null,
+        fonteNome: String? = null,
+        timeframeRotulo: String? = null
+    ) {
+        val tinhaCandles = closes.size
+        val n = minOf(open.size, high.size, low.size, close.size)
+        val corte = max(0, n - 160)
+        opens = open.subList(corte, n)
+        highs = high.subList(corte, n)
+        lows = low.subList(corte, n)
+        closes = close.subList(corte, n)
+        volumes = if (volume.size >= n) volume.subList(corte, n) else emptyList()
+        times = if ((candlesTimes?.size ?: 0) >= n) (candlesTimes?.subList(corte, n) ?: emptyList()) else emptyList()
+        fonte = fonteNome.orEmpty()
+        rotuloTf = timeframeRotulo.orEmpty()
+        // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
+        intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
+
+        // Câmera: nunca puxa a tela se o usuário está analisando passado/futuro
+        if (!usuarioNavegandoPassado && offsetXCandles in -1.5f..1.5f) {
+            offsetXCandles = 0f
+        } else if (closes.size > tinhaCandles && usuarioNavegandoPassado) {
+            offsetXCandles += (closes.size - tinhaCandles).toFloat()
+        }
+        clampOffset()
+        invalidate()
+    }
+
     private fun clampOffset() {
-        val maxOffset = max(0, closes.size - visibleCount)
-        offset = offset.coerceIn(0, maxOffset)
+        // Câmera livre estilo TradingView: sem parede dura — sobe livre para o futuro (até -25) e ao passado
+        val maxPassadoLivre = (closes.size - 3).coerceAtLeast(10).toFloat()
+        offsetXCandles = offsetXCandles.coerceIn(-25f, maxPassadoLivre)
     }
 
     /** Move o histórico em pixels, acumulando a fração de vela (pan fino e suave). */
@@ -455,9 +499,10 @@ class MiniChartView(
         panRestante += dxPixels
         val passos = (panRestante / slot).toInt()
         if (passos != 0) {
-            offset = (offset + passos).coerceIn(0, max(0, closes.size - visibleCount))
+            offsetXCandles += passos
             panRestante -= passos * slot
             panRestante = panRestante.coerceIn(-slot, slot)
+            clampOffset()
             invalidate()
         }
     }
@@ -490,15 +535,20 @@ class MiniChartView(
 
     /** Volta a escala de preço ao enquadramento automático (duplo toque / chip AUTO). */
     fun resetEscalaPreco() {
-        zoomPreco = 1f
-        offPreco = 0f
+        offsetXCandles = 0f
+        offsetYPreco = 0f
+        zoomVertical = 1f
         precoAuto = true
+        usuarioNavegandoPassado = false
         invalidate()
     }
 
+    /** Reseta a câmera livre para o tempo real (chip AUTO / duplo toque / "◀ AO VIVO"). */
+    fun resetarParaTempoRealTradingView() = resetEscalaPreco()
+
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
-        val fim = n - offset
+        val fim = (n - offsetXCandles).toInt()
         val inicio = max(0, fim - visibleCount)
         return inicio to fim
     }
@@ -566,14 +616,17 @@ class MiniChartView(
         val right = w - axisW
         val (inicio, fim) = janela()
         if (fim - inicio < 2) return
+        // Janela nunca pode ultrapassar os dados reais (espaço futuro = área vazia)
+        val fimDados = fim.coerceAtMost(closes.size)
+        if (fimDados - inicio < 2) return
 
-        val autoMin = lows.subList(inicio, fim).min()
-        val autoMax = highs.subList(inicio, fim).max()
+        val autoMin = lows.subList(inicio, fimDados).min()
+        val autoMax = highs.subList(inicio, fimDados).max()
         val autoRange = max(0.0000001, autoMax - autoMin)
         val topo = headerH
         val baseTotal = h
 
-        val temVolume = volumes.size >= closes.size && volumes.subList(inicio, fim).any { it > 0 }
+        val temVolume = volumes.size >= closes.size && volumes.subList(inicio, fimDados).any { it > 0 }
         val volH = if (temVolume) (baseTotal - topo - timeAxisH) * 0.20f else 0f
         val precoBottom = baseTotal - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         val precoH = max(dp(40f), precoBottom - topo)
@@ -581,14 +634,14 @@ class MiniChartView(
         val volumeBottom = baseTotal - timeAxisH
 
         // Escala de preço livre: zoom vertical + deslocamento (arrasto no eixo direito)
-        val range = max(0.0000001, autoRange / zoomPreco)
-        val centro = (autoMax + autoMin) / 2.0 + offPreco * autoRange
+        val range = max(0.0000001, autoRange / zoomVertical)
+        val centro = (autoMax + autoMin) / 2.0 + offsetYPreco * autoRange
         val maxVal = centro + range / 2.0
         val minVal = centro - range / 2.0
 
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
-        val n = fim - inicio
+        val n = fimDados - inicio
         val slot = (right - padLeft) / n
         val corpoW = max(dp(2f), slot * 0.62f)
 
@@ -623,7 +676,7 @@ class MiniChartView(
         // ---------------- Histograma de volume + média de volume ----------------
         if (temVolume) {
             canvas.drawLine(padLeft, volumeTop - dp(2f), right, volumeTop - dp(2f), separadorPaint)
-            val maxVol = volumes.subList(inicio, fim).max().coerceAtLeast(1.0)
+            val maxVol = volumes.subList(inicio, fimDados).max().coerceAtLeast(1.0)
             for (i in 0 until n) {
                 val idx = inicio + i
                 val x = padLeft + i * slot + slot / 2f
@@ -695,8 +748,8 @@ class MiniChartView(
         }
 
         // ---------------- Linha do último preço + etiqueta viva ----------------
-        val ultPreco = closes[fim - 1]
-        val ultAlta = ultPreco >= opens[fim - 1]
+        val ultPreco = closes[fimDados - 1]
+        val ultAlta = ultPreco >= opens[fimDados - 1]
         val yUlt = yOf(ultPreco).toFloat()
         linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
@@ -705,7 +758,7 @@ class MiniChartView(
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yUlt + dp(3.2f), tagTextPaint)
 
         // ---------------- Crosshair completo ----------------
-        val idxFoco = if (crosshairIndex in inicio until fim) crosshairIndex else -1
+        val idxFoco = if (crosshairIndex in inicio until fimDados) crosshairIndex else -1
         if (idxFoco >= 0) {
             val rel = idxFoco - inicio
             val cx = padLeft + rel * slot + slot / 2f
@@ -731,7 +784,7 @@ class MiniChartView(
         }
 
         // ---------------- Cabeçalho operacional ----------------
-        val foco = if (idxFoco >= 0) idxFoco else fim - 1
+        val foco = if (idxFoco >= 0) idxFoco else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
         canvas.drawText(
             if (rotuloTf.isBlank()) symbol else "$symbol · $rotuloTf",
@@ -818,7 +871,7 @@ class MiniChartView(
             )
         }
         // ---------------- Botão "◀ AO VIVO" (canto inferior direito) ----------------
-        if (offset > 0) {
+        if (offsetXCandles > 0f) {
             val label = "◀ AO VIVO"
             val tw = smallPaint.measureText(label) + dp(14f)
             val base = baseTotal - timeAxisH - dp(4f)
@@ -835,7 +888,7 @@ class MiniChartView(
 
     /** Reposiciona para o último candle (toque em "◀ AO VIVO"). */
     fun irAoVivo() {
-        offset = 0
+        offsetXCandles = 0f
         crosshairIndex = -1
         invalidate()
     }
