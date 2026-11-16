@@ -49,6 +49,7 @@ import com.seuprojeto.copilot.automation.engine.LivingCompanionCycle
 import com.seuprojeto.copilot.automation.engine.LocalOfflineLlmRunner
 import com.seuprojeto.copilot.automation.engine.RealActionAndThoughtEngine
 import com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine
+import com.seuprojeto.copilot.automation.engine.AutoAppModeMatcher
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import java.io.IOException
 import java.util.regex.Pattern
@@ -203,6 +204,11 @@ class MascotOverlayService : Service() {
         }
         corpoContainer.addView(hudView)
         rootContainer.addView(corpoContainer)
+
+        // Detecção automática de apps por modo (zero configuração manual)
+        try {
+            AutoAppModeMatcher.sincronizarAppsAutomaticamente(applicationContext)
+        } catch (_: Exception) {}
 
         visualEngine = MascotVisualEngine(this, corpoContainer, avatarView) { expandWindowForEmoji() }
 

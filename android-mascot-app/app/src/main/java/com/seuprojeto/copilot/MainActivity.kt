@@ -435,9 +435,30 @@ class MainActivity : AppCompatActivity() {
         }
         v.addView(tarefasCard)
 
+        // ---------- DETECÇÃO AUTOMÁTICA DE APPS POR MODO (zero configuração) ----------
+        val autoAppsCard = CopilotDesignSystem.createCard(this)
+        autoAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "DETECÇÃO AUTOMÁTICA DE APPS"))
+        val totalAuto = try {
+            com.seuprojeto.copilot.automation.engine.AutoAppModeMatcher
+                .sincronizarAppsAutomaticamente(this@MainActivity)
+                .values.sumOf { it.size }
+        } catch (_: Exception) { 0 }
+        autoAppsCard.addView(TextView(this).apply {
+            text = "Classificação inteligente ativa: $totalAuto vínculos por modo detectados neste aparelho. " +
+                    "O Copilot aprende sozinho quais apps você abre com cada modo ativo — nenhuma seleção manual é necessária."
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setPadding(8, 0, 8, 8)
+        })
+        autoAppsCard.addView(CopilotDesignSystem.createButton(this, "🔄 RE-ESCANEAR APPS INSTALADOS", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+            com.seuprojeto.copilot.automation.engine.AutoAppModeMatcher.sincronizarAppsAutomaticamente(this@MainActivity)
+            aviso("Apps re-escaneados e vinculados automaticamente aos modos.")
+        })
+        v.addView(autoAppsCard)
+
         // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------
         val configAppsCard = CopilotDesignSystem.createCard(this)
-        configAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONFIGURAR APPS POR MODO"))
+        configAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONFIGURAR APPS POR MODO (OPCIONAL)"))
         configAppsCard.addView(TextView(this).apply {
             text = ConfiguracaoApps.resumo(this@MainActivity)
             textSize = 10f

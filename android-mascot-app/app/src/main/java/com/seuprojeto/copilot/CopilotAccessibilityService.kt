@@ -165,6 +165,13 @@ class CopilotAccessibilityService : AccessibilityService() {
         if (event != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             ScreenEventLog.registrarAppForeground(event.packageName?.toString())
             MissionEngine.registrarApp(applicationContext, event.packageName?.toString())
+            try {
+                com.seuprojeto.copilot.automation.engine.AutoAppModeMatcher.aprenderAppEmUsoNoModoAtual(
+                    this,
+                    event.packageName?.toString() ?: "",
+                    com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id
+                )
+            } catch (_: Exception) {}
         }
 
         // Presença humana: qualquer interação em OUTRO app conta como "o humano está aqui".

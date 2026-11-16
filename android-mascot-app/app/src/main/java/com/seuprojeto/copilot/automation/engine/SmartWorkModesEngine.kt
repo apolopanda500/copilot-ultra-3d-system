@@ -147,14 +147,19 @@ object SmartWorkModesEngine {
 
         runCatching { OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, novoModo.trajeRecomendado) }
 
+        val appsVinculados = runCatching {
+            AutoAppModeMatcher.obterAppsDoModo(context, novoModo.id).size
+        }.getOrDefault(0)
+
         CentralEventHub.registrar(
             CategoriaEvento.SISTEMA,
             "Modo ${novoModo.titulo} Ativado",
-            novoModo.resumoPlano
+            "${novoModo.resumoPlano} • $appsVinculados apps vinculados automaticamente"
         )
 
         val falaVoz = (novoModo != ModoTrabalhoUltra.ESTUDO && novoModo != ModoTrabalhoUltra.LIVRE)
-        onFalarOuMostrar?.invoke("${novoModo.icone} ${novoModo.titulo} ativo: ${novoModo.resumoPlano}", falaVoz)
+        val sufixoApps = if (appsVinculados > 0) " • $appsVinculados apps prontos" else ""
+        onFalarOuMostrar?.invoke("${novoModo.icone} ${novoModo.titulo} ativo: ${novoModo.resumoPlano}$sufixoApps", falaVoz)
 
         iniciarLoopDoModo(context)
         onModoAtualizadoUi?.invoke(modoAtivo, sistemaLigado)
