@@ -13,11 +13,11 @@ import kotlin.math.sin
  */
 enum class TrajeMascote(val id: String, val nome: String) {
     PADRAO_NUCLEO("TRAJE_PADRAO", "Nucleo Base"),
-    TERNO_TRADER("TRAJE_TRADER", "Terno Executivo Wall St."),
+    TERNO_TRADER("TRAJE_TRADER", "Terno Executivo de Mercado"),
     ARMADURA_MECHA("TRAJE_MECHA", "Armadura Titanio MK-IV"),
     MANTO_ARCANO("TRAJE_ARCANO", "Manto Runico Celestial"),
     KIMONO_CYBER("TRAJE_NINJA", "Traje Tatico Shinobi"),
-    TRAJE_ESPACIAL("TRAJE_ASTRO", "Traje Orbital NASA-X"),
+    TRAJE_ESPACIAL("TRAJE_ASTRO", "Traje Orbital Espacial"),
     JAQUETA_NEON("TRAJE_CYBER", "Jaqueta Cyberpunk 2099"),
     ARMADURA_SOBERANA("TRAJE_OMEGA", "Regalia Imperial Omega")
 }
@@ -59,6 +59,13 @@ object OutfitAndArmorRenderer {
     /** Invalida o cache (chamado pelos seletores de traje). */
     fun invalidarCache() {
         trajeCache = null
+    }
+
+    /** Equipa um traje do sistema instantaneamente (0ms, sem piscar a tela). */
+    fun equiparTrajeInstantaneo(context: Context, traje: TrajeMascote) {
+        trajeCache = traje
+        CopilotSettings.init(context)
+        CopilotSettings.roupaId = traje.id
     }
 
     /** Desenha a roupa/traje real sobre o tronco e ombros. */

@@ -341,6 +341,15 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Card de Modos de Trabalho Automáticos — primeiro elemento da aba
+        try {
+            v.addView(
+                com.seuprojeto.copilot.ui.design.WorkModesSelectorCard(this) {
+                    try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
+                }
+            )
+        } catch (_: Exception) { /* card de modos nunca derruba a aba */ }
+
         // Hero — só o essencial, sem repetir o que já aparece nos cards abaixo
         val hero = CopilotDesignSystem.createCard(this)
         hero.addView(TextView(this).apply {
