@@ -29,8 +29,10 @@ object WakeCommandDispatcher {
             for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
             val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "")
                 .trim().lowercase(java.util.Locale("pt", "BR"))
-            if (label.length <= 40 && listOf("play", "reproduzir", "assistir", "ver video", "ver vídeo")
-                    .any { label.contains(it) }) {
+            val acao = label == "play" || label.startsWith("play ") || label.startsWith("reproduzir") ||
+                label.startsWith("assistir") || label == "ver" || label.startsWith("ver video") ||
+                label.startsWith("ver vídeo")
+            if (label.length <= 160 && acao) {
                 var alvo: android.view.accessibility.AccessibilityNodeInfo? = n
                 var depth = 0
                 while (alvo != null && depth < 5 && !alvo.isClickable) {

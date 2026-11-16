@@ -58,6 +58,28 @@ class CopilotAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Varre a tela a cada 3 s para apertar PLAY/coletar mesmo sem eventos de acessibilidade. */
+    private val tarefasHandler = Handler(Looper.getMainLooper())
+    private val tarefasLoop = object : Runnable {
+        override fun run() {
+            try {
+                val permite = ModosTrabalho.permiteTarefas(applicationContext)
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString()
+                val motivo = WatchToEarnEngine.motivoPausa(applicationContext)
+                android.util.Log.d("TAREFAS_LOOP", "permite=$permite root=${root != null} pkg=$pkg pausa=$motivo")
+                if (permite && root != null) {
+                    val agiu = WatchToEarnEngine.tryAdvance(root, pkg, applicationContext)
+                    android.util.Log.d("TAREFAS_LOOP", "tryAdvance=$agiu")
+                    if (agiu) ScreenEventLog.registrar("TAREFA", pkg ?: "ação automática")
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("TAREFAS_LOOP", "erro: ${e.message}")
+            }
+            tarefasHandler.postDelayed(this, 3_000L)
+        }
+    }
+
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!CopilotCoreState.isSystemPaused) {
@@ -102,6 +124,8 @@ class CopilotAccessibilityService : AccessibilityService() {
         adHandler.postDelayed(heartbeat, 10_000L)
         trabalhoHandler.removeCallbacks(trabalhoLoop)
         trabalhoHandler.postDelayed(trabalhoLoop, 5_000L)
+        tarefasHandler.removeCallbacks(tarefasLoop)
+        tarefasHandler.postDelayed(tarefasLoop, 3_000L)
 
         // Motor Gamer (visão pela árvore de acessibilidade + memória de estratégia).
         try {
@@ -133,6 +157,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         adHandler.removeCallbacks(heartbeat)
         adHandler.removeCallbacks(adFaxina)
         trabalhoHandler.removeCallbacks(trabalhoLoop)
+        tarefasHandler.removeCallbacks(tarefasLoop)
         try { gamerEngine?.encerrar() } catch (_: Exception) {}
         gamerEngine = null
         super.onDestroy()

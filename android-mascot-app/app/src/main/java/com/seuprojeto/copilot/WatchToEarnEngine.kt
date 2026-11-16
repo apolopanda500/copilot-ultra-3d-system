@@ -128,17 +128,16 @@ object WatchToEarnEngine {
     private fun isContextoAlvo(pkg: String?, context: Context): Boolean {
         if (pkg == null) return false
         if (pkg.startsWith("com.seuprojeto.copilot") || pkg.startsWith("com.android.")) return false
-        if (PKGS.any { pkg.startsWith(it, ignoreCase = true) }) return true
-        // Qualquer app de vídeo/recompensa detectado pelo motor de tarefas ou pelo matcher automático
-        if (pkg == TarefasAutomaticas.appAlvo(context)) return true
-        val p = pkg.lowercase()
-        return listOf("video", "reward", "earn", "kwai", "drama", "cash", "coin", "snack", "short").any { p.contains(it) }
+        if (pkg.startsWith("com.google.android")) return false
+        // "Seja qual for": qualquer app de mídia/vídeo/recompensas é válido quando o modo permite tarefas.
+        return ModosTrabalho.permiteTarefas(context) || PKGS.any { pkg.startsWith(it, ignoreCase = true) }
     }
 
     private fun isPermitido(texto: String): Boolean {
         val t = texto.lowercase().trim()
         if (t.isEmpty()) return false
-        if (t.length > 40) return false
+        // Rótulos longos são comuns ("... assistir o vídeo"); aceitar até 160 chars quando contêm ação segura.
+        if (t.length > 160) return false
         val perigosos = setOf(
             "instalar", "install", "baixar", "download", "comprar", "buy", "jogar",
             "play store", "google play", "saiba mais", "learn more", "prosseguir",
@@ -148,10 +147,14 @@ object WatchToEarnEngine {
         val bons = setOf(
             "coletar", "reivindicar", "receber", "claim", "check", "concluido",
             "concluído", "completo", "completado", "collect", "ganhar", "ganhar agora",
-            "reward", "assistir", "watch", "ver", "reproduzir", "play now", "play agora",
-            "play", "missao", "missão", "tarefa", "task", "recompensa", "rewards"
+            "reward", "assistir", "watch", "reproduzir", "play now", "play agora",
+            "missao", "missão", "tarefa", "task", "recompensa", "rewards"
         )
-        return bons.any { t.contains(it) || t == it }
+        // Ações de mídia precisam ser verbos de ação — "Player de vídeo" é um CONTAINER, não botão.
+        if (t == "play" || t.startsWith("play ") || t.startsWith("reproduzir") ||
+            t.startsWith("assistir") || t == "ver" || t.startsWith("ver video") ||
+            t.startsWith("ver vídeo") || t.contains("assistir o vídeo")) return true
+        return bons.any { t.contains(it) }
     }
 
     private fun isBotaoClaim(texto: String): Boolean {
@@ -175,6 +178,7 @@ object WatchToEarnEngine {
 
         // 1) Coleta pronta: prioridade máxima
         val claim = findFirst(root) { isBotaoClaim(it) }
+        android.util.Log.d("TAREFAS_LOOP", "claim=${claim?.let { it.text ?: it.contentDescription }}")
         if (claim != null) {
             if (clickNode(claim)) {
                 registrarRecompensa()
@@ -185,6 +189,7 @@ object WatchToEarnEngine {
 
         // 2) Item de tarefa/assistir detectado
         val tarefa = findFirst(root) { t -> isPermitido(t) }
+        android.util.Log.d("TAREFAS_LOOP", "tarefa=${tarefa?.let { it.text ?: it.contentDescription }}")
         if (tarefa != null) {
             if (clickNode(tarefa)) {
                 registrarAcao()
