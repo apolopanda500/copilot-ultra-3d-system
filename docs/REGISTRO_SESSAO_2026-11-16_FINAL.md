@@ -33,7 +33,7 @@ Janela de **320 ms no ACTION_UP** (fora do `GestureDetector`, que suprime `onSin
 | Gesto | Ação |
 |---|---|
 | 1 toque | Restaura do canto ou reação + `DANCINHA_VITORIA` |
-| 2 toques | 🎙️ Push-to-talk (`audioEngine.listenOnce()`) |
+| 2 toques | 🎙️ Push-to-talk (`audioEngine.listenOnceManual()` — não exige voz ativada nem prefixo "mascote") |
 | 3+ toques | ⚡ `GOLPE_ESPADA` + interação especial |
 | Toque longo | Minimiza no canto mais próximo |
 

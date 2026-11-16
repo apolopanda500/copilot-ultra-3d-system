@@ -210,6 +210,27 @@ class SmartAudioCopilotEngine(
         onSpeakingStateChanged?.invoke(false)
     }
 
+    /** Push-to-Talk manual: sempre abre (2 toques no mascote), sem exigir voz ligada nas configs.
+     *  Força modo não-wake-word (o comando executa SEM precisar dizer "mascote" antes). */
+    fun listenOnceManual() {
+        if (isMascotSpeaking) return
+        if (isListening) {
+            stopListening()
+            return
+        }
+        // Sessão manual: não exige prefixo "mascote" no comando
+        wakeWordMode = false
+        isListening = true
+        mainHandler.post { startRecognizer() }
+    }
+
+    /** Todo comando reconhecido vira ação real (executa e responde). */
+    private fun tratarResultadoComando(best: String) {
+        val comando = best.lowercase(Locale("pt", "BR")).trim()
+        if (comando.isBlank()) return
+        onCommandHeard(comando)
+    }
+
     // Push-to-Talk: abre o microfone UMA vez para uma unica frase
     fun listenOnce() {
         // Só escuta se o usuário ativou em Ajustes → Voz

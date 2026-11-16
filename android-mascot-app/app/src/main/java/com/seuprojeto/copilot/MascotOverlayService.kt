@@ -393,7 +393,7 @@ class MascotOverlayService : Service() {
                     } else {
                         audioEngine.aplicarPersona()
                         audioEngine.liberarParaEscutaManual()
-                        audioEngine.listenOnce()
+                        audioEngine.listenOnceManual()
                         val ouvindo = audioEngine.isCurrentlyListening
                         showBubble(
                             if (ouvindo) "🎙️ Ouvindo você... fale agora."
