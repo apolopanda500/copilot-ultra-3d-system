@@ -384,16 +384,20 @@ class MascotOverlayService : Service() {
             presenceController = presenceController,
             onMicAtivado = {
                 try {
-                    // Duplo toque SEMPRE abre o microfone: habilita a voz se ela estiver desligada.
-                    if (!CopilotSettings.vozAtiva) CopilotSettings.vozAtiva = true
-                    audioEngine.aplicarPersona()
-                    audioEngine.liberarParaEscutaManual()
-                    audioEngine.listenOnce()
-                    val ouvindo = audioEngine.isCurrentlyListening
-                    showBubble(
-                        if (ouvindo) "🎙️ Ouvindo você... fale agora."
-                        else "Microfone ocupado — toque duas vezes de novo."
-                    )
+                    // Push-to-Talk: 2 toques abrem o microfone UMA vez, sem ligar a escuta contínua.
+                    if (!CopilotSettings.vozAtiva) {
+                        showBubble("Microfone desligado — ative em Voz & Backup.")
+                        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "Mic recusado", "Voz desligada nas configurações")
+                    } else {
+                        audioEngine.aplicarPersona()
+                        audioEngine.liberarParaEscutaManual()
+                        audioEngine.listenOnce()
+                        val ouvindo = audioEngine.isCurrentlyListening
+                        showBubble(
+                            if (ouvindo) "🎙️ Ouvindo você... fale agora."
+                            else "Microfone ocupado — toque duas vezes de novo."
+                        )
+                    }
                 } catch (e: Exception) {
                     showBubble("Não foi possível abrir o microfone. Tente de novo.")
                 }
@@ -577,7 +581,9 @@ class MascotOverlayService : Service() {
     fun aplicarWakeWord() {
         if (!::audioEngine.isInitialized) return
         try {
-            if (CopilotSettings.vozAtiva) {
+            // Microfone contínuo SÓ se o humano ativou "Microfone contínuo" em Voz.
+            // vozAtiva habilita apenas a voz/manual — duplo toque NÃO liga escuta automática.
+            if (CopilotSettings.wakeWordAtivo && CopilotSettings.vozAtiva) {
                 iniciarWakeWordSePermitido()
             } else {
                 audioEngine.stopWakeWord()
@@ -589,7 +595,7 @@ class MascotOverlayService : Service() {
         try {
             // Fica aguardando a palavra-chave "Mascote" para ativar comandos de voz.
             // Em modo livre, escuta comandos humanos (sem agir sozinho na tela).
-            if (!CopilotSettings.vozAtiva) {
+            if (!CopilotSettings.wakeWordAtivo || !CopilotSettings.vozAtiva) {
                 if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
                 return
             }
@@ -624,11 +630,11 @@ class MascotOverlayService : Service() {
                         try {
                             if (::audioEngine.isInitialized) {
                                 val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                                if (!CopilotSettings.vozAtiva && audioEngine.isWakeWordActive()) {
+                                if (!CopilotSettings.wakeWordAtivo && audioEngine.isWakeWordActive()) {
                                     audioEngine.stopWakeWord()
                                 } else if (am.isMusicActive && audioEngine.isWakeWordActive()) {
                                     audioEngine.stopWakeWord()
-                                } else if (CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
+                                } else if (CopilotSettings.wakeWordAtivo && CopilotSettings.vozAtiva && !audioEngine.isWakeWordActive() && !am.isMusicActive) {
                                     iniciarWakeWordSePermitido()
                                 }
                             }
