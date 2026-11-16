@@ -203,6 +203,13 @@ class SmartAudioCopilotEngine(
         tts?.setSpeechRate(persona.rate)
     }
 
+    /** Garante que uma fala em andamento não bloqueie o push-to-talk manual. */
+    fun liberarParaEscutaManual() {
+        try { tts?.stop() } catch (_: Exception) {}
+        isMascotSpeaking = false
+        onSpeakingStateChanged?.invoke(false)
+    }
+
     // Push-to-Talk: abre o microfone UMA vez para uma unica frase
     fun listenOnce() {
         // Só escuta se o usuário ativou em Ajustes → Voz

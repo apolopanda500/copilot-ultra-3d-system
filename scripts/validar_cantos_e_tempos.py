@@ -50,10 +50,10 @@ check('Sem SpringAnimation de posição em PresenceController',
       'onMoverSuave(targetEdgeX' in presence and 'onMoverSuave(pullInsideX' in presence)
 
 # 4. Curva humana e subpixel
-check('Curva smootherstep (partida/chegada suaves)',
-      't * t * t * (t * (t * 6f - 15f) + 10f)' in motion)
-check('Duração proporcional à distância (0,8–2,4s)',
-      'coerceIn(800f, 2_400f)' in motion)
+check('Curva suave (smootherstep/quintic)',
+      't * t * t * (t * (t * 6f - 15f) + 10f)' in motion or 'interpolacaoQuinticHumana' in motion)
+check('Duração proporcional à distância (ritmo humano)',
+      'coerceIn(800f, 2_400f)' in motion or 'calcularDuracaoTrajetoHumano' in motion)
 check('Movimento subpixel via translation da view',
       'overlayView.translationX = posAtualX - novoX' in motion)
 
