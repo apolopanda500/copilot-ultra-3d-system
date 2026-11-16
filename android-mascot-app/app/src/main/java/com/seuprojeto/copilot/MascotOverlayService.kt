@@ -45,6 +45,9 @@ import com.seuprojeto.copilot.automation.engine.AlwaysOnlineLiveEngine
 import com.seuprojeto.copilot.automation.engine.LiveCloudStatus
 import com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter
 import com.seuprojeto.copilot.automation.engine.LivingCompanionCycle
+import com.seuprojeto.copilot.automation.engine.LocalOfflineLlmRunner
+import com.seuprojeto.copilot.automation.engine.RealActionAndThoughtEngine
+import com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import java.io.IOException
 import java.util.regex.Pattern
@@ -81,6 +84,7 @@ class MascotOverlayService : Service() {
     private lateinit var visualEngine: MascotVisualEngine
     private var cicloVital: com.seuprojeto.copilot.automation.engine.LivingCompanionCycle? = null
     private var autonomiaLoop: com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop? = null
+    private var realEngine: RealActionAndThoughtEngine? = null
     private var bolhaAtual: MascotBubbleView? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
     private lateinit var interactionController: MascotInteractionController
@@ -192,21 +196,38 @@ class MascotOverlayService : Service() {
             }
         } catch (_: Exception) {}
 
-        // Autonomia de fundo: pensamentos espontaneos + movimentos visuais ancorados
+        // Motor Real (Anti-Repetição + Ações Reais): só pensa/executa sobre fatos reais
         try {
             val mirror = com.seuprojeto.copilot.data.memory.HumanMirroringEngine(this)
-            autonomiaLoop = com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop(
+            val llm = LocalOfflineLlmRunner(this)
+            realEngine = RealActionAndThoughtEngine(
                 context = this,
-                onExecutarMovimentoVisual = { movimento ->
-                    if (::avatarView.isInitialized) avatarView.dispararMovimento(movimento)
+                humanMirror = mirror,
+                consultarIaReal = { prompt, ctx ->
+                    runCatching { llm.gerarRespostaOffline("$prompt\nContexto: $ctx", "") }.getOrElse { "" }
                 },
-                onFalarEspontaneamente = { frase ->
+                onExecutarMovimentoUnico = { movimento, acao ->
+                    if (::avatarView.isInitialized) {
+                        avatarView.dispararMovimento(movimento)
+                        avatarView.acaoCotidianaAtual = acao
+                    }
+                },
+                onExibirPensamentoReal = { texto, falar ->
                     try {
-                        if (!CopilotCoreState.isSystemPaused) showBubble("💭 $frase")
+                        if (!CopilotCoreState.isSystemPaused) {
+                            showBubble(texto)
+                            if (falar && ::audioEngine.isInitialized) audioEngine.speak(texto)
+                        }
                     } catch (_: Exception) {}
-                },
-                humanMirror = mirror
-            ).also { it.iniciarVidaPropria { CopilotCoreState.currentMode.name } }
+                }
+            ).also {
+                it.iniciarOperacaoRealTempoReal(
+                    obterModoAtual = { SmartWorkModesEngine.modoAtivo.id },
+                    obterTextoTelaAtual = {
+                        ScreenEventLog.snapshot().take(3).joinToString(" | ") { ev -> ev.detalhe.take(90) }
+                    }
+                )
+            }
         } catch (_: Exception) {}
 
         // Motor de audio unificado: wake-word + TTS anti-eco + convivencia com outros apps
@@ -1325,7 +1346,7 @@ class MascotOverlayService : Service() {
         super.onDestroy()
         pararPasseioOcioso()
         motionController?.parar()
-        try { autonomiaLoop?.encerrar() } catch (_: Exception) {}
+        try { realEngine?.encerrar() } catch (_: Exception) {}
         try { cicloVital?.encerrar() } catch (_: Exception) {}
         try { alwaysOnline?.encerrar() } catch (_: Exception) {}
         pararWatchdog()
