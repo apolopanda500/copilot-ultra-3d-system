@@ -39,7 +39,7 @@
 | **Toque longo** | Minimiza no canto mais próximo (rosto espiando) |
 | **Arrastar** | Move o mascote livremente; soltar encostado na borda 25dp → minimiza no canto |
 
-**Regra de ouro do microfone (atual):** ele **só** abre com 2 toques no mascote, ouve **uma vez**, executa e fecha. **Nunca** aparece sozinho. Voz desligada por default (`vozAtiva = false`); para ligar: Arena & Ajustes → Voz & Backup → **Microfone contínuo** (a escuta contínua só funciona com `vozAtiva + wakeWordAtivo` explicitamente ativados).
+**Regra de ouro do microfone (final):** ele **só** abre com **2 toques no mascote** (push-to-talk), ouve **uma vez**, executa e fecha. **Nunca** aparece sozinho. O duplo toque habilita `vozAtiva` automaticamente e chama `liberarParaEscutaManual()`. O wake-word contínuo foi **desativado no serviço** (`wakeWordAtivo = false`, `stopWakeWord()`, watchdog só desliga) — validado: **14 s sem nenhum reconhecimento automático**. Voz desligada por default no app (`vozAtiva = false`).
 
 **Removido nesta sessão:** gatilho secreto de 8 toques (eliminava a possibilidade de ativar Ultra por acidente).
 
@@ -157,15 +157,14 @@ gh release view v9.7.0-silk-motion --repo apolopanda500/copilot-ultra-3d-system
 
 ---
 
-## 9. Pending change no working tree (não commitado)
+## 9. Working tree (final da sessão)
 
 ```
-M SmartAudioCopilotEngine.kt   ← guarda de wakeWordAtivo (usuário adicionou)
-?? .idea/                       ← pasta local (correto não commitar)
-?? docs/*.png                   ← screenshots de validação
+?? .idea/          ← pasta local (correto não commitar)
+?? docs/*.png      ← screenshots de validação (preservados)
 ```
 
-**Decisão necessária:** commitar o guard de `wakeWordAtivo` (é alinhado à correção do mic) ou descartar?
+Todas as correções de código foram commitadas. Último commit de código: `19bc4a3` — `fix(mic): desativa wake-word automatico; microfone apenas por duplo toque`. Registro completo da sessão em `docs/REGISTRO_SESSAO_2026-11-16_FINAL.md`.
 
 ---
 

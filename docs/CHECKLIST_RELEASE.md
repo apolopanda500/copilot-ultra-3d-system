@@ -22,7 +22,7 @@
 
 ```powershell
 cd android-mascot-app
-$env:JAVA_HOME = "C:\Users\Micro\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"
+$env:JAVA_HOME = "C:\Users\Micro\AppData\Local\Temp\opencode\jdk17\jdk-17.0.13+11"  # reextrair jdk17.zip se a pasta sumir
 .\gradlew.bat assembleRelease
 ```
 
@@ -42,7 +42,7 @@ sleep 5
 - [ ] Aparece `MODO DE TRABALHO AUTOMÁTICO` na aba Núcleo
 - [ ] Botão **🎭 Mascote** liga/desliga o overlay
 - [ ] **Toque 1x** no mascote → reage (não toca em nada na tela)
-- [ ] **Toque 2x** no mascote → abre o mic (ouve) OU avisa que voz está desligada
+- [ ] **Toque 2x** no mascote → abre o mic (bolha "🎙️ Ouvindo você... fale agora."); conferir que **não** abre sozinho após 14 s sem toque
 - [ ] **Toque 3+** no mascote → acrobacia/animação
 - [ ] **Toque longo** → recolhe no canto (rosto espiando)
 - [ ] Aba `Arena & Ajustes` → botão **ATIVAR MODO ULTRA** funciona e faz o toggle (toast/bolha "Modo Ultra ativado")
