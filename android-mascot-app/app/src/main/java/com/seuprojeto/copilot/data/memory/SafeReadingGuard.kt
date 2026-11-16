@@ -16,6 +16,19 @@ object SafeReadingGuard {
 
     private val leituraMutex = Mutex()
 
+    /**
+     * Tenta travar a leitura SEM bloquear (retorna null se outra leitura estiver em andamento).
+     * Ideal para a Main Thread da acessibilidade durante transições de tela.
+     */
+    fun <T> tryComLeitura(block: () -> T): T? {
+        if (!leituraMutex.tryLock()) return null
+        return try {
+            block()
+        } finally {
+            leituraMutex.unlock()
+        }
+    }
+
     @Volatile
     var ultimoTextoValidoTela: String = ""
         private set

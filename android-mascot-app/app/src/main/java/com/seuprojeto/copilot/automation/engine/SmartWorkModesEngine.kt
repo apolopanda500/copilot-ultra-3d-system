@@ -99,6 +99,15 @@ enum class ModoTrabalhoUltra(
         intervaloCicloSegundos = 12,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.KIMONO_CYBER
+    ),
+    JOGAR_P2E(
+        id = "JOGAR_P2E",
+        icone = "🎮",
+        titulo = "Gamer & Recompensas",
+        resumoPlano = "Joga, estuda estratégias, completa missões e coleta recompensas na tela.",
+        intervaloCicloSegundos = 7,
+        permiteAcaoNaTela = true,
+        trajeRecomendado = TrajeMascote.ARMADURA_MECHA
     )
 }
 
@@ -289,6 +298,14 @@ object SmartWorkModesEngine {
                     CategoriaEvento.SISTEMA,
                     "Piloto Integral 24/7",
                     "Sincronia total concluída • $btc"
+                )
+            }
+
+            ModoTrabalhoUltra.JOGAR_P2E -> {
+                CentralEventHub.registrar(
+                    CategoriaEvento.IA_VOZ,
+                    "Gamer & Recompensas",
+                    "Lendo controles do jogo e buscando recompensas na tela."
                 )
             }
 

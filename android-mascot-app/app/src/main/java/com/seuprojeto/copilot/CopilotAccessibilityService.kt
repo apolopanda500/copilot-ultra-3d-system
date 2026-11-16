@@ -33,6 +33,9 @@ class CopilotAccessibilityService : AccessibilityService() {
         var instance: CopilotAccessibilityService? = null
     }
 
+    // Motor gamer: um único loop, ligado ao modo JOGAR_P2E / Piloto Integral.
+    private var gamerEngine: com.seuprojeto.copilot.automation.engine.GamePlayAndLearnEngine? = null
+
     private var volDownCount = 0
     private var lastVolTime = 0L
     private var lastSoMMap: SoMVisualTagger.TagMap? = null
@@ -99,19 +102,50 @@ class CopilotAccessibilityService : AccessibilityService() {
         adHandler.postDelayed(heartbeat, 10_000L)
         trabalhoHandler.removeCallbacks(trabalhoLoop)
         trabalhoHandler.postDelayed(trabalhoLoop, 5_000L)
+
+        // Motor Gamer (visão pela árvore de acessibilidade + memória de estratégia).
+        try {
+            com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.carregarEstadoInicial(applicationContext)
+            gamerEngine = com.seuprojeto.copilot.automation.engine.GamePlayAndLearnEngine(
+                context = applicationContext,
+                consultarIaEstrategica = { prompt, _ ->
+                    when {
+                        prompt.contains("claim", true) -> "Resgate as recompensas disponíveis antes de iniciar nova missão."
+                        prompt.contains("battle", true) -> "Entre na batalha com energia cheia e escolha a carta de maior sinergia."
+                        prompt.contains("harvest", true) || prompt.contains("plant", true) -> "Colha primeiro e replante em seguida para manter o ciclo de recursos."
+                        else -> "Colete os recursos visíveis e conclua as missões diárias antes de gastar energia."
+                    }
+                },
+                onFeedbackMascote = { mensagem, _ ->
+                    MascotOverlayService.instance?.showBubble(mensagem)
+                }
+            )
+            gamerEngine?.iniciarSessaoGamerAutonoma(
+                service = this,
+                obterModoAtual = {
+                    com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id
+                }
+            )
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         adHandler.removeCallbacks(heartbeat)
         adHandler.removeCallbacks(adFaxina)
         trabalhoHandler.removeCallbacks(trabalhoLoop)
+        try { gamerEngine?.encerrar() } catch (_: Exception) {}
+        gamerEngine = null
         super.onDestroy()
     }
 
     // Reconstrói o mapa de tags sob demanda (chamado pelo mascote antes de voltar a agir)
     fun rebuildSoMMap(): String {
-        val root: AccessibilityNodeInfo = rootInActiveWindow ?: return ""
-        val map = SoMVisualTagger.buildInteractiveTagMap(root)
+        val root: AccessibilityNodeInfo = rootInActiveWindow ?: return lastSoMMap?.description ?: ""
+        // tryLock: se outra varredura estiver em andamento, ignora o frame em vez de travar a Main Thread
+        val resultado = com.seuprojeto.copilot.data.memory.SafeReadingGuard.tryComLeitura {
+            runCatching { SoMVisualTagger.buildInteractiveTagMap(root) }.getOrNull()
+        }
+        val map = resultado ?: return lastSoMMap?.description ?: ""
         lastSoMMap = map
         return map.description
     }
@@ -139,7 +173,11 @@ class CopilotAccessibilityService : AccessibilityService() {
     fun clickByTagId(tagId: Int): Boolean {
         val nodeInfo = lastSoMMap?.nodes?.get(tagId) ?: return false
         val rect = Rect()
-        nodeInfo.getBoundsInScreen(rect)
+        // tryLock: não trava a Main Thread se outra varredura estiver lendo a árvore agora
+        val leuRect = com.seuprojeto.copilot.data.memory.SafeReadingGuard.tryComLeitura {
+            runCatching { nodeInfo.getBoundsInScreen(rect) }.isSuccess
+        } ?: return false
+        if (!leuRect) return false
         if (rect.width() <= 0 || rect.height() <= 0) return false
         performPhysicalTap(rect.centerX().toFloat(), rect.centerY().toFloat())
         return true

@@ -71,19 +71,20 @@ class SmoothMascotMotionController(
                 posAtualX += (destinoX - posAtualX) * suavizacao
                 posAtualY += (destinoY - posAtualY) * suavizacao
 
-                // 2. Micro-movimento orgânico contínuo (flutuação + respiração)
-                val flutuarY = sin(tempoVivo * 2.4f) * 6.5f
-                val balancoX = cos(tempoVivo * 1.6f) * 3.0f
+                // 2. Move a janela SOMENTE quando há deslocamento real de destino/arraste.
+                //    A flutuação/respiração fina já acontece no onDraw do MascotAvatarView
+                //    (canvas.translate) — zero updateViewLayout em repouso (antes ~12/s).
+                val novoX = posAtualX.toInt()
+                val novoY = posAtualY.toInt()
 
-                val novoX = (posAtualX + balancoX).toInt()
-                val novoY = (posAtualY + flutuarY).toInt()
-
-                if (novoX != layoutParams.x || novoY != layoutParams.y) {
+                if (kotlin.math.abs(novoX - layoutParams.x) >= 2 ||
+                    kotlin.math.abs(novoY - layoutParams.y) >= 2
+                ) {
                     layoutParams.x = novoX
                     layoutParams.y = novoY
                     try { windowManager.updateViewLayout(overlayView, layoutParams) } catch (_: Exception) {}
 
-                    // Acompanha o movimento: reposiciona a bolha de pensamento junto
+                    // Acompanha o movimento (nuvem é filha da janela, move junto)
                     val agoraMs = System.currentTimeMillis()
                     if (agoraMs - ultimoCallbackMovimentoMs > 60) {
                         ultimoCallbackMovimentoMs = agoraMs

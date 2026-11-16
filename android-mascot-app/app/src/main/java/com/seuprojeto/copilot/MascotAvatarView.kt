@@ -273,6 +273,9 @@ class MascotAvatarView(context: Context) : View(context) {
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
+        // GPU: o Canvas do mascote é redesenhado a 60 FPS — aceleração de hardware
+        // evita que o compositor faça esse trabalho por software (engasgos/lentidão).
+        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
         // NAO pode ser clicavel: se consumir o DOWN, o OnTouchListener do container
         // (arrasto/toques) nunca recebe o evento e o mascote fica preso no lugar.
         isClickable = false

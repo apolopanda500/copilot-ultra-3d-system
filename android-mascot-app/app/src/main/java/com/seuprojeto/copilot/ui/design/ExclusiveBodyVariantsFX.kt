@@ -76,7 +76,7 @@ object ExclusiveBodyVariantsFX {
                 desenharPropulsoresJetpack(canvas, raio, corAtiva, fase)
             }
             TiposMascote.MAGO, TiposMascote.ALIEN -> {
-                desenharCirculoRunicoOuPortal(canvas, raio, corAtiva, corDetalhe, fase)
+                // Círculo rúnico/portal removido: sem manchas circulares atrás do corpo.
             }
             TiposMascote.NINJA, TiposMascote.SAMURAI -> {
                 desenharCapaEsvoacanteELaminas(canvas, raio, corAtiva, corDetalhe, fase)

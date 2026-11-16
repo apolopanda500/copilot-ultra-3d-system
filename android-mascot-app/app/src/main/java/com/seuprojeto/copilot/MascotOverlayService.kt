@@ -837,7 +837,7 @@ class MascotOverlayService : Service() {
      * o mascote na mesma posiÃ§Ã£o da tela. Nunca mexemos na origem/gravity da bolha.
      */
     private fun adicionarNuvemNaJanelaUnica(bolha: MascotBubbleView, altura: Int) {
-        val encoste = (18 * resources.displayMetrics.density).toInt()
+        val encoste = (36 * resources.displayMetrics.density).toInt()
         val deslocamento = (altura - encoste).coerceAtLeast(0)
         val novaLargura = maxOf(baseWinW, bolha.measuredWidth)
 

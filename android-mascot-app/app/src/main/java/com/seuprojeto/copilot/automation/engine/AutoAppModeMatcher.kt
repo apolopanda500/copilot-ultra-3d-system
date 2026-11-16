@@ -38,6 +38,11 @@ object AutoAppModeMatcher {
         "CRIATIVO" to listOf(
             "canva", "capcut", "lightroom", "snapseed", "sketch", "music",
             "spotify", "youtube", "editor", "photo", "camera"
+        ),
+        "JOGAR_P2E" to listOf(
+            "game", "jogo", "playtoearn", "axie", "pixels", "sunflower", "rollercoin",
+            "splinterlands", "wildforest", "atlas", "sandbox", "illuvium", "ronin",
+            "phantom", "metamask", "ton", "solana", "rpg", "arena", "quest", "miner"
         )
     )
 
@@ -45,7 +50,7 @@ object AutoAppModeMatcher {
     private var cacheMapaModos: Map<String, Set<String>>? = null
 
     private fun mapaVazio(): MutableMap<String, MutableSet<String>> =
-        listOf("LIVRE", "TAREFAS", "TRADERS", "AUTO_COMPLETAR", "ESTUDO", "SOCIAL", "SAUDE", "CRIATIVO", "VIGILANCIA")
+        listOf("LIVRE", "TAREFAS", "TRADERS", "AUTO_COMPLETAR", "ESTUDO", "SOCIAL", "SAUDE", "CRIATIVO", "VIGILANCIA", "JOGAR_P2E")
             .associateWith { mutableSetOf<String>() }
             .toMutableMap()
 

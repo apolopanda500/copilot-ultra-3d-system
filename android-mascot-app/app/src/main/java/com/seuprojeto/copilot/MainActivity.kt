@@ -456,35 +456,6 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(autoAppsCard)
 
-        // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------
-        val configAppsCard = CopilotDesignSystem.createCard(this)
-        configAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONFIGURAR APPS POR MODO (OPCIONAL)"))
-        configAppsCard.addView(TextView(this).apply {
-            text = ConfiguracaoApps.resumo(this@MainActivity)
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 4, 22, 8)
-        })
-        configAppsCard.addView(CopilotDesignSystem.createPrimaryButton(this, "⚙️ ESCOLHER APP PARA MODO ATUAL", CopilotDesignSystem.COLOR_PRIMARY) {
-            val modo = ModosTrabalho.modoAtual(this@MainActivity)
-            val apps = ConfiguracaoApps.appsInstalados(this@MainActivity)
-            val nomes = apps.map { it.second }.toTypedArray()
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Escolher app para ${modo.rotulo}")
-                .setItems(nomes) { _, which ->
-                    ConfiguracaoApps.configurar(this@MainActivity, modo, apps[which].first)
-                    recarregarAbaInicio()
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        })
-        configAppsCard.addView(CopilotDesignSystem.createPrimaryButton(this, "🗑️ LIMPAR CONFIGURAÇÃO", Color.parseColor("#F59E0B")) {
-            ModoTrabalho.values().forEach { ConfiguracaoApps.remover(this@MainActivity, it) }
-            recarregarAbaInicio()
-        })
-        v.addView(configAppsCard)
-
         // ---------- PERMISSÕES (real, ao vivo) ----------
 
 
@@ -535,18 +506,9 @@ class MainActivity : AppCompatActivity() {
         appsCard.addView(txtAppList)
         v.addView(appsCard)
 
-        // ---------- LOGS (TODOS EM UMA SÓ PÁGINA — eventos, tarefas, anúncios, IA, trading) ----------
-        val logsCard = CopilotDesignSystem.createCard(this)
-        logsCard.addView(CopilotDesignSystem.createSectionTitle(this, "LOGS · TUDO EM UM SÓ LUGAR"))
-        txtLogsCard = TextView(this).apply {
-            text = "Aguardando logs…"
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 6, 22, 10)
-        }
-        logsCard.addView(txtLogsCard)
-        v.addView(logsCard)
+        // ---------- CENTRAL DE ATIVIDADES (visual limpo, sem cara de terminal) ----------
+        txtLogsCard = TextView(this).apply { text = "" }
+        v.addView(com.seuprojeto.copilot.ui.design.ActivityCenterCard(this))
 
         // Atualização contínua (1,5s) enquanto a tela estiver aberta
         telaRefresher = object : Runnable {
@@ -635,10 +597,7 @@ class MainActivity : AppCompatActivity() {
             v.addView(arenaCard)
         } catch (_: Exception) { /* arena global nunca derruba a aba */ }
 
-        // ---------- CENTRAL ÚNICA DE LOGS & AVISOS ----------
-        try {
-            v.addView(com.seuprojeto.copilot.ui.design.CentralLogsConsoleCard(this))
-        } catch (_: Exception) { /* console de logs nunca derruba a aba */ }
+        // Central de Atividades já exibida acima — console técnico removido (sem duplicidade).
 
         scroll.addView(v)
         return scroll
@@ -2435,6 +2394,9 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         )
+        // Servidor MCP/tokens: ferramenta técnica — só aparece no Modo Ultra Secret.
+        serverCard.visibility = if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET)
+            android.view.View.VISIBLE else android.view.View.GONE
         v.addView(serverCard)
 
         // ---------------- VOZ ----------------
@@ -2769,6 +2731,10 @@ class MainActivity : AppCompatActivity() {
 
         uiModePill.text = if (ultra) "🔥 MODO ULTRA" else "🛡 MODO NORMAL"
         uiModePill.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+        if (::txtStatusMode.isInitialized) {
+            txtStatusMode.text = if (ultra) "🔥 Modo: ULTRA" else "🛡 Modo: NORMAL"
+            txtStatusMode.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+        }
 
         txtStatusOverlay.text = linha(overlayOk, "Sobreposição")
         txtStatusOverlay.setTextColor(cor(overlayOk))

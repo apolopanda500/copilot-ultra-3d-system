@@ -344,11 +344,7 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Contorno de "campo de força" embutido
-        paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.03f
-        canvas.drawOval(RectF(-r * 0.9f, -r * 0.9f, r * 0.9f, r * 0.9f), paintSec)
+        // Campo de força removido: sem círculo ao redor do corpo (visual limpo).
     }
 
     private fun desenharSilhuetaAstronauta(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -445,11 +441,7 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Aura circular suave (mesmo dentro do corpo)
-        paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.02f
-        canvas.drawOval(RectF(-r * 0.6f, -r * 0.6f, r * 0.6f, r * 0.6f), paintSec)
+        // Aura circular removida (sem oval ao redor da silhueta).
     }
 
     private fun desenharSilhuetaSamurai(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -506,18 +498,6 @@ object NextGenSilhouetteRenderer {
             close()
         }
         canvas.drawPath(path, paintCorpo)
-
-        // "Manto" pontudo acima da cabeça
-        paintSec.color = corSec
-        paintSec.style = Paint.Style.FILL
-        canvas.drawOval(
-            RectF(-r * 0.7f, -r * 1.1f, r * 0.7f, -r * 0.7f),
-            paintSec
-        )
-
-        // Anel mágico ao redor do corpo
-        paintSec.style = Paint.Style.STROKE
-        canvas.drawOval(RectF(-r * 0.9f, -r * 0.9f, r * 0.9f, r * 0.9f), paintSec)
     }
 
     private fun desenharSilhuetaPadrao(canvas: Canvas, r: Float, corPrim: Int) {
@@ -788,9 +768,8 @@ object NextGenSilhouetteRenderer {
         canvas.rotate(Math.toDegrees(legSwing.toDouble()).toFloat())
         paintSec.color = comAlfa(corSec, 230)
         canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
-        // Botas / pés energizados
+        // Botas / pés: sem oval de base (elimina a oval vermelha/laranja sob os pés)
         paintFill.color = comAlfa(corPrim, 240)
-        canvas.drawOval(RectF(-legW, legH * 0.78f, legW, legH * 1.05f), paintFill)
         canvas.restore()
 
         // Perna direita (espelho, fase oposta)
@@ -799,8 +778,6 @@ object NextGenSilhouetteRenderer {
         canvas.rotate(Math.toDegrees(legSwingInv.toDouble()).toFloat())
         paintSec.color = comAlfa(corSec, 230)
         canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
-        paintFill.color = comAlfa(corPrim, 240)
-        canvas.drawOval(RectF(-legW, legH * 0.78f, legW, legH * 1.05f), paintFill)
         canvas.restore()
 
         // ---------- 4. NÚCLEO DE ENERGIA NO PEITO (pulsa forte) ----------
