@@ -34,6 +34,9 @@ object CentralEventHub {
     }
 
     fun registrar(categoria: CategoriaEvento, titulo: String, detalhe: String = "") {
+        // Não poluir o console com o mesmo evento repetido consecutivamente (ex.: offline aguardando reconexão)
+        val primeiro = listaEventos.firstOrNull()
+        if (primeiro != null && primeiro.titulo == titulo.trim() && primeiro.detalhe == detalhe.trim()) return
         val novo = EventoCentralizado(
             id = System.nanoTime(),
             horaBr = sdfBr.format(Date()),

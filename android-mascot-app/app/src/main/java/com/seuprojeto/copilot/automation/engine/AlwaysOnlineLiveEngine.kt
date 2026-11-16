@@ -150,7 +150,7 @@ class AlwaysOnlineLiveEngine(
 
     private suspend fun processarComandosDaNuvem(respostaJson: String) {
         try {
-            val json = JSONObject(respostaJson)
+            val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(respostaJson) ?: return
             if (json.has("comando") && !json.isNull("comando")) {
                 val cmd = json.getString("comando")
                 val payload = json.optString("payload", "")

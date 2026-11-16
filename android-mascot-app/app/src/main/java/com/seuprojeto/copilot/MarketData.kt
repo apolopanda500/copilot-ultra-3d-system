@@ -99,7 +99,7 @@ object MarketData {
                         .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
                         .build()
                 ).execute().use { res ->
-                    if (!res.isSuccessful) null else JSONObject(res.body?.string().orEmpty())
+                    if (!res.isSuccessful) null else com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(res.body?.string())
                 }
                 if (json != null) return json
             } catch (_: Exception) { /* tenta o próximo host */ }
@@ -357,7 +357,7 @@ object MarketData {
             val url = "https://api.frankfurter.app/$inicio..$fim?from=$de&to=$para"
             client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
                 if (!res.isSuccessful) return vazioCandles
-                val json = JSONObject(res.body?.string().orEmpty())
+                val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(res.body?.string()) ?: return vazioCandles
                 val rates = json.optJSONObject("rates") ?: return vazioCandles
                 val datas = ArrayList<String>()
                 val chaves = rates.keys()
@@ -464,7 +464,7 @@ object MarketData {
                 .build()
             client.newCall(req).execute().use { res ->
                 if (!res.isSuccessful) return emptyList()
-                val json = JSONObject(res.body?.string().orEmpty())
+                val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(res.body?.string()) ?: return emptyList()
                 val arr = json.optJSONArray("result") ?: return emptyList()
                 val out = mutableListOf<CalendarioEvento>()
                 for (i in 0 until arr.length()) {
