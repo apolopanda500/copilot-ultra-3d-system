@@ -101,21 +101,8 @@ class MascotReactionHudView(context: Context) : View(context) {
         val cy = height * 0.82f
         val isUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
 
-        val auraColor = if (isUltra) Color.parseColor("#F59E0B") else Color.parseColor("#38BDF8")
-        ringPaint.color = auraColor
-        ringPaint.alpha = if (isListeningOrSpeaking) 210 else 95
-
-        val dynamicRadius = (width * 0.28f) +
-            (sin(pulsePhase) * (if (isListeningOrSpeaking) 14f else 5f))
-        canvas.save()
-        canvas.scale(1.0f, 0.35f, cx, cy)
-        canvas.drawCircle(cx, cy, dynamicRadius, ringPaint)
-        if (isUltra) {
-            ringPaint.color = Color.parseColor("#EF4444")
-            canvas.drawCircle(cx, cy, dynamicRadius * 1.22f, ringPaint)
-        }
-        canvas.restore()
-
+        // Anéis de base removidos: nenhuma oval dourada/vermelha sob os pés do mascote.
+        // O HUD mantém apenas as partículas de reação (sem poluição visual na base).
         for (p in particles) {
             particlePaint.color = p.color
             particlePaint.alpha = p.alpha.coerceIn(0, 255)
