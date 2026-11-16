@@ -435,49 +435,6 @@ class MainActivity : AppCompatActivity() {
         }
         v.addView(tarefasCard)
 
-        // ---------- GERENCIADOR DE MODOS (simples, sem duplicados) ----------
-        val modosCard = CopilotDesignSystem.createCard(this)
-        modosCard.addView(CopilotDesignSystem.createSectionTitle(this, "GERENCIADOR DE MODOS"))
-        try { AdaptiveBatteryGovernor.evaluateAutoEco(this) } catch (_: Exception) {}
-        modosCard.addView(TextView(this).apply {
-            text = ModosTrabalho.resumo(this@MainActivity)
-            textSize = 12f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 6, 22, 10)
-        })
-
-        val grid = android.widget.GridLayout(this).apply {
-            columnCount = 2
-            rowCount = 2
-            useDefaultMargins = true
-        }
-        val modoAtualSel = ModosTrabalho.modoAtual(this@MainActivity)
-        ModosTrabalho.modosPrincipais().forEach { modo ->
-            val ativo = modo == modoAtualSel
-            val label = if (ativo) "${modo.icone} ${modo.rotulo} ✓" else "${modo.icone} ${modo.rotulo}"
-            val cor = if (ativo) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
-            val btn = CopilotDesignSystem.createPrimaryButton(this, label, cor) {
-                ModosTrabalho.setModo(this@MainActivity, modo)
-                recarregarAbaInicio()
-            }
-            val lp = android.widget.GridLayout.LayoutParams().apply {
-                width = 0
-                height = CopilotDesignSystem.dp(this@MainActivity, 44)
-                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
-                setMargins(4, 4, 4, 4)
-            }
-            grid.addView(btn, lp)
-        }
-        modosCard.addView(grid)
-
-        modosCard.addView(TextView(this).apply {
-            text = "Toque em um modo para ativar. Livre = sem ações automáticas. Tarefas/Trader/Integral = foco conforme sua escolha (com segurança)."
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 8, 22, 4)
-        })
-        v.addView(modosCard)
-
         // ---------- CONFIGURAÇÃO DE APPS (humano escolhe qual app o copilot usa) ----------
         val configAppsCard = CopilotDesignSystem.createCard(this)
         configAppsCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONFIGURAR APPS POR MODO"))

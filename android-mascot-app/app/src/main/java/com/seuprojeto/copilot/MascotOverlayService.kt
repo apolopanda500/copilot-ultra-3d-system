@@ -86,7 +86,14 @@ class MascotOverlayService : Service() {
     private var autonomiaLoop: com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop? = null
     private var realEngine: RealActionAndThoughtEngine? = null
     private var bolhaAtual: MascotBubbleView? = null
-    private var bubbleLp: WindowManager.LayoutParams? = null
+    // Container UNIFICADO: a nuvem é filha da mesma janela do mascote (zero descolamento).
+    // Geometria base (sem nuvem) guardada para expandir/recolher a janela ao falar.
+    private var baseWinW = 0
+    private var baseWinH = 0
+    private var baseWinX = 0
+    private var baseWinY = 0
+    private var bolhaAlturaExpansao = 0
+    private var janelaExpandida = false
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
     private lateinit var secretController: SecretUnlockController
@@ -153,10 +160,19 @@ class MascotOverlayService : Service() {
             }
         }
 
-        // Container raiz: mascote desenhado em Canvas (sem SurfaceView) + camada de emojis
+        // Geometria base da janela (sem nuvem) — capturada antes de qualquer expansão
+        baseWinW = params.width
+        baseWinH = params.height
+        baseWinX = params.x
+        baseWinY = params.y
+
+        // Container raiz: mascote desenhado em Canvas (sem SurfaceView) + camada de emojis.
+        // A nuvem entra aqui dentro como FILHA: mesma janela = move junto, sem desvio.
         rootContainer = FrameLayout(this).apply {
             isClickable = true
             isFocusable = false
+            clipChildren = false
+            clipToPadding = false
         }
         rootContainer.setBackgroundColor(Color.TRANSPARENT)
         avatarView = MascotAvatarView(this).apply {
@@ -342,7 +358,7 @@ class MascotOverlayService : Service() {
         // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
             onChegou = { onChegadaAoDestino() }
-            onMovimento = { posicionarBolhaSobreMascote() }
+            // Sem onMovimento: a nuvem é filha da janela e acompanha o mascote automaticamente.
         }
         motionController?.iniciar()
 
@@ -734,7 +750,7 @@ class MascotOverlayService : Service() {
 
         if (isMascoteMinimizadoBorda) {
             // Esconde a nuvem enquanto estiver recolhido
-            try { bolhaAtual?.visibility = android.view.View.GONE } catch (_: Exception) {}
+            try { removerBolha() } catch (_: Exception) {}
 
             val centroX = params.x + (larguraView / 2)
             val encostarNaEsquerda = centroX < (larguraTela / 2)
@@ -764,116 +780,120 @@ class MascotOverlayService : Service() {
             params.x = destinoRestauradoX
             try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
             motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
-            try { bolhaAtual?.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
+            // A nuvem é reconstruída naturalmente pelo próximo pensamento/fala.
             reanimarCorpo()
         }
 
         avatarView.invalidate()
     }
 
-    /**
-     * Posiciona a nuvem de pensamento colada (10dp) acima da cabeca do mascote
-     * (ou 10dp abaixo caso ele esteja encostado no topo da tela). Usa .measure()
-     * para pegar a altura real antes de posicionar - sem isso a nuvem fica deslocada.
-     */
-    private fun alinharNuvemDePensamentoColada(
-        nuvemView: android.view.View,
-        nuvemParams: WindowManager.LayoutParams
-    ) {
-        val dm = resources.displayMetrics
-        val folgaPx = (6 * dm.density).toInt()
-        val maxLargura = (dm.widthPixels * 0.82f).toInt()
-
-        nuvemView.measure(
-            android.view.View.MeasureSpec.makeMeasureSpec(maxLargura, android.view.View.MeasureSpec.AT_MOST),
-            android.view.View.MeasureSpec.makeMeasureSpec(dm.heightPixels, android.view.View.MeasureSpec.AT_MOST)
-        )
-
-        val larguraReal = nuvemView.measuredWidth.coerceAtLeast(120)
-        val alturaReal = nuvemView.measuredHeight.coerceAtLeast(60)
-
-        val centroMascoteX = params.x + (params.width / 2f)
-        val novaX = (centroMascoteX - (larguraReal / 2f)).toInt()
-        nuvemParams.x = novaX.coerceIn(folgaPx, (dm.widthPixels - larguraReal - folgaPx).toInt().coerceAtLeast(folgaPx))
-
-        // A janela do mascote tem margem transparente em cima (asas/efeitos) e embaixo.
-        // Compensa para ancorar a bolha exatamente 6dp acima da cabeça REAL desenhada.
-        val alturaJanela = params.height.takeIf { it > 0 } ?: (190 * dm.density).toInt()
-        val margemTransparenteTopo = (alturaJanela * 0.26f).toInt()
-        val margemTransparenteBase = (alturaJanela * 0.14f).toInt()
-        val topoRealCabecaY = params.y + margemTransparenteTopo
-        val baseRealPesY = params.y + alturaJanela - margemTransparenteBase
-
-        val posicaoAcima = topoRealCabecaY - alturaReal - folgaPx
-        nuvemParams.y = if (posicaoAcima >= folgaPx) {
-            posicaoAcima
-        } else {
-            baseRealPesY + folgaPx
+    /** Captura a geometria da janela sem nuvem (antes de qualquer expansão). */
+    private fun capturarGeometriaBaseSePreciso() {
+        if (!janelaExpandida) {
+            baseWinW = params.width
+            baseWinH = params.height
+            baseWinX = params.x
+            baseWinY = params.y
         }
-
-        try { wm.updateViewLayout(nuvemView, nuvemParams) } catch (_: Exception) {}
     }
 
-    /** Reposiciona a nuvem de pensamento (10dp acima da cabeca do mascote). */
-    private fun posicionarBolhaSobreMascote() {
-        val bolha = bolhaAtual ?: return
-        val lp = bubbleLp ?: return
-        try { alinharNuvemDePensamentoColada(bolha, lp) } catch (_: Exception) {}
+    /**
+     * Expande a janela do mascote para acomodar a nuvem ACIMA do corpo, dentro da
+     * MESMA janela. O avatar mantém o tamanho original, ancorado na parte de baixo:
+     * nuvem e mascote se movem juntos no mesmo frame, sem descolamento nem atraso.
+     */
+    private fun expandirContainerParaNuvem(bolha: MascotBubbleView, largura: Int, altura: Int) {
+        capturarGeometriaBaseSePreciso()
+
+        val dm = resources.displayMetrics
+        val gap = (8 * dm.density).toInt()
+        val novaW = maxOf(baseWinW, largura)
+        val novaH = baseWinH + altura + gap
+        val novaX = (baseWinX + baseWinW / 2 - novaW / 2)
+            .coerceIn(0, (dm.widthPixels - novaW).coerceAtLeast(0))
+        val novaY = maxOf(0, baseWinY - altura - gap)
+
+        bolha.layoutParams = FrameLayout.LayoutParams(
+            largura, altura, Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        )
+        val corpoLp = FrameLayout.LayoutParams(
+            baseWinW, baseWinH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        )
+        avatarView.layoutParams = corpoLp
+        hudView.layoutParams = FrameLayout.LayoutParams(
+            baseWinW, baseWinH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        )
+        rootContainer.addView(bolha)
+
+        params.width = novaW
+        params.height = novaH
+        params.x = novaX
+        params.y = novaY
+        janelaExpandida = true
+        bolhaAlturaExpansao = altura + gap
+        try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+    }
+
+    /** Volta à geometria original da janela quando a nuvem sai da tela. */
+    private fun recolherContainerDaNuvem() {
+        if (!janelaExpandida) return
+        // O mascote pode ter se movido enquanto falava: recalcula a base pela geometria atual.
+        baseWinX = params.x + params.width / 2 - baseWinW / 2
+        baseWinY = params.y + bolhaAlturaExpansao
+        params.width = baseWinW
+        params.height = baseWinH
+        params.x = baseWinX.coerceIn(0, (resources.displayMetrics.widthPixels - baseWinW).coerceAtLeast(0))
+        params.y = maxOf(0, baseWinY)
+        janelaExpandida = false
+        bolhaAlturaExpansao = 0
+        avatarView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        hudView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
     /**
      * Balão de fala/pensamento acima do mascote (fica legível ~6 s).
-     * Usa uma JANELA PRÓPRIA: a janela do mascote tem só 190 px de largura,
-     * então um balão dentro dela ficaria cortado e ilegível.
+     * A nuvem é FILHA da janela do mascote: mesma janela, mesmo frame — nunca desalinha.
      */
     fun showBubble(texto: String) {
         try {
             if (texto.isBlank()) return
             removerBolha()
 
-            val dens = resources.displayMetrics.density
-            val sw = realScreenWidth()
-            val larguraMax = (sw * 0.82f).toInt().coerceAtMost((520f * dens).toInt())
+            val dm = resources.displayMetrics
+            val larguraMax = (realScreenWidth() * 0.82f).toInt().coerceAtMost((520f * dm.density).toInt())
             val bolha = MascotBubbleView(this, texto)
             bolha.alpha = 0f
 
-            val lp = WindowManager.LayoutParams(
-                larguraMax,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                x = (params.x + params.width / 2 - larguraMax / 2).coerceAtLeast(6)
-                y = (params.y - (86f * dens).toInt()).coerceAtLeast(20)
-            }
-            wm.addView(bolha, lp)
+            // Mede antes de expandir: o tamanho real do texto define a janela.
+            bolha.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(larguraMax, android.view.View.MeasureSpec.AT_MOST),
+                android.view.View.MeasureSpec.makeMeasureSpec(dm.heightPixels, android.view.View.MeasureSpec.AT_MOST)
+            )
+            val largura = bolha.measuredWidth.coerceIn(120, larguraMax)
+            val altura = bolha.measuredHeight.coerceAtLeast(56)
+            expandirContainerParaNuvem(bolha, largura, altura)
             bolhaAtual = bolha
-
-            // Depois de medido, sobe o balão até ficar logo acima do mascote
-            bolha.post {
-                try {
-                    alinharNuvemDePensamentoColada(bolha, lp)
-                } catch (_: Exception) {}
-            }
 
             bolha.animate().alpha(1f).setDuration(220L).start()
             bolha.animarEDesaparecer { removerBolha(bolha) }
-            android.util.Log.d("MascotBubble", "balão adicionado x=${lp.x} y=${lp.y} w=${lp.width}")
+            android.util.Log.d("MascotBubble", "nuvem unificada ${largura}x${altura} na mesma janela")
         } catch (e: Exception) {
-            android.util.Log.e("MascotBubble", "falha ao mostrar balão", e)
+            android.util.Log.e("MascotBubble", "falha ao mostrar nuvem unificada", e)
         }
     }
 
-    /** Remove o balão atual (sem afetar o mascote). */
+    /** Remove a nuvem e recolhe a janela ao tamanho original do mascote. */
     private fun removerBolha(alvo: MascotBubbleView? = null) {
         val b = alvo ?: bolhaAtual ?: return
-        try { wm.removeView(b) } catch (_: Exception) {}
+        try { b.animate().cancel() } catch (_: Exception) {}
+        try { rootContainer.removeView(b) } catch (_: Exception) {}
         if (bolhaAtual === b) bolhaAtual = null
+        recolherContainerDaNuvem()
     }
 
     /** Agendador de emojis de pensamento fora de hora. */
