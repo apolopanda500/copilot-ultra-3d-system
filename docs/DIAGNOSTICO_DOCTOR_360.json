@@ -25,15 +25,15 @@
     },
     {
       "categoria": "Memoria RAM",
-      "titulo": "Consumo saudavel: 109.5 MB"
+      "titulo": "Consumo saudavel: 98.9 MB"
     },
     {
       "categoria": "Resiliencia 24/7",
-      "titulo": "App sobreviveu ao arraste e oscilacao de rede sem reiniciar (PID 9053)"
+      "titulo": "App sobreviveu ao arraste e oscilacao de rede sem reiniciar (PID 954)"
     },
     {
       "categoria": "Hub Render",
-      "titulo": "Online e saudavel (HTTP 200 em 398ms)"
+      "titulo": "Online e saudavel (HTTP 200 em 411ms)"
     }
   ]
 }
