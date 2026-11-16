@@ -146,3 +146,20 @@ gh release list --limit 5
 - Push-to-talk mostra a frase reconhecida na bolha (`🎙️ "..."`), facilitando diagnosticar comandos não executados.
 
 **Validação:** build `:app:assembleRelease` OK, instalado no `R9XY1016R6V` sem crash, validadores 15/15 e Doctor360 7/7. A execução da fala real depende do usuário falar no aparelho (não automatizável via ADB).
+
+---
+
+## 11. Correção final do Play ao vivo (commit `9c9edfd`)
+
+Teste real no YouTube (`app.morphe.android.youtube`) com modo **Executor** ativo:
+- **Causa do clique inútil:** o motor encontrava o nó **"Player de vídeo"** (container do player, `content-desc`) e achava que era o botão Play, porque o matcher aceitava `contains("play")`.
+- **Correção:** matcher exige **verbo de ação** (`play` exato / `play ...`, `reproduzir...`, `assistir...`, `ver vídeo`), rejeitando containers como "Player de vídeo".
+- **Loop dedicado de 3 s** no `CopilotAccessibilityService` (`tarefasLoop`) garante varredura mesmo sem eventos de acessibilidade (pausar por tecla de mídia não gera `WINDOW_CONTENT_CHANGED`).
+- Instrumentação via `Log.d("TAREFAS_LOOP", ...)` permite diagnosticar `permite`, `pkg`, `pausa`, `claim`, `tarefa` e `tryAdvance`.
+- **Validação no aparelho:** vídeo pausado → em segundos o Copilot apertou o Play e a reprodução voltou (captura `play_final.png` / `volta_play.png`). 15/15 validadores e Doctor360 7/7.
+
+**Atenção operacional:** o `am force-stop` do app desliga a acessibilidade no Android (`accessibility_enabled=0`); reativar com:
+```
+adb shell settings put secure enabled_accessibility_services com.seuprojeto.copilot/.CopilotAccessibilityService
+adb shell settings put secure accessibility_enabled 1
+```
