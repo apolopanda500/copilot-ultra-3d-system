@@ -288,7 +288,11 @@ class SmartAudioCopilotEngine(
                         isListening = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val best = matches?.firstOrNull()?.lowercase(Locale("pt", "BR")).orEmpty()
-                        android.util.Log.i("CopilotVoice", "RECONHECEU (wake): \"$best\"")
+                        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                            com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ,
+                            "Wake-word reconhecida",
+                            best
+                        )
                         try {
                             if (wakeWordMode) {
                                 // Sempre processa no resultado final (comando via parcial desativado para evitar falsos positivos)
@@ -300,7 +304,11 @@ class SmartAudioCopilotEngine(
                                 }
                             }
                         } catch (t: Throwable) {
-                            android.util.Log.e("CopilotVoice", "Falha ao tratar o comando reconhecido", t)
+                            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                                com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA,
+                                "Falha ao tratar a wake-word",
+                                t.message ?: "erro desconhecido"
+                            )
                             if (wakeWordMode) scheduleWakeWordRestart(400L)
                         }
                     }

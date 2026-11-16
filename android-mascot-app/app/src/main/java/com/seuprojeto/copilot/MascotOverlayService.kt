@@ -106,6 +106,7 @@ class MascotOverlayService : Service() {
     // CANCELAR quando o humano pega o mascote com o dedo.
     private var flightXAnim: SpringAnimation? = null
     private var flightYAnim: SpringAnimation? = null
+    private var aoChegarVoo: (() -> Unit)? = null
     private var currentTargetFps: Float = 60f
     private var motionController: SmoothMascotMotionController? = null
 
@@ -375,7 +376,12 @@ class MascotOverlayService : Service() {
         // Controlador de movimento suave (~60 FPS via Choreographer): aceleracao
         // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
-            onChegou = { onChegadaAoDestino() }
+            onChegou = {
+                onChegadaAoDestino()
+                aoChegarVoo?.invoke()
+                aoChegarVoo = null
+                setTargetFps(60f)
+            }
             // Sem onMovimento: a nuvem é filha da janela e acompanha o mascote automaticamente.
         }
         motionController?.iniciar()
@@ -455,7 +461,7 @@ class MascotOverlayService : Service() {
                 try {
                     if (!CopilotCoreState.isSystemPaused) {
                         val podePassear = !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre() || true
-                        if (podePassear) {
+                        if (podePassear && !minimized) {
                             darUmPasseio()
                         }
                         // Interações espontâneas visuais livres (sem tocar na tela do usuário)
@@ -501,6 +507,7 @@ class MascotOverlayService : Service() {
 
     /** Move a janela para um ponto aleatorio VALIDO da tela inteira (deslize suave via Choreographer). */
     private fun darUmPasseio() {
+        if (minimized) return // rosto escondido não passeia
         if (caminhando) return
         caminhando = true
         val largura = realScreenWidth()
@@ -744,6 +751,7 @@ class MascotOverlayService : Service() {
     }
 
     fun wakeUpAndRoam() {
+        if (minimized) return
         // wakeUpAndRoam: roaming livre; mascote continua tocavel (janela pequena)
         setTouchPassThrough(false)
         presenceController.enterFreeRoamingMode(visualEngine.activeNode)
@@ -775,7 +783,7 @@ class MascotOverlayService : Service() {
             params.height = emojiSavedHeight
             try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
             emojiWindowExpanded = false
-        }, 2700L)
+        }, 3_000L)
     }
 
     // --- CANTOS: um único sistema (4 cantos). Peek paralelo removido. ---
@@ -998,7 +1006,6 @@ class MascotOverlayService : Service() {
 
         avatarView.minimalCorner = c
         avatarView.minimalMode = true
-        avatarView.modoApenasRostoEscondido = false
         try { removerBolha() } catch (_: Exception) {}
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
         motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
@@ -1010,7 +1017,6 @@ class MascotOverlayService : Service() {
         if (!minimized) return
         minimized = false
         avatarView.minimalMode = false
-        avatarView.modoApenasRostoEscondido = false
 
         val sw = realScreenWidth()
         val sh = realScreenHeight()
@@ -1131,6 +1137,7 @@ class MascotOverlayService : Service() {
     }
 
     fun flyToAndTouch(tx: Float, ty: Float, onArrive: () -> Unit) {
+        if (minimized) { onArrive(); return }
         val destX = (tx - params.width / 2).coerceAtLeast(0f)
         val destY = (ty - params.height / 2).coerceAtLeast(0f)
 

@@ -43,7 +43,7 @@ object VoiceDownloader {
         }
         digest.digest().joinToString("") { "%02x".format(it) }
     } catch (e: Exception) {
-        Log.w("VoiceDownloader", "Falha ao calcular hash", e)
+        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Falha ao calcular hash da voz", e.message ?: "erro")
         null
     }
 
@@ -66,9 +66,9 @@ object VoiceDownloader {
             CustomVoiceLibrary.select(context, profile)
             // Se corresponder a persona built-in, aplica
             runCatching { CopilotSettings.voicePersona = VoicePersona.porId(profile.name) }
-            Log.i("VoiceDownloader", "Voz registrada: ${profile.id}")
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "Voz registrada", profile.id)
         } catch (e: Exception) {
-            Log.e("VoiceDownloader", "Erro ao registrar voz", e)
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Erro ao registrar voz", e.message ?: "erro")
         }
     }
 
@@ -106,7 +106,7 @@ object VoiceDownloader {
                     dm.enqueue(req)
                 }.onFailure {
                     // fallback: apenas registrar URL
-                    Log.w("VoiceDownloader", "DownloadManager indisponível/falhou, registrando URL", it)
+                    com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA, "Download indisponivel; URL registrada", it.message ?: "erro")
                 }
             }
 
@@ -114,7 +114,7 @@ object VoiceDownloader {
             registrarNovaVoce(context, BaixadoVoceMetadata(safeId, nome, source = url, provedor = "download_url"), asLocalFile = false)
             StatusDownload.BAIXANDO
         } catch (e: Exception) {
-            Log.e("VoiceDownloader", "Falha ao iniciar download", e)
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Falha ao iniciar download de voz", e.message ?: "erro")
             StatusDownload.FALHOU
         }
     }
@@ -133,4 +133,4 @@ fun baixarNovaVoce(
 object VoiceDownloaderInstance {
     fun get(context: Context): VoiceDownloader = VoiceDownloader
 }
-
+

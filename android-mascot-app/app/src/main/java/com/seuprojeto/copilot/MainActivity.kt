@@ -328,6 +328,31 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     // ABA 1: NÚCLEO
     // =====================================================================
+    /** Card recolhível simples: título clicável abre/fecha o conteúdo. */
+    private fun collapsibleOf(
+        titulo: String,
+        expandidoInicial: Boolean,
+        conteudo: android.view.View
+    ): android.view.View {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var expandido = expandidoInicial
+        val cabecalho = TextView(this).apply {
+            text = titulo
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            setPadding(22, CopilotDesignSystem.dp(this@MainActivity, 12), 22, CopilotDesignSystem.dp(this@MainActivity, 12))
+        }
+        conteudo.visibility = if (expandido) android.view.View.VISIBLE else android.view.View.GONE
+        cabecalho.setOnClickListener {
+            expandido = !expandido
+            conteudo.visibility = if (expandido) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        root.addView(cabecalho)
+        root.addView(conteudo)
+        return root
+    }
+
     private fun buildTabInicio(): ScrollView {
         val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
@@ -1260,7 +1285,6 @@ class MainActivity : AppCompatActivity() {
 
         // ---------- CALENDÁRIO ECONÔMICO (resultados reais + agenda detalhada) ----------
         val calCard = CopilotDesignSystem.createCard(this)
-        calCard.addView(CopilotDesignSystem.createSectionTitle(this, "CALENDÁRIO ECONÔMICO"))
         val calResumo = TextView(this).apply {
             text = "Carregando agenda econômica real…"
             textSize = 11f
@@ -1502,11 +1526,10 @@ class MainActivity : AppCompatActivity() {
             })
         }
         calCard.addView(calFiltersRow, calCard.childCount - 1)
-        v.addView(calCard)
+        v.addView(collapsibleOf("CALENDÁRIO ECONÔMICO", false, calCard))
 
         // ---------- NOTÍCIAS REAIS ----------
         val newsCard = CopilotDesignSystem.createCard(this)
-        newsCard.addView(CopilotDesignSystem.createSectionTitle(this, "NOTÍCIAS DO MERCADO (REAL)"))
         val newsTxt = TextView(this).apply {
             text = "Carregando manchetes reais (Google News)…"
             textSize = 11f
@@ -1514,12 +1537,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(22, 4, 22, 10)
         }
         newsCard.addView(newsTxt)
-        v.addView(newsCard)
+        v.addView(collapsibleOf("NOTÍCIAS DO MERCADO", false, newsCard))
 
         // ---------- SETUP DA IA (TEMPO REAL - indicadores sobre candles reais) ----------
         // ---------- SETUP DA IA (operacional: candles reais + motivo quando falha) ----------
         val aiCard = CopilotDesignSystem.createCard(this)
-        aiCard.addView(CopilotDesignSystem.createSectionTitle(this, "SETUP DA IA (TEMPO REAL)"))
         val aiStatus = TextView(this).apply {
             text = "Carregando candles reais..."
             textSize = 10f
@@ -1582,7 +1604,7 @@ class MainActivity : AppCompatActivity() {
             MarketData.limparCacheMercado()
             recarregarAbaMercado()
         })
-        v.addView(aiCard)
+        v.addView(collapsibleOf("SETUP DA IA (TEMPO REAL)", false, aiCard))
 
         // ---------- EMERGÊNCIA ----------
         val killCard = CopilotDesignSystem.createCard(this)
@@ -2188,6 +2210,59 @@ class MainActivity : AppCompatActivity() {
 
     // ABA 4: AJUSTES
     // =====================================================================
+    /** Card colapsável: header com título + chevron (▸/▾) que expande/colapsa o conteúdo. */
+    private fun collapsibleOf(sectionTitle: String, defaultOpen: Boolean, card: LinearLayout): LinearLayout {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, CopilotDesignSystem.dp(this@MainActivity, 14)) }
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setPadding(
+                CopilotDesignSystem.dp(this@MainActivity, 6),
+                CopilotDesignSystem.dp(this@MainActivity, 10),
+                CopilotDesignSystem.dp(this@MainActivity, 6),
+                CopilotDesignSystem.dp(this@MainActivity, 10)
+            )
+        }
+        val titulo = TextView(this).apply {
+            text = sectionTitle.uppercase()
+            textSize = 11.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            letterSpacing = 0.12f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val chevron = TextView(this).apply {
+            text = if (defaultOpen) "▾" else "▸"
+            textSize = 16f
+            setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+            gravity = Gravity.CENTER
+        }
+        header.addView(titulo)
+        header.addView(chevron)
+        header.setOnClickListener {
+            card.visibility = if (card.visibility == android.view.View.GONE) android.view.View.VISIBLE else android.view.View.GONE
+            chevron.text = if (card.visibility == android.view.View.VISIBLE) "▾" else "▸"
+        }
+        wrapper.addView(header)
+
+        card.visibility = if (defaultOpen) android.view.View.VISIBLE else android.view.View.GONE
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        wrapper.addView(card)
+        return wrapper
+    }
+
     private fun buildTabAjustesContent(): LinearLayout {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

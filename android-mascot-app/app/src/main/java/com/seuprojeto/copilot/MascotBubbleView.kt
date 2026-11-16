@@ -58,18 +58,21 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
      * O tempo é controlado por Handler (postDelayed) para funcionar mesmo com
      * "escala de animação = 0" no aparelho — antes o balão sumia na hora.
      */
+    private val duracaoVisivelMs = 3_000L
+    private val duracaoFadeSaidaMs = 350L
+
     fun animarEDesaparecer(aoFim: (() -> Unit)? = null) {
         postDelayed({
             try {
-                val fade = ObjectAnimator.ofFloat(this, "alpha", alpha, 0f).setDuration(800L)
-                val subida = ObjectAnimator.ofFloat(this, "translationY", translationY, translationY - 30f).setDuration(800L)
+                val fade = ObjectAnimator.ofFloat(this, "alpha", alpha, 0f).setDuration(duracaoFadeSaidaMs)
+                val subida = ObjectAnimator.ofFloat(this, "translationY", translationY, translationY - 30f).setDuration(duracaoFadeSaidaMs)
                 AnimatorSet().apply {
                     playTogether(fade, subida)
                     start()
                 }
             } catch (_: Exception) {}
             // Remove sempre, mesmo que o sistema tenha desligado as animações
-            postDelayed({ aoFim?.invoke() }, 850L)
-        }, 6000L)
+            postDelayed({ aoFim?.invoke() }, duracaoFadeSaidaMs)
+        }, duracaoVisivelMs - duracaoFadeSaidaMs)
     }
 }

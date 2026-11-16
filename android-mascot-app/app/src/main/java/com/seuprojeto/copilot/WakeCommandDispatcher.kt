@@ -28,7 +28,11 @@ object WakeCommandDispatcher {
                 .replace(Regex("\\p{M}+"), "")
                 .lowercase(java.util.Locale("pt", "BR"))
                 .trim()
-        android.util.Log.i("CopilotVoice", "RECONHECEU: \"$comando\"")
+        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+            com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ,
+            "Comando de voz reconhecido",
+            comando
+        )
         val cmd = semAcento(comando)
 
         // Meta real: todo comando executado conta para as missões do dia.

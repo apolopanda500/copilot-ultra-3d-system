@@ -18,9 +18,6 @@ import android.view.View
 import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import io.github.sceneview.math.Rotation
 
 import kotlin.math.sin
@@ -272,6 +269,9 @@ class MascotInteractionController(
     }
 
     /** Pulinho curto e elástico quando o humano toca (tempo real, sem ValueAnimator). */
+    // Sem mola paralela: o SmoothMascotMotionController já amortecia o soltar.
+    private fun smoothBounceStabilize() {}
+
     private fun hopToque() {
         val baseY = params.y
         val hop = (params.height * 0.09f).toInt().coerceAtLeast(24)
@@ -286,21 +286,5 @@ class MascotInteractionController(
             }
         }
         rootContainer.postOnAnimation(tick)
-    }
-
-    // Mola suave ao soltar o mascote na tela
-    private fun smoothBounceStabilize() {
-        SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
-            spring = SpringForce(params.y.toFloat()).apply {
-                stiffness = SpringForce.STIFFNESS_LOW
-                // Damping crítico: 1.0f = sem bounce, suave (mascote gruda no dedo sem oscilar)
-                dampingRatio = 1.0f
-            }
-            addUpdateListener { _, value, _ ->
-                params.y = value.toInt()
-                windowManager.updateViewLayout(rootContainer, params)
-            }
-            start()
-        }
     }
 }

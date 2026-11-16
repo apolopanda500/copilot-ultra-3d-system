@@ -149,7 +149,7 @@ class MascotVisualEngine(
 
         AnimatorSet().apply {
             playTogether(moveUp, fadeOut, scaleX, scaleY, wobble)
-            duration = 2500L // 2.5x mais tempo na tela para acompanhar o mascote
+            duration = 2_650L // 2.5x mais tempo na tela para acompanhar o mascote
             interpolator = DecelerateInterpolator()
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -159,7 +159,7 @@ class MascotVisualEngine(
             start()
         }
         // Garantia: remove também por tempo, mesmo com animações desligadas no aparelho
-        mainHandler.postDelayed({ try { container.removeView(emojiView) } catch (_: Exception) {} }, 2700L)
+        mainHandler.postDelayed({ try { container.removeView(emojiView) } catch (_: Exception) {} }, 3_000L)
     }
 
     // Movimento vivo (importado do mascote-copilot): curva de Bezier + tremor + sway.

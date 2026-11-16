@@ -39,7 +39,7 @@ class MascotReactionHudView(context: Context) : View(context) {
         var y: Float,
         var vx: Float,
         var vy: Float,
-        var alpha: Int,
+        var alpha: Float,
         var color: Int
     )
 
@@ -77,7 +77,7 @@ class MascotReactionHudView(context: Context) : View(context) {
                     y = cy,
                     vx = cos(angle) * speed,
                     vy = sin(angle) * speed - 1.5f,
-                    alpha = 255,
+                    alpha = 255f,
                     color = baseColor
                 )
             )
@@ -90,7 +90,7 @@ class MascotReactionHudView(context: Context) : View(context) {
             val p = it.next()
             p.x += p.vx
             p.y += p.vy
-            p.alpha -= 4 // decaimento 2.5x mais lento -> partículas duram muito mais
+            p.alpha -= 255f / 180f // decaimento 2.5x mais lento -> partículas duram muito mais
             if (p.alpha <= 0) it.remove()
         }
     }
@@ -105,7 +105,7 @@ class MascotReactionHudView(context: Context) : View(context) {
         // O HUD mantém apenas as partículas de reação (sem poluição visual na base).
         for (p in particles) {
             particlePaint.color = p.color
-            particlePaint.alpha = p.alpha.coerceIn(0, 255)
+            particlePaint.alpha = p.alpha.toInt().coerceIn(0, 255)
             canvas.drawCircle(p.x, p.y, 5f, particlePaint)
         }
     }

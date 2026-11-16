@@ -45,10 +45,6 @@ class MascotAvatarView(context: Context) : View(context) {
         return (height * 0.54f) - r * 1.2f
     }
 
-    /** Peek/Edge-Dock: mostra apenas o rosto espiando pela borda da tela. */
-    var modoApenasRostoEscondido: Boolean = false
-    private var inclinacaoEspiada: Float = 0f
-
     /** Arma e acrobacia atuais (ancoradas ao corpo no desenho). */
     var armaEquipada: com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote =
         com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.LAMINA_PLASMA
@@ -72,12 +68,6 @@ class MascotAvatarView(context: Context) : View(context) {
             inicioMovimentoNs = 0L
             1f
         } else p.coerceIn(0f, 1f)
-    }
-
-    /** Direciona o olhar/inclinação para dentro da tela (curiosíssimo detetive). */
-    fun olharParaDirecaoBorda(espiandoDaEsquerda: Boolean) {
-        inclinacaoEspiada = if (espiandoDaEsquerda) 14f else -14f
-        invalidate()
     }
 
 
@@ -415,7 +405,8 @@ class MascotAvatarView(context: Context) : View(context) {
             MascotGender.FEMININE -> GeneroMascote.FEMININO
             else -> GeneroMascote.MASCULINO
         }
-        paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
+        paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
+
         invalidate()
     }
 
@@ -459,23 +450,6 @@ class MascotAvatarView(context: Context) : View(context) {
         val escX = (1f + esticaAtual) * squashX * breath
         val escY = (1f - esticaAtual * 0.55f) * squashY
         canvas.scale(escX, escY, cx, cy)
-
-        if (modoApenasRostoEscondido) {
-            // PEEK MODE: apenas a cabeça/rosto espiando pela borda (sem corpo/armas/aura)
-            canvas.rotate(inclinacaoEspiada, cx, cy)
-            canvas.scale(1.18f, 1.18f, cx, cy)
-            NextGenSilhouetteRenderer.desenharApenasCabecaERosto(
-                canvas = canvas,
-                cx = cx,
-                cy = cy,
-                raio = r,
-                tipo = tipo,
-                ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
-                fase = phase
-            )
-            canvas.restore()
-            return
-        }
 
         // --- Atualizações de física para o renderer Next-Gen ---
         val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
