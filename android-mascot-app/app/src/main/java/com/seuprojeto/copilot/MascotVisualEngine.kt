@@ -169,6 +169,9 @@ class MascotVisualEngine(
 
     // Reacoes corporais: cabeca, tronco, pes
     fun reactToBodyTouch(relativeY: Float) {
+        // Toque real: o corpo responde (squash + braços) na hora
+        avatarView.acenar(1200L)
+        avatarView.squashAndStretch()
         val funEmojisTopo = listOf("\u2764\uFE0F", "\uD83D\uDE0D", "\u2B50", "\u2728", "\uD83D\uDC98")
         val funEmojisPeito = listOf("\uD83C\uDF99\uFE0F", "\uD83C\uDFA4", "\uD83D\uDC43", "\uD83D\uDC41\uFE0F", "\uD83D\uDDE3\uFE0F")
         val funEmojisPernas = listOf("\u26A1", "\uD83E\uDD38", "\uD83D\uDD25", "\uD83D\uDCAA", "\uD83D\uDC9B")
@@ -204,6 +207,7 @@ class MascotVisualEngine(
     /** Acena: pulso de rotação alternado nas "mãos". */
     fun playWave() {
         spawnEmojiReaction("👋")
+        avatarView.acenar(1600L)
         activeNode.rotation = Rotation(10f, 28f, 0f)
         mainHandler.postDelayed({ activeNode.rotation = Rotation(10f, -28f, 0f) }, 180L)
         mainHandler.postDelayed({ activeNode.rotation = Rotation(10f, 28f, 0f) }, 360L)
@@ -213,6 +217,7 @@ class MascotVisualEngine(
     /** Dança curta: pulsação e balanço lateral. */
     fun playDance() {
         spawnEmojiReaction("💃")
+        avatarView.acenar(2400L)
         var count = 0
         val tick = object : Runnable {
             override fun run() {

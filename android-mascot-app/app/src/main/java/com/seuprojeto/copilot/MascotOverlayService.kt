@@ -78,6 +78,7 @@ class MascotOverlayService : Service() {
     private var beforeMinX = 80
     private var beforeMinY = 260
     private lateinit var visualEngine: MascotVisualEngine
+    private var bolhaAtual: MascotBubbleView? = null
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
     private lateinit var secretController: SecretUnlockController
@@ -647,21 +648,30 @@ class MascotOverlayService : Service() {
         showBubble("To aqui! \uD83D\uDC42")
     }
 
-    /** Mini balao de fala/pensamento acima do mascote. */
+    /** Mini balão de fala/pensamento acima do mascote (fica legível ~6 s). */
     fun showBubble(texto: String) {
         try {
+            if (texto.isBlank()) return
+            // Um balão por vez: o novo substitui o antigo (sem empilhar na tela)
+            bolhaAtual?.let {
+                try { rootContainer.removeView(it) } catch (_: Exception) {}
+            }
             val bolha = MascotBubbleView(this, texto)
             bolha.elevation = 14f
-            bolha.translationY = -40f
-            bolha.alpha = 0.9f
+            bolha.translationY = -24f
+            bolha.alpha = 0.95f
             val lp = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.TOP
             ).apply { setMargins(0, 24, 0, 0) }
             rootContainer.addView(bolha, lp)
-            bolha.animate().translationY(0f).alpha(1f).setDuration(240L).withEndAction {
-                bolha.animarEDesaparecer { try { rootContainer.removeView(bolha) } catch (_: Exception) {} }
+            bolhaAtual = bolha
+            bolha.animate().translationY(0f).alpha(1f).setDuration(200L).withEndAction {
+                bolha.animarEDesaparecer {
+                    try { rootContainer.removeView(bolha) } catch (_: Exception) {}
+                    if (bolhaAtual === bolha) bolhaAtual = null
+                }
             }.start()
         } catch (_: Exception) {}
     }
@@ -727,6 +737,19 @@ class MascotOverlayService : Service() {
             avatarView.aplicarAparenciaSalva()
             visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
             audioEngine.aplicarPersona()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Dá um "reset" visível no corpo do mascote (usado ao alternar Ultra/Normal). */
+    fun reanimarCorpo() {
+        try {
+            avatarView.aplicarAparenciaSalva()
+            avatarView.squashAndStretch()
+            avatarView.acenar(1400L)
+            visualEngine.playIdleSafely()
+            visualEngine.spawnEmojiReaction("✨")
+            setTargetFps(60f)
         } catch (_: Exception) {
         }
     }

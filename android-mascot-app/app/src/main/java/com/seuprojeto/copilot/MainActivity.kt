@@ -237,7 +237,10 @@ class MainActivity : AppCompatActivity() {
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 20).toFloat()
                 setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_PRIMARY)
             }
-            // Sem listener: Ultra só muda via gesto secreto (8 toques no canto inferior esquerdo)
+            // Toque alterna Normal/Ultra (o gesto secreto de 8 toques continua valendo)
+            isClickable = true
+            isFocusable = false
+            setOnClickListener { toggleUltraMode() }
         }
         bar.addView(left)
         bar.addView(uiModePill)
@@ -896,30 +899,31 @@ class MainActivity : AppCompatActivity() {
             missaoCard.addView(info)
 
             val jaColetada = reivindicadas.contains(missao.id)
-            missaoCard.addView(CopilotDesignSystem.createButton(
-                this,
-                when {
-                    jaColetada -> "Coletada ✓"
-                    missao.concluida -> "Coletar +${missao.recompensaXp} XP"
-                    else -> "Faltam ${missao.alvo - missao.progresso} · +${missao.recompensaXp} XP"
-                },
-                when {
-                    jaColetada -> CopilotDesignSystem.Tone.NEUTRAL
-                    missao.concluida -> CopilotDesignSystem.Tone.SUCCESS
-                    else -> CopilotDesignSystem.Tone.NEUTRAL
-                },
-                enabled = missao.concluida && !jaColetada,
-                compact = true
-            ) {
-                if (jaColetada || !missao.concluida) return@createButton
-                if (MissionEngine.reivindicar(this@MainActivity, missao)) {
-                    MascotGamerProgression.addXp(this@MainActivity, missao.recompensaXp, "INT")
-                    LivingMemory.registrar(this@MainActivity, "MISSAO", "Missão concluída: ${missao.titulo} (+${missao.recompensaXp} XP).")
-                    MascotOverlayService.instance?.aplicarConfiguracoes()
-                    aviso("+${missao.recompensaXp} XP coletados.")
-                    recarregarAbaArena()
-                }
-            })
+            if (missao.concluida && !jaColetada) {
+                missaoCard.addView(CopilotDesignSystem.createButton(
+                    this,
+                    "Coletar +${missao.recompensaXp} XP",
+                    CopilotDesignSystem.Tone.SUCCESS,
+                    enabled = true,
+                    compact = true
+                ) {
+                    if (MissionEngine.reivindicar(this@MainActivity, missao)) {
+                        MascotGamerProgression.addXp(this@MainActivity, missao.recompensaXp, "INT")
+                        LivingMemory.registrar(this@MainActivity, "MISSAO", "Missão concluída: ${missao.titulo} (+${missao.recompensaXp} XP).")
+                        MascotOverlayService.instance?.aplicarConfiguracoes()
+                        aviso("+${missao.recompensaXp} XP coletados.")
+                        recarregarAbaArena()
+                    }
+                })
+            } else if (jaColetada) {
+                missaoCard.addView(TextView(this@MainActivity).apply {
+                    text = "Recompensa coletada ✓"
+                    textSize = 11f
+                    setTypeface(Typeface.DEFAULT_BOLD)
+                    setTextColor(CopilotDesignSystem.COLOR_SUCCESS)
+                    setPadding(0, 4, 0, 8)
+                })
+            }
         }
         v.addView(missaoCard)
 
@@ -2153,40 +2157,40 @@ class MainActivity : AppCompatActivity() {
         }
         aparenciaCard.addView(gridRoupas)
 
-        addSubtitulo(aparenciaCard, "Vozes e personalidades")
-        val gridVozes = criarGrid(3)
-        VoicePersona.values().forEachIndexed { idx, voz ->
-            val selecionado = CopilotSettings.voicePersona == voz
-            val card = cardOpcao(voz.rotulo, "pitch ${String.format(java.util.Locale.US, "%.2f", voz.pitch)}", selecionado, Color.parseColor("#8B5CF6")) {
-                CopilotSettings.voicePersona = voz
-                try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
-                onRefresh()
-            }
-            val lp = GridLayout.LayoutParams().apply {
-                width = 0
-                height = GridLayout.LayoutParams.WRAP_CONTENT
-                columnSpec = GridLayout.spec(idx % 3, 1f)
-                rowSpec = GridLayout.spec(idx / 3)
-                setMargins(4, 4, 4, 4)
-            }
-            gridVozes.addView(card, lp)
+        addSubtitulo(aparenciaCard, "Voz e personalidade")
+        val vozAtual = CopilotSettings.voicePersona
+        val vozRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        aparenciaCard.addView(gridVozes)
+        vozRow.addView(TextView(this).apply {
+            text = "${vozAtual.rotulo} · pitch ${String.format(java.util.Locale.US, "%.2f", vozAtual.pitch)}"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(8, 0, 8, 0)
+        })
+        vozRow.addView(CopilotDesignSystem.createButton(this, "Trocar voz", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+            val nomes = VoicePersona.values().map { it.rotulo }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Escolher voz (${nomes.size})")
+                .setItems(nomes) { _, which ->
+                    CopilotSettings.voicePersona = VoicePersona.values()[which]
+                    try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
+                    onRefresh()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        aparenciaCard.addView(vozRow)
 
-        addSubtitulo(aparenciaCard, "Tamanho do mascote")
-        val rowTamanho = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; weightSum = 3f }
-        MascotSize.values().forEach { tamanho ->
-            val selecionado = CopilotSettings.mascotSize == tamanho
-            rowTamanho.addView(CopilotDesignSystem.createPrimaryButton(
-                this, if (selecionado) "✓ ${tamanho.rotulo}" else tamanho.rotulo,
-                if (selecionado) CopilotDesignSystem.COLOR_PRIMARY else Color.parseColor("#334155")
-            ) {
-                CopilotSettings.mascotSize = tamanho
-                MascotOverlayService.instance?.aplicarConfiguracoes()
-                onRefresh()
-            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 48), 1f).apply { setMargins(3, 0, 3, 0) })
-        }
-        aparenciaCard.addView(rowTamanho)
+        aparenciaCard.addView(TextView(this).apply {
+            text = "Tamanho do mascote fica em SISTEMA, CONTA & VOZ — sem controle duplicado aqui."
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(8, 10, 8, 2)
+        })
 
         aparenciaCard.addView(TextView(this).apply {
             text = "Catálogo: ${MascotCorpo.values().size} corpos · ${MascoteArte.PALETAS.size} paletas · ${MascotClass.values().size} classes · ${MascotRoupa.values().size} trajes · ${VoicePersona.values().size} vozes"
@@ -2422,24 +2426,27 @@ class MainActivity : AppCompatActivity() {
         // ---------------- VOZ ----------------
         val voiceCard = CopilotDesignSystem.createCard(this)
         voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ DO COPILOT"))
-        val voiceRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = VoicePersona.values().size.toFloat()
-        }
-        VoicePersona.values().forEach { persona ->
-            voiceRow.addView(CopilotDesignSystem.createChoiceChip(
-                this,
-                persona.rotulo,
-                CopilotSettings.voicePersona == persona,
-                CopilotDesignSystem.COLOR_PRIMARY
-            ) {
-                CopilotSettings.voicePersona = persona
-                MascotOverlayService.instance?.aplicarConfiguracoes()
-                MascotOverlayService.instance?.falar("${persona.rotulo} ativo. Missão em andamento.")
-            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f)
-                .apply { setMargins(2, 0, 2, 0) })
-        }
-        voiceCard.addView(voiceRow)
+        val vozAtivaAtual = CopilotSettings.voicePersona
+        voiceCard.addView(TextView(this).apply {
+            text = "Voz ativa: ${vozAtivaAtual.rotulo} · pitch ${String.format(java.util.Locale.US, "%.2f", vozAtivaAtual.pitch)} (${VoicePersona.values().size} disponíveis)"
+            textSize = 12f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT)
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setPadding(0, 2, 0, 8)
+        })
+        voiceCard.addView(botao("Escolher entre ${VoicePersona.values().size} vozes", CopilotDesignSystem.Tone.NEUTRAL) {
+            val nomes = VoicePersona.values().map { "${it.rotulo}  ·  pitch ${String.format(java.util.Locale.US, "%.2f", it.pitch)}" }.toTypedArray()
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Escolher voz")
+                .setItems(nomes) { _, which ->
+                    CopilotSettings.voicePersona = VoicePersona.values()[which]
+                    MascotOverlayService.instance?.aplicarConfiguracoes()
+                    MascotOverlayService.instance?.falar("${CopilotSettings.voicePersona.rotulo} ativo.")
+                    recarregarAbaAjustes()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
         val wakeOn = CopilotSettings.wakeWordAtivo
         voiceCard.addView(botao(
             if (wakeOn) "Microfone contínuo: LIGADO" else "Microfone contínuo: desligado",
@@ -2710,6 +2717,7 @@ class MainActivity : AppCompatActivity() {
             MascotOverlayService.instance?.falar("Modo teste ativado. Tudo ligado.")
         }
         MascotOverlayService.instance?.aplicarConfiguracoes()
+        MascotOverlayService.instance?.reanimarCorpo()
         recarregarAbaAjustes()
         recarregarAbaArena()
         recarregarAbaMercado()
@@ -2721,8 +2729,15 @@ class MainActivity : AppCompatActivity() {
         CopilotCoreState.currentMode = if (ultraAntes) CopilotMode.NORMAL else CopilotMode.ULTRA_SECRET
         CopilotSettings.modoUltra = !ultraAntes
         MascotOverlayService.instance?.aplicarConfiguracoes()
+        MascotOverlayService.instance?.reanimarCorpo()
         MascotOverlayService.instance?.falar(if (!ultraAntes) "Modo Ultra ativado." else "Modo Normal restaurado.")
+        MascotOverlayService.instance?.showBubble(
+            if (!ultraAntes) "🔥 Modo Ultra ativado" else "🛡 Modo Normal restaurado"
+        )
         atualizarStatusPainel()
+        // Reflete o modo nos cards (HERÓI & JORNADA / status) sem perder a rolagem
+        recarregarAbaInicio()
+        recarregarAbaArena()
     }
 
     private fun atualizarStatusPainel() {

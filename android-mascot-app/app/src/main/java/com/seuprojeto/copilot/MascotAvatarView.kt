@@ -69,7 +69,112 @@ class MascotAvatarView(context: Context) : View(context) {
         }
 
     private var phase = 0f
-    private var animator: ValueAnimator? = null
+
+    // ------------------------------------------------------------------
+    // LOOP DE VIDA (suave, sem pulos e sem repetir o mesmo movimento)
+    // ------------------------------------------------------------------
+    // Não usa ValueAnimator: com "escala de animação = 0" no aparelho o
+    // ValueAnimator fica preso no valor final e o corpo congela. Aqui a fase
+    // avança pelo delta real de tempo (limitado a 50 ms) — assim a animação
+    // nunca "reseta" quando a janela é reanexada ou o frame atrasa.
+    private var ultimoFrameNs = 0L
+    private var faseMovimento = 0f
+    private var gestoAtual = -1
+    private var gestoAteNs = 0L
+
+    // Amplitudes suavizadas (transições sem corte seco entre gestos)
+    private var alvoSwayX = 5f
+    private var alvoSwayY = 9f
+    private var alvoPulo = 0f
+    private var alvoTilt = 0f
+    private var alvoEstica = 0f
+    private var alvoVel = 1.3f
+
+    private var swayX = 5f
+    private var swayY = 9f
+    private var puloAtual = 0f
+    private var tiltAtual = 0f
+    private var esticaAtual = 0f
+    private var velAtual = 1.3f
+
+    // Cache de shaders (evita criar gradiente a cada frame = sem engasgo)
+    private var auraShader: android.graphics.RadialGradient? = null
+    private var auraShaderKey = ""
+    private var brilhoShader: android.graphics.RadialGradient? = null
+    private var brilhoShaderKey = ""
+
+    private val vidaLoop = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            val agora = System.nanoTime()
+            val dt = if (ultimoFrameNs == 0L) 0.0
+            else ((agora - ultimoFrameNs) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+            ultimoFrameNs = agora
+
+            if (gestoAteNs == 0L || agora > gestoAteNs) escolherGesto(agora)
+
+            velAtual += (alvoVel - velAtual) * (dt * 2.0).coerceAtMost(1.0).toFloat()
+            faseMovimento += dt.toFloat() * velAtual
+            if (faseMovimento > 1_000_000f) faseMovimento %= (2 * Math.PI).toFloat()
+            phase = faseMovimento
+
+            val k = (dt * 2.4).coerceAtMost(1.0).toFloat()
+            swayX += (alvoSwayX - swayX) * k
+            swayY += (alvoSwayY - swayY) * k
+            puloAtual += (alvoPulo - puloAtual) * k
+            tiltAtual += (alvoTilt - tiltAtual) * k
+            esticaAtual += (alvoEstica - esticaAtual) * k
+
+            invalidate()
+            postOnAnimation(this)
+        }
+    }
+
+    /** Sorteia um novo jeito de se mexer — nunca repete o gesto anterior. */
+    private fun escolherGesto(agoraNs: Long) {
+        var novo = gestoAtual
+        var tentativas = 0
+        while ((novo == gestoAtual || gestoAtual < 0) && tentativas < 12) {
+            novo = Random.nextInt(6)
+            tentativas++
+        }
+        gestoAtual = novo
+        val durMs: Long
+        when (novo) {
+            0 -> { // flutuar devagar (respiração)
+                alvoSwayX = 5f; alvoSwayY = 10f; alvoPulo = 0f
+                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 1.05f
+                durMs = Random.nextLong(4200L, 7000L)
+            }
+            1 -> { // balançar de um lado para o outro
+                alvoSwayX = 18f; alvoSwayY = 5f; alvoPulo = 0f
+                alvoTilt = 0f; alvoEstica = 0f; alvoVel = 2.0f
+                durMs = Random.nextLong(3000L, 5000L)
+            }
+            2 -> { // pulinhos leves
+                alvoSwayX = 6f; alvoSwayY = 4f; alvoPulo = 8f
+                alvoTilt = 0f; alvoEstica = 0.02f; alvoVel = 2.3f
+                durMs = Random.nextLong(2200L, 3400L)
+            }
+            3 -> { // inclinar a cabeça, curioso
+                alvoSwayX = 7f; alvoSwayY = 8f; alvoPulo = 0f
+                alvoTilt = if (Random.nextBoolean()) 5.5f else -5.5f
+                alvoEstica = 0f; alvoVel = 1.2f
+                durMs = Random.nextLong(2600L, 4200L)
+            }
+            4 -> { // espreguiçar (esticar o corpo)
+                alvoSwayX = 4f; alvoSwayY = 6f; alvoPulo = 0f
+                alvoTilt = 0f; alvoEstica = 0.05f; alvoVel = 0.95f
+                durMs = Random.nextLong(2800L, 4200L)
+            }
+            else -> { // ondular / girar de leve
+                alvoSwayX = 13f; alvoSwayY = 7f; alvoPulo = 0f
+                alvoTilt = 0f; alvoEstica = -0.02f; alvoVel = 2.5f
+                durMs = Random.nextLong(2600L, 4000L)
+            }
+        }
+        gestoAteNs = agoraNs + durMs * 1_000_000L
+    }
 
     // Cache leve do radar para HUD (evita varredura pesada a cada frame)
     private var cachedRadarPings: List<RadarPing> = emptyList()
@@ -98,6 +203,15 @@ class MascotAvatarView(context: Context) : View(context) {
     private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
+    }
+    private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val specPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bracoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val maoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
     }
 
     init {
@@ -227,21 +341,21 @@ class MascotAvatarView(context: Context) : View(context) {
     }
 
     private fun startLifeLoop() {
-        animator?.cancel()
-        animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 4000L
-            repeatCount = ValueAnimator.INFINITE
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
+        removeCallbacks(vidaLoop)
+        ultimoFrameNs = 0L   // evita salto de fase ao reanexar a janela
+        postOnAnimation(vidaLoop)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // Reancora as animações quando a janela do overlay é reanexada
+        // (evita o mascote "travado" depois de trocar de modo/tela).
+        startLifeLoop()
+        startBlinkLoop()
     }
 
     override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
+        removeCallbacks(vidaLoop)
         blinkRunnable?.let { blinkHandler.removeCallbacks(it) }
         blinkRunnable = null
         uiHandler.removeCallbacksAndMessages(null)
@@ -284,23 +398,29 @@ class MascotAvatarView(context: Context) : View(context) {
 
         val breath = 1f + sin(phase) * 0.025f
         val factor = if (baseScale > 0f) pose.scale.x / baseScale else 1f
-        val tilt = pose.rotation.y
-        val tiltZ = pose.rotation.z
 
         val cx = width / 2f
         val cy = height * 0.54f
-        // Deriva organica 4D/5D: o mascote flutua no espaco (parallax)
-        val driftX = sin(phase * 0.35f) * 4f
-        val driftY = cos(phase * 0.28f) * 3f
+        // Deriva orgânica: o mascote flutua no espaço (parallax) com gestos variados.
+        val driftX = sin(phase * 0.62f) * swayX
+        val driftY = cos(phase * 0.83f) * swayY + abs(sin(phase * 1.7f)) * puloAtual
         // Tamanho escolhido pelo usuario (Pequeno / Padrao / Grande).
         val sizeFactor = CopilotSettings.mascotSize.fator
         val r = min(width, height) * 0.255f * factor * sizeFactor
 
         canvas.save()
         canvas.translate(driftX, driftY)
+        // Inclinação + respiração (suave, sem reset)
+        canvas.rotate(tiltAtual, cx, cy)
+        val escX = (1f + esticaAtual) * squashX * breath
+        val escY = (1f - esticaAtual * 0.55f) * squashY
+        canvas.scale(escX, escY, cx, cy)
 
         // --- Atualizações de física para o renderer Next-Gen ---
         val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
+
+        // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
+        desenharBracos(canvas, cx, cy, r)
 
         // Inicializa o renderer Next-Gen (12 silhuetas distintas)
         NextGenSilhouetteRenderer.desenharNextGen(
@@ -322,15 +442,20 @@ class MascotAvatarView(context: Context) : View(context) {
         // Os elementos a seguir são mantidos para compatidade retro ou podem ser removidos
         // em uma versão clean v2.0. Desenhamos a aura simplificada por cima.
         
-        // Aura de energia atras do corpo (sobreposta ao NextGen)
+        // Aura de energia atras do corpo (sobreposta ao NextGen) — gradiente em cache
         val maxAura = min(min(cx, width - cx), min(cy, height - cy)) * 0.95f
         val auraRadius = min(r * 1.5f, maxAura)
-        auraPaint.shader = RadialGradient(
-            cx, cy + r * 0.2f, auraRadius,
-            intArrayOf(withAlpha(paleta.olho, 70), withAlpha(paleta.olho, 20), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.4f, 0.8f),
-            Shader.TileMode.CLAMP
-        )
+        val auraKey = "${paleta.olho}|$cx|$cy|$auraRadius"
+        if (auraShader == null || auraShaderKey != auraKey) {
+            auraShader = RadialGradient(
+                cx, cy + r * 0.2f, auraRadius,
+                intArrayOf(withAlpha(paleta.olho, 70), withAlpha(paleta.olho, 20), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.4f, 0.8f),
+                Shader.TileMode.CLAMP
+            )
+            auraShaderKey = auraKey
+        }
+        auraPaint.shader = auraShader
         canvas.drawCircle(cx, cy + r * 0.2f, auraRadius, auraPaint)
         auraPaint.shader = null
 
@@ -353,37 +478,87 @@ class MascotAvatarView(context: Context) : View(context) {
         auraPaint.color = withAlpha(paleta.olho, 230)
         canvas.drawCircle(dotX, dotY, r * 0.055f, auraPaint)
 
-        // Orbita de particulas 5D (energia viva ao redor do mascote) - mantido como efeito extra
+        // Orbita de particulas 5D (energia viva ao redor do mascote) — sem alocar Paint por frame
         for (i in 0 until 3) {
             val a = phase * 0.9f + i * (Math.PI.toFloat() * 2f / 3f)
             val px = cx + cos(a) * r * 1.8f
             val py = cy + sin(a * 1.3f) * r * 1.3f + r * 0.3f
-            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    px, py, r * 0.07f,
-                    intArrayOf(Color.WHITE, withAlpha(paleta.olho, 200), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.4f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawCircle(px, py, r * 0.07f, glow)
-            glow.shader = null
+            particlePaint.color = withAlpha(paleta.olho, 70)
+            canvas.drawCircle(px, py, r * 0.11f, particlePaint)
+            particlePaint.color = withAlpha(paleta.olho, 190)
+            canvas.drawCircle(px, py, r * 0.055f, particlePaint)
+            particlePaint.color = Color.WHITE
+            canvas.drawCircle(px, py, r * 0.022f, particlePaint)
         }
 
-        // Brilho especular 4D: reflexo deslizante no rosto
+        // Brilho especular 4D: reflexo deslizante no rosto (shader em cache)
         val specAlpha = (90 + sin(phase * 0.7f + 1.2f) * 45).toInt().coerceIn(40, 135)
-        val spec = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
+        val specKey = "$cx|$cy|$r"
+        if (brilhoShader == null || brilhoShaderKey != specKey) {
+            brilhoShader = RadialGradient(
                 cx - r * 0.28f, cy - r * 0.42f, r * 0.55f,
-                intArrayOf(Color.argb(specAlpha, 255, 255, 255), Color.TRANSPARENT),
+                intArrayOf(Color.WHITE, Color.TRANSPARENT),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
+            brilhoShaderKey = specKey
         }
-        canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, spec)
-        spec.shader = null
+        specPaint.shader = brilhoShader
+        specPaint.alpha = specAlpha
+        canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, specPaint)
+        specPaint.shader = null
 
         canvas.restore()
+    }
+
+    // =====================================================================
+    // BRAÇOS VIVOS: balançam sozinhos e comemoram quando o humano toca
+    // =====================================================================
+    private fun desenharBracos(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        val ombroY = cy + r * 0.02f
+        val ombroDX = r * 0.66f
+        val comprimento = r * 0.86f
+        val largura = r * 0.20f
+
+        // Aceno suavizado (0 = parado, 1 = braço levantado comemorando)
+        val aceno = expressao.aceno.coerceIn(0f, 1f)
+        // Balanço natural do corpo parado
+        val idle = sin(phase * 0.9f) * 5f
+
+        bracoPaint.strokeWidth = largura
+        bracoPaint.color = paleta.corpoBase
+        bracoPaint.strokeCap = Paint.Cap.ROUND
+
+        // Braço esquerdo (do ponto de vista da tela)
+        val anguloEsq = 18f + idle + aceno * 42f
+        desenharBraco(canvas, cx - ombroDX, ombroY, comprimento, anguloEsq, -1f)
+        // Braço direito: levanta e treme quando acena
+        val tremida = sin(expressao.tempo * 17f) * 11f * aceno
+        val anguloDir = 18f - idle + aceno * (150f + tremida)
+        desenharBraco(canvas, cx + ombroDX, ombroY, comprimento, anguloDir, 1f)
+    }
+
+    /** ângulo em graus medido a partir da vertical (0 = braço caído). */
+    private fun desenharBraco(
+        canvas: Canvas,
+        ombroX: Float,
+        ombroY: Float,
+        comprimento: Float,
+        anguloGraus: Float,
+        lado: Float
+    ) {
+        val rad = Math.toRadians(anguloGraus.toDouble())
+        val maoX = ombroX + (sin(rad) * comprimento * lado).toFloat()
+        val maoY = ombroY + (cos(rad) * comprimento).toFloat()
+
+        canvas.drawLine(ombroX, ombroY, maoX, maoY, bracoPaint)
+        maoPaint.color = paleta.corpoTopo
+        canvas.drawCircle(maoX, maoY, bracoPaint.strokeWidth * 0.56f, maoPaint)
+        maoPaint.color = withAlpha(paleta.contorno, 160)
+        maoPaint.style = Paint.Style.STROKE
+        maoPaint.strokeWidth = (bracoPaint.strokeWidth * 0.14f).coerceAtLeast(1f)
+        canvas.drawCircle(maoX, maoY, bracoPaint.strokeWidth * 0.56f, maoPaint)
+        maoPaint.style = Paint.Style.FILL
     }
 
     /**

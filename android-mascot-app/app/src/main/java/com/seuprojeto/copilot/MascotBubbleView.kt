@@ -6,12 +6,16 @@
  * E-MAIL: rickjax123@gmail.com
  * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
  * ============================================================================
+ * Mini balão flutuante com o texto de pensamento/fala do mascote.
+ * Fica legível por ~6 s e só depois sobe + fade-out (tempo de ler).
+ * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.content.Context
 import android.graphics.Color
@@ -20,15 +24,11 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.LinearLayout
 
-/**
- * Mini balão flutuante com o texto de pensamento/fala do mascote.
- * Exibe texto por ~2,4 s, subindo + fade-out, e se remove sozinho.
- */
 class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
 
     private val textoView = TextView(context)
+    private val d = resources.displayMetrics.density
 
     init {
         isClickable = false
@@ -36,33 +36,36 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
         clipToPadding = false
 
         textoView.text = texto
-        textoView.textSize = 13f
+        textoView.textSize = 14.5f
         textoView.setTextColor(Color.WHITE)
         textoView.typeface = Typeface.DEFAULT_BOLD
-        textoView.setPadding(24, 14, 24, 14)
-        textoView.maxLines = 3
-        textoView.setLineSpacing(1f, 0.95f)
+        textoView.setPadding((d * 18).toInt(), (d * 12).toInt(), (d * 18).toInt(), (d * 12).toInt())
+        textoView.maxLines = 4
+        textoView.maxWidth = (context.resources.displayMetrics.widthPixels * 0.82f).toInt()
+        textoView.setLineSpacing(0f, 1.18f)
         textoView.gravity = Gravity.CENTER
+        textoView.elevation = (d * 6).toFloat()
         textoView.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#1E293B"))
-            setStroke(1, Color.parseColor("#334155"))
-            cornerRadius = 18f
+            setColor(Color.parseColor("#101C2E"))
+            setStroke((d * 1.5f).toInt().coerceAtLeast(1), Color.parseColor("#38BDF8"))
+            cornerRadius = d * 20f
         }
         addView(textoView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     }
 
+    /** Mantém o balão parado (tempo de leitura) e depois sobe suavemente. */
     fun animarEDesaparecer(aoFim: (() -> Unit)? = null) {
-        val subida = ObjectAnimator.ofFloat(this, "translationY", 0f, -170f)
-        val fade   = ObjectAnimator.ofFloat(this, "alpha", 1f, 0f)
-        subida.duration = 3000L
-        fade.duration = 3000L
-
-        subida.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) { aoFim?.invoke() }
-        })
-        fade.addListener(object : AnimatorListenerAdapter() {})
-
-        subida.start()
-        fade.start()
+        val fade = ObjectAnimator.ofFloat(this, "alpha", 1f, 0f).setDuration(900L)
+        val subida = ObjectAnimator.ofFloat(this, "translationY", translationY, translationY - 36f).setDuration(900L)
+        val saida = AnimatorSet().apply {
+            playTogether(fade, subida)
+            startDelay = 6000L
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    aoFim?.invoke()
+                }
+            })
+        }
+        saida.start()
     }
 }
