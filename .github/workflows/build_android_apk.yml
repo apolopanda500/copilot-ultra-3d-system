@@ -3,6 +3,7 @@ name: Build Android Mascot APK & Validate Hub
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   workflow_dispatch:
 
 jobs:
@@ -67,3 +68,11 @@ jobs:
         with:
           name: Copilot-Mascot-3D-Release
           path: android-mascot-app/app/build/outputs/apk/release/app-release*.apk
+
+      - name: Publicar APK no GitHub Releases (quando houver tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android-mascot-app/app/build/outputs/apk/release/app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
