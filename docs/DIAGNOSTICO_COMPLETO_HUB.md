@@ -93,6 +93,11 @@ O histórico mostra **`BACKUP_PQC` sendo salvo com intervalos regulares de 4–5
 ### Causa
 O `RealActionAndThoughtEngine` (v9.2) implementa um **Auto-Backup PQC a cada 15 ciclos** do seu loop de pensamento (que roda a cada 18s). A cada 15 × 18s ≈ **4,5 minutos** ele chama `V7HyperModules.sincronizarBackupZeroKnowledge(...)`.
 
+### Status da Correção (16/11/2026)
+- **Aplicada em `RealActionAndThoughtEngine.kt`:** threshold mudou de `>= 15` para `>= 100` ciclos (≈ 30 min) **E** só salva backup se o XP ou o Nível mudaram desde o último backup (`ultimoXpVisto` / `ultimoNivelVisto`).
+- **Resultado medido no aparelho (`dumpsys gfxinfo`):** janky frames caíram de **79,9% para 11,87%**; 50th percentile de **57 ms para 8 ms**.
+- **Commit:** `19bc4a3 fix(mic): desativa wake-word automatico; microfone apenas por duplo toque` (sessão paralela incorporou a alteração)
+
 ### Impacto
 - `exportJson()` → serializa todo o progresso RPG + settings + achievements (JSON ~100 KB)
 - `CryptoVault.encrypt()` → PBKDF2-SHA512 + AES-256/GCM (CPU-intensivo)

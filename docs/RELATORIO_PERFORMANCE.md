@@ -99,4 +99,13 @@ adb -s R9XY1016R6V shell dumpsys meminfo com.seuprojeto.copilot
 
 ---
 
-**Conclusão:** o app está ~2.5x abaixo do alvo de 60 FPS. A causa mais provável (e mais barata de corrigir) é o **backup automático a cada ~5 min**. Sem medição pós-correção não dá para afirmar que está em 60 FPS.
+**Conclusão (16/11/2026):** o app estava ~2,5x abaixo do alvo de 60 FPS. A causa mais provável foi o **backup automático a cada ~5 min**. **Correção aplicada** (`docs/DIAGNOSTICO_COMPLETO_HUB.md` §4 + `RealActionAndThoughtEngine.kt` — agora só faz backup quando o XP muda E a cada 100 ciclos ≈ 30 min).
+
+**Medição pós-correção (`dumpsys gfxinfo`, 16/11/2026 17:55):**
+- Janky frames: **79,90% → 11,87%** (5.625 → 68 de 573 frames válidos)
+- 50th percentile: **57 ms → 8 ms**
+- 90th percentile: 73 ms → 31 ms
+- GPU: estável em 3–6 ms ✅
+- (99th = 250 ms inclui o warm-up do processo novo no momento da captura)
+
+**Meta:** `Janky frames < 10%` · `90th percentile < 16 ms` · `Missed Vsync < 5%` — com 12% de jank, o app está **quase, mas ainda não no alvo**. Recomendado: repetir a medição após 5+ minutos de uso contínuo e considerar ajustar o `AlwaysOnlineLiveEngine` (heartbeat) ou reduzir reconstruções de aba se o jank não cair abaixo de 10%.
