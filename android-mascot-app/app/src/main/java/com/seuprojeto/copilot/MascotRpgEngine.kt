@@ -89,27 +89,22 @@ object MascotRpgEngine {
     /** Retorna a skin atual baseada em gênero, tier e nível */
     fun getCurrentSkin(context: Context, mode: CopilotMode): RpgMascotSkin {
         val gender = getSelectedGender(context)
-        val isUltra = (mode == CopilotMode.ULTRA_SECRET)
+        val tierWanted = if (mode == CopilotMode.ULTRA_SECRET) SkinTier.ULTRA else SkinTier.NORMAL
 
         // Filtrar skins por gênero e tier
-        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tierWanted }
 
         if (pool.isEmpty()) {
-            // Fallback: retornar qualquer skin do gênero
             val fallbackPool = RpgMascotSkin.values().filter { it.gender == gender }
             return if (fallbackPool.isNotEmpty()) fallbackPool[0] else RpgMascotSkin.values()[0]
         }
 
-        // Verificar se há override manual salvo
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val override = prefs.getInt("skin_override", -1)
-
-        // Se override for válido e pertencer ao pool atual, usar override
         if (override in 0 until pool.size) {
             return pool[override]
         }
 
-        // Interpolação por nível dentro do pool atual
         val level = MascotGamerProgression.getStats(context).level.coerceIn(MIN_LEVEL, MAX_LEVEL)
         val idxConfidence = ((level - 1).toFloat() / (MAX_LEVEL - 1).toFloat())
         val idx = (idxConfidence * (pool.size - 1)).toInt().coerceIn(0, pool.size - 1)
@@ -119,8 +114,8 @@ object MascotRpgEngine {
     /** Avança para a próxima skin dentro do tier atual */
     fun nextSkinInTier(context: Context, mode: CopilotMode): RpgMascotSkin {
         val gender = getSelectedGender(context)
-        val isUltra = (mode == CopilotMode.ULTRA_SECRET)
-        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+        val tierWanted = if (mode == CopilotMode.ULTRA_SECRET) SkinTier.ULTRA else SkinTier.NORMAL
+        val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tierWanted }
 
         if (pool.isEmpty()) return getCurrentSkin(context, mode)
 
@@ -129,7 +124,6 @@ object MascotRpgEngine {
         val atualIdx = pool.indexOf(atual).coerceAtLeast(0)
         val proximo = (atualIdx + 1) % pool.size
 
-        // Gravar override e recarregar imediatamente
         prefs.edit().putInt("skin_override", proximo).apply()
         return pool[proximo]
     }
@@ -151,31 +145,32 @@ object MascotRpgEngine {
     /** Retornar lista de skins disponíveis para o gênero corrente */
     fun getAvailableSkins(context: Context): List<RpgMascotSkin> {
         val gender = getSelectedGender(context)
-        val isUltra = false // Modo normal por padrão
-        return RpgMascotSkin.values().filter { it.gender == gender && it.tier == isUltra }
+        return RpgMascotSkin.values().filter { it.gender == gender && it.tier == SkinTier.NORMAL }
     }
 
     /** Obter skin específica por índice (para botões Next/Previous) */
     fun getSkinByIndex(context: Context, gender: MascotGender, tier: SkinTier, index: Int): RpgMascotSkin {
         val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
         if (pool.isEmpty()) return getCurrentSkin(context, CopilotMode.NORMAL)
-        val clampedIndex = index.coerceAtLeast(0).coerceLessThan(pool.size)
+        val clampedIndex = index.coerceIn(0, pool.size - 1)
         return pool[clampedIndex]
     }
 
     /** Obter próximo skin com wrap-around */
-    fun getNextSkin(context: Context: gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
+    fun getNextSkin(context: Context, gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
         val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
+        if (pool.isEmpty()) return current
         val atualIdx = pool.indexOf(current).coerceAtLeast(0)
         val proximo = (atualIdx + 1) % pool.size
         return pool[proximo]
     }
 
     /** Obter skin anterior com wrap-around */
-    fun getPreviousSkin(context: Context: gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
+    fun getPreviousSkin(context: Context, gender: MascotGender, tier: SkinTier, current: RpgMascotSkin): RpgMascotSkin {
         val pool = RpgMascotSkin.values().filter { it.gender == gender && it.tier == tier }
+        if (pool.isEmpty()) return current
         val atualIdx = pool.indexOf(current).coerceAtLeast(0)
-        val anterior = (atualIdx - 1).coerceIn(0, pool.size - 1)
+        val anterior = if (atualIdx - 1 < 0) pool.size - 1 else atualIdx - 1
         return pool[anterior]
     }
 }

@@ -26,31 +26,30 @@ object MascotGamerProgression {
     private const val MIN_LEVEL = 1
     private const val MAX_LEVEL = 10
 
-    /** Níveis e seus nomes/rankings */
     private val levelNames = mapOf(
         1 to "Aprendiz Cibernético",
-        2 to "Estrategista Iniciante",
-        3 to "Desenvolvedador Intermediário",
-        4 a "Desenvolvedor Avançado",
-        5 a "Arquiteto de Sistemas",
-        6 a "Engenheiro de Elite",
-        7 a "Diretor de Tecnologia",
-        8 a "Consultor Sênior",
-        9 a "Vice-Presidente Tech",
-        10 a "Entidade Soberana Ultra"
+        2 to "Explorador Digital",
+        3 to "Operador Tático",
+        4 to "Especialista de Campo",
+        5 to "Estrategista Quant",
+        6 to "Comandante Neural",
+        7 to "Mestre da Interface",
+        8 to "Arquiteto Autônomo",
+        9 to "Soberano Ultra",
+        10 to "Entidade Suprema"
     )
 
     private val levelDescriptions = mapOf(
-        1 to "Primeiros passos no mundo Tech, aprendendo os básicos",
-        2 to "Ganhando experiência com projetos menores e testes",
-        3 a "Desenvolvendo aplicações completas e funcionais",
-        4 a "Refatorando e otimizando codigos existentes",
-        5 a "Projetando arquiteturas completas e escaláveis",
-        5 a "Implementando soluções de automação e IA",
-        7 a "Liderando equipes de desenvolvimento",
-        8 a "Arquiteto de solucoes corporativas completas",
-        9 a "Gestao de transformaes digitais em grande escala",
-        10 a "Dominio absoluto da pilha tecnologica escolhida"
+        1 to "Início da jornada: aprende o básico e desbloqueia aparências iniciais.",
+        2 to "Ganha consistência em tarefas, radar e exploração.",
+        3 to "Aprimora análise, foco e resposta a eventos.",
+        4 to "Expande automações e eficiência operacional.",
+        5 to "Domina estratégias e coordenação de missões.",
+        6 to "Integra sistemas com alta precisão e velocidade.",
+        7 to "Opera com visão avançada de mapa e radar.",
+        8 to "Alcança alto nível de autonomia e controle.",
+        9 to "Desbloqueia poderes e aparências raras de elite.",
+        10 to "Nível máximo: acesso completo ao potencial do mascote."
     )
 
     private val levelRequirements = mapOf(
@@ -59,18 +58,17 @@ object MascotGamerProgression {
         3 to 350,
         4 to 500,
         5 to 700,
-        5 to 900, // Nivel 6 também usa 900
+        6 to 900,
         7 to 1200,
         8 to 1500,
         9 to 1800,
         10 to 2500
     )
 
-    /** Adiciona XP e verifica level-up */
     fun addXp(context: Context, xpGained: Int, attributeType: String = "INT"): Pair<Boolean, MascotStats> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var level = prefs.getInt("level", MIN_LEVEL)
-        var xp = prefs.getInt("xp", 0) + xpGained
+        var level = prefs.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
+        var xp = prefs.getInt("xp", 0) + xpGained.coerceAtLeast(0)
         var statInt = prefs.getInt("stat_int", 10)
         var statAgi = prefs.getInt("stat_agi", 10)
         var statPre = prefs.getInt("stat_pre", 10)
@@ -82,14 +80,14 @@ object MascotGamerProgression {
         }
 
         var leveledUp = false
-        while (xp >= requiredXP(level) && level < MAX_LEVEL) {
+        while (level < MAX_LEVEL && xp >= requiredXP(level)) {
             xp -= requiredXP(level)
             level++
             leveledUp = true
         }
-        // Nível máximo: XP fica cheio sem ultrapassar
-        if (level == MAX_LEVEL && xp > requiredXP(level)) {
-            xp = requiredXP(level)
+        if (level >= MAX_LEVEL) {
+            level = MAX_LEVEL
+            if (xp > requiredXP(level)) xp = requiredXP(level)
         }
 
         prefs.edit()
@@ -100,26 +98,18 @@ object MascotGamerProgression {
             .putInt("stat_pre", statPre)
             .apply()
 
-        // Acumula XP de hoje para as missoes diarias
-        MascotInventory.addXpHoje(context, xpGained)
-        // Metas reais (dia/semana/mes) contabilizam o XP de verdade
-        MissionEngine.registrar(context, "xp", xpGained)
+        MascotInventory.addXpHoje(context, xpGained.coerceAtLeast(0))
+        MissionEngine.registrar(context, "xp", xpGained.coerceAtLeast(0))
 
         return Pair(leveledUp, getStats(context))
     }
 
-    /** retorna o XP necessario para o nivel atual */
-    private fun requiredXP(level: Int): Int {
-        return levelRequirements[level] ?: 100
-    }
+    private fun requiredXP(level: Int): Int = levelRequirements[level.coerceIn(MIN_LEVEL, MAX_LEVEL)] ?: 100
 
-    /** Obter estatisticas atuais */
     fun getStats(context: Context): MascotStats {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val level = prefs.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
-        val xp = prefs.getInt("xp", 0)
-        val rankTitle = levelNames[level]
-        val description = levelDescriptions[level]
+        val xp = prefs.getInt("xp", 0).coerceAtLeast(0)
         return MascotStats(
             level = level,
             currentXp = xp,
@@ -127,125 +117,32 @@ object MascotGamerProgression {
             statInteligencia = prefs.getInt("stat_int", 10),
             statAgilidade = prefs.getInt("stat_agi", 10),
             statPrecisao = prefs.getInt("stat_pre", 10),
-            rankTitle = rankTitle
+            rankTitle = levelNames[level] ?: "Aprendiz Cibernético"
         )
     }
 
-    /** Habilidades destas por nivel */
     fun getUnlockedSkills(context: Context): List<Pair<String, Int>> {
         val level = getStats(context).level
-        return when (level) {
-            1 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1
-            )
-            2 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2
-            )
-            3 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3
-            )
-            4 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4
-            )
-            5 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5
-            )
-            5 -> listOf( // Nivel 6 tambem
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6
-            )
-            6 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6,
-                "Containers Docker" to 7
-            )
-            7 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6,
-                "Containers Docker" to 7,
-                "CI/CD Pipelines" to 8
-            )
-            8 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6,
-                "Containers Docker" to 7,
-                "CI/CD Pipelines" to 8,
-                "Arquitetura Cloud Native" to 9
-            )
-            9 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6,
-                "Containers Docker" to 7,
-                "CI/CD Pipelines" to 8,
-                "Arquitetura Cloud Native" to 9,
-                "Machine Learning Basico" to 10
-            )
-            10 -> listOf(
-                "Iniciado em Tech" to 1,
-                "Notificacoes Basicas" to 1,
-                "Atalhos de Teclado" to 2,
-                "Depuracao Basica" to 3,
-                "Optimizacao de Codigos" to 4,
-                "Integracao de APIs" to 5,
-                "Arquitetura de Micro-servicos" to 6,
-                "Containers Docker" to 7,
-                "CI/CD Pipelines" to 8,
-                "Arquitetura Cloud Native" to 9,
-                "Machine Learning Avancado" to 10,
-                "Arquiteto de Elite" to 10
-            )
-            else -> listOf()
-        }
+        val all = listOf(
+            "Caçador de Anúncios" to 1,
+            "Pulso de Radar" to 1,
+            "Mapa Tático Básico" to 2,
+            "Sintonia Neural" to 3,
+            "Barreira de Segurança" to 4,
+            "Mestre de Setups" to 5,
+            "Análise Avançada" to 6,
+            "Orquestração Autônoma" to 7,
+            "Sobrecarga Ultra" to 8,
+            "Visão Total de Radar/Mapa" to 9,
+            "Forma Suprema" to 10
+        )
+        return all.filter { (_, req) -> level >= req }
     }
 
-    /** Retorna ranking baseado no nivel */
-    fun getRankTitle(context: Context): String {
-        return getStats(context).rankTitle
-    }
+    fun getRankTitle(context: Context): String = getStats(context).rankTitle
 
-    /** Retorna descricao do nivel */
     fun getLevelDescription(context: Context): String {
         val level = getStats(context).level
-        return levelDescriptions[level]
+        return levelDescriptions[level] ?: "Evolua para desbloquear novos recursos."
     }
-}
+}

@@ -25,14 +25,16 @@
 package com.seuprojeto.copilot
 
 import android.graphics.*
-import com.seuprojeto.copilot.enums.TiposMascote
-import com.seuprojeto.copilot.enums.GeneroMascote
+import com.seuprojeto.copilot.ui.design.ExclusiveBodyVariantsFX
+import kotlin.math.cos
+import kotlin.math.sin
 
 object NextGenSilhouetteRenderer {
 
     /** Pinturas reutilizadas para evitar allocates no onDraw */
     private val paintCorpo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paintSec = Paint(Paint.ANTI_ALIAS_FLAG)
     private val paintNeon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -89,7 +91,7 @@ object NextGenSilhouetteRenderer {
         pulsoAudio: Float,
         palette: MascoteArte.Paleta?
     ) {
-        palette ?: = MascoteArte.PALETAS[0]
+        val _pal = palette ?: MascoteArte.PALETAS[0]
 
         canvas.save()
         canvas.translate(cx, cy)
@@ -102,6 +104,19 @@ object NextGenSilhouetteRenderer {
         val corPrim = if (ultraSecret) Color.parseColor("#FFD700") else coresPrimarias[tipo] ?: Color.WHITE
         val corSec  = if (ultraSecret) Color.parseColor("#FF0055") else coresSecundarias[tipo] ?: Color.WHITE
 
+        // --- 0. TRASEIRA EXCLUSIVA (asas, caudas, propulsores, runas, capas) ---
+        ExclusiveBodyVariantsFX.desenharCamadaTraseiraExclusiva(
+            canvas = canvas,
+            cx = 0f,
+            cy = 0f,
+            raio = r,
+            tipo = tipo,
+            corPrimaria = corPrim,
+            corSecundaria = corSec,
+            fase = fase,
+            modoUltraSecret = ultraSecret
+        )
+
         // --- 1. SILHUETA CORPORAL (geometria base única por tipo) ---
         desenharSilhuetaCorpo(canvas, r, tipo, corPrim, corSec)
 
@@ -109,10 +124,24 @@ object NextGenSilhouetteRenderer {
         desenharApendices(canvas, r, tipo, corSec, fase)
 
         // --- 3. ROSTO REATIVO + LIP-SYNC + OLHAR ---
-        desenharFaceReativa(canvas, r, tipo, genero, corPrim, olharX, olharY, pulsoAudio)
+        desenharFaceReativa(canvas, r, tipo, (genero == GeneroMascote.FEMININO), corPrim, olharX, olharY, pulsoAudio)
 
         // --- 4. ORBITAIS DE CLASSE E EFEITOS ULTRA ---
         if (ultraSecret) desenharEfeitoUltraSecreto(canvas, r, fase)
+
+        // --- 5. CORPO COMPLETO FX: braços, pernas, núcleo de energia, crista, aura ---
+        desenharCorpoCompletoFX(canvas, r, corPrim, corSec, fase)
+
+        // --- 6. FRONTAL EXCLUSIVA (aureolas, scan, pétalas, anéis — sobre o corpo) ---
+        ExclusiveBodyVariantsFX.desenharCamadaFrontalExclusiva(
+            canvas = canvas,
+            cx = 0f,
+            cy = 0f,
+            raio = r,
+            tipo = tipo,
+            corPrimaria = corPrim,
+            fase = fase
+        )
 
         canvas.restore()
     }
@@ -179,7 +208,7 @@ object NextGenSilhouetteRenderer {
                 val angle = (i * 60 - 30) * (3.14159f / 180f)
                 val x = cx + rx * cos(angle)
                 val y = cy + ry * sin(angle)
-                i == 0 ? moveTo(x, y) : lineTo(x, y)
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
             }
             close()
         }
@@ -305,7 +334,7 @@ object NextGenSilhouetteRenderer {
         canvas.drawLine(r * 0.7f, -r * 0.1f, r * 0.9f, r * 0.15f, paintSec)
     }
 
-    private fun desenhirSilhueteCiborgue(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
+    private fun desenharSilhueteCiborgue(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
         // Corpo com painéis mecânicos visíveis
         paintCorpo.color = corPrim
         val path = Path().apply {
@@ -579,7 +608,7 @@ object NextGenSilhouetteRenderer {
         }
 
         // --- Bochechas (apenas feminino) ---
-        if (feminino) {
+        if (tipo == TiposMascote.GATA || tipo == TiposMascote.FADA || tipo == TiposMascote.ANJO) {
             paintFill.color = corNeon
             canvas.drawCircle(olhoEsqXOffset - r * 0.25f, olhoEsqYOffset + r * 0.2f, r * 0.07f, paintFill)
             canvas.drawCircle(olhoDirXOffset - r * 0.25f, olhoDirYOffset + r * 0.2f, r * 0.07f, paintFill)
@@ -611,5 +640,211 @@ object NextGenSilhouetteRenderer {
         // Pulsação de escala síncrona
         val escala = 1.0f + sin(fase * 3.0f) * 0.1f
         // Nota: a escala é aplicada pelo chamador (MascotAvatarView)
+    }
+
+    /** --------------------------------------------------------------
+     *  5. CORPO COMPLETO FX — cabeça, braços, pernas, núcleo de energia,
+     *     crista, aura interna e faíscas orbitais.
+     *  Movimento sincronizado com `fase` (radianos, 0..2π).
+     * -------------------------------------------------------------- */
+
+    private fun desenharCorpoCompletoFX(
+        canvas: Canvas,
+        r: Float,
+        corPrim: Int,
+        corSec: Int,
+        fase: Float
+    ) {
+        // Misturador de alpha local (cor + alfa 0-255)
+        fun comAlfa(cor: Int, alfa: Int) =
+            Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
+
+        // ---------- 1. AURA INTERNA (glow 3D pulsante) ----------
+        val auraCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                0f, 0f, r * 1.25f,
+                intArrayOf(comAlfa(corPrim, 60), comAlfa(corPrim, 18), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(0f, 0f, r * 1.25f, auraCore)
+        auraCore.shader = null
+
+        // ---------- 2. BRAÇOS ANIMADOS (balanço opósito sinusoidal) ----------
+        val swing = sin(fase * 2.3f) * 0.72f
+        val swingInv = sin(fase * 2.3f + Math.PI.toFloat()) * 0.72f
+        val armW = r * 0.21f
+        val armH = r * 0.72f
+
+        // Braço esquerdo
+        canvas.save()
+        canvas.translate(-r * 0.74f, -r * 0.10f)
+        canvas.rotate(Math.toDegrees(swing.toDouble()).toFloat())
+        paintSec.color = comAlfa(corSec, 235)
+        paintSec.style = Paint.Style.FILL
+        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintSec)
+        paintNeon.color = comAlfa(corPrim, 180)
+        paintNeon.strokeWidth = r * 0.03f
+        paintNeon.style = Paint.Style.STROKE
+        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintNeon)
+        // Mão / orbe de energia no fim do braço
+        paintFill.color = comAlfa(corPrim, 255)
+        canvas.drawCircle(0f, armH, armW * 0.52f, paintFill)
+        paintFill.color = comAlfa(Color.WHITE, 170)
+        canvas.drawCircle(0f, armH, armW * 0.28f, paintFill)
+        canvas.restore()
+
+        // Braço direito (espelho)
+        canvas.save()
+        canvas.translate(r * 0.74f, -r * 0.10f)
+        canvas.rotate(Math.toDegrees(swingInv.toDouble()).toFloat())
+        paintSec.color = comAlfa(corSec, 235)
+        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintSec)
+        paintNeon.color = comAlfa(corPrim, 180)
+        paintNeon.strokeWidth = r * 0.03f
+        paintNeon.style = Paint.Style.STROKE
+        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintNeon)
+        paintFill.color = comAlfa(corPrim, 255)
+        canvas.drawCircle(0f, armH, armW * 0.52f, paintFill)
+        paintFill.color = comAlfa(Color.WHITE, 170)
+        canvas.drawCircle(0f, armH, armW * 0.28f, paintFill)
+        canvas.restore()
+
+        // ---------- 3. PERNAS ANIMADAS (ciclo de caminhada) ----------
+        val legSwing = sin(fase * 2.9f) * 0.55f
+        val legSwingInv = sin(fase * 2.9f + Math.PI.toFloat()) * 0.55f
+        val legW = r * 0.22f
+        val legH = r * 0.78f
+
+        // Perna esquerda
+        canvas.save()
+        canvas.translate(-r * 0.30f, r * 0.62f)
+        canvas.rotate(Math.toDegrees(legSwing.toDouble()).toFloat())
+        paintSec.color = comAlfa(corSec, 230)
+        canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
+        // Botas / pés energizados
+        paintFill.color = comAlfa(corPrim, 240)
+        canvas.drawOval(RectF(-legW, legH * 0.78f, legW, legH * 1.05f), paintFill)
+        canvas.restore()
+
+        // Perna direita (espelho, fase oposta)
+        canvas.save()
+        canvas.translate(r * 0.30f, r * 0.62f)
+        canvas.rotate(Math.toDegrees(legSwingInv.toDouble()).toFloat())
+        paintSec.color = comAlfa(corSec, 230)
+        canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
+        paintFill.color = comAlfa(corPrim, 240)
+        canvas.drawOval(RectF(-legW, legH * 0.78f, legW, legH * 1.05f), paintFill)
+        canvas.restore()
+
+        // ---------- 4. NÚCLEO DE ENERGIA NO PEITO (pulsa forte) ----------
+        val pulso = 1f + sin(fase * 3.2f) * 0.22f
+        val coreR = r * 0.20f * pulso
+        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                0f, r * 0.33f, coreR * 2.1f,
+                intArrayOf(
+                    Color.argb(255, 255, 255, 255),
+                    comAlfa(corPrim, 240),
+                    comAlfa(corPrim, 120),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.35f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(0f, r * 0.33f, coreR * 2.1f, core)
+        core.shader = null
+        // Anel fino ao redor do núcleo (gira com a fase)
+        paintNeon.color = comAlfa(Color.WHITE, 200)
+        paintNeon.strokeWidth = r * 0.022f
+        paintNeon.style = Paint.Style.STROKE
+        canvas.drawCircle(0f, r * 0.33f, coreR * 1.25f, paintNeon)
+
+        // ---------- 5. CRISTA / MOICANO DE ENERGIA NO TOPO (balança orgânico) ----------
+        val crestSway = sin(fase * 1.1f) * r * 0.035f
+        val crest = Path().apply {
+            moveTo(-r * 0.16f + crestSway, -r * 0.70f)
+            lineTo(crestSway, -r * 1.18f)
+            lineTo(r * 0.16f + crestSway, -r * 0.70f)
+            close()
+        }
+        val crestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, -r * 1.2f, 0f, -r * 0.65f,
+                intArrayOf(Color.argb(255, 255, 255, 255), comAlfa(corPrim, 235), comAlfa(corPrim, 60)),
+                floatArrayOf(0f, 0.35f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawPath(crest, crestPaint)
+        crestPaint.shader = null
+
+        // ---------- 6. ESTRELAS DE FAÍSCAS ORBITANDO (4, com pulsação) ----------
+        for (i in 0 until 4) {
+            val ang = fase * 0.55f + (i * Math.PI.toFloat() / 2f)
+            val orbit = r * 1.38f
+            val sx = cos(ang) * orbit
+            val sy = sin(ang) * orbit * 0.72f + r * 0.1f
+            val sparkleAlpha = (128 + sin(fase * 2.1f + i) * 100).toInt().coerceIn(60, 228)
+            val sparkleR = r * (0.045f + 0.025f * sin(fase * 1.7f + i * 1.3f))
+            val star = starPath2(sparkleR)
+            paintFill.color = Color.argb(sparkleAlpha, 255, 255, 255)
+            canvas.save()
+            canvas.translate(sx, sy)
+            canvas.rotate(fase * 90f + i * 45f)
+            canvas.drawPath(star, paintFill)
+            canvas.restore()
+        }
+
+        // ---------- 7. REFLEXO VARRENDO A CABEÇA (brilho móvel) ----------
+        val sweepX = sin(fase * 0.65f) * r * 0.4f
+        paintNeon.color = Color.argb(150, 255, 255, 255)
+        paintNeon.strokeWidth = r * 0.045f
+        paintNeon.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(
+            -r * 0.30f + sweepX, -r * 0.56f,
+            r * 0.30f + sweepX, -r * 0.56f,
+            paintNeon
+        )
+
+        // ---------- 8. SOMBRA SUAVE ANCORADA EM CIMA ----------
+        // Feixe de luz vindo de cima (rim lighting)
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, -r * 0.8f, 0f, r * 0.8f,
+                intArrayOf(
+                    Color.argb(110, 255, 255, 255),
+                    Color.TRANSPARENT,
+                    Color.argb(70, 0, 0, 0)
+                ),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        // Path de recorte circular (mantém o feixe dentro do corpo)
+        val rimClip = Path().apply {
+            addCircle(0f, 0f, r * 0.95f, Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(rimClip)
+        canvas.drawRect(-r, -r, r, r, rim)
+        canvas.restore()
+        rim.shader = null
+    }
+
+    /** Estrela de 4 pontas para as faíscas orbitais (desenhada pequena). */
+    private fun starPath2(raio: Float): Path {
+        val path = Path()
+        for (i in 0 until 8) {
+            val ang = Math.PI * i / 4.0
+            val rad = if (i % 2 == 0) raio else raio * 0.38f
+            val x = (cos(ang) * rad).toFloat()
+            val y = (sin(ang) * rad).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return path
     }
 }

@@ -71,6 +71,10 @@ class MascotAvatarView(context: Context) : View(context) {
     private var phase = 0f
     private var animator: ValueAnimator? = null
 
+    // Cache leve do radar para HUD (evita varredura pesada a cada frame)
+    private var cachedRadarPings: List<RadarPing> = emptyList()
+    private var lastRadarScanMs = 0L
+
     /** Estado de expressão em tempo real (olhar, boca, braço). */
     val expressao = MascotExpressao()
 
@@ -132,7 +136,7 @@ class MascotAvatarView(context: Context) : View(context) {
         if (squashOn) return
         squashOn = true
         ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 560L
+            duration = 820L // squash mais lento e visível
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener { anim ->
                 val p = anim.animatedFraction
@@ -167,7 +171,7 @@ class MascotAvatarView(context: Context) : View(context) {
         alvoOlharX = ((telaX - cx) / (width * 1.4f)).coerceIn(-1f, 1f)
         alvoOlharY = ((telaY - cy) / (height * 1.4f)).coerceIn(-1f, 1f)
         uiHandler.removeCallbacks(voltarOlhar)
-        uiHandler.postDelayed(voltarOlhar, 1800L)
+        uiHandler.postDelayed(voltarOlhar, 3400L) // olhar fixa mais tempo no ponto
         invalidate()
     }
 
@@ -276,6 +280,8 @@ class MascotAvatarView(context: Context) : View(context) {
             return
         }
 
+        // HUD mini-radar desativado (removido ponto/elemento visual acompanhando o mascote)
+
         val breath = 1f + sin(phase) * 0.025f
         val factor = if (baseScale > 0f) pose.scale.x / baseScale else 1f
         val tilt = pose.rotation.y
@@ -290,19 +296,18 @@ class MascotAvatarView(context: Context) : View(context) {
         val sizeFactor = CopilotSettings.mascotSize.fator
         val r = min(width, height) * 0.255f * factor * sizeFactor
 
+        canvas.save()
         canvas.translate(driftX, driftY)
 
         // --- Atualizações de física para o renderer Next-Gen ---
-        val pulsoAudio = if (bocaAteMs > 0L) 1.1f else 1.0f
-        val tilt = pose.rotation.y
-        val ultimoToqueX = 0f // poderia vir de histórico de toques
+        val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
 
         // Inicializa o renderer Next-Gen (12 silhuetas distintas)
         NextGenSilhouetteRenderer.desenharNextGen(
             canvas = canvas,
-            cx = width / 2f,
-            cy = height / 2f,
-            raio = r,
+            cx = cx,
+            cy = cy,
+            r = r,
             tipo = tipo,
             genero = genero,
             ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
@@ -378,43 +383,6 @@ class MascotAvatarView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, spec)
         spec.shader = null
 
-        // Anel de energia na base
-        val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-        ringPaint.color = withAlpha(paleta.olho, 200)
-        ringPaint.strokeWidth = r * (if (ultra) 0.085f else 0.055f)
-        val ringW = r * 1.35f
-        val ringH = r * 0.34f
-        val ringY = cy + r * 1.02f
-        canvas.drawOval(RectF(cx - ringW, ringY - ringH, cx + ringW, ringY + ringH), ringPaint)
-
-        ringPaint.color = withAlpha(paleta.olho, 60)
-        ringPaint.strokeWidth = r * 0.16f
-        canvas.drawOval(RectF(cx - ringW * 1.15f, ringY - ringH * 1.25f,
-            cx + ringW * 1.15f, ringY + ringH * 1.25f), ringPaint)
-
-        // Reflexo do anel (gira com o tempo)
-        val dotX = cx + cos(phase) * ringW
-        val dotY = ringY + sin(phase) * ringH * 0.9f
-        auraPaint.color = withAlpha(paleta.olho, 230)
-        canvas.drawCircle(dotX, dotY, r * 0.055f, auraPaint)
-
-        // Orbita de particulas 5D (energia viva ao redor do mascote)
-        for (i in 0 until 3) {
-            val a = phase * 0.9f + i * (Math.PI.toFloat() * 2f / 3f)
-            val px = cx + cos(a) * r * 1.85f
-            val py = cy + sin(a * 1.3f) * r * 1.4f + r * 0.35f
-            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    px, py, r * 0.075f,
-                    intArrayOf(Color.WHITE, withAlpha(paleta.olho, 220), Color.TRANSPARENT),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawCircle(px, py, r * 0.075f, glow)
-            glow.shader = null
-        }
-
         canvas.restore()
     }
 
@@ -460,6 +428,7 @@ class MascotAvatarView(context: Context) : View(context) {
             1f + sin(phase) * 0.02f,
             phase,
             pose.rotation.y,
+            tipoSilhuetaIdx,
             expressao
         )
         canvas.restore()
@@ -467,6 +436,19 @@ class MascotAvatarView(context: Context) : View(context) {
 
     private fun withAlpha(color: Int, alpha: Int): Int =
         (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
+
+    private fun atualizarRadarCacheSeNecessario(agoraMs: Long) {
+        if (minimalMode) return
+        val eco = runCatching { AdaptiveBatteryGovernor.isEcoModeEnabled(context) }.getOrDefault(false)
+        val intervalo = if (eco) 7000L else 4000L
+        if (agoraMs - lastRadarScanMs < intervalo) return
+        lastRadarScanMs = agoraMs
+        cachedRadarPings = try {
+            MascotWorldSystem.scanRadar(context, maxItems = 10)
+        } catch (_: Exception) {
+            cachedRadarPings
+        }
+    }
 
     companion object {
         private val PALETA_NORMAL = MascoteArte.PALETAS[0]

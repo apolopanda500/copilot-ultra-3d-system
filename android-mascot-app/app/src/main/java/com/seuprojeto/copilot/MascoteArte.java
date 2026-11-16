@@ -444,13 +444,13 @@ public final class MascoteArte {
         }
         float agitacao = (float) Math.sin(phase * 1.6f);
         float amplidao = 0.22f + 0.12f * Math.abs(agitacao) + reachAmount * 0.30f;
-        float aceno = Math.max(0f, Math.min(1f, exp?.aceno ?: 0f));
-        float onda = (float) Math.sin(exp?.tempo * 11.0f ?: 0f) * 0.45f * aceno;
+        float aceno = Math.max(0f, Math.min(1f, (exp != null ? exp.aceno : 0f)));
+        float onda = (float) Math.sin((exp != null ? exp.tempo : 0f) * 11.0f) * 0.45f * aceno;
         desenharBraco(c, cx - r * 0.88f, cy + r * 0.25f, r, p, -1,
-                Math.PI - 0.92f + agitacao * amplidao + reachAmount * 0.9f - onda * 0.35f);
+                (float) (Math.PI - 0.92f + agitacao * amplidao + reachAmount * 0.9f - onda * 0.35f));
         desenharBraco(c, cx + r * 0.88f, cy + r * 0.25f, r, p, 1,
-                0.92f + agitacao * amplidao - reachAmount * 0.9f
-                        - aceno * 2.35f + onda);
+                (float) (0.92f + agitacao * amplidao - reachAmount * 0.9f
+                        - aceno * 2.35f + onda));
 
         // --- 6. Corpo interno detalhes (ébriao, brasão) ---
         fill.setColor(p.olho);
@@ -485,7 +485,7 @@ public final class MascoteArte {
         float bocaY = cabecaY + r * 0.34f;
         line.setStrokeWidth(Math.max(2f, r * 0.065f));
         line.setColor(temVisor ? p.olho : p.contorno);
-        float abertura = Math.max(0f, Math.min(1f, exp?.bocaAbertura ?: 0f));
+        float abertura = Math.max(0f, Math.min(1f, (exp != null ? exp.bocaAbertura : 0f)));
         if (abertura > 0.06f) {
             float altura = r * (0.05f + 0.20f * abertura);
             fill.setColor(temVisor ? p.olho : p.contorno);
@@ -767,8 +767,30 @@ public final class MascoteArte {
         }
     }
 
+    private static void desenharBraco(Canvas c, float x, float y, float r, Paleta p, int lado, float angulo) {
+        // Braço simples articulado (fallback) para manter compatibilidade
+        if (p == null) p = PALETAS[0];
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(Math.max(3f, r * 0.14f));
+        paint.setColor(p.corpoBase);
+
+        float len = r * 0.55f;
+        float ex = x + (float) Math.cos(angulo) * len;
+        float ey = y + (float) Math.sin(angulo) * len;
+        c.drawLine(x, y, ex, ey, paint);
+
+        // mão
+        Paint hand = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hand.setStyle(Paint.Style.FILL);
+        hand.setColor(p.olho);
+        c.drawCircle(ex, ey, r * 0.11f, hand);
+    }
+
     private static int withAlpha(int cor, int alpha) {
         return android.graphics.Color.argb(alpha, android.graphics.Color.red(cor),
                 android.graphics.Color.green(cor), android.graphics.Color.blue(cor));
     }
 }
+

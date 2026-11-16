@@ -36,6 +36,7 @@ class MascotInteractionController(
     private val presenceController: MascotPresenceController,
     private val onAnnounceStatus: () -> Unit = {},
     private val onGrab: () -> Unit = {},
+    private val onRelease: () -> Unit = {},
     private val isMinimized: () -> Boolean = { false },
     private val onRestoreFromCorner: () -> Unit = {},
     private val onMinimizeToCorner: (Int) -> Unit = {}
@@ -214,6 +215,7 @@ class MascotInteractionController(
                 }
                 MotionEvent.ACTION_UP -> {
                     wasMinimizedOnDown = false
+                    onRelease()
                     if (!isDragging) {
                         // Bolha de rosto (minimizado): toque NAO dispara o gatilho secreto
                         if (!isMinimized()) {

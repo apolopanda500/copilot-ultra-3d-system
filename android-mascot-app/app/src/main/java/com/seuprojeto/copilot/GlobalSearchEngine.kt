@@ -1,119 +1,66 @@
 /**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System - GlobalSearchEngine
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- *
- * Motor de busca global indexado para o Copilot Ultra 3D System.
- * Permite pesquisar simultaneamente por:
- * - Nomes de skin (MascotRpgEngine, MascotWardrobe, MascotCorpos, MascotRoupas)
- - Personas de voz (VoicePersona + vozes customizadas via VoiceDownloader)
- - Missões ativas (MissionEngine, LivingMemory)
- - Tópicos da BibliotecaConhecimento
- *
- * O índice é mantido em memória leve e atualizado via observadores de alterações
- * nos módulos respectivos. Não depende de rede nem de bancos de dados externos.
+ * Motor de busca global (indexação leve em memória).
+ * Versão robusta/compilável integrada aos catálogos expandidos do projeto.
  */
-
 package com.seuprojeto.copilot
 
+import android.content.Context
 import android.util.Log
-/**
- * Resultados de busca across all indexed modules.
- * Cada resultado contém o tipo, o item correspondente e um score de relevância.
- */
+import java.util.Locale
+
 data class SearchResult(
-    val tipo: String,           // "skin", "voz", "missao", "topico"
-    val titulo: String,         // Título/label exibível
-    val subtitulo: String?,     // Informação complementar (nível, provedor, etc.)
-    val score: Float,           // Score de relevância (0.0 - 1.0)
-    val extra: Map<String, Any?>? // Dados extras para ação (id, ícone, etc.)
+    val tipo: String,
+    val titulo: String,
+    val subtitulo: String?,
+    val score: Float,
+    val extra: Map<String, Any?>? = null
 )
 
-/**
- * Tipos de item que podem ser indexados e buscados.
- */
-enum class TipoItem {
-    SKIN,           // Skin do mascote (RPG + vestuário)
-    CORPO,          // Tipo de corpo do mascote
-    CLASSE,         // Classe RPG do mascote
-    VOZ,            // Persona de voz (VoicePersona ou customizada)
-    MISSAO,         // Missão ativa ou conclusa
-    TOPICO,         // Tópico da BibliotecaConhecimento
-    CONFIG,         // Configuração de modo/tarefa
-    MISSAO_CONCLUIDA // Missão já realizada
+enum class TipoItem(val id: String) {
+    SKIN("skin"),
+    APARENCIA("aparencia"),
+    CORPO("corpo"),
+    CLASSE("classe"),
+    HABILIDADE("habilidade"),
+    EFEITO("efeito"),
+    VOZ("voz"),
+    MISSAO("missao"),
+    MAPA("mapa"),
+    RADAR("radar"),
+    TOPICO("topico"),
+    CONFIG("config")
 }
 
-/**
- * Dados completos de um resultado de busca, estendendo SearchResult.
- */
 data class SearchItem(
-    override val tipo: String,
-    override val titulo: String,
-    override val subtitulo: String?,
-    override val score: Float,
-    override val extra: Map<String, Any?>?,
-    val idInterno: String,      // ID único no módulo origial
-    val moduloOrigem: String    // Módulo onde este item reside
+    val tipo: String,
+    val titulo: String,
+    val subtitulo: String?,
+    val score: Float,
+    val extra: Map<String, Any?>? = null,
+    val idInterno: String,
+    val moduloOrigem: String
 )
 
-/**
- * Motor de busca global indexado.
- * Mantém um índice em memória dos seguintes módulos:
- * - MascotRpgEngine (skins, níveis, classes)
- - MascotVozes / VoicePersona (personas de voz)
- - MissionEngine (missões ativas)
- - BibliotecaConhecimento (tópicos)
- */
-class GlobalSearchEngine {
+class GlobalSearchEngine private constructor() {
 
-    // --- Cache interno: lista de itens indexados ---
     private val indexedItems = mutableListOf<SearchItem>()
     private var isInitialized = false
-
-    // --- Observadores registrados para atualização automática ---
     private val observadores = mutableSetOf<(SearchItem) -> Unit>()
 
-    /** Construtor privado - use o singleton. */
-    private init() {}
-
-    /** Singleton lazily inicializado. */
-    @Volatile
-    private var _instance: GlobalSearchEngine? = null
-    val instance: GlobalSearchEngine
-        get() {
-            _instance ?: synchronized(this) {
-                _instance = GlobalSearchEngine().apply {
-                    // Carregamos o índice assim que o motor é criado
-                    // (será fully initialized ao chamar initialize())
-                }
+    companion object {
+        @Volatile private var _instance: GlobalSearchEngine? = null
+        val instance: GlobalSearchEngine
+            get() = _instance ?: synchronized(this) {
+                _instance ?: GlobalSearchEngine().also { _instance = it }
             }
-            return _instance!!
-        }
-
-    /** Índice completo (read-only). */
-    val indexedList: List<SearchItem>
-        get() = indexedItems.toList()
-
-    /** Registra um observador que será notificado quando novos itens são adicionados. */
-    fun registrarObservador(observer: (SearchItem) -> Unit) {
-        observadores.add(observer)
     }
 
-    /** Remove um observador previamente registrado. */
-    fun removerObservador(observer: (SearchItem) -> Unit) {
-        observadores.remove(observer)
-    }
+    val indexedList: List<SearchItem> get() = indexedItems.toList()
 
-    /** Notifica todos os observadores de que um novo item foi adicionado. */
-    private fun notificarObservadores(item: SearchItem) {
-        observadores.forEach { it(item) }
-    }
+    fun registrarObservador(observer: (SearchItem) -> Unit) { observadores.add(observer) }
+    fun removerObservador(observer: (SearchItem) -> Unit) { observadores.remove(observer) }
+    private fun notificar(item: SearchItem) { observadores.forEach { runCatching { it(item) } } }
 
-    /** Initialize the index by scanning all modules. */
     fun inicializar(context: Context) {
         if (isInitialized) return
         indexarTodosOsModulos(context)
@@ -121,331 +68,115 @@ class GlobalSearchEngine {
         Log.i("GlobalSearchEngine", "Índice global inicializado com ${indexedItems.size} itens")
     }
 
-    /** Escaneia todos os módulos relevantes e constrói o índice. */
     private fun indexarTodosOsModulos(context: Context) {
         indexedItems.clear()
-
-        // 1. Indexar skins, corpos e classes do RPG
-        indexarRpgSkins()
-
-        // 2. Indexar personas de voz (VoicePersona + customizadas)
-        indexarVozes()
-
-        // 3. Indexar missões ativas
-        indexarMissoes()
-
-        // 4. Indexar tópicos da BibliotecaConhecimento
-        indexarTopicos()
-
-        // Notificar observadores sobre o índice pronto
-        notificarObservadores(SearchItem(
-            tipo = "indice_pronto",
-            titulo = "Índice Global Pronto",
-            subtitulo = "${indexedItems.size} itens indexados",
-            score = 1.0f,
-            extra = mapOf("total" to indexedItems.size),
-            idInterno = "-1",
-            moduloOrigem = "sistema"
-        ))
+        indexarAparenciasEClasses()
+        indexarVozes(context)
+        indexarMundo(context)
+        indexarMissoesETopicos(context)
+        notificar(SearchItem("indice", "Índice Global Pronto", "${indexedItems.size} itens indexados", 1f, mapOf("total" to indexedItems.size), "-1", "sistema"))
     }
 
-    /** Indexa todas as skins disponíveis (masculino + feminino, Normal + Ultra). */
-    private fun indexarRpgSkins() {
-        // Skin do mascote - masculino (níveis 1-10, tiers Normal/Ultra)
-        MascotRpgEngine.GENERO_MASCULINO.skins.forEach { skin ->
-            val nivelInfo = skin.tier == MascotRpgEngine.SkinTier.Ultra
-                ? "Ultra Nível ${skin.nivel}"  
-                : "Nível ${skin.nivel} (${skin.tier.name})"
-
+    private fun indexarAparenciasEClasses() {
+        MascotAppearanceCatalog.all().forEach { ap ->
             indexedItems.add(SearchItem(
-                tipo = TipoItem.SKIN.id,
-                titulo = skin.rotulo,
-                subtitulo = nivelInfo,
-                score = 1.0f,
-                extra = mapOf(
-                    "id" to skin.id,
-                    "genero" to "masculino",
-                    "nivel" to skin.nivel,
-                    "tier" to skin.tier.name,
-                    "corpo" to skin.corpo.id
-                ),
-                idInterno = skin.id,
-                moduloOrigem = "MascotRpgEngine"
+                tipo = TipoItem.APARENCIA.id,
+                titulo = ap.name,
+                subtitulo = "${ap.gender.label} · ${ap.archetype} · ${ap.rarity.label} · ${ap.element.label} · Nv ${ap.levelReq}",
+                score = 1f,
+                extra = mapOf("id" to ap.id, "gender" to ap.gender.name, "tipo" to ap.baseTipo.name, "class" to ap.suggestedClassId),
+                idInterno = ap.id,
+                moduloOrigem = "MascotAppearanceCatalog"
             ))
         }
-
-        // Skin do mascote - feminino (níveis 1-10, tiers Normal/Ultra)
-        MascotRpgEngine.GENERO_FEMININO.skins.forEach { skin ->
-            val nivelInfo = skin.tier == MascotRpgEngine.SkinTier.Ultra
-                ? "Ultra Nível ${skin.nivel}"
-                : "Nível ${skin.nivel} (${skin.tier.name})"
-
-            indexedItems.add(SearchItem(
-                tipo = TipoItem.SKIN.id,
-                titulo = skin.rotulo,
-                subtitulo = nivelInfo,
-                score = 1.0f,
-                extra = mapOf(
-                    "id" to skin.id,
-                    "genero" to "feminino",
-                    "nivel" to skin.nivel,
-                    "tier" to skin.tier.name,
-                    "corpo" to skin.corpo.id
-                ),
-                idInterno = skin.id,
-                moduloOrigem = "MascotRpgEngine"
-            ))
+        MascotRpgCatalog.classes.forEach { c ->
+            indexedItems.add(SearchItem(TipoItem.CLASSE.id, c.name, "${c.role} · ${c.description}", 0.95f, mapOf("id" to c.id), c.id, "MascotRpgCatalog"))
         }
-
-        // Classes/Roupas do mascote (10 classes)
-        MascotWardrobe.TODAS_CLASSES.forEach { classe ->
-            indexedItems.add(SearchItem(
-                tipo = "classe",
-                titulo = classe.rotulo,
-                subtitulo = "${classe.id} ${classe.fator}×",
-                score = 0.9f,
-                extra = mapOf(
-                    "id" to classe.id,
-                    "fator" to classe.fator
-                ),
-                idInterno = classe.id,
-                moduloOrigem = "MascotWardrobe"
-            ))
+        MascotRpgCatalog.skills.forEach { s ->
+            indexedItems.add(SearchItem(TipoItem.HABILIDADE.id, s.name, "Nv ${s.levelReq} · ${s.description}", 0.9f, mapOf("id" to s.id, "classId" to s.classId), s.id, "MascotRpgCatalog"))
         }
-
-        // 12 tipos de corpo do mascote
-        MascotCorpos.TODOS_CORPOS.forEach { corpo ->
-            indexedItems.add(SearchItem(
-                tipo = TipoItem.CORPO.id,
-                titulo = corpo.rotulo,
-                subtitulo = "${corpo.id} ${corpo.fator}×",
-                score = 0.95f,
-                extra = mapOf(
-                    "id" to corpo.id
-                ),
-                idInterno = corpo.id,
-                moduloOrigem = "MascotCorpos"
-            ))
+        MascotRpgCatalog.effects.forEach { e ->
+            indexedItems.add(SearchItem(TipoItem.EFEITO.id, e.name, "${e.type} · ${e.rarity.label} · ${e.description}", 0.9f, mapOf("id" to e.id), e.id, "MascotRpgCatalog"))
         }
-
-        // Classes de arte (do Java MascotArte)
-        // Note: MascotArte.java teria as 120 combinações (12×10)
-        // Aqui indexamos as classes principais
-        MascotArte.CLASSES_DISPONIVELES.forEach { arteClass ->
-            indexedItems.add(SearchItem(
-                tipo = "arte",
-                titulo = arteClass.rotulo,
-                subtitulo = "${arteClass.id} palette ${arteClass.paletteIndex + 1}",
-                score = 0.8f,
-                extra = mapOf(
-                    "id" to arteClass.id,
-                    "paleta" to arteClass.paletteIndex
-                ),
-                idInterno = arteClass.id,
-                moduloOrigem = "MascotArte"
-            ))
+        MascotCorpo.values().forEach { c ->
+            indexedItems.add(SearchItem(TipoItem.CORPO.id, c.rotulo, "Nv ${c.nivelMinimo}", 0.85f, mapOf("id" to c.id), c.id, "MascotCorpo"))
+        }
+        MascotRoupa.values().forEach { r ->
+            indexedItems.add(SearchItem(TipoItem.SKIN.id, r.rotulo, "${r.descricao} · Nv ${r.nivelMinimo}", 0.85f, mapOf("id" to r.id), r.id, "MascotRoupa"))
         }
     }
 
-    /** Indexa todas as personas de voz disponíveis. */
-    private fun indexarVozes() {
-        // VoicePersona enum (60+ voices incorporadas)
-        VoicePersona.values().forEach { persona ->
-            indexedItems.add(SearchItem(
-                tipo = TipoItem.VOZ.id,
-                titulo = persona.rotulo,
-                subtitulo = "Pitch: ${persona.pitch}, Rate: ${persona.rate}",
-                score = 1.0f,
-                extra = mapOf(
-                    "id" to persona.id,
-                    "pitch" to persona.pitch,
-                    "rate" to persona.rate,
-                    "builtin" to true
-                ),
-                idInterno = persona.id,
-                moduloOrigem = "CopilotSettings"
-            ))
+    private fun indexarVozes(context: Context) {
+        VoicePersona.values().forEach { p ->
+            indexedItems.add(SearchItem(TipoItem.VOZ.id, p.rotulo, "Persona built-in · pitch ${p.pitch} · rate ${p.rate}", 1f, mapOf("id" to p.id, "builtin" to true), p.id, "VoicePersona"))
         }
-
-        // Vozes customizadas registradas via VoiceDownloader
-        // (Serão adicionadas dinamicamente via observadores ou SharedPreferences)
-        // TODO: Carregar do shared prefs quando disponível
-
-        // Vozes via PollinationsFree
-        PollinationsFree.TODAS_VOZES.forEach { voiceName ->
-            indexedItems.add(SearchItem(
-                tipo = TipoItem.VOZ.id,
-                titulo = voiceName.capitalize(),
-                subtitulo = "Via Pollinations (gratuita)",
-                score = 0.9f,
-                extra = mapOf(
-                    "id" to voiceName,
-                    "provedor" to "pollinations",
-                    "builtin" to false
-                ),
-                idInterno = voiceName,
-                moduloOrigem = "PollinationsFree"
-            ))
-        }
-    }
-
-    /** Indexa missões ativas (não concluídas ou em progresso). */
-    private fun indexarMissoes() {
-        // A partir do MissionEngine, pegamos missões ativas
-        // (Isto depende do ciclo de vida atual - usamos dados estáticos como fallback)
-
-        // Missões diárias exemplos
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.MISSAO.id,
-            titulo = "Missão Diária: Convide um amigo",
-            subtitulo = "Recompensa: R$5,30",
-            score = 0.95f,
-            extra = mapOf(
-                "id" to "missao_diaria_amigo",
-                "periodicidade" to "diária",
-                "restante" to 1
-            ),
-            idInterno = "missao_diaria_amigo",
-            moduloOrigem = "MissionEngine"
-        ))
-
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.MISSAO.id,
-            titulo = "Missão Semanal: Complete 10 sessões",
-            subtitulo = "Progresso: 3/10",
-            score = 0.9f,
-            extra = mapOf(
-                "id" to "missao_semanal_sessoes",
-                "periodicidade" to "semanal",
-                "restante" to 7
-            ),
-            idInterno = "missao_semanal_sessoes",
-            moduloOrigem = "MissionEngine"
-        ))
-
-        // Missões mensais
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.MISSAO.id,
-            titulo = "Missão Mensal: Alcance nível 5 no RPG",
-            subtitulo = "Progresso: 0/30 dias",
-            score = 0.85f,
-            extra = mapOf(
-                "id" to "missao_mensal_nivel5",
-                "periodicidade" to "mensal",
-                "restante" a 30
-            ),
-            idInterno = "missao_mensal_nivel5",
-            moduloOrigem = "MissionEngine"
-        ))
-    }
-
-    /** Indexa tópicos da BibliotecaConhecimento. */
-    private fun indexarTopicos() {
-        // Tópicos exemplo da BibliotecaConhecimento
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.TOPICO.id,
-            titulo = "Robótica Basica",
-            subtitulo = "Fundamentos de robótica para mascotes",
-            score = 0.9f,
-            extra = mapOf(
-                "id" to "topico_robostandard",
-                "categoria" to "tecnologia"
-            ),
-            idInterno = "topico_robostandard",
-            moduloOrigem = "BibliotecaConhecimento"
-        ))
-
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.TOPICO.id,
-            titulo = "Hidroponia Urbana",
-            subtitulo = "Cultivo de plantas sem solo",
-            score = 0.88f,
-            extra = mapOf(
-                "id" to "topico_hidroponia",
-                "categoria" to "agricultura"
-            ),
-            idInterno = "topico_hidroponia",
-            moduloOrigem = "BibliotecaConhecimento"
-        ))
-
-        indexedItems.add(SearchItem(
-            tipo = TipoItem.TOPICO.id,
-            titulo = "Análise de Candles",
-            subtitulo = "Indicadores técnicos para modo TRADERS",
-            score = 0.92f,
-            extra = mapOf(
-                "id" to "topico_candles",
-                "categoria" to "financeiro"
-            ),
-            idInterno = "topico_candles",
-            moduloOrigem = "BibliotecaConhecimento"
-        ))
-    }
-
-    /** Pesquisa no índice atual.
-     * 
-     * @param query Termo de busca (case-insensitive)
-     * @return Lista de SearchItem ordenada por relevância (score descending)
-     */
-    fun buscar(query: String): List<SearchItem> {
-        if (query.isBlank()) return indexedItems.sortedBy { -it.score }
-
-        val lowerQuery = query.trim().toLowerCase()
-        val resultados = mutableListOf<SearchItem>()
-
-        indexedItems.forEach { item ->
-            // Buscar no título
-            val tituloMatch = item.titulo.toLowerCase().contains(lowerQuery)
-            // Buscar no subtítulo
-            val subtituloMatch = item.subtitulo?.toLower()?.contains(lowerQuery) == true
-            // Buscar em extras (id, rótulos, etc.)
-            val extraMatch = item.extra?.values.any { it.toString().toLowerCase().contains(lowerQuery) } == true
-            // Buscar no módulo origem
-            val moduloMatch = item.moduloOrigem.toLowerCase().contains(lowerQuery)
-
-            if (tituloMatch || subtituloMatch || extraMatch || moduloMatch) {
-                // Ajustar score baseado em onde a correspondência ocorreu
-                var scoreAjustado = item.score
-                if (tituloMatch) scoreAjustado += 0.2
-                if (subtituloMatch) scoreAjustado += 0.1
-                if (extraMatch) scoreAjustado += 0.1
-                if (moduloMatch) scoreAjustado += 0.05
-
-                resultados.add(item.copy(score = scoreAjustado.coerceIn(0.0f, 1.0f)))
+        runCatching {
+            CustomVoiceLibrary.allProfiles(context).forEach { v ->
+                indexedItems.add(SearchItem(TipoItem.VOZ.id, v.name, "${v.sourceType} · ${v.provider} · ${v.language}", 0.9f, mapOf("id" to v.id, "source" to v.source), v.id, "CustomVoiceLibrary"))
             }
         }
-
-        // Ordenar por score descending
-        return resultados.sortedBy { -it.score }
+        PollinationsFree.VOZES_GRATIS.forEach { v ->
+            indexedItems.add(SearchItem(TipoItem.VOZ.id, v, "Pollinations TTS (gratuita)", 0.8f, mapOf("id" to v, "provider" to "pollinations"), v, "PollinationsFree"))
+        }
     }
 
-    /** Filtra o índice por tipo de item. */
-    fun filtrarPorTipo(tipo: TipoItem): List<SearchItem> {
-        return indexedItems.filter { it.tipo == tipo.id }
+    private fun indexarMundo(context: Context) {
+        runCatching {
+            MascotWorldSystem.zones(context).forEach { z ->
+                indexedItems.add(SearchItem(TipoItem.MAPA.id, z.name, "${z.type} · ${z.description}", 0.9f, mapOf("id" to z.id, "x" to z.x, "y" to z.y), z.id, "MascotWorldSystem"))
+            }
+            MascotWorldSystem.scanRadar(context).forEach { p ->
+                indexedItems.add(SearchItem(TipoItem.RADAR.id, p.label, "${p.kind} · ${p.severity} · ${p.detail}", 0.85f, mapOf("id" to p.id, "angle" to p.angleDeg, "distance" to p.distance), p.id, "MascotWorldSystem"))
+            }
+        }
     }
 
-    /** Retorna o item com o melhor score para um dado ID interno. */
-    fun obterPorId(idInterno: String, modulo: String? = null): SearchItem? {
-        return indexedItems.firstOrNull { it.idInterno == idInterno && (modulo == null || it.moduloOrigem == modulo) }
+    private fun indexarMissoesETopicos(context: Context) {
+        runCatching {
+            MissionEngine.missoes(context, MissionPeriodo.DIA).forEach { m ->
+                indexedItems.add(SearchItem(TipoItem.MISSAO.id, m.titulo, "Dia · ${m.progresso}/${m.alvo} · ${m.descricao}", 0.9f, mapOf("id" to m.id, "periodo" to m.periodo.name), m.id, "MissionEngine"))
+            }
+        }
+        listOf(
+            Triple("Robótica Básica", "Fundamentos de robótica para mascotes", "tecnologia"),
+            Triple("Automação e Acessibilidade", "Fluxos seguros de automação no Android", "automacao"),
+            Triple("Mercado e Indicadores", "Conceitos de análise técnica e dados", "mercado"),
+            Triple("Vozes IA", "TTS, personas e vozes personalizadas", "voz"),
+            Triple("RPG do Mascote", "Classes, habilidades, efeitos e progressão", "rpg")
+        ).forEachIndexed { i, (t, s, c) ->
+            indexedItems.add(SearchItem(TipoItem.TOPICO.id, t, s, 0.8f, mapOf("categoria" to c), "topico_$i", "BibliotecaConhecimento"))
+        }
     }
 
-    /** Reset do índice (útil quando dados mudam). */
+    fun buscar(query: String): List<SearchItem> {
+        if (query.isBlank()) return indexedItems.sortedByDescending { it.score }
+        val q = query.trim().lowercase(Locale.getDefault())
+        val out = mutableListOf<SearchItem>()
+        indexedItems.forEach { item ->
+            val titulo = item.titulo.lowercase(Locale.getDefault()).contains(q)
+            val sub = item.subtitulo?.lowercase(Locale.getDefault())?.contains(q) == true
+            val extra = item.extra?.values?.any { it?.toString()?.lowercase(Locale.getDefault())?.contains(q) == true } == true
+            val mod = item.moduloOrigem.lowercase(Locale.getDefault()).contains(q)
+            if (titulo || sub || extra || mod) {
+                var s = item.score
+                if (titulo) s += 0.2f
+                if (sub) s += 0.1f
+                if (extra) s += 0.1f
+                if (mod) s += 0.05f
+                out.add(item.copy(score = s.coerceAtMost(1f)))
+            }
+        }
+        return out.sortedByDescending { it.score }
+    }
+
+    fun filtrarPorTipo(tipo: TipoItem): List<SearchItem> = indexedItems.filter { it.tipo == tipo.id }
+
+    fun obterPorId(idInterno: String, modulo: String? = null): SearchItem? =
+        indexedItems.firstOrNull { it.idInterno == idInterno && (modulo == null || it.moduloOrigem == modulo) }
+
     fun reset() {
         indexedItems.clear()
         isInitialized = false
         Log.i("GlobalSearchEngine", "Índice global resetado")
     }
-}
-
-/** Extensões úteis para strings usadas no search. */
-fun String.capitalizeFirst(): String {
-    return if (isNotEmpty()) {
-        charAt(0).toUpperCase() + substring(1)
-    } else {
-        this
-    }
-}
-
-fun String.toLower(): String {
-    return this.lowercase(Locale("pt", "BR"))
-}
+}

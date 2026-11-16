@@ -27,8 +27,10 @@ object DynamicEndpointManager {
     private const val GIST_RAW_URL = "https://raw.githubusercontent.com/SEU_USUARIO/SEU_GIST_ID/raw/config.json"
 
     // Fallback sempre válido (o servidor local/nuvem). Nunca vazio e sempre com scheme.
+    // Lê copilot.hub.url de local.properties (ou HC_CLOUD_HUB_URL do ambiente);
+    // sem nenhuma constante configurada, cai no Render default.
     // O token NAO fica no codigo: vem do BuildConfig (local.properties / env var).
-    private const val DEFAULT_URL = "https://copilot-ultra-3d-hub.onrender.com"
+    private val DEFAULT_URL: String get() = BuildConfig.CLOUD_HUB_URL.ifBlank { "https://copilot-ultra-3d-hub.onrender.com" }
     private val DEFAULT_TOKEN: String get() = BuildConfig.CLOUD_HUB_TOKEN
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

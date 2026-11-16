@@ -14,11 +14,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -39,6 +41,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import com.seuprojeto.copilot.automation.engine.AlwaysOnlineLiveEngine
+import com.seuprojeto.copilot.automation.engine.LiveCloudStatus
 import java.io.IOException
 import java.util.regex.Pattern
 
@@ -84,6 +88,11 @@ class MascotOverlayService : Service() {
     private var flightXAnim: SpringAnimation? = null
     private var flightYAnim: SpringAnimation? = null
     private var currentTargetFps: Float = 60f
+    private var motionController: SmoothMascotMotionController? = null
+
+    // Cache do ultimo pulso online/vivo (para LiveTelemetryCard/HUD)
+    @Volatile var telemetryStatusCache: LiveCloudStatus? = null
+    private var alwaysOnline: AlwaysOnlineLiveEngine? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -192,6 +201,47 @@ class MascotOverlayService : Service() {
             baseScaleProvider = { visualEngine.baseScale }
         )
 
+        // WifiLock suave: impede o Android de desligar o radio Wi-Fi durante o sono
+        // profundo enquanto o motor Always-Online mantem a ponte viva com a nuvem.
+        try {
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CopilotUltra:AlwaysOnlineLock")?.acquire()
+        } catch (_: Exception) { /* sem wifi/permissions: o heartbeat segue mesmo assim */ }
+
+        // Motor ALWAYS-ONLINE: pulso continuo a cada 10s com a nuvem (heartbeat +
+        // telemetria + fila de comandos da ponte MT5). Reconecta automaticamente
+        // quando a rede oscila (NetworkCallback + loop tolerante a falhas).
+        try {
+            alwaysOnline = AlwaysOnlineLiveEngine(
+                context = applicationContext,
+                urlHubNuvem = DynamicEndpointManager.getUrl(this),
+                onStatusAlterado = { status ->
+                    telemetryStatusCache = status
+                },
+                onComandoRemotoRecebido = { comando, payload ->
+                    try { showBubble("⚡ Nuvem: $payload") } catch (_: Exception) {}
+                }
+            )
+            alwaysOnline?.iniciarModoSempreOnline {
+                val stats = MascotGamerProgression.getStats(applicationContext)
+                JSONObject().apply {
+                    put("modo", CopilotCoreState.currentMode.name)
+                    put("nivelRpg", stats.level)
+                    put("xpAtual", stats.currentXp)
+                    put("xpProximoNivel", stats.xpToNextLevel)
+                }
+            }
+        } catch (_: Exception) {
+            // Falha silenciosa: o servico de mascote continua funcionando offline-first
+        }
+
+        // Controlador de movimento suave (~60 FPS via Choreographer): aceleracao
+        // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
+        motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
+            onChegou = { onChegadaAoDestino() }
+        }
+        motionController?.iniciar()
+
         interactionController = MascotInteractionController(
             context = this,
             windowManager = wm,
@@ -201,7 +251,15 @@ class MascotOverlayService : Service() {
             secretController = secretController,
             presenceController = presenceController,
             onAnnounceStatus = { mostrarStatusEmBolha() },
-            onGrab = { cancelFlight() },
+            onGrab = {
+                cancelFlight()
+                motionController?.arrastandoPeloUsuario = true
+            },
+            onRelease = {
+                // Devolve o controle ao motor de movimento: ressincroniza com a posição real do dedo
+                motionController?.arrastandoPeloUsuario = false
+                motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
+            },
             isMinimized = { minimized },
             onRestoreFromCorner = { restoreFromCorner() },
             onMinimizeToCorner = { corner -> minimizeToCorner(corner) }
@@ -301,7 +359,7 @@ class MascotOverlayService : Service() {
         passeioRunnable = null
     }
 
-    /** Move a janela para um ponto aleatorio VALIDO da tela inteira (curva Bezier + sway). */
+    /** Move a janela para um ponto aleatorio VALIDO da tela inteira (deslize suave via Choreographer). */
     private fun darUmPasseio() {
         if (caminhando) return
         caminhando = true
@@ -321,60 +379,31 @@ class MascotOverlayService : Service() {
             return
         }
 
-        val startX = params.x.toFloat()
-        val startY = params.y.toFloat()
-        val destX = alvoX.toFloat()
-        val destY = alvoY.toFloat()
-        // Ponto de controle da curva de Bezier (arco suave) + leve balanço lateral
-        val ctrlX = (startX + destX) / 2f + ((-80..80).random()).toFloat()
-        val ctrlY = ((startY + destY) / 2f - (60..160).random()).coerceIn(0f, maxY.toFloat())
-
+        // Movimento suave continuo via Choreographer (~60 FPS):
+        // aceleracao amortecida exponencial + micro-flutuacao organica (respiracao/passo).
         visualEngine.activeNode?.playAnimation("Walk", 1f, true)
-        if (::avatarView.isInitialized) avatarView.olharPara(destX, destY)
+        if (::avatarView.isInitialized) avatarView.olharPara(alvoX.toFloat(), alvoY.toFloat())
 
         flightXAnim?.cancel(); flightYAnim?.cancel()
         flightXAnim = null; flightYAnim = null
 
-        val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (1400L..2300L).random()
-            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-            addUpdateListener { va ->
-                val t = va.animatedValue as Float
-                val inv = 1f - t
-                // Quadrática: B(t) = (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
-                val x = inv * inv * startX + 2f * inv * t * ctrlX + t * t * destX
-                // Oscilação vertical de passada (2 passos visíveis) — parece humano caminhando
-                val passoBob = kotlin.math.sin(t * Math.PI * 4).toFloat() * 6f
-                val y = inv * inv * startY + 2f * inv * t * ctrlY + t * t * destY + passoBob
-                params.x = x.toInt().coerceIn(0, maxX)
-                params.y = y.toInt().coerceIn(0, maxY)
-                try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
-                // Sway corporal durante o passo (liga o motor visual) — mais amplo e orgânico
-                try {
-                    visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(
-                        kotlin.math.sin(t * Math.PI * 3).toFloat() * 4f,
-                        (kotlin.math.sin(t * Math.PI * 4).toFloat() * 12f),
-                        (kotlin.math.sin(t * Math.PI * 2).toFloat() * 4f)
-                    )
-                } catch (_: Exception) {}
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    caminhando = false
-                    try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
-                    visualEngine.playIdleSafely()
-                    try {
-                        val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "😊")
-                        showBubble(pensamentos.random())
-                    } catch (_: Exception) {}
-                }
-                override fun onAnimationCancel(animation: android.animation.Animator) {
-                    caminhando = false
-                    try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
-                }
-            })
-        }
-        anim.start()
+        // O dedo manda: garante que o mascote esta liberado para andar
+        motionController?.arrastandoPeloUsuario = false
+        motionController?.moverPara(
+            alvoX.toFloat().coerceIn(0f, maxX.toFloat()),
+            alvoY.toFloat().coerceIn(0f, maxY.toFloat())
+        )
+    }
+
+    /** Chamado uma unica vez quando o mascote atinge o destino do passeio. */
+    private fun onChegadaAoDestino() {
+        caminhando = false
+        try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
+        visualEngine.playIdleSafely()
+        try {
+            val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "😊")
+            showBubble(pensamentos.random())
+        } catch (_: Exception) {}
     }
 
     /** Silencio proposital — o usuário nao quer o copiloto falando sem ele acionar. */
@@ -1055,6 +1084,8 @@ class MascotOverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         pararPasseioOcioso()
+        motionController?.parar()
+        try { alwaysOnline?.encerrar() } catch (_: Exception) {}
         pararWatchdog()
         presenceController.stopOrganicIdleLife()
         try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}

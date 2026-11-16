@@ -110,7 +110,7 @@ class MascotVisualEngine(
         if (container.width == 0 || container.height == 0) return
         val emojiView = TextView(context).apply {
             text = emoji
-            textSize = 30f
+            textSize = 34f // emoji maior e mais visivel
             setShadowLayer(6f, 0f, 3f, Color.BLACK)
         }
 
@@ -118,20 +118,20 @@ class MascotVisualEngine(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            leftMargin = ((container.width / 2) - 30).coerceAtLeast(0)
+            leftMargin = ((container.width / 2) - 34).coerceAtLeast(0)
             topMargin = (container.height / 4).coerceAtLeast(0)
         }
 
         container.addView(emojiView, lp)
 
-        val moveUp = ObjectAnimator.ofFloat(emojiView, "translationY", 0f, -140f)
+        val moveUp = ObjectAnimator.ofFloat(emojiView, "translationY", 0f, -230f)
         val fadeOut = ObjectAnimator.ofFloat(emojiView, "alpha", 1f, 0f)
         val scaleX = ObjectAnimator.ofFloat(emojiView, "scaleX", 0.6f, 1.3f, 1.0f)
         val scaleY = ObjectAnimator.ofFloat(emojiView, "scaleY", 0.6f, 1.3f, 1.0f)
 
         AnimatorSet().apply {
             playTogether(moveUp, fadeOut, scaleX, scaleY)
-            duration = 1100L
+            duration = 2500L // 2.5x mais tempo na tela para acompanhar o mascote
             interpolator = DecelerateInterpolator()
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {

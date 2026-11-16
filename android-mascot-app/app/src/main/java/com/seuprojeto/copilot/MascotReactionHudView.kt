@@ -90,7 +90,7 @@ class MascotReactionHudView(context: Context) : View(context) {
             val p = it.next()
             p.x += p.vx
             p.y += p.vy
-            p.alpha -= 10
+            p.alpha -= 4 // decaimento 2.5x mais lento -> partículas duram muito mais
             if (p.alpha <= 0) it.remove()
         }
     }

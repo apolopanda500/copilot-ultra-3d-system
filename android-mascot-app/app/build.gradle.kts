@@ -40,7 +40,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.seuprojeto.copilot"
+        applicationId = "com.seuprojeto.copilot" // app real do usuário (o antigo .dev era teste local)
         minSdk = 26
         targetSdk = 35
         versionCode = 3
@@ -77,4 +77,14 @@ dependencies {
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // --- MOTORES V3.0 ---
+
+    // Motor 3D PBR Nativo do Google (Corpo completo .glb com transparência)
+    implementation("com.google.android.filament:filament-android:1.52.0")
+    implementation("com.google.android.filament:filament-utils-android:1.52.0")
+    implementation("com.google.android.filament:gltfio-android:1.52.0")
+
+    // Motor IA Real 100% Offline no Dispositivo (Gemma / Llama / Qwen)
+    implementation("com.google.mediapipe:tasks-genai:0.10.22")
 }

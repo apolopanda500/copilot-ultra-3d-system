@@ -65,7 +65,9 @@ class MascotPreviewView(
             tipo, genero, false, "neutro", paleta,
             1f,
             phase,
-            0f
+            0f,
+            0,
+            null
         )
     }
 }

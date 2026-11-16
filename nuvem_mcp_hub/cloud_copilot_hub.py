@@ -697,6 +697,96 @@ def reset_kill(x_token: str = Header(None)):
 
 
 # ============================================================================
+# ALWAYS-ONLINE HUB — Heartbeat ao vivo + fila de comandos para o mascote Android
+# ============================================================================
+import threading as _threading
+from collections import deque as _deque
+from fastapi.responses import HTMLResponse
+
+_ESTADO_DISPOSITIVOS = {}
+_FILA_COMANDOS_MASCOTE = _deque(maxlen=50)
+_LOCK_MASCOTE = _threading.Lock()
+
+
+class HeartbeatPayload(BaseModel):
+    dispositivo: str = "R9XY1016R6V"
+    status: str = "VIVO_ONLINE"
+    timestamp: float = 0.0
+    telemetria: dict = {}
+
+
+@app.post("/heartbeat")
+def heartbeat_android(payload: HeartbeatPayload):
+    """Chamado a cada ~10s pelo AlwaysOnlineLiveEngine.kt. Registra o pulso e devolve
+    o próximo comando da fila (se houver) para o mascote no Android exibir/falar."""
+    with _LOCK_MASCOTE:
+        _ESTADO_DISPOSITIVOS[payload.dispositivo] = {
+            "status": "VIVO_ONLINE",
+            "ultimo_pulso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "telemetria": payload.telemetria,
+        }
+        proximo = _FILA_COMANDOS_MASCOTE.popleft() if _FILA_COMANDOS_MASCOTE else None
+    resposta = {"ok": True, "servidor_timestamp": time.time()}
+    if proximo:
+        resposta["comando"] = proximo["comando"]
+        resposta["payload"] = proximo["payload"]
+    return resposta
+
+
+class ComandoMascote(BaseModel):
+    comando: str = "FALAR"
+    payload: str = ""
+
+
+@app.post("/comando")
+def comando_mascote(cmd: ComandoMascote):
+    """Enfileira um comando para o mascote (ex.: FALAR / MODO / ALERTA).
+
+    Sem token: comandos são apenas exibidos/falados no celular, sem impacto
+    financeiro — usados pela ponte MT5 e pelos alertas. O MT5 chama este
+    endpoint direto (WebRequest)."""
+    with _LOCK_MASCOTE:
+        _FILA_COMANDOS_MASCOTE.append({"comando": cmd.comando, "payload": cmd.payload})
+    return {"enfileirado": True, "comando": cmd.comando, "payload": cmd.payload}
+
+
+@app.get("/mascote/fila")
+def mascote_fila_status():
+    """Snapshot do estado dos dispositivos e da fila pendente (para o painel)."""
+    with _LOCK_MASCOTE:
+        resumo = dict(_ESTADO_DISPOSITIVOS)
+        fila = list(_FILA_COMANDOS_MASCOTE)
+    return {"dispositivos": resumo, "fila_pendente": fila}
+
+
+@app.get("/")
+def painel_ao_vivo():
+    """Painel web ao vivo (auto-refresh 5s) para acompanhar o celular pelo navegador."""
+    with _LOCK_MASCOTE:
+        resumo = json.dumps(_ESTADO_DISPOSITIVOS, indent=2, ensure_ascii=False)
+        fila = json.dumps(list(_FILA_COMANDOS_MASCOTE), indent=2, ensure_ascii=False)
+    html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="refresh" content="5">
+<title>Copilot Ultra 3D — Hub Online 24/7</title>
+<style>
+    body {{ background:#080B12; color:#F8FAFC; font-family:monospace; padding:24px; }}
+    h1 {{ color:#00E5FF; }}
+    .card {{ background:#131A2A; border:1px solid #2A3B5C; border-radius:12px; padding:16px; margin-top:16px; }}
+</style>
+</head>
+<body>
+<h1>🛰️ COPILOT ULTRA 3D — HUB NUVEM VIVO (24/7)</h1>
+<p>Atualização automática a cada 5 segundos • Rota / para o painel</p>
+<div class="card"><h3>📱 Dispositivos conectados em tempo real:</h3><pre>{resumo}</pre></div>
+<div class="card"><h3>📥 Fila de comandos para o mascote:</h3><pre>{fila}</pre></div>
+</body></html>"""
+    return HTMLResponse(content=html)
+
+
+# ============================================================================
 # Ponte de IA 100% gratuita (Puter.ai + Pollinations) - sem API key
 # ============================================================================
 app.include_router(pb.router)

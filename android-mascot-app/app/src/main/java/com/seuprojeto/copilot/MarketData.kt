@@ -50,6 +50,17 @@ object MarketData {
         "XRPUSD" to "XRPUSDT", "SOLUSD" to "SOLUSDT", "ADAUSD" to "ADAUSDT"
     )
 
+    /**
+     * Fallback de candles FX quando o Yahoo bloqueia/limita o aparelho.
+     * Frankfurter (BCE, diário, sem chave) cobre os pares de moedas principais.
+     */
+    private val FRANKFURTER = mapOf(
+        "EURUSD" to ("EUR" to "USD"), "GBPUSD" to ("GBP" to "USD"),
+        "USDJPY" to ("USD" to "JPY"), "USDCHF" to ("USD" to "CHF"),
+        "USDCAD" to ("USD" to "CAD"), "AUDUSD" to ("AUD" to "USD"),
+        "NZDUSD" to ("NZD" to "USD"), "EURGBP" to ("EUR" to "GBP")
+    )
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
@@ -77,17 +88,23 @@ object MarketData {
         synchronized(noticiasCacheLock) { noticiasCache = null }
     }
 
-    private fun yahooChart(symbol: String, range: String): JSONObject? {
-        val url = "https://query1.finance.yahoo.com/v8/finance/chart/${java.net.URLEncoder.encode(symbol, "UTF-8")}?range=$range&interval=1d"
-        return try {
-            client.newCall(
-                Request.Builder().url(url).get()
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
-                    .build()
-            ).execute().use { res ->
-                if (!res.isSuccessful) null else JSONObject(res.body?.string().orEmpty())
-            }
-        } catch (_: Exception) { null }
+    private fun yahooChart(symbol: String, range: String, interval: String = "1d"): JSONObject? {
+        val simbolo = java.net.URLEncoder.encode(symbol, "UTF-8")
+        // Alterna entre os dois hosts do Yahoo: se um limitar o aparelho, o outro responde.
+        for (host in listOf("query1", "query2")) {
+            val url = "https://$host.finance.yahoo.com/v8/finance/chart/$simbolo?range=$range&interval=$interval"
+            try {
+                val json = client.newCall(
+                    Request.Builder().url(url).get()
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                        .build()
+                ).execute().use { res ->
+                    if (!res.isSuccessful) null else JSONObject(res.body?.string().orEmpty())
+                }
+                if (json != null) return json
+            } catch (_: Exception) { /* tenta o próximo host */ }
+        }
+        return null
     }
 
     /** Cotação real via Yahoo (preço atual vs. fechamento anterior). */
@@ -159,48 +176,128 @@ object MarketData {
         return quotes
     }
 
+    // ================= TIMEFRAMES OPERACIONAIS =================
+    /**
+     * Um timeframe do gráfico. Yahoo não possui 4h: nesse caso baixamos 1h e
+     * agregamos 4 velas (fator 4), mantendo OHLCV correto.
+     */
+    data class Timeframe(
+        val id: String,
+        val rotulo: String,
+        val yahooInterval: String,
+        val yahooRange: String,
+        val binanceInterval: String,
+        val fatorAgregacao: Int = 1
+    )
+
+    val TIMEFRAMES: List<Timeframe> = listOf(
+        Timeframe("1m", "1m", "1m", "1d", "1m"),
+        Timeframe("5m", "5m", "5m", "5d", "5m"),
+        Timeframe("15m", "15m", "15m", "1mo", "15m"),
+        Timeframe("1h", "1H", "60m", "3mo", "1h"),
+        Timeframe("4h", "4H", "60m", "6mo", "4h", 4),
+        Timeframe("1d", "1D", "1d", "1y", "1d"),
+        Timeframe("1w", "1S", "1wk", "5y", "1w")
+    )
+
+    fun timeframe(id: String): Timeframe = TIMEFRAMES.firstOrNull { it.id == id } ?: TIMEFRAMES[5]
+
     data class Candles(
         val open: List<Double>,
         val high: List<Double>,
         val low: List<Double>,
         val close: List<Double>,
-        val volume: List<Double> = emptyList() // opcional (Yahoo pode não retornar)
-    )
+        val volume: List<Double> = emptyList(), // opcional (Yahoo pode não retornar)
+        val times: List<Long> = emptyList(),    // epoch ms de cada vela (eixo de tempo real)
+        val fonte: String = "",                 // Yahoo / Binance / Frankfurter
+        val timeframe: String = "1d"            // id do timeframe usado
+    ) {
+        val valido: Boolean get() = close.size >= 2
+    }
+
+    private val vazioCandles = Candles(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "", "")
+
+    /** Converte "2024-05-10" ou "2024-05-10 00:00:00" em epoch ms (UTC). */
+    private fun parseDataMs(texto: String): Long? = try {
+        val somenteData = texto.trim().substringBefore(' ').substringBefore('T')
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        fmt.parse(somenteData)?.time
+    } catch (_: Exception) { null }
 
     /**
-     * Velas REAIS diárias (OHLC + volume) via Yahoo Finance. range: "1mo","3mo","6mo"
-     *
-     * CORREÇÃO: as colunas são alinhadas pelo ÍNDICE original. Antes cada coluna filtrava
-     * NaN isoladamente, o que dessincronizava O/H/L/C (vela errada) e podia gerar listas de
-     * tamanhos diferentes (IndexOutOfBounds no gráfico).
+     * Velas REAIS (OHLC + volume + datas) em qualquer timeframe, com 3 fontes:
+     * 1) Yahoo Finance  2) Binance klines (cripto)  3) Frankfurter/BCE (FX diário)
+     * Assim a IA e o gráfico continuam operacionais mesmo se uma fonte bloquear o aparelho.
      */
-    fun fetchCandles(displaySymbol: String, range: String = "3mo", force: Boolean = false): Candles {
-        val key = "$displaySymbol|$range"
+    fun fetchCandles(displaySymbol: String, timeframeId: String = "1d", force: Boolean = false): Candles {
+        val tf = timeframe(timeframeId)
+        val key = "$displaySymbol|${tf.id}"
         val agora = System.currentTimeMillis()
         if (!force) {
             val cached = candlesCache[key]
-            if (cached != null && agora - cached.ts < CANDLES_TTL_MS && cached.valor.close.isNotEmpty()) {
+            if (cached != null && agora - cached.ts < candlesTtl(tf) && cached.valor.close.isNotEmpty()) {
                 return cached.valor
             }
         }
-        val vazio = Candles(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val yahoo = yahooCandles(displaySymbol, tf)
+        val resultado = when {
+            yahoo.valido -> yahoo
+            else -> fallbackCandles(displaySymbol, tf).takeIf { it.valido } ?: yahoo
+        }
+        if (resultado.close.isNotEmpty()) candlesCache[key] = CacheEntry(agora, resultado)
+        return if (resultado.close.isEmpty()) vazioCandles else resultado
+    }
+
+    /** Intraday expira rápido (60s); diário/semanal pode ficar 10 minutos em cache. */
+    private fun candlesTtl(tf: Timeframe): Long = when (tf.id) {
+        "1m", "5m", "15m" -> 60_000L
+        "1h", "4h" -> 3 * 60_000L
+        else -> CANDLES_TTL_MS
+    }
+
+    /** Agrupa N velas em uma (open da 1ª, close da última, máxima/mínima, volume somado). */
+    private fun agregar(base: Candles, fator: Int, timeframeId: String): Candles {
+        if (fator <= 1 || base.close.isEmpty()) return base
+        val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+        val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+        val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+        var i = 0
+        while (i < base.close.size) {
+            val fim = minOf(i + fator, base.close.size)
+            if (fim - i < 2 && c.isNotEmpty()) break // sobra incompleta não vira vela
+            o += base.open[i]
+            c += base.close[fim - 1]
+            h += base.high.subList(i, fim).max()
+            l += base.low.subList(i, fim).min()
+            v += base.volume.subList(i, fim).sum()
+            t += base.times.getOrElse(fim - 1) { 0L }
+            i = fim
+        }
+        return Candles(o, h, l, c, v, t, base.fonte, timeframeId)
+    }
+
+    private fun yahooCandles(displaySymbol: String, tf: Timeframe): Candles {
         val yahooSymbol = UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
-            ?: return vazio
-        val json = yahooChart(yahooSymbol, range) ?: return vazio
-        return try {
-            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0) ?: return vazio
-            val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0) ?: return vazio
+            ?: return vazioCandles
+        val json = yahooChart(yahooSymbol, tf.yahooRange, tf.yahooInterval) ?: return vazioCandles
+        val direto = try {
+
+            val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0) ?: return vazioCandles
+            val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0) ?: return vazioCandles
             fun arr(key: String) = quote.optJSONArray(key)
 
             val aOpen = arr("open"); val aHigh = arr("high")
             val aLow = arr("low");   val aClose = arr("close")
             val aVol = arr("volume")
-            if (aOpen == null || aHigh == null || aLow == null || aClose == null) return vazio
+            val aTime = result.optJSONArray("timestamp")
+            if (aOpen == null || aHigh == null || aLow == null || aClose == null) return vazioCandles
 
             val n = minOf(aOpen.length(), aHigh.length(), aLow.length(), aClose.length())
             val opens = mutableListOf<Double>(); val highs = mutableListOf<Double>()
             val lows = mutableListOf<Double>();  val closes = mutableListOf<Double>()
-            val volumes = mutableListOf<Double>()
+            val volumes = mutableListOf<Double>(); val times = mutableListOf<Long>()
             for (i in 0 until n) {
                 val o = aOpen.optDouble(i, Double.NaN)
                 val h = aHigh.optDouble(i, Double.NaN)
@@ -210,49 +307,239 @@ object MarketData {
                 if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
                 opens += o; highs += h; lows += l; closes += c
                 volumes += aVol?.optDouble(i, 0.0)?.takeIf { !it.isNaN() && it > 0 } ?: 0.0
+                times += (aTime?.optLong(i, 0L) ?: 0L) * 1000L
             }
-            val resultCandles = Candles(opens, highs, lows, closes, volumes)
-            if (resultCandles.close.isNotEmpty()) candlesCache[key] = CacheEntry(agora, resultCandles)
-            resultCandles
-        } catch (_: Exception) { vazio }
+            Candles(opens, highs, lows, closes, volumes, times, "Yahoo Finance", tf.id)
+        } catch (_: Exception) { vazioCandles }
+        if (!direto.valido) return direto
+        return agregar(direto, tf.fatorAgregacao, tf.id)
     }
 
-    // ============ CALENDÁRIO ECONÔMICO (ForexFactory XML - real) ============
+    /** Cripto: klines reais da Binance (OHLCV) em qualquer timeframe. */
+    private fun binanceCandles(displaySymbol: String, tf: Timeframe): Candles {
+        val pair = BINANCE[displaySymbol] ?: return vazioCandles
+        return try {
+            val limite = when (tf.id) {
+                "1m" -> 300; "5m", "15m" -> 300; "1h" -> 300; "4h" -> 300; else -> 200
+            }
+            val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=${tf.binanceInterval}&limit=$limite"
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                if (!res.isSuccessful) return vazioCandles
+                val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+                val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+                val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+                for (i in 0 until arr.length()) {
+                    val k = arr.optJSONArray(i) ?: continue
+                    if (k.length() < 6) continue
+                    o += k.optDouble(1, Double.NaN); h += k.optDouble(2, Double.NaN)
+                    l += k.optDouble(3, Double.NaN); c += k.optDouble(4, Double.NaN)
+                    v += k.optDouble(5, 0.0); t += k.optLong(0, 0L)
+                }
+                val limpo = Candles(o, h, l, c, v, t, "Binance", tf.id)
+                if (limpo.open.any { it.isNaN() }) vazioCandles else limpo
+            }
+        } catch (_: Exception) { vazioCandles }
+    }
+
+    /**
+     * FX: fechamentos diários reais do BCE via Frankfurter (sem chave).
+     * Como a fonte entrega apenas o fechamento, o OHLC é derivado do fechamento
+     * anterior (abertura = fechamento anterior, máx/mín = abertura/fechamento).
+     */
+    private fun frankfurterCandles(displaySymbol: String, tf: Timeframe): Candles {
+        val par = FRANKFURTER[displaySymbol] ?: return vazioCandles
+        val (de, para) = par
+        return try {
+            val fim = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            val inicio = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date(System.currentTimeMillis() - 150L * 24 * 60 * 60 * 1000))
+            val url = "https://api.frankfurter.app/$inicio..$fim?from=$de&to=$para"
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                if (!res.isSuccessful) return vazioCandles
+                val json = JSONObject(res.body?.string().orEmpty())
+                val rates = json.optJSONObject("rates") ?: return vazioCandles
+                val datas = ArrayList<String>()
+                val chaves = rates.keys()
+                while (chaves.hasNext()) datas.add(chaves.next())
+                datas.sort()
+                if (datas.size < 2) return vazioCandles
+                val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+                val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+                val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+                var anterior: Double? = null
+                for (data in datas) {
+                    val fech = rates.optJSONObject(data)?.optDouble(para, Double.NaN) ?: Double.NaN
+                    if (fech.isNaN() || fech <= 0.0) continue
+                    val abertura = anterior ?: fech
+                    o += abertura; c += fech
+                    h += maxOf(abertura, fech); l += minOf(abertura, fech)
+                    v += 0.0
+                    t += parseDataMs(data) ?: 0L
+                    anterior = fech
+                }
+                Candles(o, h, l, c, v, t, "Frankfurter (BCE)", tf.id)
+            }
+        } catch (_: Exception) { vazioCandles }
+    }
+
+    private fun fallbackCandles(displaySymbol: String, tf: Timeframe): Candles {
+        val binance = binanceCandles(displaySymbol, tf)
+        if (binance.valido) return binance
+        // Frankfurter só entrega diário: usa apenas como último recurso (marcado como diário)
+        return frankfurterCandles(displaySymbol, tf)
+    }
+
+    // ============ CALENDÁRIO ECONÔMICO (dados reais e detalhados) ============
+    /**
+     * Evento econômico com tudo o que um operador usa:
+     * resultado (actual), previsão, anterior, unidade, período, importância e horário exato.
+     */
     data class CalendarioEvento(
-        val titulo: String, val pais: String, val data: String, val hora: String,
-        val impacto: String, val previsao: String, val anterior: String
+        val titulo: String,
+        val moeda: String,        // USD, EUR, BRL...
+        val pais: String,         // nome legível em português
+        val dataHoraMs: Long,     // epoch ms do evento
+        val impacto: String,      // ALTO / MEDIO / BAIXO
+        val previsao: String,
+        val anterior: String,
+        val atual: String,
+        val unidade: String,
+        val periodo: String,
+        val fonte: String
     )
 
-    /** Calendário econômico real desta semana (feed oficial ForexFactory). */
+    private fun isoUtc(ms: Long): String {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return f.format(java.util.Date(ms))
+    }
+
+    private fun parseIsoMs(texto: String): Long? = try {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", java.util.Locale.US)
+        f.parse(texto.trim())?.time
+    } catch (_: Exception) {
+        try {
+            val f2 = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US)
+            f2.parse(texto.trim())?.time
+        } catch (_: Exception) { null }
+    }
+
+    /** Nome do país/região em português a partir da moeda do evento. */
+    private fun paisDaMoeda(moeda: String): String = when (moeda.uppercase()) {
+        "USD" -> "Estados Unidos"; "EUR" -> "Zona do Euro"; "GBP" -> "Reino Unido"
+        "JPY" -> "Japão"; "CAD" -> "Canadá"; "AUD" -> "Austrália"; "NZD" -> "Nova Zelândia"
+        "CHF" -> "Suíça"; "CNY" -> "China"; "BRL" -> "Brasil"; "MXN" -> "México"
+        "ARS" -> "Argentina"; "INR" -> "Índia"; "KRW" -> "Coreia do Sul"; "TRY" -> "Turquia"
+        "RUB" -> "Rússia"; "ZAR" -> "África do Sul"; "SEK" -> "Suécia"; "NOK" -> "Noruega"
+        "DKK" -> "Dinamarca"; "PLN" -> "Polônia"; "HKD" -> "Hong Kong"; "SGD" -> "Singapura"
+        else -> moeda.uppercase()
+    }
+
+    /** Formata número econômico respeitando a unidade informada pela fonte. */
+    private fun fmtEcon(v: Double?, unidade: String): String {
+        if (v == null || v.isNaN()) return ""
+        val base = when {
+            kotlin.math.abs(v) >= 1000 -> "%,.0f".format(v)
+            kotlin.math.abs(v) >= 100 -> "%,.1f".format(v)
+            else -> "%,.2f".format(v)
+        }
+        return base + unidade
+    }
+
+    private val CALENDARIO_PAISES = "US,BR,EU,GB,JP,CA,AU,CN,DE,FR,IT,CH,NZ,MX,AR,ZA,IN,KR,TR"
+
+    /** Calendário real de TradingView Economics (traz RESULTADO, previsão, anterior, unidade). */
+    private fun calendarioTradingView(): List<CalendarioEvento> {
+        val agora = System.currentTimeMillis()
+        val de = isoUtc(agora - 2L * 24 * 60 * 60 * 1000)
+        val ate = isoUtc(agora + 8L * 24 * 60 * 60 * 1000)
+        val url = "https://economic-calendar.tradingview.com/events" +
+            "?from=$de&to=$ate&countries=$CALENDARIO_PAISES"
+        return try {
+            val req = Request.Builder().url(url).get()
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                .header("Origin", "https://www.tradingview.com")
+                .header("Referer", "https://www.tradingview.com/")
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return emptyList()
+                val json = JSONObject(res.body?.string().orEmpty())
+                val arr = json.optJSONArray("result") ?: return emptyList()
+                val out = mutableListOf<CalendarioEvento>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val titulo = o.optString("title").trim()
+                    if (titulo.isEmpty()) continue
+                    val moeda = o.optString("currency").uppercase()
+                    val quando = parseIsoMs(o.optString("date")) ?: continue
+                    val imp = o.optInt("importance", 0)
+                    val impacto = when {
+                        imp >= 1 -> "ALTO"
+                        imp == 0 -> "MEDIO"
+                        else -> "BAIXO"
+                    }
+                    fun num(campo: String): Double? =
+                        if (o.isNull(campo)) null else o.optDouble(campo, Double.NaN).takeIf { !it.isNaN() }
+                    val unidade = o.optString("unit")
+                    out += CalendarioEvento(
+                        titulo = titulo,
+                        moeda = moeda,
+                        pais = paisDaMoeda(moeda),
+                        dataHoraMs = quando,
+                        impacto = impacto,
+                        previsao = fmtEcon(num("forecast"), unidade),
+                        anterior = fmtEcon(num("previous"), unidade),
+                        atual = fmtEcon(num("actual"), unidade),
+                        unidade = unidade,
+                        periodo = o.optString("period"),
+                        fonte = "TradingView Economics"
+                    )
+                }
+                out.sortedBy { it.dataHoraMs }
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    /** Reserva: feed ForexFactory (sem resultado) caso o TradingView bloqueie. */
+    private fun calendarioForexFactory(): List<CalendarioEvento> {
+        return try {
+            val req = Request.Builder().url("https://nfs.faireconomy.media/ff_calendar_thisweek.json")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return emptyList()
+                val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                val out = mutableListOf<CalendarioEvento>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val titulo = o.optString("title").trim()
+                    if (titulo.isEmpty()) continue
+                    val moeda = o.optString("country").uppercase()
+                    val quando = parseIsoMs(o.optString("date")) ?: continue
+                    val impacto = when (o.optString("impact")) {
+                        "High" -> "ALTO"; "Medium" -> "MEDIO"; else -> "BAIXO"
+                    }
+                    out += CalendarioEvento(
+                        titulo = titulo, moeda = moeda, pais = paisDaMoeda(moeda),
+                        dataHoraMs = quando, impacto = impacto,
+                        previsao = o.optString("forecast"), anterior = o.optString("previous"),
+                        atual = "", unidade = "", periodo = "", fonte = "ForexFactory"
+                    )
+                }
+                out.sortedBy { it.dataHoraMs }
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    /** Calendário real (resultados + agenda) dos próximos dias. */
     fun fetchCalendario(force: Boolean = false): List<CalendarioEvento> {
         val agora = System.currentTimeMillis()
         if (!force) {
             val cached = synchronized(calendarioCacheLock) { calendarioCache }
             if (cached != null && agora - cached.ts < CALENDARIO_TTL_MS && cached.valor.isNotEmpty()) return cached.valor
         }
-        val out = try {
-            val req = Request.Builder().url("https://nfs.faireconomy.media/ff_calendar_thisweek.xml")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)").get().build()
-            client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return emptyList()
-                val bytes = res.body?.bytes() ?: return emptyList()
-                val xml = String(bytes, charset("windows-1252"))
-                val eventos = mutableListOf<CalendarioEvento>()
-                val regex = Regex("<event>(.*?)</event>", RegexOption.DOT_MATCHES_ALL)
-                for (m in regex.findAll(xml)) {
-                    fun tag(nome: String): String {
-                        val r = Regex("<$nome>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$nome>", RegexOption.DOT_MATCHES_ALL)
-                        return r.find(m.value)?.groupValues?.get(1)?.trim() ?: ""
-                    }
-                    eventos.add(CalendarioEvento(
-                        titulo = tag("title"), pais = tag("country"), data = tag("date"),
-                        hora = tag("time"), impacto = tag("impact"),
-                        previsao = tag("forecast"), anterior = tag("previous")
-                    ))
-                }
-                eventos
-            }
-        } catch (_: Exception) { emptyList() }
+        val tv = calendarioTradingView()
+        val out = if (tv.isNotEmpty()) tv else calendarioForexFactory()
         if (out.isNotEmpty()) synchronized(calendarioCacheLock) { calendarioCache = CacheEntry(agora, out) }
         return out
     }

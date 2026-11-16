@@ -34,6 +34,7 @@ class SmartAudioCopilotEngine(
     private var tts: TextToSpeech? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val localVoicePlayer = LocalVoicePlayer(context)
 
     private var isMascotSpeaking = false  // trava anti-eco absoluta
     private var isListening = false
@@ -126,14 +127,69 @@ class SmartAudioCopilotEngine(
         if (!CopilotSettings.vozAtiva) return
         // Se houver mídia tocando, evita falar automaticamente por cima (TTS pode disputar áudio em alguns devices).
         try {
-            val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            if (am.isMusicActive) return
+            if (audioManager.isMusicActive) return
         } catch (_: Exception) {}
+
+        // Voz personalizada/local selecionada (CustomVoiceLibrary) -> tenta player local com fallback para TTS
+        try {
+            val selectedId = CustomVoiceLibrary.selectedId(context)
+            val profile = CustomVoiceLibrary.allProfiles(context).firstOrNull { it.id == selectedId }
+            if (profile != null && profile.sourceType == VoiceSourceType.LOCAL_FILE) {
+                if (localVoicePlayer.validarArquivoVoz(profile.source)) {
+                    isMascotSpeaking = true
+                    onSpeakingStateChanged?.invoke(true)
+                    mainHandler.post { try { recognizer?.cancel() } catch (_: Exception) {} }
+                    localVoicePlayer.reproduzirOuFallback(
+                        caminhoArquivoLocal = profile.source,
+                        textoFallback = text,
+                        modoLivreSilencioso = false,
+                        onAcionarTtsFallback = { fallbackText ->
+                            mainHandler.post {
+                                // fallback mantém estado de fala e usa TTS
+                                speakViaTts(fallbackText)
+                            }
+                        },
+                        onInicioFala = { _ ->
+                            mainHandler.post {
+                                isMascotSpeaking = true
+                                onSpeakingStateChanged?.invoke(true)
+                            }
+                        },
+                        onFimFala = {
+                            mainHandler.post { finalizarFalaNaoTts() }
+                        }
+                    )
+                    return
+                }
+                // arquivo selecionado indisponível/inválido -> fallback para TTS abaixo
+            }
+        } catch (_: Exception) {
+            // fallback seguro para TTS
+        }
+
+        speakViaTts(text)
+    }
+
+    private fun speakViaTts(text: String) {
+        if (text.isBlank()) return
+        try { if (audioManager.isMusicActive) { finalizarFalaNaoTts(); return } } catch (_: Exception) {}
         isMascotSpeaking = true
         onSpeakingStateChanged?.invoke(true)
-        mainHandler.post { recognizer?.cancel() }
+        mainHandler.post { try { recognizer?.cancel() } catch (_: Exception) {} }
         val utteranceId = "utt_${System.currentTimeMillis()}"
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        try {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        } catch (_: Exception) {
+            onSpeakingStateChanged?.invoke(false)
+            isMascotSpeaking = false
+            if (wakeWordMode && !isListening) scheduleWakeWordRestart(350L)
+        }
+    }
+
+    private fun finalizarFalaNaoTts() {
+        onSpeakingStateChanged?.invoke(false)
+        isMascotSpeaking = false
+        if (wakeWordMode && !isListening) scheduleWakeWordRestart(350L)
     }
 
     /**
@@ -355,7 +411,8 @@ class SmartAudioCopilotEngine(
     }
 
     fun shutdown() {
+        try { localVoicePlayer.parar() } catch (_: Exception) {}
         stopListening()
-        tts?.shutdown()
+        try { tts?.shutdown() } catch (_: Exception) {}
     }
 }
