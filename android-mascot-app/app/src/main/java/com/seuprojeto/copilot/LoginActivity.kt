@@ -120,19 +120,11 @@ class LoginActivity : AppCompatActivity() {
             weightSum = 2f
             setPadding(0, 0, 0, 14)
         }
-        tabEntrar = Button(this).apply {
-            isAllCaps = false; text = "ENTRAR"; textSize = 13f
-            setTextColor(Color.parseColor("#0B0F19"))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#38BDF8")); cornerRadius = 12f }
-            layoutParams = LinearLayout.LayoutParams(0, 88, 1f).apply { setMargins(0, 0, 6, 0) }
-            setOnClickListener { setModo(false) }
+        tabEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY, true, true) { setModo(false) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply { setMargins(0, 0, 6, 0) }
         }
-        tabCriar = Button(this).apply {
-            isAllCaps = false; text = "CRIAR CONTA"; textSize = 13f
-            setTextColor(Color.parseColor("#E2E8F0"))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 12f }
-            layoutParams = LinearLayout.LayoutParams(0, 88, 1f).apply { setMargins(6, 0, 0, 0) }
-            setOnClickListener { setModo(true) }
+        tabCriar = CopilotDesignSystem.createButton(this, "CRIAR CONTA", CopilotDesignSystem.Tone.NEUTRAL, true, true) { setModo(true) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply { setMargins(6, 0, 0, 0) }
         }
         tabs.addView(tabEntrar)
         tabs.addView(tabCriar)
@@ -183,19 +175,17 @@ class LoginActivity : AppCompatActivity() {
             duracaoRow.visibility = if (lembrar.isChecked) View.VISIBLE else View.GONE
         }
         for (d in SessaoManager.OPCOES_DIAS) {
-            val b = Button(this).apply {
+            val b = CopilotDesignSystem.createChoiceChip(
+                this,
+                "$d dias",
+                d == SessaoManager.diasValidade(this@LoginActivity),
+                Color.parseColor("#38BDF8")
+            ) {
+                SessaoManager.setDiasValidade(this@LoginActivity, d)
+                atualizarDiasUI()
+            }.apply {
                 tag = d
-                isAllCaps = false
-                text = "$d dias"
-                textSize = 12f
-                minHeight = 0
-                minimumHeight = 0
-                setPadding(18, 12, 18, 12)
                 layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins(6, 0, 0, 0) }
-                setOnClickListener {
-                    SessaoManager.setDiasValidade(this@LoginActivity, d)
-                    atualizarDiasUI()
-                }
             }
             diasBtns.add(b)
             duracaoRow.addView(b)
@@ -225,13 +215,8 @@ class LoginActivity : AppCompatActivity() {
         }
         card.addView(erroTxt)
 
-        btnEntrar = Button(this).apply {
-            isAllCaps = false; text = "ENTRAR"; textSize = 14f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply { setColor(Color.parseColor("#0284C7")); cornerRadius = 14f }
-            layoutParams = LinearLayout.LayoutParams(-1, 140)
-            setOnClickListener { entrarOuCriar() }
+        btnEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY) { entrarOuCriar() }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this@LoginActivity, 56))
         }
         card.addView(btnEntrar)
 

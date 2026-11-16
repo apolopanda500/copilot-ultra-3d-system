@@ -154,8 +154,10 @@ class MascotOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 80
-            y = 260
+            // Spawn no canto inferior direito para não cobrir a aba/telas centrais
+            val margin = (24 * resources.displayMetrics.density).toInt()
+            x = (realScreenWidth() - 190 - margin).coerceAtLeast(0)
+            y = (realScreenHeight() - 247 - margin).coerceAtLeast(0)
             // Desbloqueia 120 FPS reais (ou o maximo da tela)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 preferredRefreshRate = maxRefreshRate

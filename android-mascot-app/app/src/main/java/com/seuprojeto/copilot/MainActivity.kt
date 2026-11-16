@@ -1050,79 +1050,39 @@ class MainActivity : AppCompatActivity() {
             operatorPrefs.edit().putString("operator_id", "rickjax123@gmail.com").apply()
         }
 
-        // ========== CONEXÕES REAIS (honestas: app → Hub → MT5/corretoras) ==========
+        // ========== OPERADOR & HUB (status real, enxuto) ==========
         val conexCard = CopilotDesignSystem.createCard(this)
-        conexCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONEXÕES REAIS"))
+        conexCard.addView(CopilotDesignSystem.createSectionTitle(this, "OPERADOR & HUB"))
 
-        // Identidade dos comandos (não é conta de corretora)
-        conexCard.addView(TextView(this).apply {
-            text = "OPERADOR (identidade dos comandos)"
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 2, 22, 0)
-        })
         conexCard.addView(TextView(this).apply {
             text = operatorPrefs.getString("operator_id", "rickjax123@gmail.com")
             textSize = 13f
             setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            setPadding(22, 0, 22, 0)
-        })
-        conexCard.addView(TextView(this).apply {
-            text = "Serve para o mascote reconhecer seus comandos. NÃO é login de corretora — nenhuma senha de corretora é salva no app."
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 2, 22, 8)
+            setPadding(22, 2, 22, 2)
         })
 
-        // Hub (status real)
         val hubStatus = TextView(this).apply {
             text = "● HUB: verificando…"
-            textSize = 15f
+            textSize = 14f
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 2, 22, 0)
+            setPadding(22, 0, 22, 0)
         }
         conexCard.addView(hubStatus)
         val filaStatus = TextView(this).apply {
             text = "fila MT5: —"
-            textSize = 12f
+            textSize = 11f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 2, 22, 8)
+            setPadding(22, 0, 22, 4)
         }
         conexCard.addView(filaStatus)
-
-        // Onde a operação acontece de verdade
         conexCard.addView(TextView(this).apply {
-            text = "CADEIA REAL DE EXECUÇÃO (para onde vai a ordem)"
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 0, 22, 2)
-        })
-        conexCard.addView(TextView(this).apply {
-            text = "1) App → Hub na nuvem\n   copilot-ultra-3d-hub.onrender.com\n   (o Hub recebe o comando e enfileira a ordem; ele não é uma corretora e não escolhe a corretora sozinho)\n\n" +
-                "2) MT5 (caminho padrão de operação)\n   Fila do Hub → EA XAU_AI_PRO no SEU terminal MT5 → executa na conta logada no terminal.\n   A corretora é a do terminal MT5 (ex.: sua conta demo/real). O app NÃO vê nem escolhe a corretora — quem executa é o terminal. Saldo, posições e PnL reais: veja no MT5.\n\n" +
-                "3) Outras corretoras via Hub (só com chaves na nuvem)\n   Binance · Bybit · OKX · KuCoin · Gate.io · Bitget · Kraken (CCXT)\n   Alpaca (ações/ETFs EUA) · Webhook universal (Profit/Tryd etc.)\n   Sem as chaves (.env no Render: BINANCE_API_KEY…), a ordem é RECUSADA pelo Hub — nunca sai silenciosamente."
-            textSize = 11f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 0, 22, 8)
-        })
-
-        // Conta/carteira (honestidade)
-        conexCard.addView(TextView(this).apply {
-            text = "CARTEIRA / CONTA REAL\nNão existe \"carteira\" dentro do app nem no Hub. A sua conta real é a conta MT5 do terminal (saldo real aparece lá, não no app). O Hub guarda apenas a fila de ordens na memória do servidor — ele não acessa saldo."
-            textSize = 11f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(22, 0, 22, 4)
-        })
-
-        val fontesTxt = TextView(this).apply {
-            text = "Cotações reais: Binance (cripto) · Yahoo Finance (FX/commodities/índices) · Candles: Yahoo Finance + Binance · Calendário: TradingView Economics (com resultado) · Notícias: Google News"
+            text = "Cotações: Binance · Yahoo Finance · Calendário: TradingView · Notícias: Google News"
             textSize = 9f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(22, 0, 22, 12)
-        }
-        conexCard.addView(fontesTxt)
+            setPadding(22, 0, 22, 6)
+        })
         v.addView(conexCard)
         pollMercadoStatus(hubStatus, filaStatus)
 
