@@ -12,6 +12,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 import os, uuid, time, base64, json, requests, subprocess, tempfile, traceback
+from datetime import datetime as _dt, timezone as _tz, timedelta as _td
 from google import genai
 from google.genai import types
 
@@ -714,6 +715,7 @@ import threading as _threading
 from collections import deque as _deque
 from typing import Dict, Any
 from pathlib import Path as _Path
+from fastapi.responses import HTMLResponse, JSONResponse
 
 _FUSO_BR = _tz(_td(hours=-3))
 _COPILOT_TOKEN = os.environ.get("COPILOT_TOKEN", "").strip()
