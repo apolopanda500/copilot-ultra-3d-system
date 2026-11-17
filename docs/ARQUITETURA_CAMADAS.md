@@ -164,6 +164,35 @@ Histórico: releases v9.5 → v10.0.2 todas verdes.
 
 ---
 
+## 📚 Stack de IA 100% Gratuita — Comparacao de pesquisa (2026) e integracao atual
+
+Fonte: guia "Every Free AI API in 2026" (awesomeagents.ai, atualizado abr/2026) + analise do projeto.
+**Custo mensal total do ecossistema: R$ 0,00** (Render free + GitHub Actions + provedores free + MT5).
+
+| Provedor | Modelos gratuitos | Rate limit | Quota | Integrado no projeto | Papel |
+|---|---|---|---|---|---|
+| **Google AI Studio** | Gemini 2.5 Pro/Flash/Flash-Lite | 5-15 RPM | 250K TPM (compartilhado) | **Nao** | Melhor free hoje: multimodal, 1M ctx |
+| **Groq** | Llama 3.3 70B, Llama 4 Scout, Qwen3, Kimi K2 | 30-60 RPM | 1K req/dia (70B) | Sim | Velocidade 300+ tok/s |
+| **OpenRouter** | DeepSeek R1/V3, Llama 4, Qwen3, `openrouter/free` | 20 RPM | 50 req/dia (1.000 com $10) | Não | Variedade de modelos / A/B |
+| **Mistral** | Mistral Large/Small, Codestral, Pixtral | 2 RPM | 1B tokens/mês | Não | Code gen / Europa |
+| **Cerebras** | Llama 3.3 70B, Qwen3 32B/235B | 30 RPM | 1M tokens/dia | Não | Agente / sequencial |
+| **Cohere** | Command R+, Embed 4, Rerank 3.5 | 20 RPM | 1K req/mês | Não | RAG / busca |
+| **Cloudflare Workers AI** | Llama 3.2, Mistral 7B, FLUX.2, Whisper | — | 10K neurons/dia | Não | Edge / serverless |
+| **GitHub Models** | GPT-4o, GPT-4.1, o3, Grok-3, DeepSeek-R1 | 10-15 RPM | 50-150 req/dia | Não | Avaliacao de modelos |
+| **NVIDIA NIM** | DeepSeek R1, Llama, Kimi K2.5 | 40 RPM | 1K-5K credits | Não | Frontier / prototipagem |
+| **HuggingFace** | 300+ modelos comunitarios | variavel | creditos | Não | Especializado / longo tail |
+| **xAI** | Grok 4, Grok 4.1 Fast | — | $25 creditos | Não | Contexto 2M |
+| **DeepSeek** | V3, R1 | — | 5M tokens/30 dias | Não | Quase free depois |
+| **SambaNova** | Llama 3.3 70B, Qwen 2.5 72B | 10-30 RPM | free tier persistente | Não | Hardware proprietario |
+| **Fireworks AI** | Llama 3.1 405B, DeepSeek R1 | 10 RPM | free | Não | Open-source rapido |
+| **AI21 Labs** | Jamba Large/Mini | 200 RPM | $10 creditos/3 meses | Não | Hybrid Mamba-Transformer |
+
+**Integrações reais do projeto (100% gratis hoje):** Pollinations.ai (`gen.pollinations.ai`: imagem/áudio/3D/texto), Puter.ai/JS (`puter.ai.txt2speech/txt2img`, via `PuterJsBridge`), Groq + Gemini (`api.groq.com`, `generativelanguage`), Open-Meteo (clima), Binance/Bybit/Alpaca/Frankfurter (mercado), TradingView (calendário), News/Google RSS, Coqui/TTS (alternativas locais: Piper, Tortoise, Bark, MeloTTS, OpenVoice, AllTalk), Microsoft Trellis (3D).
+
+**Proximo upgrade de IA (roadmap):** trocar/expandir o fallback para OpenRouter (`:free`) + Cerebras como segunda via de inferencia, mantendo Pollinations como origem primaria sem chave.
+
+---
+
 ## Roadmap priorizado (o que faria a seguir)
 
 1. **Jetpack DataStore + StateFlow** (estado único da fonte de verdade)
