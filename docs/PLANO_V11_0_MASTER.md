@@ -129,7 +129,47 @@ git push origin v11.0.0-master
 | Fase | Dono | Estado |
 | :--- | :-: | :--- |
 | Voz personalizada (pré-requisito) | B/C | ✅ `29d61a5` |
-| 1 · UI + modularização | B | 🔄 em andamento |
-| 2 · Testes + R8 + Hub + CI | A | ⏳ aguarda Fase 1 |
-| 3 · Auditoria final + docs | C | ⏳ aguarda Fases 1–2 |
+| 1 · UI + modularização | B | ✅ `f50bdd3` — aprovada com 3 ressalvas → **Fase 1.1** |
+| 2 · Testes + R8 + Hub + CI | A | 🔄 em andamento (árvore de trabalho) |
+| 3 · Auditoria final + docs | C | ⏳ aguarda Fases 1.1–2 |
 | 4 · Portão + tag | A | ⏳ |
+
+---
+
+## 7. Revisão do Agente C — entrega da Fase 1 (commit `f50bdd3`)
+
+**Veredito:** entrega válida e sem regressão visível, mas **incompleta em 3 pontos do próprio roteiro**.
+
+### ✅ O que está certo
+
+| Item | Evidência |
+| :--- | :--- |
+| `AjustesTabBuilder` criado em `ui/design/` e efetivamente usado | `MainActivity.kt:1920` instancia o builder; `buildTabAjustesContent()` (linha 1919) apenas delega |
+| `MainActivity` reduziu de 2.473 → **1.981 linhas** | −492 linhas (−19,9%) |
+| `LoginActivity` no design system | `createButton` nas linhas 130, 133, 225 e `createChoiceChip` na 185 — nada de `Button` legado |
+| Escopo respeitado | commit tocou só `MainActivity.kt` + `AjustesTabBuilder.kt` |
+| Zero mudança funcional | as 6 seções da aba (Conta, Primeiro Acesso, Voz, Mascote, Bateria, Ultra) foram movidas, não reescritas |
+
+### ⚠️ Ressalvas (viram a Fase 1.1, ainda do B)
+
+| # | Ressalva | Evidência | Correção |
+| :-: | :--- | :--- | :--- |
+| B1 | **Cards sem colapsável.** O roteiro pedia `CollapsibleSectionWrapper` em cada card da aba. O builder monta os 6 cards soltos (`createCard` × 6) e **não tem nenhum agrupador**. | `AjustesTabBuilder.kt` inteiro: 0 ocorrências de `CollapsibleSection`/`collapsibleOf` | O `collapsibleOf` é **privado do `MainActivity`** (linhas 356 e 1867, duas sobrecargas duplicadas). Promover **uma** versão pública para `ui/design` (ex.: `CollapsibleSection.of(...)`) e envolver cada card do builder. Depois disso, `MainActivity` usa a versão pública e as duas cópias privadas somem — ganho real de linhas. |
+| B2 | **`catch` de UI não vai para o `CentralEventHub`.** Item 3 da Fase 1 não foi feito nesta aba: o único tratamento de falha é um `runCatching` que engole o resultado. | `AjustesTabBuilder.kt:316` (`runCatching` sem ramo de erro) | No ramo de falha: `CentralEventHub.registrar(ALERTA, "Não foi possível carregar o ciclo de vida", ...)`. Mesmo padrão do `MainActivity:835` e `MainActivity:1993`. |
+| B3 | **Meta de linhas não atingida.** Alvo do plano: ≤ 1.500; entregue: **1.981**. | `MainActivity.kt` | Faltam ~480 linhas. Candidatos naturais: `buildTabArenaRpgContent()` (linha 580, a maior aba) e o bloco de Mercado (`collapsibleOf` nas linhas 1365/1376/1442). Extrair `ArenaTabBuilder` repetindo exatamente o padrão do Ajustes. |
+
+### 🚨 Observação de coordenação (importante)
+
+A árvore de trabalho tem **`ui/design/AjustesTabBuilder.kt` modificado pelo Agente A** (fora do domínio dele).
+A mudança é **segura em compilação** — `VoicePersona.porId()` retorna **não-nulo** (`CopilotSettings.kt:63`),
+então trocar `?.let { }` por `.let { }` não quebra tipo —, mas:
+- sobrou `import android.os.Build` sem uso (só warning, não falha);
+- e, principalmente, **dois donos no mesmo arquivo** é exatamente o risco que o plano quer evitar.
+
+**Regra reforçada:** `ui/design/AjustesTabBuilder.kt` é do **B**. Se o A precisar mexer, manda o diff (ou aplica só depois do commit do B, avisando).
+
+### 🚦 Bloqueio encontrado
+
+`f50bdd3` **existe só localmente** — `origin/main` ainda está em `5705cd5`.
+Consequência: **o CI nunca compilou a Fase 1**. Antes da Fase 2, o B precisa fazer `git push origin main`
+(ou o A commita/builda por cima e o B empurra os dois commits juntos). Sem isso, a release sairia de uma base não validada.
