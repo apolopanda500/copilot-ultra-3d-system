@@ -119,14 +119,14 @@ object MascotWeaponsAndMovesFX {
             val aKey = "${raio.toInt()}|${arma.name}"
             if (auraShader == null || auraKey != aKey) {
                 auraShader = RadialGradient(
-                    0f, 0f, raio * 0.7f,
-                    intArrayOf(Color.argb(95, 255, 255, 255), Color.TRANSPARENT),
+                    0f, 0f, raio * 0.5f,
+                    intArrayOf(Color.argb(70, 120, 230, 255), Color.TRANSPARENT),
                     null, Shader.TileMode.CLAMP
                 )
                 auraKey = aKey
             }
             paintAura.shader = auraShader
-            canvas.drawCircle(0f, 0f, raio * 0.7f, paintAura)
+            canvas.drawCircle(0f, 0f, raio * 0.5f, paintAura)
 
             when (arma) {
                 ArmaMascote.LAMINA_PLASMA -> desenharLaminaPlasma(canvas, raio, Color.parseColor("#00E5FF"))
