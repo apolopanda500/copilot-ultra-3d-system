@@ -2037,27 +2037,86 @@ class MainActivity : AppCompatActivity() {
         })
         v.addView(tutCard)
 
-        // ---------------- VOZ & BACKUP (sem campos técnicos) ----------------
-        // ---------------- VOZ ----------------
+        // ---------------- VOZ & PERSONALIDADE (embutidas + personalizadas) ----------------
         val voiceCard = CopilotDesignSystem.createCard(this)
-        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & IDIOMA"))
-        val vozAtivaAtual = CopilotSettings.voicePersona
+        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & PERSONALIDADE"))
+        val vozesDisponiveis = CustomVoiceLibrary.allProfiles(this)
+        val vozSelecionadaId = CustomVoiceLibrary.selectedId(this)
+        val vozSelecionadaNome = vozesDisponiveis.firstOrNull { it.id == vozSelecionadaId }?.name
+            ?: CopilotSettings.voicePersona.rotulo
         voiceCard.addView(TextView(this).apply {
-            text = "Voz ativa: ${vozAtivaAtual.rotulo}"
+            text = "Voz ativa: $vozSelecionadaNome"
             textSize = 12f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
             setTypeface(Typeface.DEFAULT_BOLD)
-            setPadding(0, 2, 0, 8)
+            setPadding(0, 2, 0, 4)
         })
-        voiceCard.addView(botao("Escolher entre ${VoicePersona.values().size} vozes", CopilotDesignSystem.Tone.NEUTRAL) {
-            val nomes = VoicePersona.values().map { it.rotulo }.toTypedArray()
+        voiceCard.addView(TextView(this).apply {
+            text = "${vozesDisponiveis.size} vozes disponíveis — embutidas e personalizadas"
+            textSize = 11f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, 0, 0, 8)
+        })
+        voiceCard.addView(botao("Escolher voz", CopilotDesignSystem.Tone.NEUTRAL) {
+            val perfis = CustomVoiceLibrary.allProfiles(this)
+            val nomes = perfis.map { p ->
+                if (p.sourceType == VoiceSourceType.BUILTIN) p.name else "${p.name} · personalizada"
+            }.toTypedArray()
+            val atual = CustomVoiceLibrary.selectedId(this)
+            val marcado = perfis.indexOfFirst { it.id == atual }
             android.app.AlertDialog.Builder(this)
                 .setTitle("Escolher voz")
-                .setItems(nomes) { _, which ->
-                    CopilotSettings.voicePersona = VoicePersona.values()[which]
+                .setSingleChoiceItems(nomes, marcado) { dlg, which ->
+                    val perfil = perfis[which]
+                    CustomVoiceLibrary.select(this, perfil)
+                    if (perfil.sourceType == VoiceSourceType.BUILTIN) {
+                        VoicePersona.porId(perfil.source)?.let { CopilotSettings.voicePersona = it }
+                    }
                     MascotOverlayService.instance?.aplicarConfiguracoes()
-                    MascotOverlayService.instance?.falar("${CopilotSettings.voicePersona.rotulo} ativo.")
+                    MascotOverlayService.instance?.falar("${perfil.name} ativo.")
+                    dlg.dismiss()
                     recarregarAbaAjustes()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        })
+        voiceCard.addView(botao("➕ Adicionar voz personalizada", CopilotDesignSystem.Tone.NEUTRAL) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(CopilotDesignSystem.dp(this@MainActivity, 20), CopilotDesignSystem.dp(this@MainActivity, 8),
+                    CopilotDesignSystem.dp(this@MainActivity, 20), 0)
+            }
+            val nomeInput = EditText(this).apply { hint = "Nome da voz (ex: Narradora)" }
+            val urlInput = EditText(this).apply { hint = "Link do áudio (.mp3 / .wav)" }
+            box.addView(nomeInput)
+            box.addView(urlInput)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Nova voz personalizada")
+                .setMessage("Cole o link de um áudio de voz. Ele vira uma opção na sua lista.")
+                .setView(box)
+                .setPositiveButton("Adicionar") { _, _ ->
+                    val nome = nomeInput.text.toString().trim()
+                    val url = urlInput.text.toString().trim()
+                    if (nome.isBlank()) {
+                        aviso("Dê um nome para a voz.")
+                    } else {
+                        val id = "custom_" + nome.lowercase().replace(Regex("[^a-z0-9]+"), "_") +
+                            "_" + (System.currentTimeMillis() % 100000)
+                        Thread {
+                            val st = VoiceDownloader.iniciarDownload(this@MainActivity, id, url, nome)
+                            runOnUiThread {
+                                aviso(
+                                    when (st) {
+                                        com.seuprojeto.copilot.StatusDownload.CONCLUIDO -> "Voz $nome adicionada."
+                                        com.seuprojeto.copilot.StatusDownload.BAIXANDO -> "Baixando a voz $nome em segundo plano."
+                                        com.seuprojeto.copilot.StatusDownload.JA_EXISTE -> "Essa voz já estava na lista."
+                                        else -> "Não deu para adicionar a voz agora."
+                                    }
+                                )
+                                recarregarAbaAjustes()
+                            }
+                        }.start()
+                    }
                 }
                 .setNegativeButton("Cancelar", null)
                 .show()
