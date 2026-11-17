@@ -284,10 +284,10 @@ class MainActivity : AppCompatActivity() {
                 CopilotDesignSystem.dp(this@MainActivity, 8),
             )
         }
-        tabBtnInicio = buildTabButton("⚡", "NÚCLEO")
-        tabBtnArena = buildTabButton("⚔️", "ARENA")
-        tabBtnMercado = buildTabButton("📈", "MERCADO")
-        tabBtnAjustes = buildTabButton("⚙️", "AJUSTES")
+        tabBtnInicio = buildTabButton("⚡", "NÚCLEO", 0)
+        tabBtnArena = buildTabButton("⚔️", "ARENA", 1)
+        tabBtnMercado = buildTabButton("📈", "MERCADO", 2)
+        tabBtnAjustes = buildTabButton("⚙️", "AJUSTES", 3)
 
         nav.addView(tabBtnInicio, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         nav.addView(tabBtnArena, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -296,7 +296,7 @@ class MainActivity : AppCompatActivity() {
         return nav
     }
 
-    private fun buildTabButton(icon: String, label: String): Button = Button(this).apply {
+    private fun buildTabButton(icon: String, label: String, tabIndex: Int): Button = Button(this).apply {
         isAllCaps = false
         text = "$icon\n$label"
         textSize = 10f
@@ -305,16 +305,7 @@ class MainActivity : AppCompatActivity() {
         background = null
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 8), 0, CopilotDesignSystem.dp(this@MainActivity, 8))
-        setOnClickListener {
-            val tabIndex = when (icon) {
-                "\u26A1" -> 0
-                "\u2694" -> 1
-                "\uD83D\uDCC8" -> 2
-                "\u2699" -> 3
-                else -> 0
-            }
-            selectTab(tabIndex)
-        }
+        setOnClickListener { selectTab(tabIndex) }
     }
 
     private fun selectTab(index: Int) {
