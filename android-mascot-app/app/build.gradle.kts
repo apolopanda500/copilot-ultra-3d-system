@@ -43,8 +43,8 @@ android {
         applicationId = "com.seuprojeto.copilot" // app real do usuário (o antigo .dev era teste local)
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "10.1.0"
+        versionCode = 12
+        versionName = "11.0.0"
         resValue("string", "developer_name", "Henrique De Carvalho")
         resValue("string", "developer_contact", "+55 (21) 98315-8911 | rickjax123@gmail.com")
         buildConfigField("String", "CLOUD_HUB_URL", "\"$hubUrl\"")
@@ -59,7 +59,18 @@ android {
             } else {
                 signingConfig = signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
         }
     }
 
@@ -87,4 +98,11 @@ dependencies {
 
     // Motor IA Real 100% Offline no Dispositivo (Gemma / Llama / Qwen)
     implementation("com.google.mediapipe:tasks-genai:0.10.22")
+
+    // --- Testes JVM (Plano v11.0.0-master - Fase 2, Agente A) ---
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.robolectric:robolectric:4.15.1")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
+    testImplementation("org.json:json:20231013")
 }

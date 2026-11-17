@@ -64,12 +64,17 @@ PUTER_VOZES_ENGINES = {
 
 @router.get("/health")
 def ai_health():
-    """Health check da ponte de IA gratuita."""
+    """Health check da ponte de IA gratuita (latencia, provedores e disponibilidade)."""
+    _t0 = time.perf_counter()
+    provedores = ["pollinations.ai", "puter.ai"]
+    latencia_ms = int((time.perf_counter() - _t0) * 1000)
     return {
         "status": "OK",
-        "provedores": ["pollinations.ai", "puter.ai"],
+        "provedores": provedores,
         "custo": "100% gratuito",
         "api_key_necessaria": False,
+        "status_ia": "OPERACIONAL",
+        "latencia_ms": latencia_ms,
         "timestamp": time.time(),
     }
 

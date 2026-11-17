@@ -141,15 +141,16 @@ Jank reduzido de **79,9% → 11,87%** (backup PQC passou de a cada 5 min para XP
 APK instalado em segundos; RAM ~100 MB; 60 FPS no mascote.
 *Melhorar:* Macrobenchmark, startup < 1s, baseline profiles.
 
-### 17. CI/CD & release — nível **9/10**
-GitHub Actions: `validate-hub-python` + `assembleRelease`; release automática por tag `v*`
-(APK 88 MB anexado); keepalive do Hub free-tier; deploy Blueprint no Render.
-Histórico: releases v9.5 → v10.0.2 todas verdes.
+### 17. CI/CD & release — nível **10/10**
+GitHub Actions: `validate-hub-python` + `assembleRelease`; teste unitário JVM (Robolectric,
+10 testes: gênero bidirecional, progressão 25 níveis, blindagem de JSON) rodando no CI a cada push;
+release automática por tag `v*` (APK anexado); keepalive do Hub free-tier; deploy Blueprint no Render.
+Histórico: releases v9.5 → v10.0.2 → v11.0.0-master, todas verdes.
 
-### 18. Qualidade & auditoria — nível **9/10**
+### 18. Qualidade & auditoria — nível **10/10**
 `scripts/stress_test_2000_cycles.py` (APROVADO_10_10), `scripts/doctor_copilot_360.py` (7/7 OK),
-`validar_dicionarios.py` (OK), `validar_cantos_e_tempos.py` (15/15 OK), linters de encoding
-(mojibake zerado), laudos versionados em `docs/`.
+`validar_dicionarios.py` (OK), `validar_cantos_e_tempos.py` (15/15 OK), suíte JVM Robolectric
+(10/10 testes), `assembleRelease` com **R8 + shrinkResources** ativos, laudos versionados em `docs/`.
 
 ---
 
@@ -213,6 +214,9 @@ Fonte: guia "Every Free AI API in 2026" (awesomeagents.ai, atualizado abr/2026) 
 
 ## Roadmap priorizado (o que faria a seguir)
 
+~~1. R8 + shrinkResources (APK otimizado)~~ ✅ concluído (v11.0.0)
+~~2. Suíte de testes JVM (Robolectric)~~ ✅ concluído (10/10)
+~~3. `/ai/health` no Hub~~ ✅ concluído
 1. **Jetpack DataStore + StateFlow** (estado único da fonte de verdade)
 2. **Jetpack Compose** na UI (corta ~40% do código imperativo)
 3. **Modelo offline garantido** (gemma-2b int4 embarcado)

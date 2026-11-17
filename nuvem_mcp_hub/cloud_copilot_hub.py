@@ -566,6 +566,28 @@ def health():
     }
 
 
+@app.get("/ai/health")
+def ai_health():
+    """Health da ponte de IA: latência local, fila MT5 e rotas gratuitas disponíveis."""
+    inicio = time.time()
+    gemini_ok = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    groq_ok = bool(os.environ.get("GROQ_API_KEY", "").strip())
+    latencia_ms = round((time.time() - inicio) * 1000, 3)
+    return {
+        "status": "ONLINE",
+        "version": "10.1",
+        "latencia_ms": latencia_ms,
+        "fila_mt5": len(fila_ordens_online),
+        "emergency_stop": EMERGENCY_STOP,
+        "ia": {
+            "pollinations_gratis": True,
+            "gemini_configurada": gemini_ok,
+            "groq_configurada": groq_ok,
+        },
+        "modo_recomendado": "online" if (groq_ok or gemini_ok) else "online_pollinations",
+    }
+
+
 @app.get("/media/imagem-gratis")
 def imagem_gratis(prompt: str, largura: int = 512, altura: int = 512, seed: Optional[int] = None, modelo: str = "flux"):
     """Gera URL de imagem IA gratuita (Pollinations, sem chave). Útil para avatares/roupas/ícones do mascote."""

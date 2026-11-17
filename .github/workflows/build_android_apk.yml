@@ -21,6 +21,10 @@ jobs:
           pip install -r nuvem_mcp_hub/requirements.txt -r nuvem_mcp_hub/requirements-heavy.txt
           python -c "import sys; sys.path.append('nuvem_mcp_hub'); import cloud_copilot_hub; print('HUB OK')"
 
+      - name: Rodar validadores Python do projeto (dicionarios / baterias de texto)
+        run: |
+          python scripts/validar_dicionarios.py
+
   build-android-release:
     runs-on: ubuntu-latest
     permissions:
@@ -55,6 +59,10 @@ jobs:
             echo "keystore_ok=false" >> "$GITHUB_ENV"
             echo "Secrets de keystore ausentes - build Release usa o keystore debug como fallback."
           fi
+
+      - name: Rodar testes unitarios JVM (Robolectric + JUnit)
+        shell: bash
+        run: gradle testReleaseUnitTest
 
       - name: Compilar APK Release
         shell: bash

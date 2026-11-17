@@ -189,7 +189,7 @@ class AjustesTabBuilder(
                     val perfil = perfis[which]
                     CustomVoiceLibrary.select(context, perfil)
                     if (perfil.sourceType == VoiceSourceType.BUILTIN) {
-                        VoicePersona.porId(perfil.source)?.let { CopilotSettings.voicePersona = it }
+                        VoicePersona.porId(perfil.source).let { CopilotSettings.voicePersona = it }
                     }
                     MascotOverlayService.instance?.aplicarConfiguracoes()
                     MascotOverlayService.instance?.falar("${perfil.name} ativo.")
@@ -339,11 +339,6 @@ class AjustesTabBuilder(
         val optOk = AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(context)
         val ecoOn = AdaptiveBatteryGovernor.isEcoModeEnabled(context)
         val lvl = AdaptiveBatteryGovernor.getBatteryLevel(context)
-        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context, android.Manifest.permission.POST_NOTIFICATIONS
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else true
         batteryCard.addView(TextView(context).apply {
             text = "Bateria: ${if (lvl >= 0) "$lvl%" else "—"}"
             textSize = 12f

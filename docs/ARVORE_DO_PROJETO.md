@@ -10,7 +10,7 @@
 
 ## 📱 Aplicativo Android (Kotlin + Java)
 
-_127 arquivos_
+_131 arquivos_
 
 
 ### `android-mascot-app/./`
@@ -18,7 +18,7 @@ _127 arquivos_
 - `settings.gradle.kts` (0 KB) — (sem cabeçalho) [~15 linhas]
 
 ### `android-mascot-app/app/`
-- `build.gradle.kts` (4 KB) — (sem cabeçalho) [~90 linhas]
+- `build.gradle.kts` (4 KB) — (sem cabeçalho) [~108 linhas]
 
 ### `android-mascot-app/app/src/main/`
 - `AndroidManifest.xml` (6 KB) — (sem cabeçalho) [~126 linhas]
@@ -62,7 +62,7 @@ _127 arquivos_
 - `LivingMemory.kt` (4 KB) — PROJETO: Copilot Ultra 3D System (Memória viva real) — tipos: LivingMemory [~87 linhas]
 - `LocalVoicePlayer.kt` (3 KB) — `com.seuprojeto.copilot` — Player local para vozes personalizadas/baixadas (arquivos). — tipos: LocalVoicePlayer [~101 linhas]
 - `LoginActivity.kt` (14 KB) — PROJETO: Copilot Ultra 3D System (Tela inicial - login e criação de conta) — tipos: LoginActivity [~328 linhas]
-- `MainActivity.kt` (118 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Dashboard AAA 2026/2027 - 4 Abas) — tipos: MainActivity [~2473 linhas]
+- `MainActivity.kt` (98 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Dashboard AAA 2026/2027 - 4 Abas) — tipos: MainActivity [~2115 linhas]
 - `MarketData.kt` (30 KB) — PROJETO: Copilot Ultra 3D System (Cotações REAIS de mercado) — tipos: MarketData [~585 linhas]
 - `MascotAppearanceCatalog.kt` (6 KB) — `com.seuprojeto.copilot` — Catálogo expandido de aparências/skins do mascote flutuante. — tipos: Rarity, ElementTag, MascotAppearance, MascotAppearanceCatalog [~77 linhas]
 - `MascotAvatarView.kt` (27 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotAvatarView [~649 linhas]
@@ -151,6 +151,7 @@ _127 arquivos_
 
 ### `android-mascot-app/app/src/main/java/com/seuprojeto/copilot/ui/design/`
 - `ActivityCenterCard.kt` (8 KB) — `com.seuprojeto.copilot.ui.design` — PROJETO: Copilot Ultra 3D System — tipos: ActivityCenterCard [~198 linhas]
+- `AjustesTabBuilder.kt` (18 KB) — `com.seuprojeto.copilot.ui.design` — Construtor da aba ⚙️ AJUSTES — configuração do app, separada da Arena (diversão). — tipos: AjustesTabBuilder [~401 linhas]
 - `DailyLifeActionsFX.kt` (8 KB) — `com.seuprojeto.copilot.ui.design` — Acoes cotidianas do mascote desenhadas ancoradas ao corpo no mesmo canvas — tipos: AcaoCotidianaMascote, DailyLifeActionsFX [~201 linhas]
 - `ExclusiveBodyVariantsFX.kt` (19 KB) — PROJETO: Copilot Ultra 3D System - ExclusiveBodyVariantsFX — tipos: ExclusiveBodyVariantsFX [~438 linhas]
 - `FullBodyFilamentView.kt` (8 KB) — PROJETO: Copilot Ultra 3D System - FullBodyFilamentView (v3.0) — tipos: FullBodyFilamentView [~181 linhas]
@@ -164,15 +165,24 @@ _127 arquivos_
 - `SocialCommunityCard.kt` (9 KB) — `com.seuprojeto.copilot.ui.design` — PROJETO: Copilot Ultra 3D System - SocialCommunityCard — tipos: SocialCommunityCard [~216 linhas]
 - `WorkModesSelectorCard.kt` (6 KB) — `com.seuprojeto.copilot.ui.design` — Painel dos 9 Modos de Trabalho em 1 Toque: — tipos: WorkModesSelectorCard [~167 linhas]
 
+### `android-mascot-app/app/src/test/java/com/seuprojeto/copilot/data/memory/`
+- `SafeReadingGuardTest.kt` (2 KB) — `com.seuprojeto.copilot.data.memory` — Blindagem de leitura: HTML de erro do Render/servidor ou JSON corrompido — tipos: SafeReadingGuardTest [~62 linhas]
+
+### `android-mascot-app/app/src/test/java/com/seuprojeto/copilot/domain/rpg/`
+- `MasterProgressionTest.kt` (3 KB) — `com.seuprojeto.copilot.domain.rpg` — Valida a curva de progressao de 25 niveis, o limite tatico de 3 habilidades — tipos: MasterProgressionTest [~75 linhas]
+
+### `android-mascot-app/app/src/test/java/com/seuprojeto/copilot/ui/design/`
+- `GenderSystemRealTest.kt` (2 KB) — `com.seuprojeto.copilot.ui.design` — Testes reais do sistema de genero do mascote (Plano v11.0.0-master - Fase 2, Agente A). — tipos: GenderSystemRealTest [~56 linhas]
+
 ## ☁️ Hub na nuvem (FastAPI · Render)
 
 _16 arquivos_
 
 
 ### `nuvem_mcp_hub/./`
-- `cloud_copilot_hub.py` (51 KB) — tipos: AndroidRequest, AutoHealReport, SessaoConta, HeartbeatPayload [~1250 linhas] | ENDPOINTS: post /neural/executar, post /neural/auto-heal, post /mt5/clear, get /health, get /media/imagem-gratis, get /mt5/status, post /conta/sessao, get /conta/sessao, delete /conta/sessao/{conta}, get /system/version, get /mt5/pull, post /emergency/kill, get /emergency/kill, post /emergency/reset, get /emergency/reset, get /api/live-snapshot, post /heartbeat, post /comando, get /mascote/fila, post /social/enviar, get /social/feed/{usuario_id}, get /, post /v7/backup/salvar, get /v7/backup/restaurar/{usuario_id}, get /v7/ranking, post /v7/cla/criar, get /v7/cla/listar, post /v7/duelo/desafiar, get /v7/duelo/listar, post /v7/mt5/escudo, get /v7/mt5/escudo
+- `cloud_copilot_hub.py` (52 KB) — tipos: AndroidRequest, AutoHealReport, SessaoConta, HeartbeatPayload [~1272 linhas] | ENDPOINTS: post /neural/executar, post /neural/auto-heal, post /mt5/clear, get /health, get /ai/health, get /media/imagem-gratis, get /mt5/status, post /conta/sessao, get /conta/sessao, delete /conta/sessao/{conta}, get /system/version, get /mt5/pull, post /emergency/kill, get /emergency/kill, post /emergency/reset, get /emergency/reset, get /api/live-snapshot, post /heartbeat, post /comando, get /mascote/fila, post /social/enviar, get /social/feed/{usuario_id}, get /, post /v7/backup/salvar, get /v7/backup/restaurar/{usuario_id}, get /v7/ranking, post /v7/cla/criar, get /v7/cla/listar, post /v7/duelo/desafiar, get /v7/duelo/listar, post /v7/mt5/escudo, get /v7/mt5/escudo
 - `multi_broker_router.py` (7 KB) — (sem cabeçalho) [~187 linhas]
-- `puter_bridge.py` (7 KB) — tipos: ImagemRequest, VozRequest, TextoRequest [~180 linhas] | ENDPOINTS: get /health, post /imagem, post /voz, post /texto, get /vozes/disponiveis, get /imagens/modelos, get /3d/modelo
+- `puter_bridge.py` (7 KB) — tipos: ImagemRequest, VozRequest, TextoRequest [~185 linhas] | ENDPOINTS: get /health, post /imagem, post /voz, post /texto, get /vozes/disponiveis, get /imagens/modelos, get /3d/modelo
 - `quantum_hybrid_engine.py` (3 KB) — (sem cabeçalho) [~101 linhas]
 
 ### `nuvem_mcp_hub/mt5_adapter_mc/`
@@ -226,7 +236,7 @@ _3 arquivos_
 - `dependabot.yml` (1 KB) — (sem cabeçalho) [~42 linhas]
 
 ### `.github/workflows/`
-- `build_android_apk.yml` (3 KB) — (sem cabeçalho) [~80 linhas]
+- `build_android_apk.yml` (3 KB) — (sem cabeçalho) [~88 linhas]
 - `keepalive.yml` (1 KB) — (sem cabeçalho) [~29 linhas]
 
 ## 🚀 Blueprint de deploy (Render)
