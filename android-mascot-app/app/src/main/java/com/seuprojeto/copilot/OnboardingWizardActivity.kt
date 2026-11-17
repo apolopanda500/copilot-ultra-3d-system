@@ -221,8 +221,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
         val preview = runCatching { criarPreview() }.getOrNull()
         if (preview != null) {
             previewView = preview
-            hero.addView(preview, LinearLayout.LayoutParams(-1, 260).apply {
-                setMargins(0, 6, 0, 4)
+            hero.addView(preview, LinearLayout.LayoutParams(dp(230), dp(200)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setMargins(0, 6, 0, 6)
             })
         }
 
@@ -269,6 +270,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
     private fun criarPreview(): MascotAvatarView {
         return MascotAvatarView(this).apply {
             runCatching { aplicarAparenciaSalva() }
+            runCatching {
+                armaEquipada = com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.NENHUMA
+            }
             isClickable = false
             isFocusable = false
         }
