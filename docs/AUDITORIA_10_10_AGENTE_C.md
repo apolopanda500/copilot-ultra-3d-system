@@ -103,6 +103,25 @@ Rodada 6 (A+B)→ build final, aparelho, tag v10.1.0
 
 ---
 
+## 6. Evidência de runtime (aparelho real R9XY1016R6V, 17/11)
+
+| Item | Resultado |
+| :--- | :--- |
+| Versão instalada | `10.1.0` (versionCode **11**), minSdk 26, targetSdk 35 |
+| Serviço do mascote | `MascotOverlayService` **em foreground** (`isForeground=true`, notificação `copilot_24_7`) |
+| Acessibilidade | `CopilotAccessibilityService` ativo |
+| Processo vivo | PID presente no momento da auditoria |
+| **Crash buffer** | **9 crashes entre 21:09 e 21:20 de 16/11**, todos em `MainActivity.buildAparenciaClassesCard` (`MainActivity.kt:2074/2081`): `IllegalStateException: The specified child already has a parent`. **Nenhum crash depois da instalação das 23:51** → corrigido na v10.1.0. |
+| ANRs | Arquivos de `15/10` no sistema (anteriores ao app atual); nenhum do nosso pacote nesta janela. |
+
+**Leitura do Agente C:** o bug existiu e foi corrigido, mas **nada impede que volte** — é exatamente
+o tipo de regressão que só um teste instrumentado pega. Reforça o item **P0 #1**: um teste que abre
+a aba **Arena** (`buildTabArenaRpgContent` → `buildAparenciaClassesCard`) no CI transformaria
+"aconteceu uma vez e consertamos" em "nunca mais acontece".
+
+
+---
+
 ## Anexo — patches prontos (para o Agente A aplicar)
 
 ### A1. Ligar R8 + shrink no release
