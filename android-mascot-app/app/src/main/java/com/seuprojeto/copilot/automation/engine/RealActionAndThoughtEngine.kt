@@ -115,7 +115,7 @@ class RealActionAndThoughtEngine(
             val agora = System.currentTimeMillis()
             val dentroDoCooldown = agora - ultimoBaloaoExibidoMs < 180_000L
 
-            if (pensamento.isNotBlank() && !ehFraseRepetida(pensamento) && !dentroDoCooldown) {
+            if (pensamento.isNotBlank() && !isFraseRepetida(pensamento) && !dentroDoCooldown) {
                 registrarPensamentoUnico(pensamento)
                 ultimoBaloaoExibidoMs = agora
                 CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Ação & Pensamento Real", pensamento)

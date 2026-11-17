@@ -239,7 +239,15 @@ class MascotOverlayService : Service() {
                 context = this,
                 humanMirror = mirror,
                 consultarIaReal = { prompt, ctx ->
-                    runCatching { llm.gerarRespostaOffline("$prompt\nContexto: $ctx", "") }.getOrElse { "" }
+                    com.seuprojeto.copilot.automation.engine.SmartConnectivityBrain
+                        .consultarComPrioridadeOnline(
+                            context = this@MascotOverlayService,
+                            prompt = prompt,
+                            contextoSistema = ctx,
+                            executarOfflineQuandoPreciso = { p, c ->
+                                runCatching { llm.gerarRespostaOffline("$p\nContexto: $c", "") }.getOrElse { "" }
+                            }
+                        )
                 },
                 onExecutarMovimentoUnico = { movimento, acao ->
                     if (::avatarView.isInitialized) {
