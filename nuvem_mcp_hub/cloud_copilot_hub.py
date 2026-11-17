@@ -554,7 +554,7 @@ def health():
         pendentes = len(_FILA_COMANDOS_MASCOTE)
     return {
         "status": "ONLINE",
-        "version": "5.0",
+        "version": "10.1",
         "estado_hub": "VIVO_ONLINE",
         "emergency_stop": EMERGENCY_STOP,
         "fila_mt5": len(fila_ordens_online),
@@ -927,7 +927,7 @@ def painel_v5():
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Copilot Ultra 3D — Command Center v5.0</title>
+<title>Copilot Ultra 3D — Command Center v10.1</title>
 <style>
 :root{--bg:#060911;--card:#0F1626;--border:#1E2D4A;--cyan:#00E5FF;--purple:#7C4DFF;--gold:#FFD600;--green:#00E676;--red:#FF1744;--text:#F8FAFC;--muted:#94A3B8}
 *{box-sizing:border-box}
@@ -961,7 +961,7 @@ input,select{width:100%;background:#080C16;border:1px solid var(--border);color:
 <body>
 <div class="wrap">
 <div class="header">
-<h1>🛰️ COPILOT ULTRA 3D — COMMAND CENTER v5.0</h1>
+<h1>🛰️ COPILOT ULTRA 3D — COMMAND CENTER v10.1</h1>
 <div class="clock" id="relogioBr">Sincronizando BRT...</div>
 </div>
 

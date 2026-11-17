@@ -588,6 +588,34 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Prévia ao vivo do mascote — mostra na hora o corpo/cor/gênero escolhidos.
+        val previewCard = CopilotDesignSystem.createCard(this)
+        previewCard.addView(CopilotDesignSystem.createSectionTitle(this, "SEU MASCOTE AGORA"))
+        val previewAvatar = MascotAvatarView(this).apply {
+            runCatching { aplicarAparenciaSalva() }
+            runCatching {
+                armaEquipada = com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.NENHUMA
+            }
+            runCatching {
+                acaoCotidianaAtual = com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote.ACENANDO_DONO
+            }
+            isClickable = false
+            isFocusable = false
+            contentDescription = "Prévia ao vivo do mascote"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                CopilotDesignSystem.dp(this@MainActivity, 210)
+            )
+        }
+        previewCard.addView(previewAvatar)
+        previewCard.addView(TextView(this).apply {
+            text = "Toque em um corpo abaixo para ver a troca na hora."
+            textSize = 11.5f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 6), 0, 0)
+        })
+        v.addView(previewCard)
+
         // Seleção de gênero — troca real via GenderSystemReal (memória + disco + render imediato)
         val genderCard = CopilotDesignSystem.createCard(this)
         genderCard.addView(CopilotDesignSystem.createSectionTitle(this, "SEXO & GÊNERO"))
