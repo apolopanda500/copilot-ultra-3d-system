@@ -25,6 +25,7 @@
 package com.seuprojeto.copilot
 
 import android.graphics.*
+import com.seuprojeto.copilot.domain.rpg.FaseVida
 import com.seuprojeto.copilot.ui.design.ExclusiveBodyVariantsFX
 import kotlin.math.cos
 import kotlin.math.sin
@@ -119,7 +120,8 @@ object NextGenSilhouetteRenderer {
         olharX: Float,
         olharY: Float,
         pulsoAudio: Float,
-        palette: MascoteArte.Paleta?
+        palette: MascoteArte.Paleta?,
+        faseVida: FaseVida = FaseVida.ADULTO
     ) {
         val _pal = palette ?: MascoteArte.PALETAS[0]
 
@@ -152,6 +154,9 @@ object NextGenSilhouetteRenderer {
 
         // --- 2. ACESSÓRIOS E APÊNDICES POR TIPO ---
         desenharApendices(canvas, r, tipo, corSec, fase)
+
+        // --- 2.1 MARCA DA FASE DA VIDA (muda de verdade a cada etapa) ---
+        desenharMarcaDaFase(canvas, r, faseVida, corPrim, corSec)
 
         // --- 3. ROSTO REATIVO + LIP-SYNC + OLHAR ---
         desenharFaceReativa(canvas, r, tipo, (genero == GeneroMascote.FEMININO), corPrim, olharX, olharY, pulsoAudio)
@@ -361,11 +366,16 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Contorno do capacete visor
+        // Visor frontal do capacete (arco curto, sem oval em volta do corpo)
         paintSec.color = corSec
         paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.05f
-        canvas.drawOval(RectF(-r * 0.7f, -r * 0.75f, r * 0.7f, r * 0.75f), paintSec)
+        paintSec.strokeWidth = r * 0.06f
+        canvas.drawRoundRect(
+            RectF(-r * 0.48f, -r * 0.34f, r * 0.48f, r * 0.02f),
+            r * 0.2f, r * 0.2f, paintSec
+        )
+        paintFill.color = corSec
+        canvas.drawCircle(r * 0.30f, -r * 0.16f, r * 0.07f, paintFill)
     }
 
     private fun desenharSilhuetaAnjo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -459,13 +469,13 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Contorno do omote/capacete na cabeça (ângulo superior)
+        // Contorno do omote/capacete apenas no topo da cabeça (sem círculo completo)
         paintSec.color = corSec
         paintSec.style = Paint.Style.STROKE
         paintSec.strokeWidth = r * 0.05f
         canvas.drawArc(
-            RectF(-r * 0.8f, -r * 0.8f, r * 0.8f, r * 0.8f),
-            45f, 270f, false, paintSec
+            RectF(-r * 0.78f, -r * 0.92f, r * 0.78f, r * 0.42f),
+            200f, 140f, false, paintSec
         )
     }
 
@@ -510,6 +520,72 @@ object NextGenSilhouetteRenderer {
         paintLinha.color = Color.WHITE
         paintLinha.strokeWidth = r * 0.1f
         canvas.drawCircle(0f, 0f, r, paintLinha)
+    }
+
+    /**
+     * Marca visual da fase da vida — cada etapa tem um detalhe próprio:
+     * filhote (tufo), jovem (faíscas), adulto (núcleo), maduro (ombreiras),
+     * sábio (lua prateada). Nada de círculo fechado ao redor do corpo.
+     */
+    private fun desenharMarcaDaFase(
+        canvas: Canvas,
+        r: Float,
+        faseVida: FaseVida,
+        corPrim: Int,
+        corSec: Int
+    ) {
+        paintFill.shader = null
+        paintFill.style = Paint.Style.FILL
+        when (faseVida) {
+            FaseVida.FILHOTE -> {
+                // Tufo de penugem no topo da cabeça
+                paintFill.color = clarear(corPrim, 0.35f)
+                val tufo = Path().apply {
+                    moveTo(-r * 0.10f, -r * 0.88f)
+                    lineTo(0f, -r * 1.16f)
+                    lineTo(r * 0.10f, -r * 0.88f)
+                    close()
+                }
+                canvas.drawPath(tufo, paintFill)
+                paintFill.color = corSec
+                canvas.drawCircle(0f, -r * 1.10f, r * 0.045f, paintFill)
+            }
+            FaseVida.JOVEM -> {
+                // Faíscas de energia nas têmporas
+                paintFill.color = clarear(corPrim, 0.5f)
+                canvas.drawCircle(-r * 0.78f, -r * 0.58f, r * 0.05f, paintFill)
+                canvas.drawCircle(r * 0.78f, -r * 0.58f, r * 0.05f, paintFill)
+            }
+            FaseVida.ADULTO -> {
+                // Núcleo firme no peito
+                paintFill.color = Color.argb(200, 255, 255, 255)
+                canvas.drawCircle(0f, r * 0.18f, r * 0.06f, paintFill)
+            }
+            FaseVida.MADURO -> {
+                // Ombreiras marcadas
+                paintSec.color = clarear(corSec, 0.25f)
+                paintSec.style = Paint.Style.STROKE
+                paintSec.strokeWidth = r * 0.07f
+                canvas.drawArc(
+                    RectF(-r * 1.02f, -r * 0.62f, r * 0.02f, r * 0.22f),
+                    200f, 120f, false, paintSec
+                )
+                canvas.drawArc(
+                    RectF(-r * 0.02f, -r * 0.62f, r * 1.02f, r * 0.22f),
+                    220f, 120f, false, paintSec
+                )
+            }
+            FaseVida.SABIO -> {
+                // Lua prateada acima da cabeça (arco aberto)
+                paintSec.color = Color.argb(215, 226, 232, 240)
+                paintSec.style = Paint.Style.STROKE
+                paintSec.strokeWidth = r * 0.06f
+                canvas.drawArc(
+                    RectF(-r * 0.42f, -r * 1.30f, r * 0.42f, -r * 0.86f),
+                    20f, 220f, false, paintSec
+                )
+            }
+        }
     }
 
     /** --------------------------------------------------------------

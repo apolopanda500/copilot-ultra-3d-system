@@ -1512,7 +1512,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    logMercado("Cotações: ${quotes.size} ativos reais · candles: ${candles.close.size} (${candles.fonte.ifBlank { "-" }})")
+                    logMercado("Cotações atualizadas · ${quotes.size} ativos")
                     if (eventos.isNotEmpty()) logMercado("Calendário: ${eventos.size} eventos reais desta semana")
                     if (noticias.isNotEmpty()) logMercado("Notícias: ${noticias.size} manchetes reais")
                 }
@@ -2073,10 +2073,30 @@ class MainActivity : AppCompatActivity() {
                 CopilotSettings.mascotSize = tamanho
                 MascotOverlayService.instance?.aplicarConfiguracoes()
                 recarregarAbaAjustes()
-            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 40), 1f)
-                .apply { setMargins(2, 0, 2, 0) })
+            }, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this, 44), 1f)
+                .apply { setMargins(3, 0, 3, 0) })
         }
         mascoteCard.addView(sizeRow)
+
+        // Ciclo de vida: começo, meio, fim e renascimento — visível em linguagem humana.
+        val cicloVida = runCatching {
+            com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.atualizar(this)
+        }.getOrNull()
+        if (cicloVida != null) {
+            mascoteCard.addView(TextView(this).apply {
+                text = cicloVida.resumo()
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
+                setPadding(0, 12, 0, 0)
+            })
+            mascoteCard.addView(TextView(this).apply {
+                text = "Renasce em ${cicloVida.diasParaRenascar} dias — a memória fica com você."
+                textSize = 10.5f
+                setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                setPadding(0, 2, 0, 0)
+            })
+        }
         v.addView(mascoteCard)
 
         // ---------------- BATERIA & 24/7 ----------------

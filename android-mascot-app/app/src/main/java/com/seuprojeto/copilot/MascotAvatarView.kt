@@ -439,7 +439,11 @@ class MascotAvatarView(context: Context) : View(context) {
         val driftY = cos(phase * 0.83f) * swayY + abs(sin(phase * 1.7f)) * puloAtual
         // Tamanho escolhido pelo usuario (Pequeno / Padrao / Grande).
         val sizeFactor = CopilotSettings.mascotSize.fator
-        val r = min(width, height) * 0.255f * factor * sizeFactor
+        // Fase da vida: filhote cresce, adulto estabiliza, sabio ganha presença serena.
+        val faseVida = runCatching {
+            com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.faseAtual(context)
+        }.getOrDefault(com.seuprojeto.copilot.domain.rpg.FaseVida.ADULTO)
+        val r = min(width, height) * 0.255f * factor * sizeFactor * faseVida.escala
 
         canvas.save()
         canvas.translate(driftX, driftY)
@@ -468,7 +472,8 @@ class MascotAvatarView(context: Context) : View(context) {
             olharX = expressao.olharX,
             olharY = expressao.olharY,
             pulsoAudio = pulsoAudio,
-            palette = paleta
+            palette = paleta,
+            faseVida = faseVida
         )
 
         // Traje/roupa REAL por cima do corpo (mapeia o traje selecionado do app)
@@ -585,11 +590,13 @@ class MascotAvatarView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         val hr = min(w, h) * 0.60f
-        val r = hr / 0.62f
+        val faseVida = runCatching {
+            com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.faseAtual(context)
+        }.getOrDefault(com.seuprojeto.copilot.domain.rpg.FaseVida.ADULTO)
+        val r = (hr / 0.62f) * faseVida.escala
         val fx = if (minimalCorner == 1 || minimalCorner == 3) w - hr * 0.38f else hr * 0.38f
         val headY = h * 0.42f
         val cy = headY + r * 0.42f
-
         canvas.save()
         // Recorte único para os 4 cantos: preserva os olhos e corta só o corpo.
         canvas.clipRect(0f, 0f, w, (h * 0.82f).coerceAtMost(h))

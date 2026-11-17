@@ -98,7 +98,14 @@ class LoginActivity : AppCompatActivity() {
             text = "Seu companheiro de IA autônomo"
             textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 28)
+            setPadding(0, 0, 0, 14)
+        })
+        v.addView(TextView(this).apply {
+            text = "👀 Vê sua tela   ·   🎙️ Te ouve   ·   🎮 Joga por você   ·   🧠 Aprende contigo"
+            textSize = 11f
+            setTextColor(Color.parseColor("#64748B"))
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, 0, 0, 26)
         })
 
         // Card da conta

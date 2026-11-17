@@ -135,6 +135,8 @@ class MascotOverlayService : Service() {
         AutoRevive.marcarDesejado(this, true)
         MissionEngine.resetarDiaSePreciso(this)
         LivingMemory.garantirDigestDiario(this)
+        // Ciclo de vida: avalia a fase (filhote → sábio) e renova no fim, sem apagar progresso.
+        runCatching { com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.atualizar(this) }
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 

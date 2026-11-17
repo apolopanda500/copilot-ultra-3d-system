@@ -198,7 +198,7 @@ object MascotBrain {
         "apagar a função que ninguém usa há 30 dias",
         "um fluxo no celular para responder mensagens sem abrir o chat",
         "uma documentação em 3 linhas do sistema de trades",
-        "medir o tempo médio de resposta do Hub Render",
+        "medir a velocidade do nosso papo",
         "um atalho de voz para o próximo trabalho",
         "um checklist de deploy antes de cada push"
     )

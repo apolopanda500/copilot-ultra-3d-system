@@ -35,25 +35,30 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class OnboardingWizardActivity : AppCompatActivity() {
-    // Mensagens tecnicas/genéricas escondidas por padrão (Cloud Save etc.).
-    private val MOSTRAR_EXTRAS = false
 
     private var stepIndex = 0
     private lateinit var container: LinearLayout
-    private val stepViews = mutableListOf<View>()
+    private lateinit var progressRow: LinearLayout
+    private var previewView: MascotAvatarView? = null
+
+    private val totalPassos = 4
+
+    private val corFundo = Color.parseColor("#070B14")
+    private val corCard = Color.parseColor("#0F172A")
+    private val corBorda = Color.parseColor("#1E293B")
+    private val corPrimaria = Color.parseColor("#38BDF8")
+    private val corTexto = Color.parseColor("#F1F5F9")
+    private val corMuted = Color.parseColor("#94A3B8")
 
     private val runtimePermissionsBySdk: Array<String>
         get() {
-            val perms = mutableListOf(
-                Manifest.permission.RECORD_AUDIO,
-            )
+            val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 perms.add(Manifest.permission.POST_NOTIFICATIONS)
             }
             return perms.toTypedArray()
         }
 
-    /** Status bar sempre visível; barra de navegação pode minimizar (aparece por gesto). */
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -66,14 +71,16 @@ class OnboardingWizardActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
+        CopilotSettings.init(this)
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setBackgroundColor(corFundo)
             isFillViewport = true
+            clipToPadding = false
         }
         container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 64)
+            setPadding(40, 60, 40, 72)
         }
         scroll.addView(container)
         setContentView(scroll)
@@ -82,31 +89,104 @@ class OnboardingWizardActivity : AppCompatActivity() {
         renderStep(stepIndex)
     }
 
+    // ================= HEADER / PROGRESSO =================
     private fun renderHeader() {
-        val title = TextView(this).apply {
+        val marca = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        marca.addView(TextView(this).apply {
+            text = "●"
+            textSize = 10f
+            setTextColor(corPrimaria)
+            setPadding(0, 0, 8, 0)
+        })
+        marca.addView(TextView(this).apply {
             text = "COPILOT ULTRA 3D"
-            textSize = 22f
-            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 13f
+            letterSpacing = 0.12f
             typeface = Typeface.DEFAULT_BOLD
-        }
-        container.addView(title)
+            setTextColor(corPrimaria)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        marca.addView(TextView(this).apply {
+            text = "2026"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(corMuted)
+        })
+        container.addView(marca)
 
-        val sub = TextView(this).apply {
-            text = "Bem-vindo. Vamos preparar tudo em 4 passos."
-            textSize = 14f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 6, 0, 24)
+        container.addView(TextView(this).apply {
+            text = "Seu companheiro 3D\npara o dia a dia"
+            textSize = 27f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(corTexto)
+            setLineSpacing(0f, 1.05f)
+            setPadding(0, 18, 0, 10)
+        })
+
+        container.addView(TextView(this).apply {
+            text = "Ele vê a sua tela, conversa por voz e evolui junto com você."
+            textSize = 13.5f
+            setTextColor(corMuted)
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, 0, 0, 22)
+        })
+
+        progressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = totalPassos.toFloat()
+            setPadding(0, 0, 0, 26)
         }
-        container.addView(sub)
+        container.addView(progressRow)
+        atualizarProgresso()
+    }
+
+    private fun atualizarProgresso() {
+        progressRow.removeAllViews()
+        for (i in 0 until totalPassos) {
+            val ativo = i <= stepIndex
+            progressRow.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (ativo) corPrimaria else Color.parseColor("#1E293B"))
+                    cornerRadius = 999f
+                }
+                layoutParams = LinearLayout.LayoutParams(0, 6, 1f).apply {
+                    setMargins(0, 0, if (i < totalPassos - 1) 8 else 0, 0)
+                }
+            })
+        }
+        container.addView(TextView(this).apply {
+            id = 9001
+            text = "Passo ${stepIndex + 1} de $totalPassos"
+            textSize = 11f
+            setTextColor(corMuted)
+            setPadding(0, 10, 0, 22)
+        })
     }
 
     private fun renderStep(step: Int) {
         stepIndex = step
-        // Remove views antigas (exceto o header)
-        val headerViewsCount = 2
-        while (container.childCount > headerViewsCount) {
+        // Remove tudo depois do header (marca, título, subtítulo, progresso e rótulo)
+        while (container.childCount > 5) {
             container.removeViewAt(container.childCount - 1)
         }
+        // Atualiza barra + rótulo do passo
+        progressRow.removeAllViews()
+        for (i in 0 until totalPassos) {
+            val ativo = i <= stepIndex
+            progressRow.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (ativo) corPrimaria else Color.parseColor("#1E293B"))
+                    cornerRadius = 999f
+                }
+                layoutParams = LinearLayout.LayoutParams(0, 6, 1f).apply {
+                    setMargins(0, 0, if (i < totalPassos - 1) 8 else 0, 0)
+                }
+            })
+        }
+        (container.getChildAt(4) as? TextView)?.text = "Passo ${stepIndex + 1} de $totalPassos"
 
         when (step) {
             0 -> stepBoasVindas()
@@ -130,143 +210,154 @@ class OnboardingWizardActivity : AppCompatActivity() {
 
     // ========= Etapa 1: Boas-Vindas & Identidade =========
     private fun stepBoasVindas() {
-        container.addView(makeCardTitle("👋 BOAS-VINDAS"))
+        val hero = card(0)
+        hero.addView(TextView(this).apply {
+            text = "Oi! Eu sou o HC 👋"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(corTexto)
+        })
 
-        val nome = TextView(this).apply {
-            text = "Oi! Eu sou o HC, seu companheiro 3D autônomo.\n" +
-                "Vou aprender seu jeito, proteger sua tela e te ajudar no dia a dia."
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 18)
+        val preview = runCatching { criarPreview() }.getOrNull()
+        if (preview != null) {
+            previewView = preview
+            hero.addView(preview, LinearLayout.LayoutParams(-1, 260).apply {
+                setMargins(0, 6, 0, 4)
+            })
         }
-        container.addView(nome)
 
-        val operator = TextView(this).apply {
-            text = "ID / E-mail do operador (para Cloud Save):"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-        }
-        if (MOSTRAR_EXTRAS) container.addView(operator)
+        hero.addView(TextView(this).apply {
+            text = "Vou aprender seu jeito, cuidar da sua tela e te ajudar todos os dias."
+            textSize = 13f
+            setTextColor(corMuted)
+            setLineSpacing(0f, 1.2f)
+            setPadding(0, 0, 0, 6)
+        })
+        container.addView(hero)
 
-        val edit = android.widget.EditText(this).apply {
-            id = 1001
-            hint = "rickjax123@gmail.com"
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(32, 24, 32, 24)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F172A"))
-                cornerRadius = 12f
-                setStroke(2, Color.parseColor("#334155"))
-            }
-        }
-        val savedId = getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
-            .getString("operator_id", "")
-        edit.setText(savedId)
-        edit.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            setMargins(0, 8, 0, 18)
-        }
-        if (MOSTRAR_EXTRAS) container.addView(edit)
+        val beneficios = card(0)
+        beneficios.addView(rotuloSecao("O QUE ELE FAZ POR VOCÊ"))
+        addBeneficio(beneficios, "👀", "Vê e organiza", "Fecha anúncios, encontra atalhos e cuida da sua tela.")
+        addBeneficio(beneficios, "🎙️", "Conversa com você", "Fala, ouve e responde por voz quando você chamar.")
+        addBeneficio(beneficios, "📈", "Evolui todo dia", "Ganha XP, muda de fase da vida e fica mais inteligente.")
+        container.addView(beneficios)
 
-        val genderLabel = TextView(this).apply {
-            text = "Escolha seu mascote:"
-            textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 10)
-        }
-        container.addView(genderLabel)
-
+        val escolha = card(0)
+        escolha.addView(rotuloSecao("ESCOLHA SEU MASCOTE"))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
+            setPadding(0, 4, 0, 0)
         }
-        val btnMasc = Button(this).apply {
-            isAllCaps = false
-            text = "♂️ MASCULINO"
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D4ED8"))
-                cornerRadius = 14f
-            }
-            layoutParams = LinearLayout.LayoutParams(0, 110, 1f)
-            setOnClickListener {
-                salvaIdOperador()
-                com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
-                    this@OnboardingWizardActivity, com.seuprojeto.copilot.GeneroMascote.MASCULINO
-                )
-                avanca()
-            }
-        }
-        val btnFem = Button(this).apply {
-            isAllCaps = false
-            text = "♀️ FEMININO"
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#BE185D"))
-                cornerRadius = 14f
-            }
-            layoutParams = LinearLayout.LayoutParams(0, 110, 1f)
-            setOnClickListener {
-                salvaIdOperador()
-                com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
-                    this@OnboardingWizardActivity, com.seuprojeto.copilot.GeneroMascote.FEMININO
-                )
-                avanca()
-            }
-        }
-        row.addView(btnMasc)
-        row.addView(btnFem)
-        container.addView(row)
+        row.addView(botaoGenero("♂️ Masculino", Color.parseColor("#1D4ED8"), GeneroMascote.MASCULINO),
+            LinearLayout.LayoutParams(0, dp(104), 1f).apply { setMargins(0, 0, 6, 0) })
+        row.addView(botaoGenero("♀️ Feminino", Color.parseColor("#BE185D"), GeneroMascote.FEMININO),
+            LinearLayout.LayoutParams(0, dp(104), 1f).apply { setMargins(6, 0, 0, 0) })
+        escolha.addView(row)
+
+        escolha.addView(TextView(this).apply {
+            text = "Dá para trocar quando quiser, sem perder nada do seu progresso."
+            textSize = 11f
+            setTextColor(corMuted)
+            setPadding(0, 12, 0, 0)
+        })
+        container.addView(escolha)
+
+        container.addView(botaoPrimario("COMEÇAR") { renderStep(1) })
     }
+
+    private fun criarPreview(): MascotAvatarView {
+        return MascotAvatarView(this).apply {
+            runCatching { aplicarAparenciaSalva() }
+            isClickable = false
+            isFocusable = false
+        }
+    }
+
+    private fun botaoGenero(rotulo: String, cor: Int, genero: GeneroMascote): Button =
+        Button(this).apply {
+            isAllCaps = false
+            text = rotulo
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            backgroundTintList = null
+            stateListAnimator = null
+            elevation = 0f
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
+                clarear(cor, 0.18f), cor
+            )).apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), clarear(cor, 0.4f))
+            }
+            setOnClickListener {
+                salvaIdOperador()
+                com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
+                    this@OnboardingWizardActivity, genero
+                )
+                renderStep(0)
+            }
+        }
 
     // ========= Etapa 2: Tutorial =========
     private fun stepTutorial() {
-        container.addView(makeCardTitle("📖 COMO USAR (2/4)"))
-        val items = listOf(
-            "1 Toque" to "Reação do mascote (emoji + elasticidade)",
-            "Arrastar" to "Mover o mascote; soltar trava no canto (metade do rosto)",
-            "Segurar e arrastar para fora do canto" to "Liberta o mascote inteiro (soltar reativa)",
-            "Toque na bolha" to "Devolver o mascote para a tela",
-            "Segurar" to "Falar com o Copilot (Push-to-Talk)",
-            "2 Toques" to "Ouvir comando (voz ou digitação) — modo OUVIR ativado",
-            "Dizer \"Mascote...\"" to "Comando de voz sem tocar na tela",
-            "Canto inf. esquerdo + 8 toques" to "Modo Ultra (habilidades pesadas)",
-            "Volume (-) 3x" to "Parada de Emergência (Kill-Switch)",
-        )
-        for ((gesture, desc) in items) {
-            container.addView(makeGestureRow(gesture, desc))
+        container.addView(card(0).apply {
+            addView(rotuloSecao("GESTOS BÁSICOS"))
+            addView(TextView(this@OnboardingWizardActivity).apply {
+                text = "Tudo acontece direto na tela, sem abrir menu."
+                textSize = 12.5f
+                setTextColor(corMuted)
+                setPadding(0, 0, 0, 6)
+            })
+        })
+        container.addView(gestoCard("👆", "1 toque", "O mascote reage com carinho e animação."))
+        container.addView(gestoCard("✋", "Arrastar", "Mova o mascote e solte no canto para ele descansar ali."))
+        container.addView(gestoCard("🎙️", "2 toques", "Abre o microfone — fale com o HC (só no seu toque)."))
+        container.addView(gestoCard("🤏", "3 toques", "Acrobacia especial com frase de efeito."))
+        container.addView(gestoCard("👀", "Toque no rosto espiando", "Traz o mascote inteiro de volta para a tela."))
+
+        val dica = card(0).apply {
+            addView(rotuloSecao("DICA DE AMIGO"))
+            addView(TextView(this@OnboardingWizardActivity).apply {
+                text = "Quanto mais você conversa com ele, mais ele aprende e mais bonito fica."
+                textSize = 12.5f
+                setTextColor(corTexto)
+                setLineSpacing(0f, 1.2f)
+            })
         }
-        container.addView(makePrimaryButton("PRÓXIMO: PERMISSÕES") { renderStep(2) })
+        container.addView(dica)
+
+        container.addView(botaoPrimario("PRÓXIMO: LIBERAR PODERES") { renderStep(2) })
     }
 
-    // ========= Etapa 3: Checklist de Permissões (ao vivo, com redirecionamento) =========
+    // ========= Etapa 3: Checklist de Permissões =========
     private var checklistResumo: TextView? = null
     private val checklistStatus = mutableListOf<Pair<TextView, () -> Boolean>>()
 
     private fun stepPermissoes() {
-        container.addView(makeCardTitle("🔐 PERMISSÕES (3/4)"))
-
-        val desc = TextView(this).apply {
-            text = "Toque em cada item para abrir a tela certa. Quando o botão ficar verde (✓), pode seguir. Nada aqui é opcional para o mascote operar de verdade."
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 12)
+        val intro = card(0).apply {
+            addView(rotuloSecao("LIBERAR PODERES"))
+            addView(TextView(this@OnboardingWizardActivity).apply {
+                text = "Toque em cada item. Quando ficar verde (✓), o mascote consegue agir de verdade na sua tela."
+                textSize = 12.5f
+                setTextColor(corMuted)
+                setLineSpacing(0f, 1.2f)
+            })
         }
-        container.addView(desc)
-
-        // Resumo no topo: "3 de 5 permissões ativas"
         checklistResumo = TextView(this).apply {
-            textSize = 15f
+            textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#FCD34D"))
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 12, 0, 0)
         }
-        container.addView(checklistResumo)
+        intro.addView(checklistResumo)
+        container.addView(intro)
 
         checklistStatus.clear()
 
         fun addRow(
+            emoji: String,
             titulo: String,
             detalhe: String,
             rotuloAcao: String,
@@ -278,31 +369,37 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 isClickable = true
                 setOnClickListener { onClick() }
-                setPadding(24, 18, 24, 18)
+                setPadding(dp(18), dp(16), dp(18), dp(16))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#0F172A"))
-                    cornerRadius = 16f
-                    setStroke(1, Color.parseColor("#334155"))
+                    setColor(corCard)
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), corBorda)
                 }
                 layoutParams = LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 0, 0, 12)
+                    setMargins(0, 0, 0, 10)
                 }
             }
+            row.addView(TextView(this).apply {
+                text = emoji
+                textSize = 20f
+                setPadding(0, 0, dp(12), 0)
+            })
             val info = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             info.addView(TextView(this).apply {
-                text = titulo; textSize = 13f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                text = titulo; textSize = 13f; setTextColor(corTexto); typeface = Typeface.DEFAULT_BOLD
             })
             info.addView(TextView(this).apply {
-                text = detalhe; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")); setPadding(0, 2, 0, 0)
+                text = detalhe; textSize = 10.5f; setTextColor(corMuted); setPadding(0, 3, 0, 0)
+                setLineSpacing(0f, 1.15f)
             })
             info.addView(TextView(this).apply {
-                text = "→ $rotuloAcao"; textSize = 10f; setTextColor(Color.parseColor("#38BDF8")); setPadding(0, 4, 0, 0)
+                text = "→ $rotuloAcao"; textSize = 10.5f; setTextColor(corPrimaria); setPadding(0, 6, 0, 0)
             })
             val statusTxt = TextView(this).apply {
-                text = "…"; textSize = 22f; setPadding(16, 0, 0, 0)
+                text = "…"; textSize = 20f; setPadding(dp(12), 0, 0, 0)
             }
             row.addView(info)
             row.addView(statusTxt)
@@ -310,20 +407,14 @@ class OnboardingWizardActivity : AppCompatActivity() {
             checklistStatus.add(statusTxt to status)
         }
 
-        // 1) Microfone + Voz (runtime)
-        addRow(
-            "Microfone & Voz",
-            "Para o mascote te ouvir, responder por voz e entender comandos.",
+        addRow("🎙️", "Microfone & voz",
+            "Para ouvir você, responder por voz e entender comandos.",
             "Permitir microfone",
             { ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 100)
-        }
+        ) { ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 100) }
 
-        // 2) Notificações (runtime API 33+ / tela de configurações)
-        addRow(
-            "Notificações",
-            "Para o mascote te avisar de alertas, sinais e emergências.",
+        addRow("🔔", "Notificações",
+            "Para avisar de alertas, sinais e emergências do mercado.",
             "Permitir notificações",
             {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -340,34 +431,24 @@ class OnboardingWizardActivity : AppCompatActivity() {
             }
         }
 
-        // 3) Sobreposição / flutuar sobre outros apps
-        addRow(
-            "Sobreposição Flutuante (Tela)",
-            "Permite o mascote ficar flutuando sobre qualquer app (o coração do Copilot).",
-            "Abrir: Permitir sobreposição",
+        addRow("🪟", "Flutuar sobre outros apps",
+            "É o coração do Copilot: o mascote fica na tela com você.",
+            "Permitir sobreposição",
             { Settings.canDrawOverlays(this) }
-        ) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        }
+        ) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
 
-        // 4) Acessibilidade (olhos e mãos do mascote)
-        addRow(
-            "Olhos & Mãos (Acessibilidade)",
-            "Permite ao mascote ver a tela, fechar anúncios e preencher/clicar por você.",
-            "Abrir: Acessibilidade",
+        addRow("👀", "Olhos & mãos (acessibilidade)",
+            "Permite ver a tela, fechar anúncios e clicar por você.",
+            "Abrir acessibilidade",
             {
                 val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
                 enabled?.contains(packageName) == true
             }
-        ) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
+        ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
 
-        // 5) Bateria sem hibernação (24/7)
-        addRow(
-            "Energia 24/7 (Sem Hibernar)",
+        addRow("🔋", "Energia 24/7",
             "Impede o Android de apagar o mascote quando a tela fica ociosa.",
-            "Abrir: Otimização de bateria",
+            "Liberar bateria",
             {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
                 pm.isIgnoringBatteryOptimizations(packageName)
@@ -378,23 +459,12 @@ class OnboardingWizardActivity : AppCompatActivity() {
             })
         }
 
-        val tip = TextView(this).apply {
-            text = "Dica Android 13+: se o botão de Acessibilidade ficar bloqueado, vá em " +
-                "Configurações › Aplicativos › Copilot Ultra 3D › menu (3 pontos) › " +
-                "\"Permitir configurações restritas\" e ative."
-            textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, 4, 0, 14)
-        }
-        container.addView(tip)
-
         atualizarChecklist()
 
-        container.addView(makePrimaryButton("VERIFICAR DE NOVO ↻") { atualizarChecklist() })
-        container.addView(makePrimaryButton("PRÓXIMO: CONCLUIR") { renderStep(3) })
+        container.addView(botaoSecundario("VERIFICAR DE NOVO ↻") { atualizarChecklist() })
+        container.addView(botaoPrimario("PRÓXIMO: CONCLUIR") { renderStep(3) })
     }
 
-    /** Atualiza ✓/… e o resumo "X de 5 permissões ativas". */
     private fun atualizarChecklist() {
         var ok = 0
         for ((txt, provider) in checklistStatus) {
@@ -404,119 +474,203 @@ class OnboardingWizardActivity : AppCompatActivity() {
             if (ativado) ok++
         }
         checklistResumo?.text = when (ok) {
-            checklistStatus.size -> "✅ $ok de ${checklistStatus.size} permissões ativas — tudo pronto!"
-            0 -> "○ 0 de ${checklistStatus.size} permissões ativas — toque nos itens acima"
-            else -> "● $ok de ${checklistStatus.size} permissões ativas — faltam ${checklistStatus.size - ok}"
+            checklistStatus.size -> "✅ $ok de ${checklistStatus.size} prontos — tudo liberado!"
+            0 -> "○ 0 de ${checklistStatus.size} ativos — toque nos itens acima"
+            else -> "● $ok de ${checklistStatus.size} ativos — faltam ${checklistStatus.size - ok}"
         }
     }
 
     // ========= Etapa 4: Concluir =========
     private fun stepConcluir() {
-        container.addView(makeCardTitle("✅ PRONTO!"))
-
-        val summary = TextView(this).apply {
-            text = "Tudo preparado. Seu mascote 3D está pronto"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 8)
-        }
-        container.addView(summary)
-
-        val detail = TextView(this).apply {
-            text = "Ao concluir, o Dashboard abre e o HC já estará flutuando na sua tela."
+        val hero = card(0)
+        hero.gravity = Gravity.CENTER_HORIZONTAL
+        hero.addView(TextView(this).apply {
+            text = "✓"
+            textSize = 44f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#22C55E"))
+        })
+        hero.addView(TextView(this).apply {
+            text = "Tudo pronto!"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(corTexto)
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 6)
+        })
+        hero.addView(TextView(this).apply {
+            text = "Seu mascote já pode viver com você."
             textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, 0, 0, 24)
-        }
-        container.addView(detail)
+            setTextColor(corMuted)
+            gravity = Gravity.CENTER
+        })
+        container.addView(hero)
 
-        container.addView(makePrimaryButton("CONCLUIR E INVOCAR MASCOTE") {
+        val lista = card(0)
+        lista.addView(rotuloSecao("O QUE JÁ ESTÁ PRONTO"))
+        addBeneficio(lista, "🪟", "Mascote flutuante", "Ele aparece sobre qualquer app.")
+        addBeneficio(lista, "🧠", "Memória e evolução", "Seu progresso fica salvo e continua crescendo.")
+        addBeneficio(lista, "🛡️", "Proteção de tela", "Ele observa e ajuda sem atrapalhar.")
+        container.addView(lista)
+
+        container.addView(botaoPrimario("ENTRAR NO COPILOT") {
             getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("onboarding_completed", true).apply()
-            // Invoca o mascote imediatamente (se a permissão de sobreposição estiver ativa)
             if (Settings.canDrawOverlays(this)) {
                 try {
                     val svc = Intent(this, MascotOverlayService::class.java)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
                 } catch (_: Exception) {}
             }
-            val i = Intent(this, MainActivity::class.java).apply {
+            startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            }
-            startActivity(i)
+            })
             finish()
         })
     }
 
-    private fun avanca() {
-        renderStep(stepIndex.coerceAtMost(3).plus(1))
-    }
-
     // ========= Helpers Visuais =========
-    private fun makeCardTitle(title: String): TextView = TextView(this).apply {
-        text = title
-        textSize = 13f
-        setTextColor(Color.parseColor("#38BDF8"))
-        typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, 0, 0, 14)
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun clarear(cor: Int, f: Float): Int = Color.rgb(
+        (Color.red(cor) + (255 - Color.red(cor)) * f).toInt().coerceIn(0, 255),
+        (Color.green(cor) + (255 - Color.green(cor)) * f).toInt().coerceIn(0, 255),
+        (Color.blue(cor) + (255 - Color.blue(cor)) * f).toInt().coerceIn(0, 255)
+    )
+
+    private fun card(espacoTopo: Int): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = GradientDrawable().apply {
+            setColor(corCard)
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), corBorda)
+        }
+        layoutParams = LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, espacoTopo, 0, dp(12))
+        }
     }
 
-    private fun makeGestureRow(gesture: String, desc: String): LinearLayout {
+    private fun rotuloSecao(texto: String): TextView = TextView(this).apply {
+        text = texto
+        textSize = 11f
+        letterSpacing = 0.08f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(corPrimaria)
+        setPadding(0, 0, 0, dp(10))
+    }
+
+    private fun addBeneficio(card: LinearLayout, emoji: String, titulo: String, detalhe: String) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 6, 0, 6)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
         }
         row.addView(TextView(this).apply {
-            text = gesture
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
-            typeface = Typeface.DEFAULT_BOLD
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
+            text = emoji
+            textSize = 18f
+            setPadding(0, 0, dp(12), 0)
         })
-        row.addView(TextView(this).apply {
-            text = desc
-            textSize = 12f
-            setTextColor(Color.parseColor("#E2E8F0"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.8f)
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(TextView(this).apply {
+            text = titulo; textSize = 13f; setTextColor(corTexto); typeface = Typeface.DEFAULT_BOLD
         })
-        return row
+        info.addView(TextView(this).apply {
+            text = detalhe; textSize = 11f; setTextColor(corMuted); setPadding(0, 2, 0, 0)
+            setLineSpacing(0f, 1.15f)
+        })
+        row.addView(info)
+        card.addView(row)
     }
 
-    private fun makePrimaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    private fun gestoCard(emoji: String, gesto: String, desc: String): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(corCard)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), corBorda)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 0, 0, dp(10))
+            }
+        }
+        card.addView(TextView(this).apply {
+            text = emoji
+            textSize = 20f
+            setPadding(0, 0, dp(12), 0)
+        })
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(TextView(this).apply {
+            text = gesto; textSize = 13f; setTextColor(corTexto); typeface = Typeface.DEFAULT_BOLD
+        })
+        info.addView(TextView(this).apply {
+            text = desc; textSize = 11.5f; setTextColor(corMuted); setPadding(0, 2, 0, 0)
+            setLineSpacing(0f, 1.15f)
+        })
+        card.addView(info)
+        return card
+    }
+
+    private fun botaoPrimario(label: String, onClick: () -> Unit): Button = Button(this).apply {
         isAllCaps = false
         text = label
         textSize = 14f
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.04f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#0284C7"))
-            cornerRadius = 16f
+        backgroundTintList = null
+        stateListAnimator = null
+        elevation = 0f
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(
+            Color.parseColor("#0EA5E9"), Color.parseColor("#2563EB")
+        )).apply {
+            cornerRadius = dp(18).toFloat()
         }
-        layoutParams = LinearLayout.LayoutParams(-1, 140).apply {
-            setMargins(0, 12, 0, 6)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply {
+            setMargins(0, dp(6), 0, dp(8))
         }
         setOnClickListener { onClick() }
     }
 
-    private fun makeSecondaryButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+    private fun botaoSecundario(label: String, onClick: () -> Unit): Button = Button(this).apply {
         isAllCaps = false
         text = label
-        textSize = 12f
-        setTextColor(Color.WHITE)
+        textSize = 13f
+        setTextColor(corTexto)
         gravity = Gravity.CENTER
+        backgroundTintList = null
+        stateListAnimator = null
+        elevation = 0f
         background = GradientDrawable().apply {
             setColor(Color.parseColor("#1E293B"))
-            cornerRadius = 14f
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), Color.parseColor("#334155"))
         }
-        layoutParams = LinearLayout.LayoutParams(-1, 120).apply {
-            setMargins(0, 6, 0, 12)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply {
+            setMargins(0, dp(6), 0, dp(6))
         }
         setOnClickListener { onClick() }
     }
 
     override fun onResume() {
         super.onResume()
-        // Atualiza checklist ao voltar das configurações do sistema
-        if (stepIndex == 2) renderStep(2)
+        if (stepIndex == 2) {
+            atualizarChecklist()
+        }
+    }
+
+    override fun onDestroy() {
+        previewView = null
+        super.onDestroy()
     }
 }

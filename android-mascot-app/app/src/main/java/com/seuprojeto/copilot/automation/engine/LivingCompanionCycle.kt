@@ -91,7 +91,7 @@ class LivingCompanionCycle(
         val novoEstado = when (hora) {
             in 0..5 -> EstadoVitalMascote.DORMINDO
             6 -> EstadoVitalMascote.ACORDANDO
-            12, 18 -> EstadoVitalMascote.DESCANSANDO
+            12, 13, 18, 19 -> EstadoVitalMascote.DESCANSANDO // almoço e jantar como humanos
             else -> when ((minuto / 10) % 3) {
                 0 -> EstadoVitalMascote.ATIVO_TRABALHO
                 1 -> EstadoVitalMascote.VIDA_INDIVIDUAL

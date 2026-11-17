@@ -226,6 +226,10 @@ object CopilotDesignSystem {
         isFocusableInTouchMode = false
         minHeight = 0
         minWidth = 0
+        // Remove a camada de tema do Button: o fundo desenhado abaixo é o único visível.
+        backgroundTintList = null
+        stateListAnimator = null
+        elevation = 0f
         setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
         background = if (selected) {
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(

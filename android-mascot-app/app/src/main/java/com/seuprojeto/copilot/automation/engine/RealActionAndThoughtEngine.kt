@@ -182,7 +182,7 @@ class RealActionAndThoughtEngine(
                 if (okBackup) {
                     CentralEventHub.registrar(
                         CategoriaEvento.SISTEMA,
-                        "Auto-Backup PQC",
+                        "Progresso salvo",
                         "Progresso Nível $nivel ($xp XP) salvo na nuvem."
                     )
                     return "Acabei de salvar um backup criptografado real do seu Nível $nivel na nuvem."

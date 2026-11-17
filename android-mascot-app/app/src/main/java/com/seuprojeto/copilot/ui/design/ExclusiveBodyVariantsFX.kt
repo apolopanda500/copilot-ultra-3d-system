@@ -221,21 +221,8 @@ object ExclusiveBodyVariantsFX {
                 canvas.drawLine(corte, -corte, -corte, corte, paintStroke)
             }
             TiposMascote.ASTRONAUTA -> {
-                // Anel planetario inclinado ao redor do corpo
-                canvas.save()
-                canvas.rotate(-22f)
-                paintStroke.color = Color.argb(120, 180, 230, 255)
-                paintStroke.strokeWidth = 3.5f
-                canvas.drawArc(
-                    RectF(-raio * 1.45f, -raio * 0.35f, raio * 1.45f, raio * 0.35f),
-                    0f, 180f, false, paintStroke
-                )
-                // Segunda fadela (furgencia superior)
-                canvas.drawArc(
-                    RectF(-raio * 1.45f, -raio * 0.35f, raio * 1.45f, raio * 0.35f),
-                    0f, 120f, false, paintStroke
-                )
-                canvas.restore()
+                // Anel planetário removido: nada de círculo/oval em volta do corpo.
+                // Fica só o brilho do visor, desenhado junto da silhueta.
             }
             else -> {}
         }

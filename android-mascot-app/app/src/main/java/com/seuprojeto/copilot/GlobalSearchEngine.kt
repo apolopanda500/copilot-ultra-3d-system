@@ -108,7 +108,7 @@ class GlobalSearchEngine private constructor() {
 
     private fun indexarVozes(context: Context) {
         VoicePersona.values().forEach { p ->
-            indexedItems.add(SearchItem(TipoItem.VOZ.id, p.rotulo, "Persona built-in · pitch ${p.pitch} · rate ${p.rate}", 1f, mapOf("id" to p.id, "builtin" to true), p.id, "VoicePersona"))
+            indexedItems.add(SearchItem(TipoItem.VOZ.id, p.rotulo, "Voz do mascote", 1f, mapOf("id" to p.id, "builtin" to true), p.id, "VoicePersona"))
         }
         runCatching {
             CustomVoiceLibrary.allProfiles(context).forEach { v ->
