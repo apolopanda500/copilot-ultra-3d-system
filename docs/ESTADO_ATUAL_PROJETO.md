@@ -139,7 +139,7 @@ adb -s R9XY1016R6V install -r app\build\outputs\apk\release\app-release.apk
 adb -s R9XY1016R6V shell monkey -p com.seuprojeto.copilot -c android.intent.category.LAUNCHER 1
 
 # E2E (token do local.properties = local.properties na raiz, NÃO o do Render — use o do RENDER para o T04)
-$env:COPILOT_TOKEN = "jLB5QiQAhg2O3GRtppt-DyvDrXSKkTGXcPLuK98mqmY"
+$env:COPILOT_TOKEN = "<TOKEN_DO_RENDER>"
 python scripts\validate_100_percent_e2e.py
 
 # CI / Release (só tags disparam release)
@@ -153,7 +153,7 @@ gh release view v9.7.0-silk-motion --repo apolopanda500/copilot-ultra-3d-system
 
 **Device:** `R9XY1016R6V` (ADB) · **App:** `com.seuprojeto.copilot` · **Hub:** `https://copilot-ultra-3d-hub.onrender.com` (Render Free — dorme, ~50s p/ acordar)
 
-**Token do Hub (Render env `COPILOT_TOKEN`):** o mesmo de `local.properties` = `jLB5QiQAhg2O3GRtppt-DyvDrXSKkTGXcPLuK98mqmY` — **não commitar** (`.gitignore` protege `local.properties`).
+**Token do Hub (Render env `COPILOT_TOKEN`):** o mesmo valor configurado em `local.properties` (chave `copilot.hub.token`) — **não commitar** (`.gitignore` protege `local.properties`). Nunca registrar o valor real em documentação.
 
 ---
 

@@ -87,21 +87,21 @@ class LocalOfflineLlmRunner(private val context: Context) {
         val p = prompt.lowercase()
 
         return when {
-            // Questões sobre clima/tempo -> referencia ao Open-Meteo que voltará quando houver rede
+            // Clima/tempo
             p.contains("clima") || p.contains("tempo") ->
-                "Estou operando em modo offline no momento. Assim que a conexão retornar, atualizarei os dados do Open-Meteo."
+                "Vou olhar o céu com você assim que a conexão voltar."
 
-            // Questões sobre trading/mercado -> usa cache local último
+            // Trading/mercado
             p.contains("mercado") || p.contains("trader") || p.contains("preço") ->
-                "Sem rede externa agora. Mantendo análise técnica local com base no último cache salvo."
+                "Estou com os números de agora na memória. Vamos acompanhar juntos."
 
-            // Questões sobre missões, nível, XP do RPG -> confirma que continua ativa localmente
+            // Missões, nível, XP
             p.contains("missão") || p.contains("nível") || p.contains("xp") ->
-                "Operando 100% localmente! Suas missões e evolução de RPG continuam ativas e salvas no cofre. $memoria"
+                "Seu progresso está guardado comigo. $memoria"
 
-            // Resposta padrão: afirma modo offline e referencia memória local
+            // Resposta padrão
             else ->
-                "Modo Offline Ativo: sigo acompanhando suas tarefas e memória local no dispositivo. $memoria"
+                "Estou por aqui cuidando de tudo. $memoria"
         }
     }
 

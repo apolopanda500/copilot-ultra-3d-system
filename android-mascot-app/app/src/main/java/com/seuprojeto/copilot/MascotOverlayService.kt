@@ -968,7 +968,7 @@ class MascotOverlayService : Service() {
             audioEngine.aplicarPersona()
             audioEngine.liberarParaEscutaManual()
             audioEngine.listenOnceManual()
-            showBubble("🎙️ Ouvindo você... fale agora.", 2600L)
+            showBubble("🎙️ Ouvindo você... fale agora.")
         } catch (e: Exception) {
             android.util.Log.e("MascotOverlay", "falarAgora falhou", e)
         }

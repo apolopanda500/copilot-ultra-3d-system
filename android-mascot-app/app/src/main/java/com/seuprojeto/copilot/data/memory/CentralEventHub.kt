@@ -7,11 +7,11 @@ import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 
 enum class CategoriaEvento(val badge: String) {
-    SISTEMA("SYS"),
+    SISTEMA("APP"),
     IA_VOZ("IA"),
-    MERCADO_MT5("MT5"),
-    SOCIAL_RPG("RPG"),
-    ALERTA("ALR")
+    MERCADO_MT5("MERCADO"),
+    SOCIAL_RPG("JOGO"),
+    ALERTA("ALERTA")
 }
 
 data class EventoCentralizado(
@@ -58,7 +58,7 @@ object CentralEventHub {
 
     fun limparTudo() {
         listaEventos.clear()
-        registrar(CategoriaEvento.SISTEMA, "Terminal de logs limpo pelo usuario.")
+        registrar(CategoriaEvento.SISTEMA, "Atividades apagadas.")
     }
 
     fun inscreverAtualizacao(callback: () -> Unit) {

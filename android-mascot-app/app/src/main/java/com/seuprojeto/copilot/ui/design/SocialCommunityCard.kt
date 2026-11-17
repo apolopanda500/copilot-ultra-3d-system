@@ -52,7 +52,7 @@ class SocialCommunityCard(
         val card = CopilotDesignSystem.createCard(context)
         addView(card)
 
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "🎯 PROGRESSÃO REAL & COMUNIDADE ONLINE"))
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "🎯 SUA COMUNIDADE"))
 
         // 1. Objetivo de nível real
         txtObjetivoNivel = CopilotDesignSystem.createSecondaryText(context, "Carregando objetivo…").apply {
@@ -65,7 +65,7 @@ class SocialCommunityCard(
         txtMeuPerfil = TextView(context).apply {
             setTextColor(CopilotDesignSystem.COLOR_ULTRA)
             textSize = 11f
-            typeface = Typeface.MONOSPACE
+            typeface = Typeface.DEFAULT
             setTextColor(CopilotDesignSystem.COLOR_ULTRA)
             setPadding(0, CopilotDesignSystem.dp(context, 8), 0, CopilotDesignSystem.dp(context, 4))
         }
@@ -97,8 +97,7 @@ class SocialCommunityCard(
                 context, "📲 COMPARTILHAR APP (LINK APK)",
                 CopilotDesignSystem.COLOR_PRIMARY
             ) {
-                val meuId = SocialMultiverseBridge.obterIdUnicoUsuario(context)
-                val texto = "Baixe o Copilot Ultra 3D System e conecte-se comigo online! Meu ID: $meuId\nDownload: $linkDownloadApk"
+                val texto = "Baixe o Copilot Ultra 3D System e jogue comigo!\nDownload: $linkDownloadApk"
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, texto)
@@ -111,22 +110,22 @@ class SocialCommunityCard(
         )
 
         // 3. Pilotos online agora
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "🌐 PILOTOS CONECTADOS AGORA"))
-        txtListaPilotos = CopilotDesignSystem.createSecondaryText(context, "Buscando pilotos online no Hub…").apply {
-            typeface = Typeface.MONOSPACE
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "🌐 ONLINE AGORA"))
+        txtListaPilotos = CopilotDesignSystem.createSecondaryText(context, "Buscando jogadores online…").apply {
+            typeface = Typeface.DEFAULT
             textSize = 11f
         }
         card.addView(txtListaPilotos)
 
         // 4. Mural ao vivo
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "💬 MURAL AO VIVO ENTRE MASCOTES"))
-        txtMuralGlobal = CopilotDesignSystem.createSecondaryText(context, "Nenhuma mensagem recente.").apply {
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "💬 MURAL DA TURMA"))
+        txtMuralGlobal = CopilotDesignSystem.createSecondaryText(context, "Nenhuma mensagem por enquanto.").apply {
             textSize = 11f
         }
         card.addView(txtMuralGlobal)
 
         inputMensagemSocial = EditText(context).apply {
-            hint = "Enviar mensagem para todos os mascotes online..."
+            hint = "Escreva algo para a turma..."
             setTextColor(Color.WHITE)
             setHintTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setBackgroundColor(Color.parseColor("#0D1424"))
@@ -136,7 +135,7 @@ class SocialCommunityCard(
 
         card.addView(
             CopilotDesignSystem.createPrimaryButton(
-                context, "🚀 ENVIAR MENSAGEM GLOBAL (+20 XP)",
+                context, "🚀 ENVIAR (+20 XP)",
                 CopilotDesignSystem.COLOR_ULTRA
             ) {
                 val msg = inputMensagemSocial.text.toString().trim()
@@ -158,9 +157,9 @@ class SocialCommunityCard(
                                     "Mensagem enviada"
                                 )
                             atualizarDadosNaTela()
-                            Toast.makeText(context, "Mensagem enviada (+20 XP real)!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Mensagem enviada! (+20 XP)", Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(context, "Sem conexão com o Hub no momento.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Sem conexão agora.", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -178,17 +177,16 @@ class SocialCommunityCard(
 
         txtObjetivoNivel.text =
             "🏆 Nível ${obj.nivel}/25 — ${obj.titulo}\n" +
-            "📊 Progresso Real: $xpAtual / ${obj.xpNecessario} XP\n" +
-            "🎯 Desafio: ${obj.requisitoDesafio}\n" +
-            "🎁 Habilidade: ${obj.habilidadeDesbloqueada}"
+            "📊 $xpAtual / ${obj.xpNecessario} XP\n" +
+            "🎯 Desafio: ${obj.requisitoDesafio}"
 
-        txtMeuPerfil.text = "ID DO APARELHO: $meuId  |  PILOTO: $meuApelido"
+        txtMeuPerfil.text = "Você: $meuApelido"
 
         scope.launch {
             val feed = SocialMultiverseBridge.sincronizarFeedSocial(context, urlHubNuvem)
             withContext(Dispatchers.Main) {
                 if (feed == null) {
-                    txtListaPilotos.text = "Offline: conecte à internet para ver pilotos ativos."
+                    txtListaPilotos.text = "Sem conexão agora."
                 } else {
                     val onlineArr = feed.optJSONArray("usuarios_online")
                     if (onlineArr == null || onlineArr.length() == 0) {
@@ -197,7 +195,7 @@ class SocialCommunityCard(
                         val sb = StringBuilder()
                         for (i in 0 until onlineArr.length()) {
                             val u = onlineArr.getJSONObject(i)
-                            sb.append("● ${u.optString("apelido")} (${u.optString("id")}) — Lv.${u.optInt("nivel")} [${u.optString("modo")}]\n")
+                            sb.append("● ${u.optString("apelido")} — Nível ${u.optInt("nivel")}\n")
                         }
                         txtListaPilotos.text = sb.toString().trim()
                     }

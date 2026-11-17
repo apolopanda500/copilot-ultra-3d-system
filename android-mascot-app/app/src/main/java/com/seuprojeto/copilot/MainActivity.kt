@@ -773,9 +773,14 @@ class MainActivity : AppCompatActivity() {
     private var mercadoGeracao = 0
     private var mercadoAutoRunnable: Runnable? = null
 
-    /** Log unificado: tudo entra no ScreenEventLog (card único de logs). */
+    /** Log unificado: mercado entra na Central de Atividades (e no resumo do herói). */
     private fun logMercado(msg: String) {
         ScreenEventLog.registrar("MERCADO", msg.take(120))
+        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+            com.seuprojeto.copilot.data.memory.CategoriaEvento.MERCADO_MT5,
+            "Mercado",
+            msg.take(120)
+        )
     }
 
     private fun fmtPreco(v: Double): String = when {
@@ -1911,7 +1916,7 @@ class MainActivity : AppCompatActivity() {
             botao("Salvar login", CopilotDesignSystem.Tone.PRIMARY) {
                 SessaoManager.lembrar(this)
                 SessaoManager.sincronizarNuvem(this)
-                aviso("Login salvo neste celular e espelhado na nuvem (só o hash do token).")
+                aviso("Login salvo com segurança.")
                 recarregarAbaAjustes()
             },
             botao("Alterar senha", CopilotDesignSystem.Tone.NEUTRAL) {
@@ -1921,19 +1926,19 @@ class MainActivity : AppCompatActivity() {
         par(
             contaCard,
             botao(
-                if (AccountManager.exigirSenha(this)) "Senha sem sessão: ON" else "Senha sem sessão: OFF",
+                if (AccountManager.exigirSenha(this)) "Pedir senha: SIM" else "Pedir senha: NÃO",
                 if (AccountManager.exigirSenha(this)) CopilotDesignSystem.Tone.SUCCESS else CopilotDesignSystem.Tone.WARNING
             ) {
                 AccountManager.setExigirSenha(this, !AccountManager.exigirSenha(this))
                 recarregarAbaAjustes()
             },
             botao(
-                if (sessaoSalva) "Esquecer sessão" else "Sessão não lembrada",
+                if (sessaoSalva) "Esquecer login" else "Login lembrado",
                 CopilotDesignSystem.Tone.NEUTRAL,
                 enabled = sessaoSalva
             ) {
                 SessaoManager.esquecer(this)
-                aviso("Sessão esquecida. A senha será pedida na próxima abertura.")
+                aviso("Login esquecido. A senha será pedida na próxima abertura.")
                 recarregarAbaAjustes()
             }
         )
@@ -1950,7 +1955,7 @@ class MainActivity : AppCompatActivity() {
             botao("Excluir conta", CopilotDesignSystem.Tone.DANGER) {
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Excluir conta?")
-                    .setMessage("Apaga a conta e a senha salvas neste celular. Não afeta a nuvem nem as corretoras.")
+                    .setMessage("Isso apaga sua conta deste aparelho. Seu progresso na nuvem continua salvo.")
                     .setPositiveButton("EXCLUIR") { _, _ ->
                         AccountManager.excluirConta(this)
                         SessaoManager.esquecer(this)
@@ -1968,8 +1973,8 @@ class MainActivity : AppCompatActivity() {
         // ---------------- PRIMEIRO ACESSO ----------------
         val tutCard = CopilotDesignSystem.createCard(this)
         tutCard.addView(CopilotDesignSystem.createSectionTitle(this, "PRIMEIRO ACESSO"))
-        subtitulo(tutCard, "Mostra de novo o passo a passo: boas-vindas, mascote e permissões (com ✓ ao vivo).")
-        tutCard.addView(botao("Refazer tutorial / permissões", CopilotDesignSystem.Tone.NEUTRAL) {
+        subtitulo(tutCard, "Revise o passo a passo inicial.")
+        tutCard.addView(botao("Refazer o tutorial", CopilotDesignSystem.Tone.NEUTRAL) {
             getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("onboarding_completed", false).apply()
             startActivity(Intent(this, OnboardingWizardActivity::class.java))
@@ -1979,7 +1984,7 @@ class MainActivity : AppCompatActivity() {
         // ---------------- VOZ & BACKUP (sem campos técnicos) ----------------
         // ---------------- VOZ ----------------
         val voiceCard = CopilotDesignSystem.createCard(this)
-        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & BACKUP"))
+        voiceCard.addView(CopilotDesignSystem.createSectionTitle(this, "VOZ & IDIOMA"))
         val vozAtivaAtual = CopilotSettings.voicePersona
         voiceCard.addView(TextView(this).apply {
             text = "Voz ativa: ${vozAtivaAtual.rotulo}"
@@ -2001,15 +2006,6 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Cancelar", null)
                 .show()
         })
-        val wakeOn = CopilotSettings.wakeWordAtivo
-        voiceCard.addView(botao(
-            if (wakeOn) "Microfone contínuo: LIGADO" else "Microfone contínuo: desligado",
-            if (wakeOn) CopilotDesignSystem.Tone.SUCCESS else CopilotDesignSystem.Tone.NEUTRAL
-        ) {
-            CopilotSettings.wakeWordAtivo = !CopilotSettings.wakeWordAtivo
-            MascotOverlayService.instance?.aplicarWakeWord()
-            recarregarAbaAjustes()
-        })
         voiceCard.addView(botao("💾 SALVAR PROGRESSO NA NUVEM", CopilotDesignSystem.Tone.SUCCESS) {
             Thread {
                 val ok = runBlocking {
@@ -2020,11 +2016,11 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                 }
-                runOnUiThread { aviso(if (ok) "Backup do seu progresso salvo na nuvem." else "Falha ao salvar o backup.") }
+                runOnUiThread { aviso(if (ok) "Progresso salvo na nuvem." else "Não deu para salvar agora.") }
             }.start()
         })
         voiceCard.addView(botao("📥 RESTAURAR PROGRESSO DA NUVEM", CopilotDesignSystem.Tone.NEUTRAL) {
-            val input = EditText(this).apply { hint = "ID do piloto antigo (ex: PILOT-8056)" }
+            val input = EditText(this).apply { hint = "Seu ID antigo" }
             android.app.AlertDialog.Builder(this)
                 .setTitle("Restaurar backup")
                 .setView(input)
@@ -2041,9 +2037,9 @@ class MainActivity : AppCompatActivity() {
                             }
                             runOnUiThread {
                                 if (result.isSuccess) {
-                                    aviso("Backup restaurado da nuvem!")
+                                    aviso("Progresso de volta!")
                                 } else {
-                                    aviso("Falha: ${result.exceptionOrNull()?.message ?: "não encontrado"}")
+                                    aviso("Não encontramos esse progresso.")
                                 }
                             }
                         }.start()
@@ -2058,7 +2054,7 @@ class MainActivity : AppCompatActivity() {
         val mascoteCard = CopilotDesignSystem.createCard(this)
         mascoteCard.addView(CopilotDesignSystem.createSectionTitle(this, "MASCOTE"))
         mascoteCard.addView(TextView(this).apply {
-            text = "Presença 24/7: ${HumanIdleWatcher.resumo()}"
+            text = "Sempre com você"
             textSize = 12f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 2, 0, 8)
@@ -2085,7 +2081,7 @@ class MainActivity : AppCompatActivity() {
 
         // ---------------- BATERIA & 24/7 ----------------
         val batteryCard = CopilotDesignSystem.createCard(this)
-        batteryCard.addView(CopilotDesignSystem.createSectionTitle(this, "BATERIA & OPERAÇÃO 24/7"))
+        batteryCard.addView(CopilotDesignSystem.createSectionTitle(this, "BATERIA"))
         val optOk = AdaptiveBatteryGovernor.isIgnoringBatteryOptimizations(this)
         val ecoOn = AdaptiveBatteryGovernor.isEcoModeEnabled(this)
         val lvl = AdaptiveBatteryGovernor.getBatteryLevel(this)
@@ -2094,16 +2090,8 @@ class MainActivity : AppCompatActivity() {
                 this, android.Manifest.permission.POST_NOTIFICATIONS
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         } else true
-        val currentFps = MascotOverlayService.instance?.getCurrentTargetFps()
-        val fpsLabel = when {
-            currentFps == null && ecoOn -> "Eco · 15 FPS"
-            currentFps == null -> "120 FPS Ultra-Smooth"
-            currentFps <= 15f -> "Eco · 15 FPS"
-            currentFps >= 120f -> "120 FPS Ultra-Smooth"
-            else -> "${currentFps.toInt()} FPS"
-        }
         batteryCard.addView(TextView(this).apply {
-            text = "Bateria ${if (lvl >= 0) "$lvl%" else "—"} · Otimização ${if (optOk) "livre" else "otimizada"} · Economia ${if (ecoOn) "ativada" else "desativada"}"
+            text = "Bateria: ${if (lvl >= 0) "$lvl%" else "—"}"
             textSize = 12f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 2, 0, 8)
@@ -2111,7 +2099,7 @@ class MainActivity : AppCompatActivity() {
         par(
             batteryCard,
             botao(
-                if (optOk) "Otimização liberada" else "Liberar otimização",
+                if (optOk) "Segundo plano liberado" else "Permitir segundo plano",
                 if (optOk) CopilotDesignSystem.Tone.SUCCESS else CopilotDesignSystem.Tone.WARNING,
                 enabled = !optOk
             ) {
@@ -2131,9 +2119,9 @@ class MainActivity : AppCompatActivity() {
 
         // ---------------- MODO ULTRA (final da aba) ----------------
         val cardModoUltra = CopilotDesignSystem.createCard(this)
-        cardModoUltra.addView(CopilotDesignSystem.createSectionTitle(this, "MODO ULTRA & POTÊNCIA MÁXIMA"))
+        cardModoUltra.addView(CopilotDesignSystem.createSectionTitle(this, "MODO ULTRA"))
         val descUltra = TextView(this).apply {
-            text = "Renderização máxima, auras especiais e resposta prioritária do mascote."
+            text = "Tudo no máximo para o seu mascote."
             textSize = 12.5f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, 4, 0, 14)
@@ -2225,6 +2213,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun aviso(texto: String) {
         android.widget.Toast.makeText(this, texto, android.widget.Toast.LENGTH_LONG).show()
+        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+            com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA,
+            "Aviso",
+            texto.take(140)
+        )
     }
 
     /** Troca a aba fundida Arena & Ajustes por uma versão atualizada (preserva a rolagem). */
@@ -2338,9 +2331,9 @@ class MainActivity : AppCompatActivity() {
             val eventos = ScreenEventLog.snapshot()
             val totalApps = eventos.count { it.tipo == "APP" }.coerceAtLeast(if (fgPkg != null) 1 else 0)
             txtHeroResumo.text = if (fgPkg != null)
-                "$totalApps apps monitorados · agora: ${appLabel(fgPkg)}"
+                "Agora você está no ${appLabel(fgPkg)}"
             else
-                "Aguardando o primeiro evento da tela"
+                "Tudo pronto quando você estiver."
         }
 
         if (::txtTarefasStatus.isInitialized) {

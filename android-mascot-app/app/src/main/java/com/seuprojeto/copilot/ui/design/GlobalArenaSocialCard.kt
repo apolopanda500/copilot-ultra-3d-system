@@ -35,7 +35,6 @@ class GlobalArenaSocialCard(
     private val inputNomeCla: EditText
     private val inputAlvoDuelo: EditText
     private val inputMetaDuelo: EditText
-    private val inputIdRestaurar: EditText
 
     init {
         orientation = VERTICAL
@@ -55,12 +54,12 @@ class GlobalArenaSocialCard(
             ) { atualizarRanking() }
         )
 
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "Esquadrao / Cla"))
-        inputNomeCla = criarCampo(context, "Tag do Cla (ex: OMEGA_BR)")
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "SEU ESQUADRÃO"))
+        inputNomeCla = criarCampo(context, "Nome do esquadrão")
         card.addView(inputNomeCla)
         card.addView(
             CopilotDesignSystem.createButton(
-                context, "CRIAR / ENTRAR NO CLA (+100 XP COLETIVO)", CopilotDesignSystem.Tone.NEUTRAL, true, true
+                context, "CRIAR / ENTRAR (+100 XP)", CopilotDesignSystem.Tone.NEUTRAL, true, true
             ) {
                 val tag = inputNomeCla.text.toString().trim()
                 if (tag.isNotEmpty()) {
@@ -74,24 +73,24 @@ class GlobalArenaSocialCard(
                             }
                         )
                         if (ok) {
-                            Toast.makeText(context, "Conectado ao Cla ${tag.uppercase()}!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Você entrou no esquadrão!", Toast.LENGTH_SHORT).show()
                             atualizarRanking()
                         } else {
-                            Toast.makeText(context, "Falha ao entrar no cla.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Não deu para entrar agora.", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
             }
         )
 
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "Duelo de Arena (desafiar piloto)"))
-        inputAlvoDuelo = criarCampo(context, "ID do Piloto Rival (ex: PILOT-8056)")
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "DESAFIOS"))
+        inputAlvoDuelo = criarCampo(context, "Nome do rival")
         card.addView(inputAlvoDuelo)
-        inputMetaDuelo = criarCampo(context, "Desafio (ex: Completar 3 missoes hoje)")
+        inputMetaDuelo = criarCampo(context, "Qual é o desafio?")
         card.addView(inputMetaDuelo)
         card.addView(
             CopilotDesignSystem.createButton(
-                context, "LANCAR DESAFIO PVP (50 XP)", CopilotDesignSystem.Tone.PRIMARY, true, true
+                context, "DESAFIAR (+50 XP)", CopilotDesignSystem.Tone.PRIMARY, true, true
             ) {
                 val alvo = inputAlvoDuelo.text.toString().trim().uppercase()
                 val meta = inputMetaDuelo.text.toString().trim()
@@ -115,64 +114,16 @@ class GlobalArenaSocialCard(
                                     MasterProgressionSystem.EventoReal.INTERACAO_SOCIAL
                                 )
                             }
-                            Toast.makeText(context, "Desafio enviado para $alvo!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Desafio enviado!", Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(context, "Falha ao enviar desafio.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Não deu para enviar.", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
             }
         )
 
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "BACKUP NA NUVEM"))
-        card.addView(
-            CopilotDesignSystem.createButton(
-                context, "SALVAR BACKUP NA NUVEM", CopilotDesignSystem.Tone.SUCCESS, true, true
-            ) {
-                scope.launch {
-                    val ok = V7HyperModules.sincronizarBackupZeroKnowledge(
-                        context = context,
-                        urlHub = urlHubNuvem,
-                        jsonProgressoCompleto = null,
-                        senhaMestreUsuario = null
-                    )
-                    if (ok) {
-                        runCatching {
-                            MasterProgressionSystem.processarEventoReal(
-                                context,
-                                MasterProgressionSystem.EventoReal.BACKUP_PQC
-                            )
-                        }
-                        Toast.makeText(context, "Save cifrado salvo na nuvem (+45 XP)!", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Falha ao sincronizar backup.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        )
-        inputIdRestaurar = criarCampo(context, "ID do piloto antigo (ex: PILOT-8056)")
-        card.addView(inputIdRestaurar)
-        card.addView(
-            CopilotDesignSystem.createButton(
-                context, "RESTAURAR DA NUVEM", CopilotDesignSystem.Tone.NEUTRAL, true, true
-            ) {
-                val id = inputIdRestaurar.text.toString().trim()
-                if (id.isNotEmpty()) {
-                    scope.launch {
-                        val result = V7HyperModules.restaurarBackupZeroKnowledge(context, urlHubNuvem, id)
-                        if (result.isSuccess) {
-                            Toast.makeText(context, "Save restaurado da nuvem!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "Falha: ${result.exceptionOrNull()?.message ?: "erro desconhecido"}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-            }
-        )
+        // Backup fica exclusivamente na aba Ajustes (sem duplicar aqui).
 
         atualizarRanking()
     }
@@ -186,9 +137,9 @@ class GlobalArenaSocialCard(
                 if (arr == null || arr.length() == 0) {
                     rankingContainer.addView(
                         TextView(context).apply {
-                            text = "Nenhum piloto ranqueado ainda."
+                            text = "Ninguém no ranking ainda."
                             textSize = 12f
-                            typeface = Typeface.MONOSPACE
+                            typeface = Typeface.DEFAULT
                             setTextColor(Color.parseColor("#64748B"))
                             setPadding(12, 12, 12, 12)
                         }
@@ -214,15 +165,15 @@ class GlobalArenaSocialCard(
         fun cel(texto: String, weight: Float, cor: Int): TextView = TextView(ctx).apply {
             text = texto
             textSize = 10.5f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(cor)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight)
         }
         addView(cel("#", 0.5f, Color.parseColor("#FFD600")))
-        addView(cel("PILOTO", 2.6f, Color.parseColor("#94A3B8")))
-        addView(cel("LV", 0.8f, Color.parseColor("#94A3B8")))
+        addView(cel("JOGADOR", 2.6f, Color.parseColor("#94A3B8")))
+        addView(cel("NÍVEL", 0.8f, Color.parseColor("#94A3B8")))
         addView(cel("XP", 1.4f, Color.parseColor("#94A3B8")))
-        addView(cel("CLÃ", 1.6f, Color.parseColor("#94A3B8")))
+        addView(cel("ESQUADRÃO", 1.6f, Color.parseColor("#94A3B8")))
     }
 
     private fun criarLinhaRanking(ctx: Context, pos: Int, item: JSONObject): LinearLayout =
