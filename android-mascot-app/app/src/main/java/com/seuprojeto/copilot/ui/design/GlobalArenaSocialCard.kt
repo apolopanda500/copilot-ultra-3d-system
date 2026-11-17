@@ -124,7 +124,7 @@ class GlobalArenaSocialCard(
             }
         )
 
-        card.addView(CopilotDesignSystem.createSectionTitle(context, "Backup Zero-Knowledge PQC"))
+        card.addView(CopilotDesignSystem.createSectionTitle(context, "BACKUP NA NUVEM"))
         card.addView(
             CopilotDesignSystem.createButton(
                 context, "SALVAR BACKUP NA NUVEM", CopilotDesignSystem.Tone.SUCCESS, true, true

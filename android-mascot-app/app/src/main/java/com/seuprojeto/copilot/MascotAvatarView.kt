@@ -359,7 +359,7 @@ class MascotAvatarView(context: Context) : View(context) {
             val tipos = TiposMascote.values()
             tipo = tipos.getOrElse(CopilotSettings.tipoIndex) { TiposMascote.ROBO }
         }
-        genero = if (CopilotSettings.genero == "feminino") GeneroMascote.FEMININO else GeneroMascote.MASCULINO
+        genero = com.seuprojeto.copilot.ui.design.GenderSystemReal.obterGeneroAtual(context)
         val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
         paleta = when {
             CopilotSettings.paletaIndex >= 0 ->
@@ -401,10 +401,8 @@ class MascotAvatarView(context: Context) : View(context) {
             MascotGender.FEMININE -> TiposMascote.GATA
             else -> TiposMascote.ROBO
         }
-        genero = when (skin.gender) {
-            MascotGender.FEMININE -> GeneroMascote.FEMININO
-            else -> GeneroMascote.MASCULINO
-        }
+        // Gênero canônico (CopilotSettings.genero) manda; a skin não sobrescreve a escolha do jogador.
+        genero = com.seuprojeto.copilot.ui.design.GenderSystemReal.obterGeneroAtual(context)
         paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
 
         invalidate()

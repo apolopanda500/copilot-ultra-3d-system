@@ -192,7 +192,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, 110, 1f)
             setOnClickListener {
                 salvaIdOperador()
-                MascotRpgEngine.setGender(this@OnboardingWizardActivity, MascotGender.MASCULINE)
+                com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
+                    this@OnboardingWizardActivity, com.seuprojeto.copilot.GeneroMascote.MASCULINO
+                )
                 avanca()
             }
         }
@@ -207,7 +209,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, 110, 1f)
             setOnClickListener {
                 salvaIdOperador()
-                MascotRpgEngine.setGender(this@OnboardingWizardActivity, MascotGender.FEMININE)
+                com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
+                    this@OnboardingWizardActivity, com.seuprojeto.copilot.GeneroMascote.FEMININO
+                )
                 avanca()
             }
         }

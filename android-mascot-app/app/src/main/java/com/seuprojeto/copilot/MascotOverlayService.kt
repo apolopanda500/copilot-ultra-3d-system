@@ -593,28 +593,8 @@ class MascotOverlayService : Service() {
         try { audioEngine.stopWakeWord() } catch (_: Exception) {}
     }
 
-    private fun iniciarWakeWordSePermitido() {
-        try {
-            // Fica aguardando a palavra-chave "Mascote" para ativar comandos de voz.
-            // Em modo livre, escuta comandos humanos (sem agir sozinho na tela).
-            if (!CopilotSettings.wakeWordAtivo || !CopilotSettings.vozAtiva) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
-            }
-            // Não escuta continuamente com mídia tocando (evita roubar áudio focus e pausar vídeo/música)
-            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            if (am.isMusicActive) {
-                if (::audioEngine.isInitialized && audioEngine.isWakeWordActive()) audioEngine.stopWakeWord()
-                return
-            }
-            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-            if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
-            audioEngine.startWakeWord()
-        } catch (_: Exception) {}
-    }
+    // iniciarWakeWordSePermitido REMOVIDA: escuta contínua/wake-word não existe mais;
+    // o microfone só abre no duplo toque no mascote (push-to-talk).
 
     private fun iniciarWatchdog() {
         pararWatchdog()
@@ -976,7 +956,33 @@ class MascotOverlayService : Service() {
             avatarView.aplicarAparenciaSalva()
             visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
             audioEngine.aplicarPersona()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.e("MascotOverlay", "aplicarConfiguracoes falhou", e)
+        }
+    }
+
+    /** Abre o microfone por um toque (push-to-talk) — nunca espontâneo. */
+    fun falarAgora() {
+        try {
+            if (!::audioEngine.isInitialized) return
+            audioEngine.aplicarPersona()
+            audioEngine.liberarParaEscutaManual()
+            audioEngine.listenOnceManual()
+            showBubble("🎙️ Ouvindo você... fale agora.", 2600L)
+        } catch (e: Exception) {
+            android.util.Log.e("MascotOverlay", "falarAgora falhou", e)
+        }
+    }
+
+    /** Aplica o gênero canônico agora: troca a skin e redesenha corpo/rosto. */
+    fun aplicarGeneroAtual() {
+        try {
+            visualEngine.applySkin(
+                MascotRpgEngine.getCurrentSkin(applicationContext, CopilotCoreState.currentMode)
+            )
+            avatarView.aplicarAparenciaSalva()
+        } catch (e: Exception) {
+            android.util.Log.e("MascotOverlay", "aplicarGeneroAtual falhou", e)
         }
     }
 
@@ -1397,7 +1403,7 @@ class MascotOverlayService : Service() {
         try { cicloVital?.encerrar() } catch (_: Exception) {}
         try { alwaysOnline?.encerrar() } catch (_: Exception) {}
         pararWatchdog()
-        presenceController.stopOrganicIdleLife()
+        try { if (::presenceController.isInitialized) presenceController.stopOrganicIdleLife() } catch (_: Exception) {}
         try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
         removerBolha()
         try { wm.removeView(rootContainer) } catch (_: Exception) {}

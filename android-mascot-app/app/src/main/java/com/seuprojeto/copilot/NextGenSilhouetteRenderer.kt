@@ -148,13 +148,18 @@ object NextGenSilhouetteRenderer {
         )
 
         // --- 1. SILHUETA CORPORAL (geometria base única por tipo) ---
-        desenharSilhuetaCorpo(canvas, r, tipo, corPrim, corSec)
+        desenharSilhuetaCorpo(canvas, r, tipo, corPrim, corSec, genero)
 
         // --- 2. ACESSÓRIOS E APÊNDICES POR TIPO ---
         desenharApendices(canvas, r, tipo, corSec, fase)
 
         // --- 3. ROSTO REATIVO + LIP-SYNC + OLHAR ---
         desenharFaceReativa(canvas, r, tipo, (genero == GeneroMascote.FEMININO), corPrim, olharX, olharY, pulsoAudio)
+
+        // --- 3.1 TRAÇOS DE GÊNERO (diadema luminoso / ombreiras reforçadas) ---
+        com.seuprojeto.copilot.ui.design.GenderSystemReal.aplicarTracosVisuaisGenero(
+            canvas, 0f, 0f, r, genero, corPrim
+        )
 
         // --- 4. ORBITAIS DE CLASSE E EFEITOS ULTRA ---
         if (ultraSecret) desenharEfeitoUltraSecreto(canvas, r, fase)
@@ -185,9 +190,16 @@ object NextGenSilhouetteRenderer {
         r: Float,
         tipo: TiposMascote,
         corPrim: Int,
-        corSec: Int
+        corSec: Int,
+        genero: GeneroMascote = GeneroMascote.MASCULINO
     ) {
         paintCorpo.isAntiAlias = true
+        // Feminino: corpo visivelmente mais esbelto (silhueta em ampulheta leve)
+        val esbelto = genero == GeneroMascote.FEMININO
+        if (esbelto) {
+            canvas.save()
+            canvas.scale(0.86f, 1.0f)
+        }
 
         // Material com profundidade: topo claro → base escura (shader cacheado por tamanho/cor).
         val key = "${r.toInt()}|$corPrim|$corSec"
@@ -219,6 +231,27 @@ object NextGenSilhouetteRenderer {
             else -> desenharSilhuetaPadrao(canvas, r, corPrim)
         }
         paintCorpo.shader = null
+        if (esbelto) canvas.restore()
+        // Laço no topo da cabeça (somente feminino)
+        if (esbelto) desenharLacoFeminino(canvas, r, corSec)
+    }
+
+    /** Laço/tiara feminina: dois triângulos arredondados + centro. */
+    private fun desenharLacoFeminino(canvas: Canvas, r: Float, cor: Int) {
+        paintFill.color = cor
+        val y = -r * 0.82f
+        val path = Path().apply {
+            moveTo(0f, y)
+            lineTo(-r * 0.26f, y - r * 0.18f)
+            lineTo(-r * 0.26f, y + r * 0.10f)
+            close()
+            moveTo(0f, y)
+            lineTo(r * 0.26f, y - r * 0.18f)
+            lineTo(r * 0.26f, y + r * 0.10f)
+            close()
+        }
+        canvas.drawPath(path, paintFill)
+        canvas.drawCircle(0f, y - r * 0.02f, r * 0.09f, paintFill)
     }
 
     private fun desenharSilhuetaRobo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -637,11 +670,27 @@ object NextGenSilhouetteRenderer {
             )
         }
 
-        // --- Bochechas (apenas feminino) ---
-        if (tipo == TiposMascote.GATA || tipo == TiposMascote.FADA || tipo == TiposMascote.ANJO) {
+        // --- Bochechas + cílios (somente feminino) ---
+        if (feminino) {
             paintFill.color = corNeon
             canvas.drawCircle(olhoEsqXOffset - r * 0.25f, olhoEsqYOffset + r * 0.2f, r * 0.07f, paintFill)
-            canvas.drawCircle(olhoDirXOffset - r * 0.25f, olhoDirYOffset + r * 0.2f, r * 0.07f, paintFill)
+            canvas.drawCircle(olhoDirXOffset + r * 0.25f, olhoDirYOffset + r * 0.2f, r * 0.07f, paintFill)
+            // Cílios: 3 traços em cada canto externo do olho
+            paintLinha.color = Color.WHITE
+            paintLinha.strokeWidth = r * 0.018f
+            val cantoEsqX = olhoEsqXOffset - r * 0.14f
+            val cantoDirX = olhoDirXOffset + r * 0.14f
+            for (i in 0 until 3) {
+                val dy = (i - 1) * r * 0.05f
+                canvas.drawLine(cantoEsqX, olhoEsqYOffset + dy, cantoEsqX - r * 0.07f, olhoEsqYOffset + dy - r * 0.06f, paintLinha)
+                canvas.drawLine(cantoDirX, olhoDirYOffset + dy, cantoDirX + r * 0.07f, olhoDirYOffset + dy - r * 0.06f, paintLinha)
+            }
+        } else {
+            // Sobrancelhas retas e marcadas (masculino)
+            paintLinha.color = corNeon
+            paintLinha.strokeWidth = r * 0.03f
+            canvas.drawLine(olhoEsqXOffset - r * 0.1f, olhoEsqYOffset - r * 0.18f, olhoEsqXOffset + r * 0.1f, olhoEsqYOffset - r * 0.16f, paintLinha)
+            canvas.drawLine(olhoDirXOffset - r * 0.1f, olhoDirYOffset - r * 0.16f, olhoDirXOffset + r * 0.1f, olhoDirYOffset - r * 0.18f, paintLinha)
         }
 
         // --- Bigode (apenas masculino) ---

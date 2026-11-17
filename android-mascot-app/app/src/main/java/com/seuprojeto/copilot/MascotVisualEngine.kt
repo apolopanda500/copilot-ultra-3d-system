@@ -107,7 +107,7 @@ class MascotVisualEngine(
         }
         val novo = (base + 1).mod(tipos.size)
         CopilotSettings.tipoIndex = novo
-        if (tipos[novo] == TiposMascote.GATA) CopilotSettings.genero = "feminino"
+        // Corpo e gênero são escolhas independentes: trocar de corpo nunca muda o gênero.
         avatarView.aplicarAparenciaSalva()
         spawnEmojiReaction("👕")
         return MascotRpgEngine.getCurrentSkin(context, CopilotCoreState.currentMode)
