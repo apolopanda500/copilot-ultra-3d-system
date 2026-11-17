@@ -773,6 +773,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         selosCard.addView(selosGrid)
+        v.addView(collapsibleOf("SELOS & TÍTULOS", true, selosCard))
 
         // === MISSÕES & METAS: HOJE / SEMANA / MÊS (progresso real) ===
         val missaoCard = CopilotDesignSystem.createCard(this)
@@ -869,7 +870,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
-        v.addView(missaoCard)
+        v.addView(collapsibleOf("MISSÕES & METAS", true, missaoCard))
 
         // === MEMÓRIA VIVA (aprendizado diário real) ===
         val memoriaCard = CopilotDesignSystem.createCard(this)
@@ -901,7 +902,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 0, 0, 2)
         })
-        v.addView(memoriaCard)
+        v.addView(collapsibleOf("MEMÓRIA VIVA (APRENDIZADO DIÁRIO)", false, memoriaCard))
 
         // (Atributos e habilidades simuladas removidos: HERÓI & JORNADA já mostra os dados reais)
 
@@ -2001,8 +2002,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val cardCorpos = CopilotDesignSystem.createCard(this)
-        v.addView(cardCorpos)
-        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & FORMAS"))
+        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & PALETAS"))
         val gridCorpos = criarGrid(3)
         val corpoSelecionadoId = CopilotSettings.corpoId
         MascotCorpo.values().forEachIndexed { idx, corpo ->
