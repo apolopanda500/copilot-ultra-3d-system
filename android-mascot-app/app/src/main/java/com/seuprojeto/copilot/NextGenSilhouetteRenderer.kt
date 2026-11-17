@@ -691,46 +691,8 @@ object NextGenSilhouetteRenderer {
 
         // ---------- 1. AURA INTERNA removida (contorno limpo) ----------
 
-        // ---------- 2. BRAÇOS ANIMADOS (balanço opósito sinusoidal) ----------
-        val swing = sin(fase * 2.3f) * 0.72f
-        val swingInv = sin(fase * 2.3f + Math.PI.toFloat()) * 0.72f
-        val armW = r * 0.21f
-        val armH = r * 0.72f
-
-        // Braço esquerdo
-        canvas.save()
-        canvas.translate(-r * 0.74f, -r * 0.10f)
-        canvas.rotate(Math.toDegrees(swing.toDouble()).toFloat())
-        paintSec.color = comAlfa(corSec, 235)
-        paintSec.style = Paint.Style.FILL
-        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintSec)
-        paintNeon.color = comAlfa(corPrim, 180)
-        paintNeon.strokeWidth = r * 0.03f
-        paintNeon.style = Paint.Style.STROKE
-        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintNeon)
-        // Mão / orbe de energia no fim do braço
-        paintFill.color = comAlfa(corPrim, 255)
-        canvas.drawCircle(0f, armH, armW * 0.52f, paintFill)
-        paintFill.color = comAlfa(Color.WHITE, 170)
-        canvas.drawCircle(0f, armH, armW * 0.28f, paintFill)
-        canvas.restore()
-
-        // Braço direito (espelho)
-        canvas.save()
-        canvas.translate(r * 0.74f, -r * 0.10f)
-        canvas.rotate(Math.toDegrees(swingInv.toDouble()).toFloat())
-        paintSec.color = comAlfa(corSec, 235)
-        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintSec)
-        paintNeon.color = comAlfa(corPrim, 180)
-        paintNeon.strokeWidth = r * 0.03f
-        paintNeon.style = Paint.Style.STROKE
-        canvas.drawRoundRect(RectF(-armW / 2f, 0f, armW / 2f, armH), armW / 2f, armW / 2f, paintNeon)
-        paintFill.color = comAlfa(corPrim, 255)
-        canvas.drawCircle(0f, armH, armW * 0.52f, paintFill)
-        paintFill.color = comAlfa(Color.WHITE, 170)
-        canvas.drawCircle(0f, armH, armW * 0.28f, paintFill)
-        canvas.restore()
-
+        // ---------- 2. BRAÇOS: único par, desenhado em MascotAvatarView.desenharBracos() ----------
+        // (removido o par duplicado que existia aqui — braços/vashands apareciam em dobro)
         // ---------- 3. PERNAS ANIMADAS (ciclo de caminhada) ----------
         val legSwing = sin(fase * 2.9f) * 0.55f
         val legSwingInv = sin(fase * 2.9f + Math.PI.toFloat()) * 0.55f

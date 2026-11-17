@@ -45,6 +45,7 @@ class RealActionAndThoughtEngine(
     private var ciclosDesdeUltimoBackup: Int = 0
     private var ultimoXpVisto: Int = -1
     private var ultimoNivelVisto: Int = -1
+    private var ultimoBaloaoExibidoMs: Long = 0L
 
     fun iniciarOperacaoRealTempoReal(
         obterModoAtual: () -> String,
@@ -92,12 +93,31 @@ class RealActionAndThoughtEngine(
                 Responda em 1 frase curta, direta e natural (máx. 14 palavras) reagindo a esse acontecimento real.
             """.trimIndent()
 
-            val pensamento = withContext(Dispatchers.IO) {
+            val pensamentoBruto = withContext(Dispatchers.IO) {
                 consultarIaReal(promptVivo, "Modo=$modo")
             }.trim()
 
-            if (pensamento.isNotBlank() && !isFraseRepetida(pensamento)) {
+            // Filtra fallbacks genéricos de status técnico: nunca exibe balão com frase-padrão
+            val ehGenerico = pensamentoBruto.contains("operando localmente", ignoreCase = true) ||
+                pensamentoBruto.contains("modo offline", ignoreCase = true) ||
+                pensamentoBruto.contains("sigo acompanhando suas tarefas", ignoreCase = true)
+
+            val pensamento = when {
+                pensamentoBruto.isNotBlank() && !ehGenerico -> pensamentoBruto
+                else -> gerarPensamentoContextualReal(
+                    modo = modo,
+                    nivel = MasterProgressionSystem.obterNivel(context),
+                    xp = MasterProgressionSystem.obterXpAtual(context)
+                )
+            }.trim()
+
+            // Cooldown mínimo de 3 minutos entre balões espontâneos
+            val agora = System.currentTimeMillis()
+            val dentroDoCooldown = agora - ultimoBaloaoExibidoMs < 180_000L
+
+            if (pensamento.isNotBlank() && !ehFraseRepetida(pensamento) && !dentroDoCooldown) {
                 registrarPensamentoUnico(pensamento)
+                ultimoBaloaoExibidoMs = agora
                 CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Ação & Pensamento Real", pensamento)
                 val falar = (modo != "LIVRE" && modo != "ESTUDO")
                 withContext(Dispatchers.Main) {
@@ -184,6 +204,20 @@ class RealActionAndThoughtEngine(
         }
 
         return null
+    }
+
+    /** Pensamento contextual baseado em dados vivos reais; retorna "" (silêncio) se não houver nada relevante. */
+    private fun gerarPensamentoContextualReal(modo: String, nivel: Int, xp: Int): String {
+        val hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return when {
+            modo == "TRADERS" -> "Monitorando cotações e escudo econômico em tempo real."
+            modo == "JOGAR_P2E" -> "Analisando botões de recompensa e turnos na tela."
+            modo == "ESTUDO" -> "Foco ativo — mantendo o ambiente livre de distrações."
+            hora in 6..11 -> "Bom ritmo matinal! Nível $nivel com $xp XP acumulados."
+            hora in 12..17 -> "Tarde produtiva — pronto para o próximo comando."
+            hora in 18..23 -> "Noite tranquila — vigilância e sistemas sincronizados."
+            else -> "" // Madrugada: silêncio, sem balão
+        }
     }
 
     private fun proximoMovimentoSemRepetir(): MovimentoDivertido {

@@ -53,12 +53,14 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: Int = 0
 
     private lateinit var tabInicio: ScrollView
-    private lateinit var tabArenaAjustes: ScrollView
+    private lateinit var tabArena: ScrollView
     private lateinit var tabMercado: ScrollView
+    private lateinit var tabAjustes: ScrollView
 
     private lateinit var tabBtnInicio: Button
-    private lateinit var tabBtnArenaAjustes: Button
+    private lateinit var tabBtnArena: Button
     private lateinit var tabBtnMercado: Button
+    private lateinit var tabBtnAjustes: Button
 
     private lateinit var uiModePill: TextView
     private var ultimoCliqueModoUltraMs: Long = 0L
@@ -260,14 +262,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabInicio = buildTabInicio()
-        val arenaContent = buildTabArenaRpgContent()
-        val ajustesContent = buildTabAjustesContent()
-        tabArenaAjustes = buildTabArenaAjustes(arenaContent, ajustesContent)
+        tabArena = buildScrollTabOf(buildTabArenaRpgContent())
         tabMercado = buildTabMercadoSave()
+        tabAjustes = buildScrollTabOf(buildTabAjustesContent())
 
         frame.addView(tabInicio)
-        frame.addView(tabArenaAjustes)
+        frame.addView(tabArena)
         frame.addView(tabMercado)
+        frame.addView(tabAjustes)
         return frame
     }
 
@@ -282,13 +284,15 @@ class MainActivity : AppCompatActivity() {
                 CopilotDesignSystem.dp(this@MainActivity, 8),
             )
         }
-        tabBtnInicio = buildTabButton("🏠", "Núcleo")
-        tabBtnArenaAjustes = buildTabButton("⚔️", "Arena & Ajustes")
-        tabBtnMercado = buildTabButton("📈", "Mercado")
+        tabBtnInicio = buildTabButton("⚡", "NÚCLEO")
+        tabBtnArena = buildTabButton("⚔️", "ARENA")
+        tabBtnMercado = buildTabButton("📈", "MERCADO")
+        tabBtnAjustes = buildTabButton("⚙️", "AJUSTES")
 
         nav.addView(tabBtnInicio, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(tabBtnArenaAjustes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(tabBtnArena, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         nav.addView(tabBtnMercado, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(tabBtnAjustes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         return nav
     }
 
@@ -303,9 +307,10 @@ class MainActivity : AppCompatActivity() {
         setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 8), 0, CopilotDesignSystem.dp(this@MainActivity, 8))
         setOnClickListener {
             val tabIndex = when (icon) {
-                "🏠" -> 0
-                "⚔️" -> 1
-                "📈" -> 2
+                "\u26A1" -> 0
+                "\u2694" -> 1
+                "\uD83D\uDCC8" -> 2
+                "\u2699" -> 3
                 else -> 0
             }
             selectTab(tabIndex)
@@ -315,14 +320,16 @@ class MainActivity : AppCompatActivity() {
     private fun selectTab(index: Int) {
         currentTab = index
         tabInicio.visibility = if (index == 0) android.view.View.VISIBLE else android.view.View.GONE
-        tabArenaAjustes.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE
+        tabArena.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE
         tabMercado.visibility = if (index == 2) android.view.View.VISIBLE else android.view.View.GONE
+        tabAjustes.visibility = if (index == 3) android.view.View.VISIBLE else android.view.View.GONE
 
         val selectedColor = CopilotDesignSystem.COLOR_PRIMARY
         val normalColor = CopilotDesignSystem.COLOR_TEXT_MUTED
         tabBtnInicio.setTextColor(if (index == 0) selectedColor else normalColor)
-        tabBtnArenaAjustes.setTextColor(if (index == 1) selectedColor else normalColor)
+        tabBtnArena.setTextColor(if (index == 1) selectedColor else normalColor)
         tabBtnMercado.setTextColor(if (index == 2) selectedColor else normalColor)
+        tabBtnAjustes.setTextColor(if (index == 3) selectedColor else normalColor)
     }
 
     // =====================================================================
@@ -666,6 +673,15 @@ class MainActivity : AppCompatActivity() {
     // =====================================================================
     // ABA 2: ARENA RPG
     // =====================================================================
+    /** Wrapper de rolagem para abas de conteúdo simples. */
+    private fun buildScrollTabOf(content: LinearLayout): ScrollView {
+        val scroll = StableScrollView(this).apply {
+            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
+        }
+        scroll.addView(content)
+        return scroll
+    }
+
     private fun buildTabArenaRpgContent(): LinearLayout {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2584,22 +2600,6 @@ class MainActivity : AppCompatActivity() {
     /**
      * Aba fundida: ARENA RPG + AJUSTES em uma única tela (scroll único, seções empilhadas).
      */
-    private fun buildTabArenaAjustes(
-        arenaContent: LinearLayout,
-        ajustesContent: LinearLayout
-    ): ScrollView {
-        val scroll = StableScrollView(this).apply {
-            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        container.addView(arenaContent)
-        container.addView(ajustesContent)
-        scroll.addView(container)
-        return scroll
-    }
-
     // buildVoiceButton REMOVIDO — agora usa createPillButton padronizado
 
     /** Botão de liga/desliga com estado visível (verde = ativo). */
@@ -2668,23 +2668,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Troca a aba fundida Arena & Ajustes por uma versão atualizada (preserva a rolagem). */
-    private fun recarregarAbaArenaAjustes() {
-        val parent = tabArenaAjustes.parent as? FrameLayout ?: return
-        val scrollYAnt = tabArenaAjustes.scrollY
-        val novo = buildTabArenaAjustes(
-            buildTabArenaRpgContent(),
-            buildTabAjustesContent()
-        )
-        // Sem flash: adiciona a nova aba por cima e só depois remove a antiga
+    private fun recarregarAbaArena() {
+        val parent = tabArena.parent as? FrameLayout ?: return
+        val scrollYAnt = tabArena.scrollY
+        val novo = buildScrollTabOf(buildTabArenaRpgContent())
         parent.addView(novo)
-        parent.removeView(tabArenaAjustes)
-        tabArenaAjustes = novo
-        selectTab(currentTab) // mantem o foco na aba em que o usuario estava
+        parent.removeView(tabArena)
+        tabArena = novo
+        selectTab(currentTab)
         novo.post { novo.scrollTo(0, scrollYAnt) }
     }
 
-    private fun recarregarAbaAjustes() = recarregarAbaArenaAjustes()
+    private fun recarregarAbaAjustes() {
+        val parent = tabAjustes.parent as? FrameLayout ?: return
+        val scrollYAnt = tabAjustes.scrollY
+        val novo = buildScrollTabOf(buildTabAjustesContent())
+        parent.addView(novo)
+        parent.removeView(tabAjustes)
+        tabAjustes = novo
+        selectTab(currentTab)
+        novo.post { novo.scrollTo(0, scrollYAnt) }
+    }
 
+
+    
     /** Troca a aba Núcleo por uma versão atualizada (preserva a rolagem). */
     private fun recarregarAbaInicio() {
         val parent = tabInicio.parent as? FrameLayout ?: return
@@ -2699,8 +2706,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Troca a aba fundida Arena & Ajustes por uma versão atualizada (preserva a posição de rolagem atual). */
-    private fun recarregarAbaArena() = recarregarAbaArenaAjustes()
-
+    
     // =====================================================================
     // Painel de status
     // =====================================================================
@@ -2752,9 +2758,10 @@ class MainActivity : AppCompatActivity() {
             if (!ultraAntes) "🔥 Modo Ultra ativado" else "🛡 Modo Normal restaurado"
         )
         atualizarStatusPainel()
-        // Reflete o modo nos cards (HERÓI & JORNADA / status) sem perder a rolagem
+        // Reflete o modo nos cards sem perder a rolagem
         recarregarAbaInicio()
         recarregarAbaArena()
+        recarregarAbaAjustes()
     }
 
     private fun atualizarStatusPainel() {
