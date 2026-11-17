@@ -193,6 +193,23 @@ Fonte: guia "Every Free AI API in 2026" (awesomeagents.ai, atualizado abr/2026) 
 
 ---
 
+## 🤝 Comparacao com apps de IA de companhia do mercado (2026)
+
+| App | Modelo | Preco | Usuarios | Fato relevante para o projeto |
+|---|---|---|---|---|
+| **Character.ai** | Chatbot de personagens | $9.99/mês (c.ai+) | ~3.5M/dia (jan/2024) | **Chapter 11 (out/2026) + aquisicao Disney ($20M)**; baniu under-18 (nov/2025); litigações por dependencia emocional. |
+| **Replika** | Companion emocional | ~$60/mês (Premium) | milhões | Quebra de relacao ("death" de usuarios) gerou reclamacoes e ajustes. |
+| **Kindroid** | Companion deep-relationship | subscription | engajamento alto | Usuarios criam personas profundas; mercado de "friend AI". |
+| **SimSimi** | Chatbot conversacional | freemium | — | Originado na Tailanda; foco em conversa. |
+| **Meta AI (personas)** | IA dentro de apps | free (meta) | bilhoes | Distribuicao massiva, monetizacao por ads. |
+
+**Posicionamento do Copilot Ultra 3D:** enquanto a categoria oscila entre entretenimento puro
+(Character/Replika) e integracao vertical (Meta/Messaging), o projeto soma **produtividade real**
+(autonomo de tarefas/gamer/trader), **privacidade** (offline-first, zero-knowledge) e **custo zero**
+(free stack) — a diferenca aberta hoje e migrar a mesma experiencia de companhia para o uso utilitario.
+
+---
+
 ## Roadmap priorizado (o que faria a seguir)
 
 1. **Jetpack DataStore + StateFlow** (estado único da fonte de verdade)
