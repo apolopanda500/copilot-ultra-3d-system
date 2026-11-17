@@ -1,0 +1,135 @@
+# 🏁 Plano Definitivo v11.0.0-master — Fechamento 10/10 (3 Agentes)
+
+> **Status:** AUTORIZADO · 17/11/2026 · documento travado pelo **Agente C**.
+> **Base:** auditoria `docs/AUDITORIA_10_10_AGENTE_C.md` (placar 8,3/10) + estado real do repositório.
+> **Regra:** um dono por arquivo · commit seletivo · **uma** build por rodada (só A).
+
+---
+
+## 0. Correções obrigatórias ao plano (achadas antes de começar)
+
+| # | Problema no plano original | Correção | Dono |
+| :-: | :--- | :--- | :-: |
+| 1 | Tag `v11.0.0-master` com APK ainda em `10.1.0` (versionCode 11) | Antes da build final: `versionCode = 12`, `versionName = "11.0.0"` em `app/build.gradle.kts` | **A** |
+| 2 | O plano manda criar `.github/workflows/ci.yml` — **esse arquivo não existe**; o build real é `build_android_apk.yml` | Adicionar os passos de teste/validação **dentro** de `build_android_apk.yml` (criar um segundo workflow duplicaria a build e poderia rodar em paralelo) | **A** |
+| 3 | `GenderSystemRealTest` em JVM puro — `GenderSystemReal` usa `Context`/`SharedPreferences` | Adicionar `Robolectric` (`testImplementation`) + `testOptions { unitTests.isIncludeAndroidResources = true }`, **ou** extrair a regra pura. `MasterProgressionTest` e `SafeReadingGuardTest` são JVM puro e não têm esse problema | **A** |
+| 4 | Regra `-keep` para **ML Kit** — ML Kit **não é dependência** do projeto | Não existe `ScreenVisionAnalyzer.kt`/ML Kit; a visão é **árvore de acessibilidade + `SoMVisualTagger`**. Remover essa regra; corrigir a documentação (feito neste commit) | **A** (código) / **C** (docs) |
+| 5 | `proguard-rules.pro` já existe, mas **não está referenciado** no Gradle | Além de `isMinifyEnabled=true`, adicionar `proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")` — sem isso o R8 ignora os `-keep` de Filament/MediaPipe e o mascote some | **A** |
+| 6 | **Segurança:** `CLOUD_HUB_TOKEN` é embutido no APK via `buildConfigField` (`DynamicEndpointManager`, `SessaoManager` leem `BuildConfig.CLOUD_HUB_TOKEN`) | Para release: **não** embutir token de produção (registro por dispositivo) ou rotacionar após publicar. Token dentro de APK é extraível por qualquer pessoa | **A** |
+| 7 | Falta o teste de regressão do bug real encontrado | Incluir `MainActivitySmokeTest` **instrumentado**: abrir o app e tocar as 4 abas (Arena foi onde houve o crash `child already has a parent`, corrigido na v10.1.0) | **A** |
+
+---
+
+## 1. Fase 1 — Agente B (Produto, UI & Modularização)
+
+**Domínio:** `MainActivity.kt`, `AjustesTabBuilder.kt`, `LoginActivity.kt`, `ui/design/*`
+
+1. **Extrair `ui/design/AjustesTabBuilder.kt`** — mover a 4ª aba (⚙️ AJUSTES: Voz & Personalidade, Backup PQC, Mascote/tamanho, Bateria 24/7, Modo Ultra). Meta: `MainActivity` ≤ 1.500 linhas.
+2. **`LoginActivity` no design system** — trocar `Button` legado por `createButton`/`createChoiceChip`, mesma estética das abas.
+3. **`catch` de UI → `CentralEventHub`** — nenhuma ação do usuário falha em silêncio.
+4. **Critério de pronto:** app abre, 4 abas funcionam e a extração não muda nada visualmente.
+
+```powershell
+git add android-mascot-app/app/src/main/java/com/seuprojeto/copilot/MainActivity.kt `
+        android-mascot-app/app/src/main/java/com/seuprojeto/copilot/LoginActivity.kt `
+        android-mascot-app/app/src/main/java/com/seuprojeto/copilot/ui/design/
+git commit -m "refactor(ui): extrai AjustesTabBuilder e unifica LoginActivity no design system"
+```
+
+> ⚠️ **Pré-requisito atendido:** a voz personalizada já está commitada (`29d61a5`), então B parte de árvore limpa.
+
+---
+
+## 2. Fase 2 — Agente A (Testes, R8, /ai/health, CI)
+
+**Domínio:** `app/build.gradle.kts`, `app/proguard-rules.pro`, `app/src/test/*`, `app/src/androidTest/*`, `nuvem_mcp_hub/cloud_copilot_hub.py`, `.github/workflows/*`, `scripts/*`
+
+1. **Testes JVM** (`app/src/test/java/com/seuprojeto/copilot/`):
+   - `MasterProgressionTest` — curva dos 25 níveis, títulos e limite de 3 habilidades (JVM puro).
+   - `SafeReadingGuardTest` — `parseJsonSeguro` contra HTML de hibernação (502/503) e texto corrompido (JVM puro).
+   - `GenderSystemRealTest` — alternância Masculino ⇄ Feminino **com Robolectric**.
+   - `MascotLifeCycleTest` — fases + renascimento/legado (JVM puro).
+2. **Teste instrumentado** `MainActivitySmokeTest` — abre e percorre as 4 abas (regressão do crash da Arena).
+3. **R8 ligado** com `proguardFiles` (ver correção #5) + `isShrinkResources = true`. Meta: APK ≤ 48 MB.
+4. **`GET /ai/health`** no Hub: status, versão, fila MT5, provedores de IA disponíveis (resolve o 404 do keepalive).
+5. **CI** em `build_android_apk.yml`: `testReleaseUnitTest` + `python scripts/validar_dicionarios.py` em todo push na `main`; E2E noturno tolerante a cold start.
+6. **Versão** para 12 / `11.0.0` (correção #1).
+
+```powershell
+git add android-mascot-app/app/build.gradle.kts android-mascot-app/app/proguard-rules.pro `
+        android-mascot-app/app/src/test/ android-mascot-app/app/src/androidTest/ `
+        nuvem_mcp_hub/cloud_copilot_hub.py .github/workflows/ scripts/
+git commit -m "build(test+sec): testes JVM/instrumentados, R8+shrink com proguard, /ai/health e CI com validacao"
+```
+
+---
+
+## 3. Fase 3 — Agente C (Auditoria final & docs)
+
+**Domínio:** `docs/*`, `README.md`
+
+1. `python scripts/gerar_arvore_projeto.py` → árvore com a contagem nova (após o split de B e os testes de A).
+2. Atualizar `docs/ARQUITETURA_CAMADAS.md` e `README.md` com o fechamento dos P0/P1.
+3. Reauditar com o mesmo método (`auditoria.py`) e emitir laudo final com números medidos (APK, testes, arquivos, linhas).
+4. Corrigir o que já foi achado nesta rodada: **visão não é ML Kit** (é acessibilidade + SoM) e **vozes são 33 embutidas** (não 60+).
+
+```powershell
+git add docs/ README.md
+git commit -m "docs(v11.0): arvore final, laudo de maturidade 10/10 e README sincronizado"
+```
+
+---
+
+## 4. Fase 4 — Portão Final (Agente A)
+
+```powershell
+cd android-mascot-app
+$env:JAVA_HOME="C:/Users/Micro/AppData/Local/Temp/opencode/jdk17/jdk-17.0.13+11"
+$env:PATH="$env:JAVA_HOME/bin;$env:PATH"
+.\gradlew.bat testReleaseUnitTest assembleRelease
+cd ..
+python scripts\stress_test_2000_cycles.py
+python scripts\validar_dicionarios.py
+python scripts\validar_cantos_e_tempos.py
+
+adb -s R9XY1016R6V install -r android-mascot-app\app\build\outputs\apk\release\app-release.apk
+adb -s R9XY1016R6V shell appops set com.seuprojeto.copilot SYSTEM_ALERT_WINDOW allow
+adb -s R9XY1016R6V shell settings put secure enabled_accessibility_services com.seuprojeto.copilot/.CopilotAccessibilityService
+adb -s R9XY1016R6V shell settings put secure accessibility_enabled 1
+adb -s R9XY1016R6V shell monkey -p com.seuprojeto.copilot -c android.intent.category.LAUNCHER 1
+python scripts\doctor_copilot_360.py
+
+# só com tudo verde:
+git push origin main
+git tag -a v11.0.0-master -m "Copilot Ultra 3D System v11.0 - Master 10/10 Edition"
+git push origin v11.0.0-master
+```
+
+---
+
+## 5. Critério de encerramento (o que será verificado)
+
+| # | Critério | Como provar |
+| :-: | :--- | :--- |
+| 1 | `testReleaseUnitTest` + `assembleRelease` | `BUILD SUCCESSFUL` no log e CI |
+| 2 | R8 ativo e APK menor | `isMinifyEnabled=true` + tamanho do APK no artifact |
+| 3 | 2000 ciclos | `APROVADO_10_10` no laudo JSON |
+| 4 | Doctor360 | `7 OK / 0 FALHAS` |
+| 5 | App no aparelho | 4 abas percorridas no `R9XY1016R6V` sem crash |
+| 6 | `/ai/health` | HTTP 200 com JSON |
+| 7 | Release | tag `v11.0.0-master` com APK anexado |
+
+> **Nota:** 10/10 aqui significa **fechar as lacunas objetivas da auditoria**. O "teto absoluto"
+> (Compose, DataStore, embeddings on-device, Play Integrity) é evolução pós-v11, não pendência de release.
+
+---
+
+## 6. Quadro de status
+
+| Fase | Dono | Estado |
+| :--- | :-: | :--- |
+| Voz personalizada (pré-requisito) | B/C | ✅ `29d61a5` |
+| 1 · UI + modularização | B | 🔄 em andamento |
+| 2 · Testes + R8 + Hub + CI | A | ⏳ aguarda Fase 1 |
+| 3 · Auditoria final + docs | C | ⏳ aguarda Fases 1–2 |
+| 4 · Portão + tag | A | ⏳ |

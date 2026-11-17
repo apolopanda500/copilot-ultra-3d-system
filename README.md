@@ -12,7 +12,7 @@ Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, i
 
 | Versão | Edição | Principais Marcos Implementados |
 | :--- | :--- | :--- |
-| **`v1.0.0`** | **Core & RPG Edition** | Arquitetura modular em 11 pacotes, cofre PBKDF2 + AES-256/GCM, 60+ vozes IA + download dinâmico, sistema RPG (20 skins, 12 corpos, 10 classes), 9 modos de trabalho e automação 24/7. |
+| **`v1.0.0`** | **Core & RPG Edition** | Arquitetura modular em 11 pacotes, cofre PBKDF2 + AES-256/GCM, 33 vozes embutidas + vozes personalizadas, sistema RPG (20 skins, 12 corpos, 10 classes), 9 modos de trabalho e automação 24/7. |
 | **`v2.0.0`** | **Next-Gen Silhouette** | 12 silhuetas geométricas distintas com acessórios físicos articulados, física de mola (*Spring Physics*), rastreamento ocular em tempo real e Lip-Sync reativo à voz TTS. |
 | **`v3.0.0`** | **Quantum & FullBody** | Corpo 3D articulado via **Google Filament** (`.glb` procedural), cérebro híbrido online/offline com **MediaPipe GenAI** (Gemma/Llama), raciocínio paralelo com **Superposição Quântica** e blindagem **Pós-Quântica** (PBKDF2-SHA512 210k iterações). |
 | **`v4.0.0`** | **Multimodal & Thermal** | Visão computacional offline de tela via **ML Kit**, memória semântica vetorial por similaridade de cosseno (128D), governador térmico/bateria adaptativo e painel de telemetria ao vivo. |
@@ -108,6 +108,8 @@ adb shell run-as com.seuprojeto.copilot cp /sdcard/Download/gemma-2b-it-gpu-int4
 ## Documentação Adicional
 
 * [Árvore Completa do Projeto (entrega)](./docs/ARVORE_COMPLETA_PROJETO.md)
+* [Plano Definitivo v11.0.0-master (fechamento 10/10)](./docs/PLANO_V11_0_MASTER.md)
+* [Auditoria 10/10 (Agente C)](./docs/AUDITORIA_10_10_AGENTE_C.md)
 * [Inventário automático arquivo a arquivo](./docs/ARVORE_DO_PROJETO.md)
 * [Arquitetura e Camadas (nível de cada tecnologia)](./docs/ARQUITETURA_CAMADAS.md)
 * [Arquitetura e Módulos](./ARQUITETURA_E_MODULOS.md)

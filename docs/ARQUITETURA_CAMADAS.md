@@ -89,15 +89,16 @@ GenAI) para IA 100% local.
 *Melhorar:* garantir modelo offline embarcado (`gemma-2b int4`) para 100% funcional sem rede.
 
 ### 8. Voz & áudio — nível **8/10**
-`SmartAudioCopilotEngine` — TTS com 60+ personas (`CustomVoiceLibrary` + download de vozes),
+`SmartAudioCopilotEngine` — TTS com 33 personas embutidas (`CustomVoiceLibrary` + vozes personalizadas baixáveis),
 push-to-talk (2 toques no mascote), anti-eco, foco de áudio, lip-sync reativo no rosto,
 `MascotInteractionController` com janela de 320 ms para distinguir 1/2/3 toques.
 *Melhorar:* STT offline com `SpeechRecognizer` sempre disponível + wake word opcional real.
 
-### 9. Visão computacional — nível **6/10**
-`ScreenVisionAnalyzer` (ML Kit Text Recognition) lê a tela localmente — "olhos" do mascote.
-Uso honesto e perfilado; sem enviar tela para a nuvem.
-*Melhorar:* OCR estruturado por app (emissão de nota fiscal, formulários) + classificação visual de anúncios.
+### 9. Visão computacional — nível **5/10**
+A leitura de tela é feita pela **árvore de acessibilidade** (`AccessibilityNodeInfo`) com
+**Set-of-Mark** (`SoMVisualTagger`): o app marca os elementos visíveis e a IA escolhe o alvo certo.
+Isso é sólido e 100% local. **Não há OCR por ML Kit** (não é dependência do projeto).
+*Melhorar:* OCR real (ML Kit Text Recognition) para ler valores em imagem, e classificação visual de anúncio.
 
 ### 10. Memória & aprendizado — nível **7/10**
 `NeuralMemoryDatabase` (SQLite) + `SemanticVectorMemory` (vetores 128D, similaridade de cosseno)
@@ -159,7 +160,7 @@ Histórico: releases v9.5 → v10.0.2 todas verdes.
 | Autonomia real na tela | 8/10 | 9/10 (com ML de rotina on-device) |
 | IA offline 100% funcional | 6/10 | 10/10 (com Gemma embarcado) |
 | Social online estável | 6/10 | 9/10 (com servidor pago/fila) |
-| Visão computacional | 6/10 | 8/10 (OCR estruturado) |
+| Visão computacional | 5/10 | 9/10 (OCR real + classificação visual) |
 | Segurança | 9/10 | 10/10 (Play Integrity + Keystore) |
 
 ---
