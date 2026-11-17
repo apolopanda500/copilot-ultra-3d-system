@@ -107,6 +107,9 @@ adb shell run-as com.seuprojeto.copilot cp /sdcard/Download/gemma-2b-it-gpu-int4
 
 ## Documentação Adicional
 
+* [Árvore Completa do Projeto (entrega)](./docs/ARVORE_COMPLETA_PROJETO.md)
+* [Inventário automático arquivo a arquivo](./docs/ARVORE_DO_PROJETO.md)
+* [Arquitetura e Camadas (nível de cada tecnologia)](./docs/ARQUITETURA_CAMADAS.md)
 * [Arquitetura e Módulos](./ARQUITETURA_E_MODULOS.md)
 * [Guia de Personalização](./GUIA_DE_PERSONALIZACAO.md)
 * [Checklist de Validação](./CHECKLIST_VALIDACAO.md)
