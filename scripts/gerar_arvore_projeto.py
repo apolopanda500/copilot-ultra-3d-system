@@ -4,8 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-EXTENSIONS = {'.kt', '.java', '.py', '.xml', '.kts', '.gradle', '.md', '.yml', '.yaml', '.mql5', '.js', '.ts'}
-IGNORE_DIRS = {'.git', '.idea', 'node_modules', 'build', '.gradle', 'tmp', '__pycache__'}
+EXTENSIONS = {'.kt', '.java', '.py', '.xml', '.kts', '.gradle', '.md', '.yml', '.yaml', '.mql5', '.mq5', '.js', '.ts'}
+IGNORE_DIRS = {'.git', '.idea', 'node_modules', 'build', '.gradle', 'tmp', '__pycache__', '.venv', 'venv', '.venv312', '.env', 'site-packages', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'Pods'}
 
 def summarize(path: Path):
     try:
@@ -35,7 +35,18 @@ def summarize(path: Path):
     if pkg: parts.append(f'`{pkg}`')
     if banner: parts.append(banner)
     if decls: parts.append('tipos: ' + ', '.join(decls))
-    return ' — '.join(parts) if parts else '(sem cabeçalho)'
+    head = ' — '.join(parts) if parts else '(sem cabeçalho)'
+    try:
+        n = len(txt.splitlines())
+    except Exception:
+        n = 0
+    head = f'{head} [~{n} linhas]'
+    if path.suffix == '.py' and 'site-packages' not in str(path) and '.venv' not in str(path):
+        decos = re.findall(r'@(?:app|router)\s*\.\s*(get|post|put|delete|patch|websocket|api_route)\s*\(\s*["\']([^"\']*)', txt)
+        if decos:
+            eps = ', '.join(f"{m} {p}" for m, p in decos)
+            head += f' | ENDPOINTS: {eps}'
+    return head
 
 sections = [
     ('android-mascot-app', '📱 Aplicativo Android (Kotlin + Java)'),
@@ -64,7 +75,7 @@ for rel, title in sections:
         out.append(f'\n## {title}\n\n_(não encontrado)_')
         continue
     out.append(f'\n## {title}\n')
-    files = sorted(x for x in p.rglob('*') if x.is_file() and x.suffix.lower() in EXTENSIONS and not (set(x.parts) & IGNORE_DIRS))
+    files = sorted((x for x in p.rglob('*') if x.is_file() and x.suffix.lower() in EXTENSIONS and not (set(x.parts) & IGNORE_DIRS)), key=lambda x: (len(x.parts), x.as_posix()))
     out.append(f'_{len(files)} arquivos_\n')
     last_dir = None
     for f in files:

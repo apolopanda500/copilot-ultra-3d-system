@@ -1,7 +1,7 @@
 # 🏗️ Arquitetura & Camadas — Copilot Ultra 3D System
 
 > Guia completo para entregar o projeto e explicar para **qualquer pessoa** — de estagiário a CTO.
-> Última atualização: 17/11/2026 (pós-v10.0.2).
+> Última atualização: **17/11/2026** (pós-v10.1 + árvore completa regenerada).
 
 ---
 
@@ -70,11 +70,12 @@ Visual de jogo real, validado em nível de frame.
 60+ cores, **GenderSystemReal** (gênero real: corpo esbelto, cílios, laço, diadema vs. ombreiras
 e sobrancelhas marcadas). Escolha independente de tipo/gênero/paleta.
 
-### 6. Ciclo vital & autonomia — nível **8/10**
+### 6. Ciclo vital & autonomia — nível **9/10**
 `LivingCompanionCycle` — ritmo de 24h igual ao humano: acorda 6h, briefing com clima, almoço/jantar
 (12–13h, 18–19h descansa), dorme 0–5h. `SmartWorkModesEngine` — 10 modos com um toque
 (Gamer, Trader, Tarefas, Foco, Livre, Social, Vigilância, Saúde, Criativo, Auto-Completar).
 `GamePlayAndLearnEngine` — assiste vídeos, avança feed, coleta recompensas, fecha anúncios.
+`MascotLifeCycle` — filhote → jovem → adulto → maduro → sábio, com **renascimento e legado**.
 Falha em qualquer etapa → absorvida pelo Auto-Revive, o loop continua.
 *Melhorar:* aprendizado de rotina via ML Kit/on-device para prever o próximo passo.
 
