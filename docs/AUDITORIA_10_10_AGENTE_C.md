@@ -100,3 +100,69 @@ Rodada 6 (A+B)→ build final, aparelho, tag v10.1.0
 ---
 
 *Auditoria do Agente C — somente leitura. Nenhum código de produção foi alterado nesta rodada.*
+
+---
+
+## Anexo — patches prontos (para o Agente A aplicar)
+
+### A1. Ligar R8 + shrink no release
+
+```kotlin
+// android-mascot-app/app/build.gradle.kts (bloco release)
+isMinifyEnabled = true
+isShrinkResources = true
+proguardFiles(
+    getDefaultProguardFile("proguard-android-optimize.txt"),
+    "proguard-rules.pro"
+)
+```
+
+```proguard
+# android-mascot-app/app/proguard-rules.pro
+-keep class com.seuprojeto.copilot.MascoteArte { *; }
+-keep class com.seuprojeto.copilot.TiposMascote { *; }
+-keep class com.seuprojeto.copilot.GeneroMascote { *; }
+-keep class com.seuprojeto.copilot.NextGenSilhouetteRenderer { *; }
+-keep class com.google.android.filament.** { *; }
+-keep class com.google.mediapipe.** { *; }
+-dontwarn com.google.**
+```
+
+### A2. Primeiro teste de unidade (regra de ciclo de vida)
+
+```kotlin
+// android-mascot-app/app/src/test/java/com/seuprojeto/copilot/domain/rpg/MascotLifeCycleTest.kt
+package com.seuprojeto.copilot.domain.rpg
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MascotLifeCycleTest {
+    @Test fun `comeca como filhote`() {
+        val ciclo = MascotLifeCycle()
+        assertEquals(FaseVida.FILHOTE, ciclo.faseAtual)
+    }
+
+    @Test fun `renasce mantendo legado`() {
+        val ciclo = MascotLifeCycle()
+        repeat(40) { ciclo.avancarDia() }
+        assertTrue(ciclo.geracao >= 1)
+    }
+}
+```
+
+> Ajustar os nomes ao construtor real de `MascotLifeCycle` (o teste acima é o esqueleto; o Agente A confere a API).
+
+### A3. Rota `/ai/health` no Hub (resolve o keepalive)
+
+```python
+@app.get("/ai/health")
+def ai_health():
+    return {
+        "status": "ONLINE",
+        "model": os.getenv("GEMINI_MODEL", "offline-fallback"),
+        "provedores": [p for p in ("GEMINI_API_KEY", "GROQ_API_KEY") if os.getenv(p)],
+    }
+```
+
