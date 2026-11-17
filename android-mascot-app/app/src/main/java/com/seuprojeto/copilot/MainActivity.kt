@@ -1083,6 +1083,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(22, 0, 22, 6)
         })
+        // Status de operador/HUB duplica o card OPERAÇÃO MT5 acima — oculto para tela limpa.
+        conexCard.visibility = android.view.View.GONE
         v.addView(conexCard)
         pollMercadoStatus(hubStatus, filaStatus)
 
@@ -1948,15 +1950,6 @@ class MainActivity : AppCompatActivity() {
     /** Cards de aparência divididos em seções limpas e independentes (sem mega-card único). */
     private fun buildAparenciaClassesCard(onRefresh: () -> Unit): LinearLayout {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        v.addView(TextView(this).apply {
-            text = "Estilize o corpo, a cor, a classe, o traje e a voz do seu mascote. Tudo aplicado na hora."
-            textSize = 11f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setPadding(8, 2, 8, 10)
-        })
-
-        val cardCorpos = CopilotDesignSystem.createCard(this)
-        cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & PALETAS"))
 
         fun selecionadoBg(sel: Boolean, corBorda: Int = CopilotDesignSystem.COLOR_PRIMARY): GradientDrawable =
             GradientDrawable().apply {
@@ -2007,6 +2000,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
         }
 
+        val cardCorpos = CopilotDesignSystem.createCard(this)
+        v.addView(cardCorpos)
         cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORPOS & FORMAS"))
         val gridCorpos = criarGrid(3)
         val corpoSelecionadoId = CopilotSettings.corpoId
@@ -2048,6 +2043,14 @@ class MainActivity : AppCompatActivity() {
             gridCorpos.addView(card, lp)
         }
         cardCorpos.addView(gridCorpos)
+        // Divisor entre corpos e cores deixa a seção legível sem quebrar a hierarquia
+        val dividerCorpos = android.view.View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this@MainActivity, 1)).apply {
+                setMargins(16, 12, 16, 0)
+            }
+            setBackgroundColor(CopilotDesignSystem.COLOR_BORDER)
+        }
+        cardCorpos.addView(dividerCorpos)
 
         cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "CORES & PALETAS"))
         val gridPaletas = criarGrid(3)

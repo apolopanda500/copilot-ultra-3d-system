@@ -108,7 +108,8 @@ class WorkModesSelectorCard(
         txtPlanoAtivo.text = "${modo.icone} ${modo.titulo} ($statusTxt)\n${modo.resumoPlano}"
 
         gradeModos.removeAllViews()
-        ModoTrabalhoUltra.values().forEach { item ->
+        val modos = ModoTrabalhoUltra.values()
+        modos.forEachIndexed { index, item ->
             val selecionado = (item == modo)
             val tile = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -144,7 +145,11 @@ class WorkModesSelectorCard(
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = 0
                     height = GridLayout.LayoutParams.WRAP_CONTENT
-                    columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    columnSpec = if (index == modos.size - 1 && modos.size % 3 != 0) {
+                        GridLayout.spec(0, 3, 1f)
+                    } else {
+                        GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                    }
                     setMargins(6, 6, 6, 6)
                 }
 
