@@ -16,6 +16,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.RadialGradient
+import android.graphics.Shader
 
 object MascotWeaponsAndMovesFX {
 
@@ -24,6 +26,9 @@ object MascotWeaponsAndMovesFX {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val paintAura = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var auraShader: RadialGradient? = null
+    private var auraKey = ""
 
     enum class ArmaMascote(val nome: String, val nivelMinimo: Int) {
         NENHUMA("Maos Livres", 1),
@@ -109,6 +114,19 @@ object MascotWeaponsAndMovesFX {
             canvas.translate(raio * 0.78f, raio * 0.15f)
             canvas.rotate(-25f + anguloArmaExtra)
             canvas.scale(escalaGolpe, escalaGolpe)
+
+            // Aura de energia atrás da arma (shader cacheado)
+            val aKey = "${raio.toInt()}|${arma.name}"
+            if (auraShader == null || auraKey != aKey) {
+                auraShader = RadialGradient(
+                    0f, 0f, raio * 0.7f,
+                    intArrayOf(Color.argb(95, 255, 255, 255), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP
+                )
+                auraKey = aKey
+            }
+            paintAura.shader = auraShader
+            canvas.drawCircle(0f, 0f, raio * 0.7f, paintAura)
 
             when (arma) {
                 ArmaMascote.LAMINA_PLASMA -> desenharLaminaPlasma(canvas, raio, Color.parseColor("#00E5FF"))

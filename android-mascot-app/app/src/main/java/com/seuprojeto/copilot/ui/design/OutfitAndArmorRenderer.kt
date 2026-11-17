@@ -198,6 +198,15 @@ object OutfitAndArmorRenderer {
             else -> {}
         }
 
+        // Acabamento universal aplicado a todos os trajes: bainha, cinto e emblema.
+        paintBorda.color = corPaletaPrimaria
+        paintBorda.strokeWidth = 2.5f
+        paintBorda.style = Paint.Style.STROKE
+        canvas.drawLine(-largOmbro * 0.92f, baseTronco - 3f, largOmbro * 0.92f, baseTronco - 3f, paintBorda)
+        paintBorda.style = Paint.Style.FILL
+        paintDetalhe.color = Color.WHITE
+        canvas.drawCircle(0f, topTronco + raio * 0.16f, raio * 0.045f, paintDetalhe)
+
         canvas.restore()
     }
 }

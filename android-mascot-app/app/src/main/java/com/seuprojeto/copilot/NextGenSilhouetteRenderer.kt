@@ -47,6 +47,27 @@ object NextGenSilhouetteRenderer {
     private val paintNeon = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    // Materiais cacheados (zero alocação por frame)
+    private var corpoShader: android.graphics.LinearGradient? = null
+    private var corpoShaderKey = ""
+    private val paintContorno = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.argb(120, 255, 255, 255)
+    }
+
+    private fun clarear(cor: Int, f: Float): Int = Color.argb(
+        255,
+        (Color.red(cor) + (255 - Color.red(cor)) * f).toInt(),
+        (Color.green(cor) + (255 - Color.green(cor)) * f).toInt(),
+        (Color.blue(cor) + (255 - Color.blue(cor)) * f).toInt()
+    )
+    private fun escurecer(cor: Int, f: Float): Int = Color.argb(
+        255,
+        (Color.red(cor) * (1f - f)).toInt(),
+        (Color.green(cor) * (1f - f)).toInt(),
+        (Color.blue(cor) * (1f - f)).toInt()
+    )
+
     /** Cores padrão por tipo (para quando não há paleta customizada) */
     private val coresPrimarias = mapOf(
         TiposMascote.ROBO to Color.parseColor("#00E5FF"),
@@ -168,6 +189,20 @@ object NextGenSilhouetteRenderer {
     ) {
         paintCorpo.isAntiAlias = true
 
+        // Material com profundidade: topo claro → base escura (shader cacheado por tamanho/cor).
+        val key = "${r.toInt()}|$corPrim|$corSec"
+        if (corpoShader == null || corpoShaderKey != key) {
+            corpoShader = android.graphics.LinearGradient(
+                0f, -r * 1.1f, 0f, r * 1.1f,
+                intArrayOf(clarear(corPrim, 0.45f), corPrim, escurecer(corPrim, 0.45f)),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            corpoShaderKey = key
+        }
+        paintCorpo.shader = corpoShader
+        paintContorno.strokeWidth = r * 0.025f
+
         when (tipo) {
             TiposMascote.ROBO -> desenharSilhuetaRobo(canvas, r, corPrim, corSec)
             TiposMascote.GATA -> desenharSilhuetaGata(canvas, r, corPrim, corSec)
@@ -183,6 +218,7 @@ object NextGenSilhouetteRenderer {
             TiposMascote.MAGO -> desenharSilhuetaMago(canvas, r, corPrim, corSec)
             else -> desenharSilhuetaPadrao(canvas, r, corPrim)
         }
+        paintCorpo.shader = null
     }
 
     private fun desenharSilhuetaRobo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -577,6 +613,11 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawCircle(olhoEsqXOffset, olhoEsqYOffset, r * 0.09f, paintFill)
         canvas.drawCircle(olhoDirXOffset, olhoDirYOffset, r * 0.09f, paintFill)
+
+        // Brilho especular: pequeno ponto de luz que dá vida ao olhar
+        paintFill.color = Color.WHITE
+        canvas.drawCircle(olhoEsqXOffset - r * 0.03f, olhoEsqYOffset - r * 0.035f, r * 0.028f, paintFill)
+        canvas.drawCircle(olhoDirXOffset - r * 0.03f, olhoDirYOffset - r * 0.035f, r * 0.028f, paintFill)
 
         // --- Lip-Sync (boca pulsando com áudio) ---
         val abertura = (pulsoAudio - 1.0f).coerceIn(-0.2f, 0.3f) * r * 0.4f
