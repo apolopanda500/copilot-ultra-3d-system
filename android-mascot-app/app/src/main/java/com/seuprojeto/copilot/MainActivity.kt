@@ -65,13 +65,7 @@ class MainActivity : AppCompatActivity() {
     private var ultimoCliqueModoUltraMs: Long = 0L
     private lateinit var txtMascotState: TextView
     private lateinit var txtHeroResumo: TextView
-    private lateinit var btnMascote: Button
-    private lateinit var txtStatusOverlay: TextView
-    private lateinit var txtStatusAccess: TextView
-    private lateinit var txtStatusMic: TextView
-    private lateinit var txtStatusNotif: TextView
     private lateinit var txtStatusMascote: TextView
-    private lateinit var txtStatusMode: TextView
     private lateinit var txtStatusXp: TextView
     private lateinit var txtAppList: TextView
     private lateinit var txtTarefasStatus: TextView
@@ -95,11 +89,7 @@ class MainActivity : AppCompatActivity() {
         CopilotSettings.init(this)
         HumanIdleWatcher.configure(packageName)
 
-        // Porta de depuração (invisível): adb shell am start... --ei xp_debug <valor> para testar evolução
-        val xpDebug = intent?.getIntExtra("xp_debug", 0) ?: 0
-        if (xpDebug > 0) {
-            MascotGamerProgression.addXp(this, xpDebug, "INT")
-        }
+        // (xp_debug removida: sem atalhos de XP para terceiros — evolução é sempre por ações reais)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             androidx.core.content.ContextCompat.checkSelfPermission(
@@ -134,6 +124,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         root.addView(buildTopAppBar())
+        root.addView(android.view.View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                CopilotDesignSystem.dp(this@MainActivity, 1)
+            )
+        })
         root.addView(buildTabContentContainer())
         root.addView(buildBottomNavBar())
 
@@ -205,28 +202,41 @@ class MainActivity : AppCompatActivity() {
                 CopilotDesignSystem.dp(this@MainActivity, 18),
             )
         }
+        try {
+            val logo = android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_launcher_custom)
+                layoutParams = LinearLayout.LayoutParams(
+                    CopilotDesignSystem.dp(this@MainActivity, 40),
+                    CopilotDesignSystem.dp(this@MainActivity, 40)
+                )
+                setPadding(0, 0, CopilotDesignSystem.dp(this@MainActivity, 12), 0)
+            }
+            bar.addView(logo)
+        } catch (_: Exception) {}
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
         }
         left.addView(TextView(this).apply {
             text = "COPILOT ULTRA 3D"
-            textSize = 16f
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
             letterSpacing = 0.08f
         })
         left.addView(TextView(this).apply {
-            text = "Sua aventura começa aqui"
-            textSize = 11f
+            text = "Seu companheiro de IA está com você"
+            textSize = 10.5f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 2, 0, 0)
         })
         uiModePill = TextView(this).apply {
             text = "🛡️ MODO NORMAL"
-            textSize = 11f
+            textSize = 10.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            maxLines = 1
             setTextColor(Color.parseColor("#38BDF8"))
             setPadding(
                 CopilotDesignSystem.dp(this@MainActivity, 14),
@@ -274,12 +284,13 @@ class MainActivity : AppCompatActivity() {
     private fun buildBottomNavBar(): LinearLayout {
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#0D1424"))
             setPadding(
-                CopilotDesignSystem.dp(this@MainActivity, 8),
-                CopilotDesignSystem.dp(this@MainActivity, 8),
-                CopilotDesignSystem.dp(this@MainActivity, 8),
-                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 10),
+                CopilotDesignSystem.dp(this@MainActivity, 10),
+                CopilotDesignSystem.dp(this@MainActivity, 10),
+                CopilotDesignSystem.dp(this@MainActivity, 10),
             )
         }
         tabBtnInicio = buildTabButton("⚡", "NÚCLEO", 0)
@@ -301,8 +312,13 @@ class MainActivity : AppCompatActivity() {
         gravity = Gravity.CENTER
         setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
         background = null
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        setPadding(0, CopilotDesignSystem.dp(this@MainActivity, 8), 0, CopilotDesignSystem.dp(this@MainActivity, 8))
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
+        setPadding(
+            CopilotDesignSystem.dp(this@MainActivity, 2),
+            CopilotDesignSystem.dp(this@MainActivity, 8),
+            CopilotDesignSystem.dp(this@MainActivity, 2),
+            CopilotDesignSystem.dp(this@MainActivity, 8),
+        )
         setOnClickListener { selectTab(tabIndex) }
     }
 
@@ -315,10 +331,22 @@ class MainActivity : AppCompatActivity() {
 
         val selectedColor = CopilotDesignSystem.COLOR_PRIMARY
         val normalColor = CopilotDesignSystem.COLOR_TEXT_MUTED
-        tabBtnInicio.setTextColor(if (index == 0) selectedColor else normalColor)
-        tabBtnArena.setTextColor(if (index == 1) selectedColor else normalColor)
-        tabBtnMercado.setTextColor(if (index == 2) selectedColor else normalColor)
-        tabBtnAjustes.setTextColor(if (index == 3) selectedColor else normalColor)
+        fun pintarAba(btn: Button, ativo: Boolean) {
+            btn.setTextColor(if (ativo) selectedColor else normalColor)
+            btn.background = if (ativo) {
+                GradientDrawable().apply {
+                    setColor(Color.parseColor("#14202E"))
+                    cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 14).toFloat()
+                    setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_PRIMARY)
+                }
+            } else {
+                null
+            }
+        }
+        pintarAba(tabBtnInicio, index == 0)
+        pintarAba(tabBtnArena, index == 1)
+        pintarAba(tabBtnMercado, index == 2)
+        pintarAba(tabBtnAjustes, index == 3)
     }
 
     // =====================================================================
@@ -2306,41 +2334,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun atualizarStatusPainel() {
-        if (!::txtStatusOverlay.isInitialized) return
-        fun linha(ok: Boolean, rotulo: String) = "● $rotulo: " + if (ok) "ATIVA" else "pendente"
-        fun cor(ok: Boolean) = if (ok) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_ULTRA
-        val overlayOk = Settings.canDrawOverlays(this)
-        val accessOk = isAccessibilityEnabled()
-        val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val notifOk = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
         val mascotAtivo = MascotOverlayService.instance != null
         val ultra = CopilotSettings.modoUltra
 
-        uiModePill.text = if (ultra) "🔥 MODO ULTRA" else "🛡 MODO NORMAL"
-        uiModePill.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
-        if (::txtStatusMode.isInitialized) {
-            txtStatusMode.text = if (ultra) "🔥 Modo: ULTRA" else "🛡 Modo: NORMAL"
-            txtStatusMode.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+        if (::uiModePill.isInitialized) {
+            uiModePill.text = if (ultra) "🔥 MODO ULTRA" else "🛡 MODO NORMAL"
+            uiModePill.setTextColor(if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+            uiModePill.background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (ultra) "#2A1A08" else "#14202E"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 20).toFloat()
+                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1),
+                    if (ultra) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_PRIMARY)
+            }
         }
 
-        txtStatusOverlay.text = linha(overlayOk, "Sobreposição")
-        txtStatusOverlay.setTextColor(cor(overlayOk))
-        txtStatusAccess.text = linha(accessOk, "Acessibilidade")
-        txtStatusAccess.setTextColor(cor(accessOk))
-        txtStatusMic.text = linha(micOk, "Microfone")
-        txtStatusMic.setTextColor(cor(micOk))
-        txtStatusNotif.text = linha(notifOk, "Notificações")
-        txtStatusNotif.setTextColor(cor(notifOk))
         if (::txtMascotState.isInitialized) {
             txtMascotState.text = if (mascotAtivo) "● Mascote na tela" else "○ Mascote recolhido"
             txtMascotState.setTextColor(if (mascotAtivo) CopilotDesignSystem.COLOR_SUCCESS else CopilotDesignSystem.COLOR_TEXT_MUTED)
-        }
-        if (::btnMascote.isInitialized) {
-            btnMascote.text = if (mascotAtivo) "🧹 RECOLHER MASCOTE" else "🚀 INVOCAR MASCOTE NA TELA"
-            btnMascote.background = GradientDrawable().apply {
-                setColor(if (mascotAtivo) Color.parseColor("#334155") else CopilotDesignSystem.COLOR_PRIMARY)
-                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
-            }
         }
     }
 

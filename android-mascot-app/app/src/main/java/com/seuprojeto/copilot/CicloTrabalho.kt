@@ -205,7 +205,7 @@ object CicloTrabalho {
         if (!pref.getBoolean("ativo", false)) {
             val r = pref.getString("resumo", "").orEmpty()
             val pausa = motivoPausa(ctx)
-            val base = if (r.isBlank()) "Turno parado · ${TarefasAutomaticas.status(ctx)}" else "Turno parado · último: $r"
+            val base = if (r.isBlank()) "Turno parado — toque em ▶ Turno para começar" else "Turno parado · último: $r"
             return if (pausa != null) "$base · pausa: $pausa" else base
         }
         val pausa = motivoPausa(ctx)

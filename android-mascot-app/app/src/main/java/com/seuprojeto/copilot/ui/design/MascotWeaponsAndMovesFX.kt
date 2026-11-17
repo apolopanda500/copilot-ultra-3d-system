@@ -109,7 +109,7 @@ object MascotWeaponsAndMovesFX {
         }
 
         // 2. Desenha a arma equipada na mao direita do mascote
-        if (arma != ArmaMascote.NENHUMA) {
+        if (arma != ArmaMascote.NENHUMA && raio >= 34f) {
             canvas.save()
             canvas.translate(raio * 0.78f, raio * 0.15f)
             canvas.rotate(-25f + anguloArmaExtra)
@@ -119,14 +119,14 @@ object MascotWeaponsAndMovesFX {
             val aKey = "${raio.toInt()}|${arma.name}"
             if (auraShader == null || auraKey != aKey) {
                 auraShader = RadialGradient(
-                    0f, 0f, raio * 0.5f,
-                    intArrayOf(Color.argb(70, 120, 230, 255), Color.TRANSPARENT),
+                    0f, 0f, raio * 0.30f,
+                    intArrayOf(Color.argb(45, 120, 230, 255), Color.TRANSPARENT),
                     null, Shader.TileMode.CLAMP
                 )
                 auraKey = aKey
             }
             paintAura.shader = auraShader
-            canvas.drawCircle(0f, 0f, raio * 0.5f, paintAura)
+            canvas.drawCircle(0f, 0f, raio * 0.30f, paintAura)
 
             when (arma) {
                 ArmaMascote.LAMINA_PLASMA -> desenharLaminaPlasma(canvas, raio, Color.parseColor("#00E5FF"))
@@ -143,23 +143,29 @@ object MascotWeaponsAndMovesFX {
     }
 
     private fun desenharLaminaPlasma(canvas: Canvas, raio: Float, corLamina: Int) {
+        // Cabo discreto
         paintArma.color = Color.parseColor("#334155")
-        canvas.drawRoundRect(-6f, -12f, 6f, 18f, 4f, 4f, paintArma)
-
+        canvas.drawRoundRect(-4f, -8f, 4f, 14f, 3f, 3f, paintArma)
+        // Guarda curta
         paintArma.color = Color.parseColor("#FFD600")
-        canvas.drawRect(-14f, -16f, 14f, -11f, paintArma)
+        canvas.drawRect(-9f, -12f, 9f, -8f, paintArma)
 
+        // Lâmina fina com núcleo branco (sem bloco azul)
+        paintArma.style = Paint.Style.STROKE
+        paintArma.strokeCap = Paint.Cap.ROUND
+        paintArma.strokeWidth = 7f
+        paintArma.color = Color.argb(110, Color.red(corLamina), Color.green(corLamina), Color.blue(corLamina))
+        canvas.drawLine(0f, -12f, 0f, -raio * 1.20f, paintArma)
+        paintArma.strokeWidth = 3.5f
         paintArma.color = corLamina
-        val lamina = Path().apply {
-            moveTo(-5f, -16f)
-            lineTo(5f, -16f)
-            lineTo(0f, -raio * 1.35f)
-            close()
-        }
-        canvas.drawPath(lamina, paintArma)
-
+        canvas.drawLine(0f, -12f, 0f, -raio * 1.22f, paintArma)
+        paintArma.strokeWidth = 1.4f
         paintArma.color = Color.WHITE
-        canvas.drawLine(0f, -18f, 0f, -raio * 1.15f, paintArma)
+        canvas.drawLine(0f, -13f, 0f, -raio * 1.14f, paintArma)
+        paintArma.style = Paint.Style.FILL
+        // Ponta luminosa
+        paintArma.color = Color.WHITE
+        canvas.drawCircle(0f, -raio * 1.24f, 2.6f, paintArma)
     }
 
     private fun desenharCajadoQuantico(canvas: Canvas, raio: Float, fase: Float) {

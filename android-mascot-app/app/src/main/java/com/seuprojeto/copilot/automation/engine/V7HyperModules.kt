@@ -124,9 +124,12 @@ object V7HyperModules {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "Alertas Copilot & Wear OS",
+                "Alertas · Copilot Ultra 3D (Wear OS)",
                 NotificationManager.IMPORTANCE_HIGH
-            )
+            ).apply {
+                description = "Sinais e emergências espelhados no pulso."
+                setShowBadge(true)
+            }
             nm.createNotificationChannel(channel)
         }
 
@@ -134,7 +137,7 @@ object V7HyperModules {
             .setHintShowBackgroundOnly(false)
 
         val notificacao = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(com.seuprojeto.copilot.R.drawable.ic_launcher_custom)
             .setContentTitle(titulo)
             .setContentText(mensagem)
             .setStyle(NotificationCompat.BigTextStyle().bigText(mensagem))

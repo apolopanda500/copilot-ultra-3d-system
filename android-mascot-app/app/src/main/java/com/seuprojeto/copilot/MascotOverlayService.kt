@@ -1349,16 +1349,27 @@ class MascotOverlayService : Service() {
     private fun startImmortalNotification() {
         val chId = "copilot_24_7"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(
-                    NotificationChannel(chId, "Copilot 3D", NotificationManager.IMPORTANCE_LOW)
-                )
+            val channel = NotificationChannel(
+                chId,
+                "HC · Copilot Ultra 3D",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Mantém o seu companheiro 3D ativo na tela o dia inteiro."
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notif = NotificationCompat.Builder(this, chId)
-            .setContentTitle("Copilot 3D Ativo")
-            .setContentText("Ouvidos ativos: diga 'Mascote' ou toque para falar | Volume (-) 3x = emergência")
+            .setContentTitle("HC está com você ✦")
+            .setContentText("2 toques no mascote para falar · Volume (-) 3x = parada de emergência")
+            .setSubText("24/7")
             .setSmallIcon(R.drawable.ic_launcher_custom)
             .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -1370,8 +1381,8 @@ class MascotOverlayService : Service() {
                 )
             )
             .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Parar",
+                R.drawable.ic_launcher_custom,
+                "Parar HC",
                 PendingIntent.getService(
                     this, 1,
                     Intent(this, MascotOverlayService::class.java).apply { action = ACTION_STOP },

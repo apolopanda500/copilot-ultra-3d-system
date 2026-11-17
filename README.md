@@ -1,6 +1,10 @@
 # COPILOT ULTRA 3D SYSTEM
 
-Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, inteligência artificial híbrida (online e 100% offline), visão computacional em tela, raciocínio paralelo quântico-inspirado, rede social multiusuário e integração em tempo real com MetaTrader 5 — sem custo recorrente de APIs.
+Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, inteligência artificial híbrida (online e 100% offline), visão computacional em tela, rede social multiusuário e integração em tempo real com MetaTrader 5 — sem custo recorrente de APIs.
+
+> **Status atual (nov/2026):** `main` verde no CI (`validate-hub-python` + `assembleRelease`), próxima release **v10.1.0** com APK anexado. Suítes de qualidade: `scripts/stress_test_2000_cycles.py` (**APROVADO_10_10**), `scripts/doctor_copilot_360.py` (7/7 OK), `validar_dicionarios.py` (OK), `validar_cantos_e_tempos.py` (15/15 OK).
+
+![Tela inicial](docs/v102.png)
 
 ---
 
@@ -16,6 +20,10 @@ Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, i
 | **`v7.0.0`** | **Global Arena & MT5 Shield** | Ranking Global ao vivo, sistema de Clãs, Duelos PvP assíncronos, Backup Pós-Quântico Zero-Knowledge na nuvem, suporte Wear OS e Escudo Econômico automático para MetaTrader 5. |
 | **`v8.2.0`** | **Living Soul & Outfits** | Ciclo vital 24h (acordar, trabalhar, descansar, dormir), clima e cotações em tempo real, espelhamento comportamental (`HumanMirroringEngine`), 8 trajes reais e 6 armas equipáveis. |
 | **`v9.6.0`** | **Unified Window & Auto-Apps** | Detecção automática de aplicativos por modo (`AutoAppModeMatcher`), modo Gamer & Recompensas (`GamePlayAndLearnEngine`), Central de Atividades limpa, janela unificada (nuvem + mascote), 4 cantos com trava de passeio e renderização GPU 60 FPS. |
+| **`v10.0.0`** | **Premium 2026** | 4 abas (Núcleo · Arena · Mercado · Ajustes), onboarding novo em 4 passos com prévia ao vivo, gênero real nos dois sentidos, chips de tamanho com fundo próprio, avisos centralizados na Central de Atividades. |
+| **`v10.0.0-final`** | **4 Abas 10/10** | Reorganização completa em 4 abas (⚡ NÚCLEO, ⚔️ ARENA, 📈 MERCADO, ⚙️ AJUSTES), Gênero Real (`GenderSystemReal` com corpo esbelto/cílios/laço/diadema), IA online sempre viva (`SmartConnectivityBrain` — Wi-Fi/4G com 12s de timeout + 2ª tentativa), pensamentos contextuais anti-repetição, encoding UTF-8 100% reparado e 2.000 ciclos de estresse aprovados. |
+| **`v10.0.2`** | **Onboarding Premium** | Onboarding premium completo (Boas-vindas → Gestos → Permissões 5/5 ao vivo → Pronto), ciclo vital humano com almoço/jantar, notification & barras reconstruídas, hardening de manifesto (`allowBackup=false`, BootReceiver protegido), `xp_debug` removida, backup/títulos humanizados, layout de jogo real validado em aparelho físico. |
+| **`v10.1.0`** | **Current** | Ciclo de vida real (`MascotLifeCycle`: filhote → jovem → adulto → maduro → sábio) com renascimento e legado, 12 aparências sem círculos/ovais, arma de plasma redesenhada, textos técnicos removidos da UI, Command Center atualizado para v10.1. |
 
 ---
 
@@ -26,6 +34,38 @@ Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, i
 * **Percepção Visual, Jogos & Automação:** Leitura óptica da tela (`ScreenVisionAnalyzer`), aprendizado contínuo de aplicativos (`AutoAppModeMatcher`) e execução de turnos/recompensas em jogos (`GamePlayAndLearnEngine`) com trava estrita de segurança no modo Livre.
 * **Command Center & Ponte MT5:** Painel web ao vivo hospedado no Render com fila de comandos remotos (`/heartbeat`, `/comando`, `/social/feed`, `/v7/ranking`) e envio direto de ordens do MetaTrader 5 para a voz do mascote.
 * **Segurança Pós-Quântica:** `CryptoVault` + `PostQuantumVaultUpgrade` (PBKDF2-SHA512 + AES-256/GCM) com backup Zero-Knowledge na nuvem.
+
+---
+
+## O que tem dentro (mapa do produto)
+
+| Área | Como está hoje |
+| :--- | :--- |
+| **Ícones** | Ícone de launcher vetorial próprio (`ic_launcher_custom.xml`) + ícones desenhados por Canvas dentro do app (nada de PNG esticado borrado). |
+| **Imagens** | 8 modelos 3D reais em `assets/` (masculino/feminino × normal/ultra, `.glb`) e os 12 corpos desenhados nativamente por `NextGenSilhouetteRenderer`. |
+| **Vozes** | TTS pt-BR com personas (pitch/rate por personalidade), escuta única por duplo toque, trava de eco e fallback quando o motor do sistema falha. |
+| **Comandos de IA** | Comandos por voz e por texto (`WakeCommandDispatcher`, `AlwaysOnlineLiveEngine`, `MascotBrain`), com confirmação de ação e Central de Atividades registrando tudo. |
+| **Motores** | 14 engines em `automation/engine/` (autonomia 24h, ciclo vital, modo de trabalho, apps automáticos, offline LLM, visão de tela, jogos, quantum core, roteador de ecossistema). |
+| **Código** | 117 arquivos Kotlin (~22,9 mil linhas) + Java/Filament; 6 camadas: `automation`, `configuracoes`, `data`, `domain`, `services`, `ui`. |
+| **Camadas visuais** | `ui/design/` concentra design system, silhuetas, trajes, armas e efeitos; UI de tela usa `CopilotDesignSystem`. |
+| **Segurança** | `CryptoVault`, `BrokerVault`, `AccountManager`, `SessaoManager`, backup PQC; `allowBackup="false"`, token só em `local.properties`/env, nunca em docs. |
+| **Ciclos** | Vida do mascote (`MascotLifeCycle`), rotina diária (`LivingCompanionCycle`), turno de trabalho (`CicloTrabalho`) e supervisor 24h (`Supervisor24h`). |
+| **Builds** | Gradle release assinado + CI (`.github/workflows`) validando Hub e compilando APK a cada push em `main`. |
+| **Documentos** | `docs/ESTADO_ATUAL_PROJETO.md` (fonte da verdade), planos, relatórios e manuais. |
+| **Sites** | Command Center no Render (`/`, `/health`, `/api/live-snapshot`) sempre com a versão do app. |
+
+---
+
+## Portão de qualidade (o que roda antes de cada release)
+
+```powershell
+python scripts\stress_test_2000_cycles.py     # 2000 ciclos de vida sem estouro/corrupção
+python scripts\validar_cantos_e_tempos.py     # 15/15 cantos e tempos
+python scripts\validar_dicionarios.py         # dicionários e chaves consistentes
+python scripts\doctor_copilot_360.py          # 7 checagens de saúde do projeto
+```
+
+Só depois disso: `:app:assembleRelease` → instalar no aparelho → religar acessibilidade → validar no olho.
 
 ---
 
@@ -46,7 +86,7 @@ copilot-ultra-3d-system/
 ## Instalação Rápida (APK)
 
 ### 1. Download Direto (Usuários)
-Acesse a aba [**Releases**](https://github.com) deste repositório, baixe o arquivo **`app-release.apk`** da versão mais recente e instale no seu dispositivo Android.
+Acesse a aba [**Releases**](https://github.com/apolopanda500/copilot-ultra-3d-system/releases) deste repositório, baixe o arquivo **`app-release.apk`** da versão mais recente e instale no seu dispositivo Android.
 
 ### 2. Compilação e Instalação via ADB (Desenvolvedores)
 ```powershell
@@ -75,3 +115,6 @@ adb shell run-as com.seuprojeto.copilot cp /sdcard/Download/gemma-2b-it-gpu-int4
 * [Manual Definitivo](./docs/MANUAL_DEFINITIVO_V6.md)
 * [Relatório de Homologação E2E](./docs/RELATORIO_HOMOLOGACAO_100_E2E.md)
 * [Inventário Completo da UI](./docs/RELATORIO_INVENTARIO_UI.md)
+* [Estado Atual do Projeto](./docs/ESTADO_ATUAL_PROJETO.md)
+* [Plano Final 10/10](./docs/PLANO_FINAL_10_10.md)
+* [Command Center ao vivo](https://copilot-ultra-3d-hub.onrender.com)

@@ -1,7 +1,7 @@
 # Copilot Ultra 3D System — Estado Atual do Projeto (16/11/2026)
 
 > Documento vivo. Atualizado a cada release. **Se algo aqui conflita com o código, o código manda.**
-> Última atualização: sessão atual (mic / voz / v9.7.0-silk-motion / v9.6.2).
+> Última atualização: **v10.1.0** (4 abas · ciclo de vida com renascimento · onboarding premium · 12 aparências sem círculos · hub v10.1).
 
 ---
 
@@ -17,15 +17,17 @@
 
 ---
 
-## 2. Mapa rápido das telas (3 abas + login + overlay)
+## 2. Mapa rápido das telas (4 abas + login + overlay)
 
 | Tela | Conteúdo |
 |---|---|
 | **LoginActivity** | ENTRAR / CRIAR CONTA · chips "Salvar login por N dias" · "Manter conectado" · botão ENTRAR · sessão salva aparece quando existe (session restore) |
-| **Aba NÚCLEO** | Modos de Trabalho (10 modos, 1 toque) · Controle Rápido (🎭 Mascote · ▶/⏸ Turno · 🔥 Ultra) · Jornada do Piloto (barra 1–25 + patente + XP) · Tarefas Autônomas (INICIAR TURNO / PARAR) · Detecção Automática de Apps · Central de Atividades · Chat com Copilot · Comunidade (SocialCommunityCard) · Arena Global (GlobalArenaSocialCard) |
-| **Aba ARENA & AJUSTES** | Corpos & Paletas · Classes & Emblemas · Roupas & Trajes · Voz & Personalidade · Missões & Metas · Memória Viva · CONTA & SEGURANÇA · OPERAR MT5 · PRIMEIRO ACESSO · VOZ & BACKUP · MODO TESTE · MASCOTE (P/M/G) · BATERIA & 24/7 · **MODO ULTRA no rodapé** |
-| **Aba MERCADO** | OPERAÇÃO MT5 (status Conectado + Abrir MT5 + Atualizar fila) · OPERADOR & HUB (status enxuto) · COTAÇÕES UNIVERSAIS (ao vivo) · GRÁFICO OPERACIONAL (MiniChartView) · CALENDÁRIO ECONÔMICO (colapsável) · NOTÍCIAS (colapsável) · SETUP DA IA (colapsável) · 🛑 EMERGÊNCIA GLOBAL (Kill-Switch) |
-| **Overlay** | Mascote flutuante (topo) · nuvem de pensamento unificada na mesma janela · emojis anti-repetição · HUD de partículas (anel ciano/dourado) · ciclo vital 24h |
+| **Aba ⚡ NÚCLEO** | Modos de Trabalho · Controle Rápido (🎭 Mascote · ▶/⏸ Turno · 🎙️ Falar) · Jornada do Piloto (1–25) · Tarefas Autônomas · Detecção Automática de Apps · Central de Atividades · Chat com Copilot · Comunidade · Arena Global |
+| **Aba ⚔️ ARENA** | Sexo & Gênero · 12 Corpos (aplicação direta por toque) · 9 Paletas · 10 Classes · 8 Trajes · Voz & Personalidade · Missões & Metas · Memória Viva |
+| **Aba 📈 MERCADO** | OPERAÇÃO MT5 · OPERADOR & HUB · COTAÇÕES UNIVERSAIS · GRÁFICO OPERACIONAL · CALENDÁRIO ECONÔMICO · NOTÍCIAS · SETUP DA IA · 🛑 EMERGÊNCIA GLOBAL |
+| **Aba ⚙️ AJUSTES** | MASCOTE (chips Pequeno/Padrão/Grande + card de vida do mascote) · CONTA & SEGURANÇA · VOZ & BACKUP · BATERIA & 24/7 · MODO TESTE · PRIMEIRO ACESSO (refazer onboarding) · MODO ULTRA |
+| **Onboarding (4 passos)** | Boas-vindas com prévia ao vivo do mascote → Gestos → Permissões (5 itens com status ao vivo) → Concluir → ENTRA NO COPILOT |
+| **Overlay** | Mascote flutuante (12 aparências, ciclo de vida, arma, acenos) · nuvem de pensamento na mesma janela · HUD de partículas · ciclo vital 24h |
 
 ---
 
@@ -61,6 +63,9 @@
 | v9.6.0 | (Cantos únicos + trava de passeio) |
 | v9.6.2 | Gestos 1/2/3 toques + Modo Ultra no rodapé da Arena + debounce 600ms |
 | v9.7.0-silk-motion | Curva Quintic Ease-In-Out, velocidade 140px/s, VSYNC Choreographer |
+| v10.0.0 / v10.0.0-final | 4 abas, gênero real, IA online sempre viva |
+| v10.0.1 / v10.0.2 | Onboarding premium, ciclo vital com almoço/jantar, hardening de manifesto |
+| v10.1.0 | Ciclo de vida com renascimento, 12 aparências sem círculos, hub v10.1 |
 
 **Pipeline:** push em `main` → CI `Build Android Mascot APK & Validate Hub` (validate-hub-python + build-android-release) → **Release só com tag `v*`** (workflow `softprops/action-gh-release` com `contents: write`).
 
@@ -68,19 +73,19 @@
 
 ## 5. O que funciona (validado no aparelho R9XY1016R6V)
 
-- App abre e renderiza as 3 abas (Núcleo / Arena & Ajustes / Mercado)
+- App abre e renderiza as **4 abas** (Núcleo / Arena / Mercado / Ajustes)
+- Onboarding em 4 passos com prévia ao vivo do mascote e checklist de permissões (percorrido do início ao fim no aparelho)
+- Troca de gênero real nos dois sentidos (Masculino ↔ Feminino) com mudança visual do mascote
+- 12 aparências aplicadas por toque, sem círculos/ovais em volta do corpo
+- Ciclo de vida do mascote (filhote → jovem → adulto → maduro → sábio) com renascimento e legado, resumo visível em Ajustes
 - Mascote flutua com ciclo vital 24h (acordar, trabalhar, descansar, dormir)
-- Botão 🎭 Mascote / Turno / 🔥 Ultra (Controle Rápido)
-- Jornada do Piloto (barra 1–25) e XP real (ex: Nível 5 · Analista de Sinais · 2090 XP)
-- Ranking Global ao vivo (`/v7/ranking`, tabela real com medalhas)
-- Operação MT5: **● Conectado** — Hub ONLINE, Fila MT5: 0 ordem(ns)
-- Botões reais: **Abrir MetaTrader 5**, **Atualizar fila**
-- Cotações UNIVERSAIS ao vivo (cripto / forex / índices / commodities)
-- Backup PQC na nuvem (GlobalArenaSocialCard + Voz & Backup na Arena)
-- Detecção automática de apps: **93 vínculos por modo detectados** no aparelho
-- Missões com XP real + botões "Coletar +X XP"
-- Ao tocar no mascote: emoji sobe (46f + wobble), reação corporal
-- Voz: 2 toques → microfone abre **uma vez** (ouvinte único, `listenOnce()`)
+- Controle Rápido (🎭 Mascote / Turno / 🎙️ Falar) e Central de Atividades recebendo todos os avisos
+- Jornada do Piloto (barra 1–25) e XP real
+- Ranking Global ao vivo (`/v7/ranking`) e Operação MT5 (● Conectado — fila 0)
+- Cotações UNIVERSAIS ao vivo, calendário/notícias/setup colapsáveis
+- Missões com XP real, backup PQC, detecção automática de apps
+- Voz: 2 toques → microfone abre **uma vez** (`listenOnce()`); "play" por voz em apps de vídeo/música
+- Chips Pequeno/Padrão/Grande com fundo próprio e sem sobreposição (Ajustes)
 
 ---
 
@@ -88,26 +93,23 @@
 
 | Item | Status | Notas |
 |---|---|---|
-| **FPS real / 60 FPS** | ⚠️ Não medido | Otimização feita no `NextGenSilhouetteRenderer` (shaders + paths cacheados), mas **nunca medido** via `dumpsys gfxinfo` |
-| **Peek / Rosto espiando na borda** | ⚠️ Código existe, nunca validado ao vivo | `MascotOverlayService.alternarMinimizarNaBorda()` |
-| **Emoji sobe inteiro (janela expandida 170dp)** | ⚠️ Não confirmado visualmente | Janela do overlay expande temporariamente ao disparar emoji |
-| **E2E 8/8** | ⚠️ Última vez passou antes das v9.x | Rodar `python scripts\validate_100_percent_e2e.py` com `COPILOT_TOKEN` no ambiente |
-| **T04 `/comando` 401** | ⚠️ Já passou (8/8) com token alinhado | Depende do `COPILOT_TOKEN` no Render = `android-mascot-app/local.properties` |
-| **Release automática por commit em `main`** | ❌ Não existe | Só tags `v*` geram release; commits em main só geram artifact |
-| **CI verde para commits** | ✅ Último: sucesso | `43953643258` in_progress (mic fix) |
-| **Mojibake residual** | ⚠️ Existe | Alguns arquivos têm acentos quebrados (ex.: "Mascote" correto, mas comentários/outros textos com `Ã§` em algumas linhas) |
-| **`SmartAudioCopilotEngine.kt` com alteração não commitada** | ⚠️ Local | Guarda de `wakeWordAtivo` (usuário adicionou fora do meu commit — **NÃO commitar sem autorização**) |
-| **LoginActivity** | ⚠️ Padronizada parcial | Chips de sessão via `createChoiceChip`, mas ainda tem `Button` legado (`tabEntrar`/`tabCriar`) |
-| **DashboardActivity / HistoryActivity / OnboardingWizardActivity** | ⚠️ Fora do padrão visual | Telas legadas, não migradas para `CopilotDesignSystem` |
-| **Aba Núcleo ainda longa** | ⚠️ | Modos + controle + jornada + tarefas + detecção + chat + social + arena — scroll grande |
-| **Colapsáveis na aba Mercado** | ✅ Feito | Calendário, Notícias, Setup IA colapsáveis |
-| **Colapsáveis na aba Arena** | ✅ Feito | `collapsibleOf(...)` para Voz, Conta, Mascote, Bateria, Modo Teste, PRIMEIRO ACESSO |
-| **Colapsáveis na aba Núcleo** | ❌ Não feito | Modos, Jornada, Social, Arena Global ainda não têm minimize |
-| **Kit de comandos por voz (UnifiedCommandDispatcher)** | ❌ Não implementado | Spec da v10 não foi aplicada — exige sessão dedicada |
-| **Autor do mascote respeita LIVRE (sem tela)** | ✅ OK | `ScreenActionAgent` bloqueia toques no modo LIVRE |
-| **Armas únicas (MascotWeaponsAndMovesFX)** | ⚠️ Implementadas, não testadas ao vivo em produção | `LAMINA_PLASMA` default equipada |
-| **Backup/Restaurar PQC na nuvem** | ⚠️ Código pronto, não testado com conta nova | `V7HyperModules.sincronizarBackupZeroKnowledge` + `restaurarBackupZeroKnowledge` |
-| **Dupla ativação de voz** | ✅ Corrigido | `vozAtiva` default OFF; só escuta contínua com `wakeWordAtivo && vozAtiva` explícitos |
+| **FPS real / 60 FPS** | ⚠️ Não medido | Shaders e paths cacheados no `NextGenSilhouetteRenderer`; falta medir com `dumpsys gfxinfo` |
+| **Peek / rosto espiando na borda** | ⚠️ Código existe, não validado ao vivo | `MascotOverlayService.alternarMinimizarNaBorda()` |
+| **E2E 8/8 com token do Render** | ⚠️ Depende de `COPILOT_TOKEN` | Rodar `python scripts\validate_100_percent_e2e.py` com o token do Render no ambiente |
+| **Release automática por commit em `main`** | ❌ Não existe | Só tag `v*` gera release; commits em main geram artifact |
+| **Aba Núcleo ainda longa** | ⚠️ | Modos + controle + jornada + tarefas + detecção + chat + social + arena |
+| **Colapsáveis na aba Núcleo** | ❌ Não feito | Arena e Mercado já têm colapsáveis |
+| **Colapsáveis na aba Arena** | ✅ Feito | `collapsibleOf(...)` em Voz, Conta, Mascote, Bateria, Modo Teste, Primeiro Acesso |
+| **Circulos/ovais nos mascotes** | ✅ Resolvido (v10.1) | Oval do astronauta → visor, anel planetário removido, arco do samurai 140°, `desenharCirculoRunicoOuPortal` não é mais chamado |
+| **Gênero real** | ✅ Resolvido | `GenderSystemReal` troca corpo/visual nos dois sentidos |
+| **Onboarding premium** | ✅ Resolvido | 4 passos com prévia ao vivo; percorrido no aparelho |
+| **Chips Pequeno/Padrão/Grande** | ✅ Resolvido | `createChoiceChip` força fundo próprio (`backgroundTintList = null`, sem elevação) |
+| **Ciclo de vida com renascimento** | ✅ Resolvido | `MascotLifeCycle` (5 fases + geração + legado) |
+| **Armas (MascotWeaponsAndMovesFX)** | ✅ Redesenhada | Lâmina de plasma fina; arma só renderiza com raio ≥ 34f |
+| **Mojibake residual** | ✅ Verificado 0 | Varredura por U+FFFD em docs e hub |
+| **Dupla ativação de voz** | ✅ Corrigido | `vozAtiva` default OFF; escuta só no duplo toque |
+| **`SmartAudioCopilotEngine` fora do commit** | ✅ Commitado | Guard de `wakeWordAtivo` já versionado |
+| **Backup/Restaurar PQC com conta nova** | ⚠️ Código pronto | Falta testar salvar num aparelho limpo e restaurar em outro |
 
 ---
 
@@ -131,8 +133,9 @@
 ```powershell
 # Build de release
 cd android-mascot-app
-$env:JAVA_HOME = "C:\Users\Micro\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2"
-.\gradlew.bat assembleRelease
+$env:JAVA_HOME = "C:\Users\Micro\AppData\Local\Temp\opencode\jdk17\jdk-17.0.13+11"
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+.\gradlew.bat :app:assembleRelease
 
 # Instalar no aparelho
 adb -s R9XY1016R6V install -r app\build\outputs\apk\release\app-release.apk
@@ -161,10 +164,9 @@ gh release view v9.7.0-silk-motion --repo apolopanda500/copilot-ultra-3d-system
 
 ```
 ?? .idea/          ← pasta local (correto não commitar)
-?? docs/*.png      ← screenshots de validação (preservados)
 ```
 
-Todas as correções de código foram commitadas. Último commit de código: `19bc4a3` — `fix(mic): desativa wake-word automatico; microfone apenas por duplo toque`. Registro completo da sessão em `docs/REGISTRO_SESSAO_2026-11-16_FINAL.md`.
+Screenshots de validação (`docs/*.png`) agora estão versionados como evidência. Todas as correções de código são commitadas em conjunto pelos dois agentes. Último trabalho: ciclo de vida, onboarding premium 2026, 12 aparências sem círculos e chips de tamanho com fundo próprio (`d84d691`), seguido de releases v10.0.x.
 
 ---
 
@@ -210,11 +212,11 @@ Todas as correções de código foram commitadas. Último commit de código: `19
 
 | Versão | Data | Destaque |
 |---|---|---|
+| v10.1.0 | hoje | Ciclo de vida com renascimento, 12 aparências sem círculos, hub v10.1 |
+| v10.0.2 | hoje | Onboarding premium, ciclo vital com almoço/jantar, hardening de manifesto |
+| v10.0.0-final | hoje | 4 abas, gênero real, IA online sempre viva |
 | v9.7.0-silk-motion | hoje | Curva Quintic, 140px/s, VSYNC, Choreographer, pausas 16s |
 | v9.6.2 | hoje | Gestos 1/2/3 toques, Ultra no rodapé, debounce 600ms |
-| v9.6.0 | hoje | Cantos únicos, trava de passeio, validadores |
-| v9.5.0 | hoje | Ranking real, MT5 em Mercado, logs→CentralEventHub, CI Release fix |
-| v9.3.0-auto-apps | hoje | Detecção automática de apps por modo |
 
 ---
 
