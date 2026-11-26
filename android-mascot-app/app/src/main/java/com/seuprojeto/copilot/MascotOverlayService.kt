@@ -68,6 +68,8 @@ class MascotOverlayService : Service() {
     companion object {
         var instance: MascotOverlayService? = null
         const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
+        const val ACTION_SPEAK = "com.seuprojeto.copilot.ACTION_SPEAK"
+        const val ACTION_OPEN = "com.seuprojeto.copilot.ACTION_OPEN"
         // Interruptor compartilhado (importado do mascote-copilot): watchdog desarmavel.
         @Volatile var watchdogArmed: Boolean = true
         fun disarmWatchdog() { watchdogArmed = false }
@@ -80,6 +82,7 @@ class MascotOverlayService : Service() {
     private lateinit var corpoContainer: FrameLayout
     private lateinit var avatarView: MascotAvatarView
     private var minimized = false
+    private var resting = false
     private var beforeMinWidth = 260
     private var beforeMinHeight = 340
     private var beforeMinX = 80
@@ -396,47 +399,30 @@ class MascotOverlayService : Service() {
             presenceController = presenceController,
             onMicAtivado = {
                 try {
-                    // Push-to-Talk: 2 toques abrem o microfone UMA vez, sem ligar a escuta contínua.
                     if (!CopilotSettings.vozAtiva) {
-                        showBubble("Microfone desligado — ative em Voz & Backup.")
-                        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "Mic recusado", "Voz desligada nas configurações")
+                        showBubble("Microfone desligado. Ative em Ajustes > Voz.")
                     } else {
                         audioEngine.aplicarPersona()
                         audioEngine.liberarParaEscutaManual()
                         audioEngine.listenOnceManual()
-                        val ouvindo = audioEngine.isCurrentlyListening
-                        showBubble(
-                            if (ouvindo) "🎙️ Ouvindo você... fale agora."
-                            else "Microfone ocupado — toque duas vezes de novo."
-                        )
+                        showBubble(if (audioEngine.isCurrentlyListening) "Ouvindo... fale agora." else "Microfone ocupado. Tente de novo.")
                     }
-                } catch (e: Exception) {
-                    showBubble("Não foi possível abrir o microfone. Tente de novo.")
-                }
-            },
-            onInteracaoEspecial = {
-                try {
-                    showBubble("Interação especial ativada!")
-                    visualEngine.playBow()
-                    visualEngine.playSpin()
-                } catch (_: Exception) {}
+                } catch (_: Exception) { showBubble("Não foi possível abrir o microfone.") }
             },
             onAnnounceStatus = { mostrarStatusEmBolha() },
             onGrab = {
                 cancelFlight()
                 motionController?.arrastandoPeloUsuario = true
+                if (resting) wakeFromRest()
             },
             onRelease = {
-                // Devolve o controle ao motor de movimento: ressincroniza com a posição real do dedo
                 motionController?.arrastandoPeloUsuario = false
                 motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
             },
-            isMinimized = { minimized },
-            onRestoreFromCorner = { restoreFromCorner() },
-            onMinimizeToCorner = { corner -> minimizeToCorner(corner) },
-            isPeekEdge = { isMascoteMinimizadoBorda },
-            onTogglePeekEdge = { restoreFromCorner() }
+            onToggleRestCorner = { if (resting) wakeFromRest() else restInCorner() },
+            isResting = { resting }
         )
+
         interactionController.attachToView()
 
         // Carrega a skin inicial do modo Normal
@@ -782,7 +768,7 @@ class MascotOverlayService : Service() {
 
     // --- CANTOS: um único sistema (4 cantos). Peek paralelo removido. ---
     /** Compatibilidade: o antigo "modo borda" é hoje o mesmo estado de canto. */
-    val isMascoteMinimizadoBorda: Boolean get() = minimized
+    val isMascoteMinimizadoBorda: Boolean get() = false
 
     /** Canto mais próximo da posição atual (0=sup-esq, 1=sup-dir, 2=inf-esq, 3=inf-dir). */
     private fun cantoMaisProximo(): Int {
@@ -798,9 +784,9 @@ class MascotOverlayService : Service() {
         }
     }
 
-    /** Entra/sai do canto usando sempre o MESMO encaixe dos 4 cantos. */
+    /** Cantos removidos: mascote permanece visível na tela. */
     fun alternarMinimizarNaBorda() {
-        if (minimized) restoreFromCorner() else minimizeToCorner(cantoMaisProximo())
+        if (minimized) restoreFromCorner()
     }
 
     /**
@@ -911,7 +897,7 @@ class MascotOverlayService : Service() {
 
     fun dockToEdge() {
         // Usa o MESMO modo de canto (rosto visível preso na borda).
-        if (!minimized) minimizeToCorner(cantoMaisProximo())
+        /* cantos removidos */
         setTargetFps(30f)
         hudView.setVoiceActivity(false)
     }
@@ -1001,6 +987,43 @@ class MascotOverlayService : Service() {
         }
     }
 
+
+    private fun restInCorner() {
+        try {
+            resting = true
+            minimized = false
+            pararPasseioOcioso()
+            motionController?.parar()
+            val sw = realScreenWidth()
+            val sh = realScreenHeight()
+            val face = (80f * resources.displayMetrics.density).toInt().coerceIn(96, 220)
+            params.width = face
+            params.height = face
+            params.x = (sw - face).coerceAtLeast(0)
+            params.y = (sh - face).coerceAtLeast(0)
+            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            showBubble("Descansando. Toque 1x para voltar.")
+            try { avatarView.acenar(600L) } catch (_: Exception) {}
+        } catch (_: Exception) {}
+    }
+
+    private fun wakeFromRest() {
+        try {
+            resting = false
+            params.width = beforeMinWidth.coerceAtLeast((120f * resources.displayMetrics.density).toInt())
+            params.height = beforeMinHeight.coerceAtLeast((160f * resources.displayMetrics.density).toInt())
+            val sw = realScreenWidth()
+            val sh = realScreenHeight()
+            params.x = params.x.coerceIn(0, (sw - params.width).coerceAtLeast(0))
+            params.y = params.y.coerceIn(0, (sh - params.height).coerceAtLeast(0))
+            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            motionController?.iniciar()
+            motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
+            iniciarPasseioOcioso()
+            showBubble("Voltei! Em movimento normal.")
+            try { avatarView.squashAndStretch() } catch (_: Exception) {}
+        } catch (_: Exception) {}
+    }
     /** Encaixa o mascote em UM dos 4 cantos, com tamanho e posição validados. */
     fun minimizeToCorner(corner: Int) {
         val c = corner.coerceIn(0, 3)
@@ -1156,6 +1179,54 @@ class MascotOverlayService : Service() {
         setTargetFps(60f)
     }
 
+    /** Feedback visual: ponto de toque do Copilot na tela. */
+    private fun mostrarToqueCopilot(tx: Float, ty: Float) {
+        try {
+            val dot = android.view.View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.parseColor("#66F59E0B"))
+                    setStroke((4 * resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#FFF59E0B"))
+                }
+                alpha = 0f
+            }
+            val size = (44 * resources.displayMetrics.density).toInt()
+            val lp = android.view.WindowManager.LayoutParams(
+                size, size,
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                x = (tx - size / 2f).toInt().coerceAtLeast(0)
+                y = (ty - size / 2f).toInt().coerceAtLeast(0)
+            }
+            wm.addView(dot, lp)
+            dot.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).withEndAction {
+                dot.animate().alpha(0f).scaleX(1.8f).scaleY(1.8f).setDuration(420L).withEndAction {
+                    try { wm.removeView(dot) } catch (_: Exception) {}
+                }.start()
+            }.start()
+        } catch (_: Exception) {}
+    }
+
+    /** Animação/feedback em cada execução real do Copilot. */
+    private fun animarExecucaoCopilot(acao: String) {
+        try {
+            if (::avatarView.isInitialized) {
+                avatarView.animate().cancel()
+                avatarView.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).withEndAction {
+                    avatarView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                }.start()
+                runCatching { avatarView.acenar(700L) }
+            }
+            runCatching { visualEngine.spawnEmojiReaction("⚡") }
+            showBubble("🤖 $acao")
+        } catch (_: Exception) {}
+    }
+
     fun flyToAndTouch(tx: Float, ty: Float, onArrive: () -> Unit) {
         if (minimized) { onArrive(); return }
         val destX = (tx - params.width / 2).coerceAtLeast(0f)
@@ -1286,7 +1357,9 @@ class MascotOverlayService : Service() {
             val tx = m.group(1)!!.toFloat()
             val ty = m.group(2)!!.toFloat()
             Handler(Looper.getMainLooper()).post {
+                animarExecucaoCopilot("Toque na tela")
                 flyToAndTouch(tx, ty) {
+                    mostrarToqueCopilot(tx, ty)
                     CopilotAccessibilityService.instance?.performPhysicalTap(tx, ty)
                 }
             }
@@ -1296,6 +1369,7 @@ class MascotOverlayService : Service() {
         for (match in clickPattern.findAll(resp)) {
             val tagId = match.groupValues[1].toIntOrNull() ?: continue
             Handler(Looper.getMainLooper()).post {
+                animarExecucaoCopilot("Clique #$tagId")
                 CopilotAccessibilityService.instance?.clickByTagId(tagId)
             }
         }
@@ -1303,15 +1377,17 @@ class MascotOverlayService : Service() {
         // 3) [TYPE_TAG:id:texto] - digitacao automatica em campo editavel
         for (match in typePattern.findAll(resp)) {
             val tagId = match.groupValues[1].toIntOrNull() ?: continue
-            val text = match.groupValues[2]
+            val txt = match.groupValues[2]
             Handler(Looper.getMainLooper()).post {
-                CopilotAccessibilityService.instance?.setTextOnTag(tagId, text)
+                animarExecucaoCopilot("Digitando")
+                CopilotAccessibilityService.instance?.setTextOnTag(tagId, txt)
             }
         }
 
         // 4) [SCROLL_DOWN] - rolar para baixo
         if (scrollPattern.containsMatchIn(resp)) {
             Handler(Looper.getMainLooper()).post {
+                animarExecucaoCopilot("Rolando tela")
                 val sw = resources.displayMetrics.widthPixels
                 val sh = resources.displayMetrics.heightPixels
                 CopilotAccessibilityService.instance?.performSwipe(
@@ -1350,62 +1426,55 @@ class MascotOverlayService : Service() {
         val chId = "copilot_24_7"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                chId,
-                "HC · Copilot Ultra 3D",
-                NotificationManager.IMPORTANCE_LOW
+                chId, "HC — Copilot Vivo", NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Mantém o seu companheiro 3D ativo na tela o dia inteiro."
-                setShowBadge(false)
-                enableVibration(false)
-                setSound(null, null)
+                description = "Mantém o Copilot ativo e pronto para ajudar."
+                setShowBadge(false); enableVibration(false); setSound(null, null)
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+        val openPi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val speakPi = PendingIntent.getService(
+            this, 2, Intent(this, MascotOverlayService::class.java).apply { action = ACTION_SPEAK },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPi = PendingIntent.getService(
+            this, 1, Intent(this, MascotOverlayService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notif = NotificationCompat.Builder(this, chId)
-            .setContentTitle("HC está com você ✦")
-            .setContentText("2 toques no mascote para falar · Volume (-) 3x = parada de emergência")
-            .setSubText("24/7")
+            .setContentTitle("Copilot Vivo ativo")
+            .setContentText("Pronto para ajudar. Toque para abrir o app.")
             .setSmallIcon(R.drawable.ic_launcher_custom)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this, 0,
-                    Intent(this, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
-            .addAction(
-                R.drawable.ic_launcher_custom,
-                "Parar HC",
-                PendingIntent.getService(
-                    this, 1,
-                    Intent(this, MascotOverlayService::class.java).apply { action = ACTION_STOP },
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            )
+            .setContentIntent(openPi)
+            .addAction(R.drawable.ic_launcher_custom, "Abrir", openPi)
+            .addAction(R.drawable.ic_launcher_custom, "Falar", speakPi)
+            .addAction(R.drawable.ic_launcher_custom, "Parar", stopPi)
             .build()
         val fgsType = if (androidx.core.content.ContextCompat.checkSelfPermission(
                 this, android.Manifest.permission.RECORD_AUDIO
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        } else {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                1001, notif,
-                fgsType
-            )
-        } else {
-            startForeground(1001, notif)
-        }
+        ) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, fgsType)
+            else startForeground(1001, notif)
+        } catch (se: SecurityException) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+                    startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                else startForeground(1001, notif)
+            } catch (_: Exception) {}
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {

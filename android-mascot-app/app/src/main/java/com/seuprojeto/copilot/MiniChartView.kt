@@ -215,44 +215,34 @@ class MiniChartView(
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val fator = detector.scaleFactor
-                if (fator == 1f) return true
+                if (fator < 0.5f || fator > 2f) return false
 
-                if (pinchNoEixo) {
-                    // Zoom vertical independente do zoom de tempo (eixo de preço livre)
-                    zoomVertical = (zoomVertical * fator).coerceIn(0.2f, 25f)
-                    precoAuto = false
-                    invalidate()
-                    return true
-                }
-
-                val novo = (visibleCount / fator).roundToInt().coerceIn(12, 160)
+                // Zoom horizontal (tempo) e vertical (preço) junto, livre
+                val novo = (visibleCount / fator).roundToInt().coerceIn(12, max(12, closes.size.coerceAtMost(160)))
+                zoomVertical = (zoomVertical * fator).coerceIn(0.2f, 25f)
+                precoAuto = false
                 if (novo != visibleCount) {
                     visibleCount = novo
                     clampOffset()
-                    invalidate()
                 }
+                invalidate()
                 return true
             }
         })
 
     init {
-        // Gestos de terminal, sem travar a tela:
-        //  • arrastar na HORIZONTAL   → navega no histórico (pan das velas)
-        //  • arrastar na VERTICAL     → rola a página normalmente
-        //  • arrastar na COLUNA DIREITA (preço) → move a escala de preço para cima/baixo
-        //  • pinça no gráfico         → zoom do tempo
-        //  • pinça na coluna de preço → zoom da escala de preço
-        //  • duplo toque              → reenquadra (AUTO)
-        //  • toque simples            → crosshair / legenda / "AO VIVO"
+        // Gestos livres estilo TradingView: pan 2D solto, pinça zoom, duplo toque reseta.
+        // O gráfico captura o toque para navegação livre; role a página tocando fora do gráfico.
         setOnTouchListener { _, event ->
             scaleDetector.onTouchEvent(event)
 
-            // Pinça sempre tem prioridade e nunca rola a página no meio do zoom
             if (event.pointerCount >= 2) {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                isPinching = true
                 gestoDefinido = true
                 gestoVertical = false
                 arrastou = true
+                velocityTracker?.addMovement(event)
                 return@setOnTouchListener true
             }
 
@@ -269,87 +259,66 @@ class MiniChartView(
                     gestoDefinido = false
                     gestoVertical = false
                     arrastou = false
-                    // Coluna de preço (à direita) = controle direto da escala vertical
+                    isPinching = false
                     arrastandoEixoPreco = width > 0 && event.x >= width - axisW - dp(6f)
-                    if (arrastandoEixoPreco) {
-                        lastTouchY = event.y
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    } else {
-                        // NÃO bloqueia o pai aqui: só depois de saber que é horizontal
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                    }
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
-                    // ---- Arrasto no eixo de preço: move a escala livremente ----
-                    if (arrastandoEixoPreco) {
-                        val dy = event.y - lastTouchY
-                        if (abs(dy) > 0f) {
-                            val precoH = precoAltura()
-                            if (precoH > 0f) {
-                                offsetYPreco += (dy / precoH) * (1f / zoomVertical)
-                                offsetYPreco = offsetYPreco.coerceIn(-3f, 3f)
-                                precoAuto = false
-                                arrastou = true
-                                invalidate()
-                            }
-                            lastTouchY = event.y
-                        }
-                        return@setOnTouchListener true
-                    }
+                    if (isPinching) return@setOnTouchListener true
 
-                    if (gestoVertical) {
-                        // A página está rolando: o gráfico não consome o gesto
-                        return@setOnTouchListener false
-                    }
                     val dxTotal = event.x - downX
                     val dyTotal = event.y - downY
-                    val dxPasso = event.x - lastPanX
-
                     if (!gestoDefinido) {
                         if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) {
                             gestoDefinido = true
-                            gestoVertical = abs(dyTotal) > abs(dxTotal)
                             arrastou = true
-                            if (gestoVertical) {
-                                // Entrega o gesto ao ScrollView (rolagem normal)
-                                parent?.requestDisallowInterceptTouchEvent(false)
-                                return@setOnTouchListener false
-                            }
-                            // Horizontal confirmado: a partir daqui a página fica travada
-                            parent?.requestDisallowInterceptTouchEvent(true)
                             crosshairIndex = -1
                         } else {
                             return@setOnTouchListener true
                         }
                     }
 
-                    // Pan horizontal contínuo e fino (acumula fração de vela)
+                    val dxPasso = event.x - lastPanX
+                    val dyPasso = event.y - lastPanY
+
+                    // Pan horizontal livre (tempo)
                     aplicarPanPixels(dxPasso)
-                    // Marca se o usuário saiu do tempo real para não prender a tela no próximo tick
                     usuarioNavegandoPassado = kotlin.math.abs(offsetXCandles) > 1.5f
+
+                    // Pan vertical livre (preço)
+                    if (abs(dyPasso) > 0f) {
+                        val precoH = precoAltura()
+                        if (precoH > 0f) {
+                            offsetYPreco += (dyPasso / precoH) * (1f / zoomVertical)
+                            offsetYPreco = offsetYPreco.coerceIn(-8f, 8f)
+                            precoAuto = false
+                            invalidate()
+                        }
+                    }
+
                     lastPanX = event.x
                     lastPanY = event.y
                     true
                 }
 
-                MotionEvent.ACTION_UP -> {
-                    velocityTracker?.addMovement(event)
-                    val vx = velocityTracker?.let {
-                        it.computeCurrentVelocity(1000)
-                        it.xVelocity
-                    } ?: 0f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasPinching = isPinching
+                    isPinching = false
+                    val actionUp = event.actionMasked == MotionEvent.ACTION_UP
+                    if (actionUp) velocityTracker?.addMovement(event)
+                    val vx = if (actionUp) velocityTracker?.let { it.computeCurrentVelocity(1000); it.xVelocity } ?: 0f else 0f
                     velocityTracker?.recycle()
                     velocityTracker = null
+
                     val dt = System.currentTimeMillis() - downTime
                     val tapX = event.x
                     val tapY = event.y
-                    val foiToque = !arrastou && !gestoVertical && dt < 300L &&
+                    val foiToque = actionUp && !arrastou && !wasPinching && dt < 320L &&
                         abs(tapX - downX) < touchSlop && abs(tapY - downY) < touchSlop
 
-                    // Duplo toque em qualquer lugar reenquadra a escala de preço
                     val agoraMs = System.currentTimeMillis()
                     val duploToque = foiToque &&
                         agoraMs - ultimoToqueMs < 320L &&
@@ -366,10 +335,7 @@ class MiniChartView(
                         when {
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
                             offsetXCandles > 0f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
-                            legendaEmaRect.contains(tapX, tapY) -> {
-                                mostrarMedias = !mostrarMedias
-                                invalidate()
-                            }
+                            legendaEmaRect.contains(tapX, tapY) -> { mostrarMedias = !mostrarMedias; invalidate() }
                             else -> {
                                 val slot = slotWidth()
                                 val (inicio, fim) = janela()
@@ -381,20 +347,8 @@ class MiniChartView(
                             }
                         }
                     }
-                    // Rolagem livre: mantém a inércia do gesto horizontal ao soltar o dedo
-                    if (!arrastandoEixoPreco && !gestoVertical && arrastou) iniciarFling(vx)
-                    gestoDefinido = false
-                    gestoVertical = false
-                    arrastou = false
-                    arrastandoEixoPreco = false
-                    panRestante = 0f
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    true
-                }
 
-                MotionEvent.ACTION_CANCEL -> {
-                    velocityTracker?.recycle()
-                    velocityTracker = null
+                    if (actionUp && !wasPinching && arrastou) iniciarFling(vx)
                     gestoDefinido = false
                     gestoVertical = false
                     arrastou = false
@@ -487,9 +441,9 @@ class MiniChartView(
     }
 
     private fun clampOffset() {
-        // Câmera livre estilo TradingView: sem parede dura — sobe livre para o futuro (até -25) e ao passado
-        val maxPassadoLivre = (closes.size - 3).coerceAtLeast(10).toFloat()
-        offsetXCandles = offsetXCandles.coerceIn(-25f, maxPassadoLivre)
+        val maxPassado = (closes.size - visibleCount).coerceAtLeast(0).toFloat()
+        // permite pequena folga à direita, mas sem espremer candles (evita "zoom" ao arrastar)
+        offsetXCandles = offsetXCandles.coerceIn(-2f, maxPassado)
     }
 
     /** Move o histórico em pixels, acumulando a fração de vela (pan fino e suave). */
@@ -548,8 +502,9 @@ class MiniChartView(
 
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
-        val fim = (n - offsetXCandles).toInt()
-        val inicio = max(0, fim - visibleCount)
+        val fimDesejado = (n - offsetXCandles).toInt().coerceIn(1, n)
+        val inicio = (fimDesejado - visibleCount).coerceIn(0, (n - 1).coerceAtLeast(0))
+        val fim = (inicio + visibleCount).coerceIn(inicio + 1, n)
         return inicio to fim
     }
 
@@ -557,7 +512,7 @@ class MiniChartView(
         if (width == 0) return 0f
         val (inicio, fim) = janela()
         val n = (fim - inicio).coerceAtLeast(1)
-        return (width - padLeft - axisW) / n
+        return ((width - padLeft - axisW) / n.toFloat()).coerceAtLeast(1f)
     }
 
     private fun fmtPrice(v: Double): String = when {

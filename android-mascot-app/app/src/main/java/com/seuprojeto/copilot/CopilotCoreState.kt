@@ -19,13 +19,11 @@ object CopilotCoreState {
     private var modeListener: ((CopilotMode) -> Unit)? = null
 
     var currentMode: CopilotMode
-        get() = _currentMode
-        set(v) {
-            if (_currentMode == v) return
-            _currentMode = v
-            // Persistência unificada: UI lê modoUltra de prefs
-            CopilotSettings.modoUltra = (v == CopilotMode.ULTRA_SECRET)
-            modeListener?.invoke(v)
+        get() = CopilotMode.NORMAL
+        set(_) {
+            _currentMode = CopilotMode.NORMAL
+            CopilotSettings.modoUltra = false
+            modeListener?.invoke(CopilotMode.NORMAL)
         }
 
     fun registerModeListener(l: (CopilotMode) -> Unit) {
@@ -38,7 +36,8 @@ object CopilotCoreState {
 
     fun toggleUltraSecretMode(onChanged: (CopilotMode) -> Unit) {
         isSystemPaused = false
-        currentMode = if (_currentMode == CopilotMode.NORMAL) CopilotMode.ULTRA_SECRET else CopilotMode.NORMAL
-        onChanged(currentMode)
+        _currentMode = CopilotMode.NORMAL
+        CopilotSettings.modoUltra = false
+        onChanged(CopilotMode.NORMAL)
     }
 }

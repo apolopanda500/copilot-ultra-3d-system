@@ -133,10 +133,27 @@ object SmartWorkModesEngine {
     var onModoAtualizadoUi: ((ModoTrabalhoUltra, Boolean) -> Unit)? = null
 
     fun carregarEstadoInicial(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val idSalvo = prefs.getString("modo_id", ModoTrabalhoUltra.LIVRE.id)
-        modoAtivo = ModoTrabalhoUltra.values().firstOrNull { it.id == idSalvo } ?: ModoTrabalhoUltra.LIVRE
-        sistemaLigado = prefs.getBoolean("sistema_ligado", true)
+        modoAtivo = ModoTrabalhoUltra.LIVRE
+        sistemaLigado = true
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("modo_id", ModoTrabalhoUltra.LIVRE.id)
+            .putBoolean("sistema_ligado", true)
+            .apply()
+    }
+
+    /** Garante Copilot sempre vivo, sem botão ligar/desligar. */
+    fun garantirCopilotVivo(context: Context) {
+        val mudou = (!sistemaLigado || modoAtivo != ModoTrabalhoUltra.LIVRE)
+        modoAtivo = ModoTrabalhoUltra.LIVRE
+        sistemaLigado = true
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("modo_id", ModoTrabalhoUltra.LIVRE.id)
+            .putBoolean("sistema_ligado", true)
+            .apply()
+        if (mudou || jobExecucaoModo == null) iniciarLoopDoModo(context)
+        onModoAtualizadoUi?.invoke(modoAtivo, sistemaLigado)
     }
 
     /** Seleciona e JÁ ATIVA o modo em um único passo (traje + ciclo + avisos). */
@@ -175,20 +192,8 @@ object SmartWorkModesEngine {
     }
 
     fun alternarLigarDesligar(context: Context): Boolean {
-        sistemaLigado = !sistemaLigado
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean("sistema_ligado", sistemaLigado).commit()
-
-        if (sistemaLigado) {
-            iniciarLoopDoModo(context)
-            CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Turno Iniciado", "Operando em ${modoAtivo.titulo}")
-        } else {
-            jobExecucaoModo?.cancel()
-            CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Turno Pausado", "Mascote em repouso.")
-        }
-
-        onModoAtualizadoUi?.invoke(modoAtivo, sistemaLigado)
-        return sistemaLigado
+        garantirCopilotVivo(context)
+        return true
     }
 
     private fun iniciarLoopDoModo(context: Context) {

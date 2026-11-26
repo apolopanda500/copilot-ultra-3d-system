@@ -49,7 +49,15 @@ object MascotWeaponsAndMovesFX {
         DISPARO_ENERGIA,
         DANCINHA_VITORIA,
         MALABARISMO_ORBE,
-        SALTO_ACROBATICO
+        SALTO_ACROBATICO,
+        ONDA_ENERGIA,
+        DASH_LATERAL,
+        GIRO_DUPLO,
+        POSE_HEROI,
+        TELEPORTE_FAKE,
+        FLUTUAR,
+        BALANCO_SUAVE,
+        PULO_DUPLO
     }
 
     /**
@@ -106,6 +114,15 @@ object MascotWeaponsAndMovesFX {
             MovimentoDivertido.NENHUM -> {
                 anguloArmaExtra = kotlin.math.sin(faseRespiracao * 2f) * 8f
             }
+            MovimentoDivertido.ONDA_ENERGIA -> { desenharProjetilEnergia(canvas, raio, progressoMovimento); anguloArmaExtra = -20f }
+            MovimentoDivertido.DASH_LATERAL -> { canvas.translate(kotlin.math.sin(progressoMovimento * kotlin.math.PI.toFloat()) * raio * 0.8f, 0f) }
+            MovimentoDivertido.GIRO_DUPLO -> { canvas.rotate(progressoMovimento * 720f) }
+            MovimentoDivertido.POSE_HEROI -> { canvas.rotate(kotlin.math.sin(progressoMovimento * kotlin.math.PI.toFloat()) * -8f); anguloArmaExtra = -45f }
+            MovimentoDivertido.TELEPORTE_FAKE -> { val a = if (progressoMovimento < 0.5f) 1f-progressoMovimento*2f else (progressoMovimento-0.5f)*2f; canvas.scale(0.8f+a*0.2f,0.8f+a*0.2f) }
+            MovimentoDivertido.FLUTUAR -> { canvas.translate(0f, -kotlin.math.sin(progressoMovimento * kotlin.math.PI.toFloat()*2f) * raio*0.25f) }
+            MovimentoDivertido.BALANCO_SUAVE -> { canvas.rotate(kotlin.math.sin(progressoMovimento * 12f) * 10f) }
+            MovimentoDivertido.PULO_DUPLO -> { val t = progressoMovimento; val hop = if (t<0.5f) kotlin.math.sin(t*2f*kotlin.math.PI.toFloat()) else kotlin.math.sin((t-0.5f)*2f*kotlin.math.PI.toFloat())*0.7f; canvas.translate(0f, -hop*raio*0.9f) }
+            else -> { anguloArmaExtra = kotlin.math.sin(faseRespiracao * 2f) * 8f }
         }
 
         // 2. Desenha a arma equipada na mao direita do mascote
