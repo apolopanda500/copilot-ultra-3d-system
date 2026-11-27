@@ -402,7 +402,7 @@ class SmartAudioCopilotEngine(
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context?.packageName ?: "com.seuprojeto.copilot")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 if (wakeWordMode) {
                     // Resposta rápida: detecta "Mascote ..." e finaliza sem longas esperas
