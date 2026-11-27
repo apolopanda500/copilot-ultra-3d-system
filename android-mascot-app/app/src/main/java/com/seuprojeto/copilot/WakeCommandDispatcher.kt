@@ -849,7 +849,19 @@ object WakeCommandDispatcher {
 
         // 9. Sem intenção local: acorda e envia para o Cérebro MCP na nuvem
         MascotOverlayService.instance?.wakeUpAndRoam()
-        onSendToCloud(cmd, false)
+        // ESTAGIO 2 (fallback semantico universal): qualquer frase livre do A ao Z vira acao real;
+        // nunca responde 'nao sei fazer' por falta de palavra-chave. Honesto: nao inventa, nao faz ordem real.
+        try {
+            kotlinx.coroutines.runBlocking {
+                com.seuprojeto.copilot.automation.engine.UniversalVoiceIntentBridge.interpretarEExecutarFalaLivre(
+                    context = context,
+                    falaOriginal = comando,
+                    falarResposta = { resposta -> try { voiceEngine.speak(resposta) } catch (_: Exception) {} }
+                )
+            }
+        } catch (_: Exception) {
+            onSendToCloud(cmd, false) // fallback direto sem hub
+        }
     }
 
     /**
