@@ -491,6 +491,14 @@ class MascotOverlayService : Service() {
 
         wm.addView(rootContainer, params)
 
+        // Mascote parado/discreto no canto; desperta ao ser acionado. Nunca esconde acoes nem sai da tela.
+        try {
+            val sw = realScreenWidth(); val sh = realScreenHeight()
+            com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.ancorarNoCanto(this, wm, rootContainer, params)
+            rootContainer.visibility = android.view.View.VISIBLE
+            motionController?.sincronizarLimites(sw, sh)
+        } catch (_: Exception) {}
+
         // Modo livre por padrão: mascote fantasma (não atrapalha toques)
         atualizarModoLivre()
 
@@ -1299,6 +1307,7 @@ class MascotOverlayService : Service() {
 
     /** Animação/feedback em cada execução real do Copilot. */
     private fun animarExecucaoCopilot(acao: String) {
+        try { com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.despertarAoAcionar(rootContainer) } catch (_: Exception) {}
         try {
             val movimentos = arrayOf(
                 com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.PIRUETA_360,

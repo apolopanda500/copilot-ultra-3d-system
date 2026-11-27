@@ -209,15 +209,18 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             val gestos = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
-            // Retrato: barra embaixo. Paisagem: barra na direita. Reserva ambos os lados.
+            // statusBars: empurra o cabecalho "Copilot" para baixo do relogio/bateria; respeita nav inferior/lateral.
+            val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             v.setPadding(
-                maxOf(nav.left, gestos.left),
-                v.paddingTop,
-                maxOf(nav.right, gestos.right),
-                maxOf(nav.bottom, gestos.bottom)
+                maxOf(nav.left, gestos.left, bars.left),
+                maxOf(status.top, bars.top),
+                maxOf(nav.right, gestos.right, bars.right),
+                maxOf(nav.bottom, gestos.bottom, bars.bottom)
             )
             insets
         }
+        ViewCompat.requestApplyInsets(root)
         root.requestApplyInsets()
 
         // Sincroniza UI de todas as abas em tempo real (mascote, gesto, service, etc.)
@@ -562,7 +565,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 4)
         }
         statusCard.addView(infoTxt)
-        v.addView(statusCard)
+        // STATUS OPERACIONAL removido (redundante com COPILOT VIVO + Controle Rapido)
 
         // ---------- STATUS COPILOT / IA ----------
         val iaCard = CopilotDesignSystem.createCard(this)
@@ -662,6 +665,33 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
         }
+
+        // ===== FORMA DE CORPO + CANTO (discreto no canto, 5 arquetipos) =====
+        val blocoMascote = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 12, 16, 8) }
+        blocoMascote.addView(CopilotDesignSystem.createSectionTitle(this, "FORMA DO MASCOTE"))
+        val corpos = com.seuprojeto.copilot.ui.design.TipoCorpoMascote.entries
+        val linhaCorpo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val scrollCorpo = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(linhaCorpo) }
+        corpos.forEach { tp ->
+            linhaCorpo.addView(CopilotDesignSystem.createButton(this, tp.nome, CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+                com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.definirCorpo(this@MainActivity, tp)
+                try { MascotOverlayService.instance } catch (_: Exception) {}
+                try { com.seuprojeto.copilot.MascotOverlayService.instance?.showBubble("Corpo: " + tp.nome) } catch (_: Exception) {}
+            }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 } })
+        }
+        blocoMascote.addView(scrollCorpo)
+        blocoMascote.addView(CopilotDesignSystem.createSectionTitle(this, "CANTO DA TELA"))
+        val cantos = com.seuprojeto.copilot.ui.design.CantoTelaMascote.entries
+        val linhaCanto = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val scrollCanto = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(linhaCanto) }
+        cantos.forEach { ct ->
+            linhaCanto.addView(CopilotDesignSystem.createButton(this, ct.nome, CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+                com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.salvarCanto(this@MainActivity, ct)
+                try { com.seuprojeto.copilot.MascotOverlayService.instance } catch (_: Exception) {}
+            }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 } })
+        }
+        blocoMascote.addView(scrollCanto)
+        rootArena.addView(blocoMascote)
 
         val vitrineFixaTopo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2163,7 +2193,15 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.parseColor("#07111D")); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,12).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#16324A")) }
         }
         outRef = out
-        val outScroll = ScrollView(this).apply { addView(out); layoutParams = LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this@MainActivity,280)).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,10) } }
+        val outScroll = ScrollView(this).apply {
+            addView(out)
+            // Ocupa o espaco util restante; minHeight preserva a leitura quando o
+            // container e medido em modo UNSPECIFIED (ScrollView externa).
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
+                minimumHeight = CopilotDesignSystem.dp(this@MainActivity,220)
+            }
+        }
         if (terminalLogText().isEmpty()) {
             try { appendTerminalLog(com.seuprojeto.copilot.ui.design.TerminalUserHelper.gerarBoasVindasInterativa("Piloto")) } catch (_: Exception) {}
         }
@@ -2355,18 +2393,15 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         stripRow.addView(chipAcao("SL/TP", "terminal_chip_sltp", "simule sl tp"))
         stripRow.addView(chipAcao("/sys", "terminal_chip_sys", "/sys"))
         stripRow.addView(chipAcao("/models", "terminal_chip_models", "/models"))
+        stripRow.addView(chipAcao("Ajuda", "terminal_chip_ajuda", "/help"))
+        stripRow.addView(chipAcao("Clima", "terminal_chip_clima", "Olhe o tempo e clima da região"))
         stripRow.addView(chipAcao("Limpar", "terminal_chip_limpar", "", true))
         stripScroll.addView(stripRow)
         ide.addView(stripScroll)
 
         ide.addView(input)
-        try {
-            ide.addView(com.seuprojeto.copilot.ui.design.TerminalUserHelper.criarBarraAtalhosUsuario(
-                this,
-                onPreencherCampo = { txt -> input.setText(txt); input.setSelection(input.text?.length ?: 0) },
-                onExecutarDireto = { cmd -> runCmd(cmd) }
-            ))
-        } catch (_: Exception) {}
+        // Segunda fileira de atalhos removida: os atalhos vivos estao unificados
+        // na unica faixa rolavel acima do campo (Analisar ... Ajuda | Clima | Limpar).
         ide.addView(btnRow)
         v.addView(ide)
         bOut.performClick()
@@ -2383,7 +2418,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             return c
         }
 
-        v.addView(chipsCard("AGENTE / IDE", listOf("/models" to "/models", "/mcp" to "/mcp", "/rules" to "/rules ", "/undo" to "/undo", "/compact" to "/compact", "Git status" to "git status")))
+        // AGENTE / IDE removido: comandos /models /mcp /rules /undo /compact ficam na faixa de chips acima + agente real no Terminal
         // MT5/mercado removido do Terminal - pertence à aba Mercado.
 
         val guard = card()
