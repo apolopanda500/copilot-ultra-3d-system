@@ -62,6 +62,13 @@ class MainActivity : AppCompatActivity() {
             return true
         }
 
+        /** Seleciona qualquer aba por indice real (0=Nucleo 1=Arena 2=Mercado 3=Terminal 4=Ajustes). */
+        fun bridgeSelecionarAba(index: Int): Boolean {
+            val a = instancia ?: return false
+            a.runOnUiThread { try { a.selectTab(index) } catch (_: Exception) {} }
+            return true
+        }
+
         /** Executa o comando pelo mesmo motor do botao Run (sem simular nada). */
         fun bridgeExecutarComando(cmd: String): Boolean {
             val a = instancia ?: return false
@@ -142,6 +149,10 @@ class MainActivity : AppCompatActivity() {
         enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
         CopilotSettings.init(this)
+        // Abrir o app é intenção explícita do humano: libera o portão que o botão
+        // "Parar" fechou. Ações na tela continuam exigindo opt-in nos Ajustes.
+        try { com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
+            .marcarComoAtivoNovamente(this) } catch (_: Exception) {}
         try { com.seuprojeto.copilot.configuracoes.AutoBootstrapConfig.aplicarTudoAutomaticamente(this) } catch (_: Exception) {}
         HumanIdleWatcher.configure(packageName)
 

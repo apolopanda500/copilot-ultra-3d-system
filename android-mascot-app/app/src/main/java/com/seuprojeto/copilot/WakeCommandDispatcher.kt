@@ -16,6 +16,11 @@ import android.net.Uri
 
 object WakeCommandDispatcher {
 
+    @Volatile @JvmStatic var VOZ_ULTIMO_CATALOGO: String = ""
+        private set
+
+    fun ultimoCatalogoVoz(): String = VOZ_ULTIMO_CATALOGO
+
     /** Acha e aperta um botão PLAY/REPRODUZIR/ASSISTIR visível na tela (ação real). */
     private fun tapPlayNaTela(): Boolean {
         val svc = CopilotAccessibilityService.instance ?: return false
@@ -102,6 +107,112 @@ object WakeCommandDispatcher {
                         try { MascotOverlayService.instance?.showBubble(if (r.ok) "Validado" else "Confira o Terminal") } catch (_: Exception) {}
                     } catch (_: Exception) {}
                 }.start()
+                return
+            }
+        }
+
+        // MASCOTE NO TERMINAL: toca, digita o comando escrito e aperta Run + valida.
+        run {
+            val gatilho = cmd.startsWith("mascote no terminal") || cmd.startsWith("mascote terminal") ||
+                cmd.startsWith("digite no terminal") || cmd.startsWith("executa no terminal") ||
+                cmd.startsWith("executar no terminal") || cmd.startsWith("rode no terminal") ||
+                cmd.startsWith("comando no terminal") || cmd.startsWith("no terminal") ||
+                cmd.startsWith("digita no terminal")
+            if (gatilho) {
+                var alvo = cmd
+                    .removePrefix("mascote no terminal").removePrefix("mascote terminal")
+                    .removePrefix("digite no terminal").removePrefix("executa no terminal")
+                    .removePrefix("executar no terminal").removePrefix("rode no terminal")
+                    .removePrefix("comando no terminal").removePrefix("no terminal")
+                    .removePrefix("digita no terminal").trim()
+                // remover verbos iniciais de digitacao
+                alvo = alvo.removePrefix("digite").removePrefix("digita").removePrefix("escreve").removePrefix("escreva")
+                    .removePrefix("execute").removePrefix("executa").removePrefix("rode").removePrefix("mande").trim()
+                val comandoFinal = alvo.ifBlank { "/help" }
+                MascotOverlayService.instance?.showBubble("Mascote no Terminal...")
+                voiceEngine.speak("Abrindo Terminal, digitando e validando.")
+                Thread {
+                    try {
+                        val r = com.seuprojeto.copilot.automation.engine.MascotTerminalCommander.executarDetalhado(
+                            comando = comandoFinal,
+                            falar = { fala -> try { voiceEngine.speak(fala) } catch (_: Exception) {} },
+                            bubble = { b -> try { MascotOverlayService.instance?.showBubble(b) } catch (_: Exception) {} }
+                        )
+                        try { MascotOverlayService.instance?.showBubble(if (r.ok) "Validado" else "Confira o Terminal") } catch (_: Exception) {}
+                    } catch (_: Exception) {}
+                }.start()
+                return
+            }
+        }
+
+        //         // ===== NAVEGACAO DE ABAS (novos comandos de voz; indices reais 0..4) =====
+        run {
+            val alvo = cmd
+                .removePrefix("abrir").removePrefix("abre").removePrefix("ir para").removePrefix("vai para").removePrefix("vai")
+                .removePrefix("mostra").removePrefix("mostre").trim()
+            fun idx(nome: String): Int? = when (nome) {
+                "nucleo", "inicio", "home" -> 0
+                "arena" -> 1
+                "mercado" -> 2
+                "terminal" -> 3
+                "ajustes", "configuracoes", "configuracao", "settings" -> 4
+                else -> null
+            }
+            val navGatilho = cmd.startsWith("abrir") || cmd.startsWith("abre ") || cmd.startsWith("ir para") || cmd.startsWith("vai para")
+            val i = idx(alvo)
+            if (navGatilho && i != null) {
+                com.seuprojeto.copilot.MainActivity.bridgeSelecionarAba(i)
+                voiceEngine.speak("Abrindo " + alvo + ".")
+                return
+            }
+        }
+
+        // ===== ENSINAR VOZ (igual Google Voice): catalogo A-Z + palavras/nomes por letra =====
+        if (cmd == "ensinar voz" || cmd == "ensina voz" || cmd == "comandos de voz" || cmd == "comando de voz" ||
+            cmd == "lista de comandos" || cmd == "quais comandos" || cmd == "que comandos existem" || cmd.startsWith("ensina voz")) {
+            val texto = VoiceCommandCatalog.ensinarVoz()
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA, "Ensinar voz", "catalogo A-Z comandos + palavras"
+            )
+            // fala um resumo (nao le as ~200 linhas) + deixa catalogo no Terminal
+            voiceEngine.speak("Catalogo de voz A ate Z pronto. Fale qualquer comando. Disse ensinar voz para ver tudo.")
+            try { com.seuprojeto.copilot.MascotOverlayService.instance?.showBubble("Ensinar voz: A-Z") } catch (_: Exception) {}
+            try { com.seuprojeto.copilot.CopilotAccessibilityService.instance } catch (_: Exception) {}
+            VOZ_ULTIMO_CATALOGO = texto
+            return
+        }
+
+        // LETRA X / palavras por letra A..Z
+        run {
+            val m = Regex("(letra|comandos da letra|palavras da letra|nomes da letra|comandos de|palavras de)\\s+([a-zA-Z])\\b").find(cmd)
+            val unica = Regex("^([a-zA-Z])$").find(cmd)
+            if (m != null || unica != null || cmd.startsWith("letra")) {
+                val letra = (m?.groupValues?.get(2) ?: unica?.groupValues?.get(1) ?: cmd.removePrefix("letra").trim().take(1)).firstOrNull()?.uppercaseChar() ?: 'A'
+                val cartao = VoiceCommandCatalog.cartaoLetra(letra)
+                voiceEngine.speak(cartao.take(280))
+                VOZ_ULTIMO_CATALOGO = cartao
+                return
+            }
+        }
+
+        // fallback: tenta resolver pelo catalogo de voz (comandos novos + aliases) sem duplicar acao perigosa
+        run {
+            val resolvido = VoiceCommandCatalog.resolver(comando)
+            if (resolvido != null && !resolvido.planejado) {
+                when {
+                    resolvido.rota.startsWith("TERMINAL:") -> {
+                        val comandoTerm = resolvido.rota.removePrefix("TERMINAL:").trim().ifBlank { "/help" }
+                        com.seuprojeto.copilot.automation.engine.MascotTerminalCommander.executarDetalhado(
+                            comando = comandoTerm,
+                            falar = { f -> try { voiceEngine.speak(f) } catch (_: Exception) {} },
+                            bubble = { b -> try { com.seuprojeto.copilot.MascotOverlayService.instance?.showBubble(b) } catch (_: Exception) {} }
+                        )
+                        return
+                    }
+                    // nao re-dispatchar para evitar loop; so informar a rota real quando ja nao casou acima
+                }
+            } else if (resolvido != null && resolvido.planejado) {
+                voiceEngine.speak("${resolvido.nome} esta planejado, ainda nao tem motor.")
                 return
             }
         }
