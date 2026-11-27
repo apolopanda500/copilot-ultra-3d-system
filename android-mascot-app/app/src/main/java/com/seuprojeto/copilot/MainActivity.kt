@@ -977,15 +977,42 @@ class MainActivity : AppCompatActivity() {
             })
         }
         chartCard.addView(tfRow)
-        chartCard.addView(TextView(this).apply {
-            text = "Arraste livre para mover • Pinça para zoom • Duplo toque reseta"
+                chartCard.addView(TextView(this).apply {
+            text = "Arraste para mover • Pinça para zoom • Duplo toque reseta • Modo desenho: toque no gráfico"
             textSize = 10f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setPadding(0, 2, 0, 4)
         })
+        val modoDesenhoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun chipDesenho(label: String, modo: com.seuprojeto.copilot.ui.design.ModoDesenhoChart): android.view.View = TextView(this).apply {
+            text = label; textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,6), CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,6))
+            setTextColor(Color.parseColor("#E2E8F0"))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f; setColor(Color.parseColor("#162235")); setStroke(1, Color.parseColor("#29405E")) }
+            setOnClickListener {
+                com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho = modo
+                com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.pontoPendenteLinha = null
+                com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.pontoPendenteOrdem = null
+                aviso("Modo gráfico: $label")
+            }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,6) }
+        }
+        modoDesenhoRow.addView(chipDesenho("Nav", com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR))
+        modoDesenhoRow.addView(chipDesenho("Linha", com.seuprojeto.copilot.ui.design.ModoDesenhoChart.LINHA_TENDENCIA))
+        modoDesenhoRow.addView(chipDesenho("SL/TP", com.seuprojeto.copilot.ui.design.ModoDesenhoChart.ORDEM_SLTP))
+        val btnLimparDesenho = TextView(this).apply {
+            text = "Limpar"; textSize = 10f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,6), CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,6))
+            setTextColor(Color.parseColor("#FCA5A5"))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f; setColor(Color.parseColor("#241417")); setStroke(1, Color.parseColor("#7F1D1D")) }
+            setOnClickListener { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.limparTodosDesenhosESimulacoes(); aviso("Gráfico limpo.") }
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        modoDesenhoRow.addView(btnLimparDesenho)
+        chartCard.addView(modoDesenhoRow)
         val chartView = MiniChartView(this, focoAtivo)
         chartCard.addView(chartView, LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this, 330)))
-        chartCard.addView(CopilotDesignSystem.createPrimaryButton(
+chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             this, "↻ ATUALIZAR", Color.parseColor("#0EA5E9")
         ) {
             MarketData.limparCacheMercado()

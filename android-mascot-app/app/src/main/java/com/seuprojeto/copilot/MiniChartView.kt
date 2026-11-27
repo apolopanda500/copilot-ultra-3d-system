@@ -80,6 +80,10 @@ class MiniChartView(
     private var ultimoToqueX = 0f
     private var ultimoToqueY = 0f
     private val autoRect = RectF()
+    private var lastMaxVal = 1.0
+    private var lastMinVal = 0.0
+    private var lastTopo = 0f
+    private var lastPrecoH = 1f
 
     // Inércia do pan (rolagem "solta", como terminal/TradingView)
     private var velocityTracker: VelocityTracker? = null
@@ -342,10 +346,18 @@ class MiniChartView(
                             else -> {
                                 val slot = slotWidth()
                                 val (inicio, fim) = janela()
+                                val modo = try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho } catch (_: Exception) { com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR }
                                 if (slot > 0f && fim > inicio) {
                                     val idx = inicio + ((tapX - padLeft) / slot).toInt().coerceIn(0, fim - inicio - 1)
-                                    crosshairIndex = idx.coerceIn(0, closes.size - 1)
-                                    invalidate()
+                                    val idxSafe = idx.coerceIn(0, closes.size - 1)
+                                    if (modo != com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR) {
+                                        val preco = lastMaxVal - ((tapY - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
+                                        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco) } catch (_: Exception) {}
+                                        invalidate()
+                                    } else {
+                                        crosshairIndex = idxSafe
+                                        invalidate()
+                                    }
                                 }
                             }
                         }
@@ -603,6 +615,7 @@ class MiniChartView(
         val maxVal = centro + range / 2.0
         val minVal = centro - range / 2.0
 
+        lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
         val n = fimDados - inicio

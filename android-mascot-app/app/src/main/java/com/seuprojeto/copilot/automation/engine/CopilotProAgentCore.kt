@@ -355,7 +355,17 @@ class CopilotProAgentCore(private val context: Context) {
         val closes = com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses
         if (low.startsWith("/script")) {
             val spec = cmd.removePrefix("/script").trim().ifEmpty { "ema 21" }
-            val msg = com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.importarEAplicarScript("Script ${spec.take(24)}", spec, closes)
+            val msg = when {
+                spec.startsWith("url ", true) || spec.startsWith("http://", true) || spec.startsWith("https://", true) -> {
+                    val url = spec.removePrefix("url").removePrefix("URL").trim()
+                    com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.importarScriptDeUrl(url, closes)
+                }
+                spec.startsWith("file ", true) || spec.startsWith("arquivo ", true) || spec.startsWith("path ", true) -> {
+                    val path = spec.substringAfter(" ").trim()
+                    com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.importarScriptDeArquivo(path, closes)
+                }
+                else -> com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.importarEAplicarScript("Script ${spec.take(24)}", spec, closes)
+            }
             onStream("CHART", "Script aplicado", msg)
             return msg
         }
