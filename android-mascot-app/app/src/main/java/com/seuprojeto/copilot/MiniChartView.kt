@@ -349,8 +349,9 @@ class MiniChartView(
                                 val modo = try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho } catch (_: Exception) { com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR }
                                 if (slot > 0f && fim > inicio) {
                                     val idx = inicio + ((tapX - padLeft) / slot).toInt().coerceIn(0, fim - inicio - 1)
-                                    val idxSafe = idx.coerceIn(0, closes.size - 1)
-                                    if (modo != com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR) {
+                                    val modoDesenho = modo != com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR
+                                    val idxSafe = if (modoDesenho) idx.coerceIn(0, (fim - 1).coerceAtLeast(0)) else idx.coerceIn(0, (closes.size - 1).coerceAtLeast(0))
+                                    if (modoDesenho) {
                                         val preco = lastMaxVal - ((tapY - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
                                         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco) } catch (_: Exception) {}
                                         invalidate()
@@ -458,8 +459,8 @@ class MiniChartView(
 
     private fun clampOffset() {
         val maxPassado = (closes.size - visibleCount).coerceAtLeast(0).toFloat()
-        // permite pequena folga à direita, mas sem espremer candles (evita "zoom" ao arrastar)
-        offsetXCandles = offsetXCandles.coerceIn(-2f, maxPassado)
+        val maxFuturo = -(visibleCount * 0.70f)
+        offsetXCandles = offsetXCandles.coerceIn(maxFuturo, maxPassado)
     }
 
     /** Move o histórico em pixels, acumulando a fração de vela (pan fino e suave). */
@@ -505,7 +506,7 @@ class MiniChartView(
 
     /** Volta a escala de preço ao enquadramento automático (duplo toque / chip AUTO). */
     fun resetEscalaPreco() {
-        offsetXCandles = 0f
+        offsetXCandles = -8f
         offsetYPreco = 0f
         zoomVertical = 1f
         precoAuto = true
@@ -518,9 +519,9 @@ class MiniChartView(
 
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
-        val fimDesejado = (n - offsetXCandles).toInt().coerceIn(1, n)
-        val inicio = (fimDesejado - visibleCount).coerceIn(0, (n - 1).coerceAtLeast(0))
-        val fim = (inicio + visibleCount).coerceIn(inicio + 1, n)
+        val fimDesejado = (n - offsetXCandles).toInt()
+        val fim = fimDesejado.coerceAtLeast(2)
+        val inicio = (fim - visibleCount).coerceAtLeast(0)
         return inicio to fim
     }
 
@@ -592,13 +593,13 @@ class MiniChartView(
         val right = w - axisW
         val (inicio, fim) = janela()
         if (fim - inicio < 2) return
-        // Janela nunca pode ultrapassar os dados reais (espaço futuro = área vazia)
         val fimDados = fim.coerceAtMost(closes.size)
-        if (fimDados - inicio < 2) return
+        val inicioDados = inicio.coerceAtLeast(0).coerceAtMost((closes.size - 2).coerceAtLeast(0))
+        if (fimDados - inicioDados < 2) return
 
-        val autoMin = lows.subList(inicio, fimDados).min()
-        val autoMax = highs.subList(inicio, fimDados).max()
-        val autoRange = max(0.0000001, autoMax - autoMin)
+        val autoMin = lows.subList(inicioDados, fimDados).min()
+        val autoMax = highs.subList(inicioDados, fimDados).max()
+                val autoRange = max(0.0000001, autoMax - autoMin)
         val topo = headerH
         val baseTotal = h
 
@@ -618,7 +619,7 @@ class MiniChartView(
         lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
-        val n = fimDados - inicio
+        val n = (fim - inicio).coerceAtLeast(1) // inclui espaço futuro
         val slot = (right - padLeft) / n
         val corpoW = max(dp(2f), slot * 0.62f)
 
@@ -687,20 +688,46 @@ class MiniChartView(
             canvas.drawText("VOL", padLeft + dp(2f), volumeTop + dp(9f), volumeLabelPaint)
         }
 
-        // ---------------- Candles ----------------
-        for (i in 0 until n) {
-            val idx = inicio + i
-            val x = padLeft + i * slot + slot / 2f
-            val yo = yOf(opens[idx]); val yc = yOf(closes[idx])
-            val yh = yOf(highs[idx]); val yl = yOf(lows[idx])
-            val alta = closes[idx] >= opens[idx]
-            canvas.drawLine(x, yh.toFloat(), x, yl.toFloat(), if (alta) pavioAlta else pavioBaixa)
-            val t = min(yo, yc); val b = max(yo, yc)
-            canvas.drawRect(
-                x - corpoW / 2f, t.toFloat(),
-                x + corpoW / 2f, t.toFloat() + max(dp(1f), (b - t).toFloat()),
-                if (alta) altaPaint else baixaPaint
-            )
+        // ---------------- Candles / Formatos TradingView ----------------
+        val formatoTv = try { com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual } catch (_: Exception) { com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES }
+        if (formatoTv == com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA) {
+            val pathLinha = Path(); val pathArea = Path()
+            var primeiroX = -1f; var ultimoX = -1f
+            for (i in 0 until n) {
+                val idx = inicio + i
+                if (idx !in closes.indices) continue
+                val x = padLeft + i * slot + slot / 2f
+                val y = yOf(closes[idx]).toFloat()
+                if (primeiroX < 0f) {
+                    primeiroX = x; pathLinha.moveTo(x, y); pathArea.moveTo(x, precoBottom); pathArea.lineTo(x, y)
+                } else { pathLinha.lineTo(x, y); pathArea.lineTo(x, y) }
+                ultimoX = x
+            }
+            if (primeiroX >= 0f && ultimoX > primeiroX) {
+                pathArea.lineTo(ultimoX, precoBottom); pathArea.close()
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; shader = android.graphics.LinearGradient(0f, topo, 0f, precoBottom, Color.argb(80,0,229,255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP) }
+                canvas.drawPath(pathArea, fill)
+                val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.8f, d*1.4f); color = Color.parseColor("#00E5FF") }
+                canvas.drawPath(pathLinha, lp)
+            }
+        } else {
+            for (i in 0 until n) {
+                val idx = inicio + i
+                if (idx !in closes.indices) continue
+                val x = padLeft + i * slot + slot / 2f
+                val yo = yOf(opens[idx]); val yc = yOf(closes[idx])
+                val yh = yOf(highs[idx]); val yl = yOf(lows[idx])
+                val alta = closes[idx] >= opens[idx]
+                val pCor = if (alta) pavioAlta else pavioBaixa
+                canvas.drawLine(x, yh.toFloat(), x, yl.toFloat(), pCor)
+                if (formatoTv == com.seuprojeto.copilot.ui.design.FormatoGraficoTv.BARRAS_OHLC) {
+                    canvas.drawLine(x - corpoW / 2f, yo.toFloat(), x, yo.toFloat(), pCor)
+                    canvas.drawLine(x, yc.toFloat(), x + corpoW / 2f, yc.toFloat(), pCor)
+                } else {
+                    val tt = min(yo, yc); val bb = max(yo, yc)
+                    canvas.drawRect(x - corpoW / 2f, tt.toFloat(), x + corpoW / 2f, tt.toFloat() + max(dp(1f), (bb - tt).toFloat()), if (alta) altaPaint else baixaPaint)
+                }
+            }
         }
 
         // ---------------- Médias móveis (EMA9 / EMA21) ----------------
@@ -724,7 +751,24 @@ class MiniChartView(
             desenharEma(21, ema21Paint)
         }
 
-        // ---------------- Linha do último preço + etiqueta viva ----------------
+                // ---------------- Compare overlay ----------------
+        try {
+            val cmp = com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.serieComparadaNormalizada
+            if (cmp.isNotEmpty()) {
+                val pCmp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.5f, d*1.2f); color = Color.parseColor("#FF9100") }
+                mediaPath.reset(); var iniCmp=false
+                for (i in 0 until n) {
+                    val idxC = inicio + i
+                    if (idxC !in cmp.indices) continue
+                    val x = padLeft + i * slot + slot / 2f
+                    val y = yOf(cmp[idxC]).toFloat()
+                    if (!iniCmp) { mediaPath.moveTo(x,y); iniCmp=true } else mediaPath.lineTo(x,y)
+                }
+                if (iniCmp) canvas.drawPath(mediaPath, pCmp)
+            }
+        } catch (_: Exception) {}
+
+// ---------------- Linha do último preço + etiqueta viva ----------------
         val ultPreco = closes[fimDados - 1]
         val ultAlta = ultPreco >= opens[fimDados - 1]
         val yUlt = yOf(ultPreco).toFloat()
@@ -877,7 +921,7 @@ class MiniChartView(
 
     /** Reposiciona para o último candle (toque em "◀ AO VIVO"). */
     fun irAoVivo() {
-        offsetXCandles = 0f
+        offsetXCandles = -8f
         crosshairIndex = -1
         invalidate()
     }

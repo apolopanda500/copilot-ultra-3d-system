@@ -190,6 +190,22 @@ class MainActivity : AppCompatActivity() {
         atualizarStatusPainel()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        try {
+            // Reflow suave sem reiniciar sessão: recalcula grids e ajusta altura do gráfico
+            val isLandscape = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            findViewById<android.view.View>(android.R.id.content)?.requestLayout()
+            if (::tabArena.isInitialized && tabArena.visibility == android.view.View.VISIBLE) {
+                // reflow arena se necessário
+            }
+            if (::tabMercado.isInitialized && tabMercado.visibility == android.view.View.VISIBLE) {
+                // mantém estado; gráfico se ajusta no próximo onDraw
+            }
+            window?.decorView?.post { enableImmersiveFullscreen() }
+        } catch (_: Exception) {}
+    }
+
     // =====================================================================
     // Top App Bar
     // =====================================================================
@@ -1011,6 +1027,28 @@ class MainActivity : AppCompatActivity() {
         modoDesenhoRow.addView(btnLimparDesenho)
         chartCard.addView(modoDesenhoRow)
         val chartView = MiniChartView(this, focoAtivo)
+        val tfFmtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun chipTv(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 9f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,8), CopilotDesignSystem.dp(this@MainActivity,5), CopilotDesignSystem.dp(this@MainActivity,8), CopilotDesignSystem.dp(this@MainActivity,5))
+            setTextColor(Color.parseColor("#CBD5E1")); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 12f; setColor(Color.parseColor("#101A2B")); setStroke(1, Color.parseColor("#24364D")) }
+            setOnClickListener { onClick() }; layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,4) }
+        }
+        listOf("1m","5m","15m","1H","4H","1D").forEach { lb ->
+            tfFmtRow.addView(chipTv(lb) {
+                com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.timeframeAtual = when(lb){ "1m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M1; "5m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M5; "15m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M15; "1H"->com.seuprojeto.copilot.ui.design.TimeframeTv.H1; "4H"->com.seuprojeto.copilot.ui.design.TimeframeTv.H4; else->com.seuprojeto.copilot.ui.design.TimeframeTv.D1 }
+                chartView.invalidate(); aviso("TF $lb")
+            })
+        }
+        chartCard.addView(tfFmtRow)
+        val fmtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,4) } }
+        listOf("Candles","Heikin","Área","Barras").forEach { lb ->
+            fmtRow.addView(chipTv(lb) {
+                com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual = when(lb){ "Heikin"->com.seuprojeto.copilot.ui.design.FormatoGraficoTv.HEIKIN_ASHI; "Área"->com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA; "Barras"->com.seuprojeto.copilot.ui.design.FormatoGraficoTv.BARRAS_OHLC; else->com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES }
+                chartView.invalidate(); aviso("Formato $lb")
+            })
+        }
+        chartCard.addView(fmtRow)
         chartCard.addView(chartView, LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this, 330)))
 chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             this, "↻ ATUALIZAR", Color.parseColor("#0EA5E9")
