@@ -55,6 +55,8 @@ git commit -m "refactor(ui): extrai AjustesTabBuilder e unifica LoginActivity no
 5. **CI** em `build_android_apk.yml`: `testReleaseUnitTest` + `python scripts/validar_dicionarios.py` em todo push na `main`; E2E noturno tolerante a cold start.
 6. **Versão** para 12 / `11.0.0` (correção #1).
 
+> ✅ **Fase 2 concluída em 27/11/2026.** Evidências medidas: `testReleaseUnitTest` com **12 testes / 0 falhas**; `connectedDebugAndroidTest` com **1/1 verde** no R9XY1016R6V (`MainActivitySmokeTest.smokeNavegacaoEArena` — 5 abas percorridas + Arena reaberta 3×, sem crash). O smoke test concede o `SYSTEM_ALERT_WINDOW` e marca o onboarding antes da launch, e usa `View.performClick()` na main thread: UiAutomator conflita com o `UiAutomationService` do `am instrument` neste aparelho, e o Espresso exige main thread idle. A suíte instrumentada é validação local; o CI continua com `testReleaseUnitTest` (runner sem dispositivo).
+
 ```powershell
 git add android-mascot-app/app/build.gradle.kts android-mascot-app/app/proguard-rules.pro `
         android-mascot-app/app/src/test/ android-mascot-app/app/src/androidTest/ `
@@ -130,7 +132,7 @@ git push origin v11.0.0-master
 | :--- | :-: | :--- |
 | Voz personalizada (pré-requisito) | B/C | ✅ `29d61a5` |
 | 1 · UI + modularização | B | ✅ `f50bdd3` — aprovada com 3 ressalvas → **Fase 1.1** |
-| 2 · Testes + R8 + Hub + CI | A | 🔄 em andamento (árvore de trabalho) |
+| 2 · Testes + R8 + Hub + CI | A | ✅ `27/11/2026` — 12 JVM + smoke instrumentado 1/1; R8, `/ai/health` e CI verdes |
 | 3 · Auditoria final + docs | C | ⏳ aguarda Fases 1.1–2 |
 | 4 · Portão + tag | A | ⏳ |
 
