@@ -72,6 +72,40 @@ object WakeCommandDispatcher {
         )
         val cmd = semAcento(comando)
 
+        // MASCOTE NO TERMINAL: toca, digita o comando escrito e aperta Run + valida.
+        run {
+            val gatilho = cmd.startsWith("mascote no terminal") || cmd.startsWith("mascote terminal") ||
+                cmd.startsWith("digite no terminal") || cmd.startsWith("executa no terminal") ||
+                cmd.startsWith("executar no terminal") || cmd.startsWith("rode no terminal") ||
+                cmd.startsWith("comando no terminal") || cmd.startsWith("no terminal") ||
+                cmd.startsWith("digita no terminal")
+            if (gatilho) {
+                var alvo = cmd
+                    .removePrefix("mascote no terminal").removePrefix("mascote terminal")
+                    .removePrefix("digite no terminal").removePrefix("executa no terminal")
+                    .removePrefix("executar no terminal").removePrefix("rode no terminal")
+                    .removePrefix("comando no terminal").removePrefix("no terminal")
+                    .removePrefix("digita no terminal").trim()
+                // remover verbos iniciais de digitacao
+                alvo = alvo.removePrefix("digite").removePrefix("digita").removePrefix("escreve").removePrefix("escreva")
+                    .removePrefix("execute").removePrefix("executa").removePrefix("rode").removePrefix("mande").trim()
+                val comandoFinal = alvo.ifBlank { "/help" }
+                MascotOverlayService.instance?.showBubble("Mascote no Terminal...")
+                voiceEngine.speak("Abrindo Terminal, digitando e validando.")
+                Thread {
+                    try {
+                        val r = com.seuprojeto.copilot.automation.engine.MascotTerminalCommander.executarDetalhado(
+                            comando = comandoFinal,
+                            falar = { fala -> try { voiceEngine.speak(fala) } catch (_: Exception) {} },
+                            bubble = { b -> try { MascotOverlayService.instance?.showBubble(b) } catch (_: Exception) {} }
+                        )
+                        try { MascotOverlayService.instance?.showBubble(if (r.ok) "Validado" else "Confira o Terminal") } catch (_: Exception) {}
+                    } catch (_: Exception) {}
+                }.start()
+                return
+            }
+        }
+
         // Meta real: todo comando executado conta para as missões do dia.
         MissionEngine.registrar(context, "cmds", 1)
 

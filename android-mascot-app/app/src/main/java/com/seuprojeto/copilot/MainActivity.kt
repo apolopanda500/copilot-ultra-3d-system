@@ -33,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -46,10 +47,60 @@ import org.json.JSONObject
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        @Volatile
+        private var instancia: MainActivity? = null
+
+        /** A tela principal esta viva e pode executar comandos no Terminal real. */
+        fun bridgeAtiva(): Boolean = instancia != null
+
+        /** Traz o Terminal para frente (usado pelo mascote antes de tocar e digitar). */
+        fun bridgeSelecionarTerminal(): Boolean {
+            val a = instancia ?: return false
+            a.runOnUiThread { try { a.selectTab(3) } catch (_: Exception) {} }
+            return true
+        }
+
+        /** Executa o comando pelo mesmo motor do botao Run (sem simular nada). */
+        fun bridgeExecutarComando(cmd: String): Boolean {
+            val a = instancia ?: return false
+            val executor = a.executorTerminalBridge ?: return false
+            a.runOnUiThread { try { executor(cmd) } catch (_: Exception) {} }
+            return true
+        }
+
+        /** Saida atual do Terminal (para o mascote conferir o resultado real). */
+        fun bridgeOutputTerminal(): String =
+            try { instancia?.leitorOutputTerminal?.invoke().orEmpty() } catch (_: Exception) { "" }
+
+        /** Devolve ao mascote o campo de comando para digitacao assistida. */
+        fun bridgeCampoTerminal(): android.widget.EditText? = instancia?.campoTerminalBridge
+    }
+
+    private var executorTerminalBridge: ((String) -> Unit)? = null
+    private var leitorOutputTerminal: (() -> String)? = null
+    private var campoTerminalBridge: android.widget.EditText? = null
+
     // Mensagens tecnicas/genéricas do dashboard (escondidas por padrão).
     // Mude para true se quiser rever as telas de desenvolvimento.
 
     private var currentTab: Int = 0
+
+    /** Reflow sem recriar a Activity: guarda a última orientação aplicada. */
+    private var ultimaOrientacaoLandscape: Boolean? = null
+
+    /** Guarda do último modo aplicado na aba Mercado (evita rebuild fantasma no toque). */
+    private var ultimoModoMercado: String? = null
+    /** Immersive é idempotente: reaplicar a cada toque/resume fazia a tela recortar. */
+    private var immersiveAplicado = false
+
+    /** Colunas da Arena — padrão compacto 4 (landscape também 4, tiles mais baixos). */
+    private fun colunasArena(): Int = 4
+
+    /** Altura do tile da Arena recalculada na rotação (paisagem mais baixa). */
+    private fun alturaTileArena(): Int =
+        if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 40 else 46
 
     private lateinit var tabInicio: ScrollView
     private lateinit var tabArena: android.view.View
@@ -57,11 +108,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabAjustes: ScrollView
     private lateinit var tabTerminal: ScrollView
 
-    private lateinit var tabBtnInicio: Button
-    private lateinit var tabBtnArena: Button
-    private lateinit var tabBtnMercado: Button
-    private lateinit var tabBtnAjustes: Button
-    private lateinit var tabBtnTerminal: Button
+    private lateinit var tabBtnInicio: TextView
+    private lateinit var tabBtnArena: TextView
+    private lateinit var tabBtnMercado: TextView
+    private lateinit var tabBtnAjustes: TextView
+    private lateinit var tabBtnTerminal: TextView
 
     private lateinit var uiModePill: TextView
     private var ultimoCliqueModoUltraMs: Long = 0L
@@ -77,15 +128,17 @@ class MainActivity : AppCompatActivity() {
 
     /** Status bar sempre visível; barra de navegação pode minimizar (aparece por gesto). */
     private fun enableImmersiveFullscreen() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (immersiveAplicado) return
+        immersiveAplicado = true
+        // Layout fullscreen SEM recortar conteudo sob as barras do sistema (nada escondido/cortado).
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.show(WindowInsetsCompat.Type.statusBars())
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instancia = this
         enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
         CopilotSettings.init(this)
@@ -139,11 +192,30 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
+        // Android 15 (targetSdk=35) força edge-to-edge: setDecorFitsSystemWindows é ignorado.
+        // Sem este inset a barra de abas ficava DENTRO da nav bar do sistema e cada toque
+        // abria "Recentes"/Home (a tela parecia recortar sozinha). Reserva o espaço real.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val gestureBottom = insets.getInsets(WindowInsetsCompat.Type.systemGestures()).bottom
+            val inferior = maxOf(navBottom, gestureBottom)
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, inferior)
+            insets
+        }
+        root.requestApplyInsets()
+
         // Sincroniza UI de todas as abas em tempo real (mascote, gesto, service, etc.)
-        CopilotCoreState.registerModeListener {
+        CopilotCoreState.registerModeListener { modo ->
             atualizarStatusPainel()
-            // se a aba Mercado estiver aberta, reconstroi para alinhar o botao/fila ao vivo
-            try { recarregarAbaMercado() } catch (_: Exception) {}
+            // CORREÇÃO: reconstruir a aba Mercado a cada evento fazia a tela "recortar"
+            // no toque (ScrollView trocada + scroll restaurado depois). Só reconstrói
+            // quando o MODO muda de fato e a aba está visível.
+            val idModo = modo.name
+            if (idModo != ultimoModoMercado && ::tabMercado.isInitialized &&
+                tabMercado.visibility == android.view.View.VISIBLE) {
+                ultimoModoMercado = idModo
+                try { recarregarAbaMercado() } catch (_: Exception) {}
+            }
         }
 
         selectTab(0)
@@ -176,6 +248,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (instancia === this) {
+            instancia = null
+            executorTerminalBridge = null
+            leitorOutputTerminal = null
+            campoTerminalBridge = null
+        }
         mercadoAutoRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         mercadoAutoRunnable = null
         telaRefresher?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
@@ -193,48 +271,72 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         try {
-            // Reflow suave sem reiniciar sessão: recalcula grids e ajusta altura do gráfico
+            // Reflow suave SEM reiniciar a Activity: o terminal, o áudio e o serviço
+            // do mascote permanecem exatamente onde estão (configChanges no Manifest).
             val isLandscape = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            findViewById<android.view.View>(android.R.id.content)?.requestLayout()
-            if (::tabArena.isInitialized && tabArena.visibility == android.view.View.VISIBLE) {
-                // reflow arena se necessário
+            val mudouOrientacao = ultimaOrientacaoLandscape != isLandscape
+            ultimaOrientacaoLandscape = isLandscape
+
+            // 1) Recalcula colunas/altura da Arena quando a orientação realmente muda.
+            if (mudouOrientacao && ::tabArena.isInitialized && tabArena.visibility == android.view.View.VISIBLE) {
+                recarregarAbaArena()
             }
+
+            // 2) Gráfico: ajusta altura direto no layout, sem recriar o View (mantém candles/zoom).
             if (::tabMercado.isInitialized && tabMercado.visibility == android.view.View.VISIBLE) {
-                // mantém estado; gráfico se ajusta no próximo onDraw
+                val alturaDp = if (isLandscape) 150 else 220
+                val alturaPx = CopilotDesignSystem.dp(this, alturaDp)
+                (tabMercado as? android.view.ViewGroup)?.let { group ->
+                    percorrerEAdjustarGrafico(group, alturaPx)
+                }
             }
+
+            // 3) Limites da janela do mascote acompanham a nova orientação sem parar áudio.
+            try { MascotOverlayService.instance?.recalcularLimitesJanela() } catch (_: Exception) {}
+
+            // Reavalia insets da nova orientação (uma vez) — sem recortar o conteúdo.
+            immersiveAplicado = false
+            findViewById<android.view.View>(android.R.id.content)?.requestLayout()
             window?.decorView?.post { enableImmersiveFullscreen() }
         } catch (_: Exception) {}
+    }
+
+    /** Ajusta somente a altura do MiniChartView recursivamente, preservando seus dados. */
+    private fun percorrerEAdjustarGrafico(group: android.view.ViewGroup, alturaPx: Int) {
+        for (i in 0 until group.childCount) {
+            val filho = group.getChildAt(i)
+            if (filho is com.seuprojeto.copilot.MiniChartView) {
+                val lp = filho.layoutParams
+                if (lp != null && lp.height != alturaPx) {
+                    lp.height = alturaPx
+                    filho.layoutParams = lp
+                    filho.postInvalidateOnAnimation()
+                }
+            } else if (filho is android.view.ViewGroup) {
+                percorrerEAdjustarGrafico(filho, alturaPx)
+            }
+        }
     }
 
     // =====================================================================
     // Top App Bar
     // =====================================================================
     private fun buildTopAppBar(): LinearLayout {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#0D1424"))
-            setPadding(
-                CopilotDesignSystem.dp(this@MainActivity, 20),
-                CopilotDesignSystem.dp(this@MainActivity, 18),
-                CopilotDesignSystem.dp(this@MainActivity, 20),
-                CopilotDesignSystem.dp(this@MainActivity, 18),
-            )
-        }
-        try {
-            val logo = android.widget.ImageView(this).apply {
-                setImageResource(R.drawable.ic_launcher_custom)
+        // Cabeçalho enxuto de 44dp: selo + "Copilot" + status discreto.
+        return try {
+            com.seuprojeto.copilot.ui.design.CopilotProPolishSystem
+                .criarCabecalhoSuperiorProfissional(this, statusOnline = true)
+        } catch (_: Exception) {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.parseColor("#070B14"))
                 layoutParams = LinearLayout.LayoutParams(
-                    CopilotDesignSystem.dp(this@MainActivity, 40),
-                    CopilotDesignSystem.dp(this@MainActivity, 40)
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    CopilotDesignSystem.dp(this@MainActivity, 44)
                 )
-                setPadding(0, 0, CopilotDesignSystem.dp(this@MainActivity, 12), 0)
             }
-            bar.addView(logo)
-        } catch (_: Exception) {}
-        // Header removido para limpeza da estrutura (sem título/modo no topo)
-        return bar
-        return bar
+        }
     }
 
     // =====================================================================
@@ -263,45 +365,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildBottomNavBar(): LinearLayout {
+        // Barra profissional de 42dp: rótulos limpos + indicador ciano inferior.
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#0D1424"))
+            setBackgroundColor(Color.parseColor(com.seuprojeto.copilot.ui.design.CopilotProPolishSystem.COR_BARRA))
             setPadding(
-                CopilotDesignSystem.dp(this@MainActivity, 10),
-                CopilotDesignSystem.dp(this@MainActivity, 10),
-                CopilotDesignSystem.dp(this@MainActivity, 10),
-                CopilotDesignSystem.dp(this@MainActivity, 10),
+                CopilotDesignSystem.dp(this@MainActivity, 4), 0,
+                CopilotDesignSystem.dp(this@MainActivity, 4), 0
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                CopilotDesignSystem.dp(this@MainActivity, com.seuprojeto.copilot.ui.design.CopilotProPolishSystem.ALTURA_ABAS_DP)
             )
         }
-        tabBtnInicio = buildTabButton("●", "NÚCLEO", 0)
-        tabBtnArena = buildTabButton("◆", "ARENA", 1)
-        tabBtnMercado = buildTabButton("■", "MERCADO", 2)
-        tabBtnTerminal = buildTabButton(">_", "TERMINAL", 3)
-        tabBtnAjustes = buildTabButton("⚙", "AJUSTES", 4)
+        tabBtnInicio = buildTabButton("Núcleo", 0)
+        tabBtnArena = buildTabButton("Arena", 1)
+        tabBtnTerminal = buildTabButton("Terminal", 3)
+        tabBtnMercado = buildTabButton("Mercado", 2)
+        tabBtnAjustes = buildTabButton("Ajustes", 4)
 
-        nav.addView(tabBtnInicio, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(tabBtnArena, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(tabBtnMercado, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(tabBtnTerminal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(tabBtnAjustes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(tabBtnInicio, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        nav.addView(tabBtnArena, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        nav.addView(tabBtnTerminal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        nav.addView(tabBtnMercado, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        nav.addView(tabBtnAjustes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         return nav
     }
 
-    private fun buildTabButton(icon: String, label: String, tabIndex: Int): Button = Button(this).apply {
-        isAllCaps = false
-        text = "$icon\n$label"
-        textSize = 10f
+    private fun buildTabButton(label: String, tabIndex: Int): TextView = TextView(this).apply {
+        text = label
+        textSize = 11.5f
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        includeFontPadding = false
         gravity = Gravity.CENTER
-        setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-        background = null
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
-        setPadding(
-            CopilotDesignSystem.dp(this@MainActivity, 2),
-            CopilotDesignSystem.dp(this@MainActivity, 8),
-            CopilotDesignSystem.dp(this@MainActivity, 2),
-            CopilotDesignSystem.dp(this@MainActivity, 8),
-        )
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        com.seuprojeto.copilot.ui.design.CopilotProPolishSystem.aplicarEstadoAba(this@MainActivity, this, false)
         setOnClickListener { selectTab(tabIndex) }
     }
 
@@ -313,25 +413,13 @@ class MainActivity : AppCompatActivity() {
         tabTerminal.visibility = if (index == 3) android.view.View.VISIBLE else android.view.View.GONE
         tabAjustes.visibility = if (index == 4) android.view.View.VISIBLE else android.view.View.GONE
 
-        val selectedColor = CopilotDesignSystem.COLOR_PRIMARY
-        val normalColor = CopilotDesignSystem.COLOR_TEXT_MUTED
-        fun pintarAba(btn: Button, ativo: Boolean) {
-            btn.setTextColor(if (ativo) selectedColor else normalColor)
-            btn.background = if (ativo) {
-                GradientDrawable().apply {
-                    setColor(Color.parseColor("#14202E"))
-                    cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 14).toFloat()
-                    setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), CopilotDesignSystem.COLOR_PRIMARY)
-                }
-            } else {
-                null
-            }
-        }
-        pintarAba(tabBtnInicio, index == 0)
-        pintarAba(tabBtnArena, index == 1)
-        pintarAba(tabBtnMercado, index == 2)
-        pintarAba(tabBtnTerminal, index == 3)
-        pintarAba(tabBtnAjustes, index == 4)
+        val polish = com.seuprojeto.copilot.ui.design.CopilotProPolishSystem
+        polish.aplicarEstadoAba(this, tabBtnInicio, index == 0)
+        polish.aplicarEstadoAba(this, tabBtnArena, index == 1)
+        polish.aplicarEstadoAba(this, tabBtnMercado, index == 2)
+        polish.aplicarEstadoAba(this, tabBtnTerminal, index == 3)
+        polish.aplicarEstadoAba(this, tabBtnAjustes, index == 4)
+        if (index == 3) atualizarSugestaoTerminal?.invoke()
     }
 
     // =====================================================================
@@ -389,7 +477,17 @@ class MainActivity : AppCompatActivity() {
         val controleCard = CopilotDesignSystem.createCard(this)
         controleCard.addView(CopilotDesignSystem.createSectionTitle(this, "CONTROLE RÁPIDO"))
         fun botaoCtrl(rotulo: String, tone: CopilotDesignSystem.Tone, onClick: () -> Unit): android.widget.Button =
-            CopilotDesignSystem.createButton(this, rotulo, tone, true, true, onClick)
+            CopilotDesignSystem.createButton(this, rotulo, tone, true, true, onClick).apply {
+                // Compacto global: 32dp, raio 10dp, 11.5sp (sem estourar altura)
+                minHeight = 0
+                minimumHeight = 0
+                com.seuprojeto.copilot.ui.design.CopilotProPolishSystem.estilizarBotaoCompactoPro(
+                    this@MainActivity, this, destaquePrimario = tone == CopilotDesignSystem.Tone.PRIMARY
+                )
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, CopilotDesignSystem.dp(this@MainActivity, 32), 1f
+                ).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 6) }
+            }
         val row1 = CopilotDesignSystem.createGridRow(this, 3)
         val row2 = CopilotDesignSystem.createGridRow(this, 3)
         row1.addView(botaoCtrl("🎭 Mascote", CopilotDesignSystem.Tone.PRIMARY) {
@@ -551,14 +649,16 @@ class MainActivity : AppCompatActivity() {
 
         val vitrineFixaTopo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#080D18"))
+            // Plano de fundo cinematográfico com grade sutil (renderer unificado).
+            background = com.seuprojeto.copilot.ui.design.AppThemeAndBadgesRenderer
+                .criarPlanoDeFundo(this@MainActivity, destaque = true)
             setPadding(
-                CopilotDesignSystem.dp(this@MainActivity, 12),
-                CopilotDesignSystem.dp(this@MainActivity, 10),
-                CopilotDesignSystem.dp(this@MainActivity, 12),
-                CopilotDesignSystem.dp(this@MainActivity, 8)
+                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 6),
+                CopilotDesignSystem.dp(this@MainActivity, 8),
+                CopilotDesignSystem.dp(this@MainActivity, 5)
             )
-            elevation = 8f
+            elevation = 6f
         }
 
         val previewAvatar = MascotAvatarView(this).apply {
@@ -574,10 +674,28 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Prévia ao vivo do mascote"
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                CopilotDesignSystem.dp(this@MainActivity, 190)
+                CopilotDesignSystem.dp(this@MainActivity, if (colunasArena() == 4 && resources.configuration.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE) 116 else 148)
             )
         }
         vitrineFixaTopo.addView(previewAvatar)
+
+        // Selos medalhão iluminados: progreso REAL do piloto na vitrine da Arena.
+        val nivelVitrine = try { MascotGamerProgression.getStats(this).level } catch (_: Exception) { 1 }
+        vitrineFixaTopo.addView(
+            com.seuprojeto.copilot.ui.design.AppThemeAndBadgesRenderer.criarFileiraSelos(
+                this,
+                listOf(
+                    Triple("Iniciante", "🌱", Color.parseColor("#22C55E")),
+                    Triple("Explorador", "🧭", Color.parseColor("#38BDF8")),
+                    Triple("Estrategista", "🧩", Color.parseColor("#A78BFA")),
+                    Triple("Comandante", "⚔", Color.parseColor("#F59E0B")),
+                    Triple("Lenda", "👑", Color.parseColor("#FDE047"))
+                ),
+                nivelVitrine,
+                listOf(1, 3, 5, 7, 10)
+            )
+        )
 
         val genderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -727,38 +845,42 @@ class MainActivity : AppCompatActivity() {
     ): LinearLayout {
         val precoView = TextView(ctx).apply {
             text = "—"
-            textSize = 15f
+            textSize = 10.5f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
             typeface = android.graphics.Typeface.MONOSPACE
             setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-            gravity = Gravity.START
+            gravity = Gravity.END
             includeFontPadding = false
-            setPadding(0, CopilotDesignSystem.dp(ctx, 6), 0, 0)
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val varView = TextView(ctx).apply {
-            text = "carregando..."
-            textSize = 10.5f
+            text = "…"
+            textSize = 9.5f
             setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            gravity = Gravity.START
+            gravity = Gravity.END
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
-            setPadding(0, CopilotDesignSystem.dp(ctx, 3), 0, 0)
-        }
-        val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
-            setPadding(
-                CopilotDesignSystem.dp(ctx, 12),
-                CopilotDesignSystem.dp(ctx, 10),
-                CopilotDesignSystem.dp(ctx, 12),
-                CopilotDesignSystem.dp(ctx, 11),
+            layoutParams = LinearLayout.LayoutParams(
+                CopilotDesignSystem.dp(ctx, 54), LinearLayout.LayoutParams.WRAP_CONTENT
             )
-            minimumHeight = CopilotDesignSystem.dp(ctx, 82)
+        }
+        // Uma ÚNICA linha por ativo: nome · preço · variação (cabe em 4 colunas).
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                CopilotDesignSystem.dp(ctx, 6),
+                CopilotDesignSystem.dp(ctx, 4),
+                CopilotDesignSystem.dp(ctx, 6),
+                CopilotDesignSystem.dp(ctx, 4),
+            )
+            minimumHeight = CopilotDesignSystem.dp(ctx, alturaTileArena())
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(if (destaque) "#122033" else "#0E1726"))
-                cornerRadius = CopilotDesignSystem.dp(ctx, 12).toFloat()
+                cornerRadius = CopilotDesignSystem.dp(ctx, 9).toFloat()
                 setStroke(
                     CopilotDesignSystem.dp(ctx, if (destaque) 2 else 1),
                     if (destaque) CopilotDesignSystem.COLOR_PRIMARY else CopilotDesignSystem.COLOR_BORDER_SOFT
@@ -769,11 +891,14 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
             addView(TextView(ctx).apply {
                 text = if (destaque) "● $nomeAtivo" else nomeAtivo
-                textSize = 11f
+                textSize = 10f
                 setTextColor(if (destaque) CopilotDesignSystem.COLOR_PRIMARY else CopilotDesignSystem.COLOR_TEXT_MUTED)
                 setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-                letterSpacing = 0.06f
+                letterSpacing = 0.02f
                 includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(precoView)
             addView(varView)
@@ -898,12 +1023,12 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE).edit().putString("foco_ativo", focoAtual).apply()
         }
 
-        // Grade de ativos: 2 colunas com peso igual (largura cheia, texto legível)
+        // Grade de ativos: 4 colunas compactas (1 linha por ativo, sem quebra)
         val grid = GridLayout(this).apply {
-            columnCount = 2
+            columnCount = colunasArena()
             alignmentMode = GridLayout.ALIGN_BOUNDS
         }
-        val colunas = 2
+        val colunas = colunasArena()
         val quoteViews = mutableMapOf<String, Pair<TextView, TextView>>()
         val ativos = MarketData.UNIVERSO[grupoAtivo].orEmpty()
         val linhas = (ativos.size + colunas - 1) / colunas
@@ -1748,21 +1873,25 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
         fun cardOpcao(titulo: String, subtitulo: String?, selecionado: Boolean, corDestaque: Int, onClick: () -> Unit): Pair<LinearLayout, OptCard> {
             val title = TextView(this@MainActivity).apply {
-                text = titulo; textSize = 12f; gravity = Gravity.CENTER
+                text = titulo; textSize = 10.5f; gravity = Gravity.CENTER
                 setTypeface(if (selecionado) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
-                setTextColor(if (selecionado) Color.WHITE else CopilotDesignSystem.COLOR_TEXT); maxLines = 2
+                setTextColor(if (selecionado) Color.WHITE else CopilotDesignSystem.COLOR_TEXT); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
             }
             var subTv: TextView? = null
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                 background = selecionadoBg(selecionado, corDestaque)
-                setPadding(10, 10, 10, 10); isClickable = true; isFocusable = true
+                setPadding(6, 5, 6, 5); isClickable = true; isFocusable = true
                 addView(title)
                 if (!subtitulo.isNullOrBlank()) {
                     subTv = TextView(this@MainActivity).apply {
-                        text = subtitulo; textSize = 9f; gravity = Gravity.CENTER
+                        text = subtitulo; textSize = 8.5f; gravity = Gravity.CENTER
                         setTextColor(if (selecionado) Color.parseColor("#BFDBFE") else CopilotDesignSystem.COLOR_TEXT_MUTED)
-                        setPadding(0, 2, 0, 0); maxLines = 2
+                        setPadding(0, 1, 0, 0); maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        includeFontPadding = false
                     }
                     addView(subTv)
                 }
@@ -1781,7 +1910,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
         val cardCorpos = CopilotDesignSystem.createCard(this)
         cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "ESCOLHA SEU CORPO"))
-        val gridCorpos = criarGrid(3)
+        val gridCorpos = criarGrid(colunasArena())
         val corpoOpts = mutableListOf<Pair<MascotCorpo, OptCard>>()
         val corpoSelecionadoId = CopilotSettings.corpoId
         MascotCorpo.values().forEachIndexed { idx, corpo ->
@@ -1808,7 +1937,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 onRefresh()
             }
             corpoOpts.add(corpo to opt)
-            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % 3, 1f); rowSpec = GridLayout.spec(idx / 3); setMargins(4,4,4,4) }
+            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % colunasArena(), 1f); rowSpec = GridLayout.spec(idx / colunasArena()); setMargins(4,4,4,4) }
             gridCorpos.addView(card, lp)
         }
         cardCorpos.addView(gridCorpos)
@@ -1818,7 +1947,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         })
 
         cardCorpos.addView(CopilotDesignSystem.createSectionTitle(this, "ESCOLHA SUAS CORES"))
-        val gridPaletas = criarGrid(3)
+        val gridPaletas = criarGrid(colunasArena())
         val paletaOpts = mutableListOf<Pair<Int, OptCard>>()
         MascoteArte.PALETAS.forEachIndexed { idx, paleta ->
             val selecionado = CopilotSettings.paletaIndex == idx
@@ -1835,7 +1964,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             card.addView(barraCor)
             val opt = optBase.copy(bar = barraCor)
             paletaOpts.add(idx to opt)
-            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % 3, 1f); rowSpec = GridLayout.spec(idx / 3); setMargins(4,4,4,4) }
+            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % colunasArena(), 1f); rowSpec = GridLayout.spec(idx / colunasArena()); setMargins(4,4,4,4) }
             gridPaletas.addView(card, lp)
         }
         cardCorpos.addView(gridPaletas)
@@ -1843,7 +1972,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
         val cardClasses = CopilotDesignSystem.createCard(this)
         cardClasses.addView(CopilotDesignSystem.createSectionTitle(this, "CLASSES & EMBLEMAS"))
-        val gridClasses = criarGrid(3)
+        val gridClasses = criarGrid(colunasArena())
         val classeOpts = mutableListOf<Pair<MascotClass, OptCard>>()
         MascotClass.values().forEachIndexed { idx, cls ->
             val selecionado = MascotWardrobe.byId(CopilotSettings.classe).id == cls.id
@@ -1854,7 +1983,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 onRefresh()
             }
             classeOpts.add(cls to opt)
-            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % 3, 1f); rowSpec = GridLayout.spec(idx / 3); setMargins(4,4,4,4) }
+            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % colunasArena(), 1f); rowSpec = GridLayout.spec(idx / colunasArena()); setMargins(4,4,4,4) }
             gridClasses.addView(card, lp)
         }
         cardClasses.addView(gridClasses)
@@ -1862,7 +1991,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
         val cardRoupas = CopilotDesignSystem.createCard(this)
         cardRoupas.addView(CopilotDesignSystem.createSectionTitle(this, "ROUPAS & TRAJES"))
-        val gridRoupas = criarGrid(2)
+        val gridRoupas = criarGrid(colunasArena())
         val roupaOpts = mutableListOf<Pair<MascotRoupa, OptCard>>()
         MascotRoupa.values().forEachIndexed { idx, roupa ->
             val selecionado = CopilotSettings.roupaId == roupa.id
@@ -1874,7 +2003,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 onRefresh()
             }
             roupaOpts.add(roupa to opt)
-            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % 2, 1f); rowSpec = GridLayout.spec(idx / 2); setMargins(4,4,4,4) }
+            val lp = GridLayout.LayoutParams().apply { width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT; columnSpec = GridLayout.spec(idx % colunasArena(), 1f); rowSpec = GridLayout.spec(idx / colunasArena()); setMargins(4,4,4,4) }
             gridRoupas.addView(card, lp)
         }
         cardRoupas.addView(gridRoupas)
@@ -1941,6 +2070,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
     // ========== ABA TERMINAL / AGENTE / MCP / PC / ANDROID ==========
     private var terminalTabManager: com.seuprojeto.copilot.ui.design.MultiTabTerminalManager? = null
+    /** Sugestão contextual chamada ao abrir a aba Terminal (preenchida em buildTabTerminalContent). */
+    private var atualizarSugestaoTerminal: (() -> Unit)? = null
     private fun appendTerminalLog(line: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val txt = "[" + ts + "] " + line + "\n"
@@ -2054,7 +2185,12 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         ide.addView(hintSugestao)
 
         val input = android.widget.EditText(this).apply {
-            hint = "Comando ou prompt... ex: /help, @market, /models, git status..."
+            hint = "Comando ou prompt... ex: analise mercado, /help, /models"
+            // Campo explicitamente focável e identificável por acessibilidade/uiautomator.
+            contentDescription = "campo_comando_terminal"
+            isFocusable = true
+            isFocusableInTouchMode = true
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
             setTextColor(Color.parseColor("#E6EDF7")); setHintTextColor(Color.parseColor("#6B829E"))
             textSize = 14f; typeface = android.graphics.Typeface.MONOSPACE; minLines = 2; maxLines = 5
             setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12))
@@ -2106,7 +2242,11 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                         }
                     }
                 } catch (e: Exception) {
-                    runOnUiThread { tabMgr.adicionarLinhaNaAba(abaExecId, "ERRO: ${e.message.orEmpty().take(300)}") }
+                    val detalhe = e.message.orEmpty().take(280)
+                    runOnUiThread {
+                        tabMgr.adicionarLinhaNaAba(abaExecId, "ERRO: $detalhe")
+                        registrarFalhaTerminal("Terminal: falha ao executar comando", detalhe)
+                    }
                 }
                 runOnUiThread {
                     tabMgr.marcarStatusOcupada(abaExecId, false)
@@ -2117,12 +2257,91 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             }.start()
         }
 
+        // Sugestão proativa ao abrir a aba Terminal: 1 toque já executa a análise real.
+        atualizarSugestaoTerminal = {
+            val sug = try { agent.sugestaoContextualTerminal() } catch (_: Exception) { "" }
+            if (sug.isBlank()) {
+                hintSugestao.visibility = android.view.View.GONE
+                hintSugestao.text = ""
+            } else {
+                hintSugestao.text = sug
+                hintSugestao.visibility = android.view.View.VISIBLE
+                hintSugestao.setOnClickListener {
+                    input.setText("analise mercado")
+                    runCmd("analise mercado")
+                }
+            }
+        }
+
+        // Ponte real usada pelo mascote: mesmo motor do botao Run.
+        executorTerminalBridge = { cmd -> try { runCmd(cmd) } catch (_: Exception) {} }
+        leitorOutputTerminal = { terminalLogText() }
+        campoTerminalBridge = input
+
         val btnRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,10) } }
         fun actionBtn(t:String, tone:CopilotDesignSystem.Tone, w:Float, onClick:()->Unit): android.view.View =
             CopilotDesignSystem.createButton(this, t, tone, true, true, onClick).apply { layoutParams = LinearLayout.LayoutParams(0,-2,w).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,8) } }
         btnRow.addView(actionBtn("Run", CopilotDesignSystem.Tone.PRIMARY, 1.1f) { val c = input.text?.toString().orEmpty(); input.setText(""); runCmd(c) })
+        // Mascote toca, digita o que esta no campo e aperta Run sozinho (acessibilidade).
+        btnRow.addView(actionBtn("Mascote", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) {
+            val comando = input.text?.toString().orEmpty().trim().ifBlank { "/help" }
+            Thread {
+                try {
+                    val cmd = com.seuprojeto.copilot.automation.engine.MascotTerminalCommander
+                    val ok = cmd.executar(
+                        comando = comando,
+                        falar = { _ -> },
+                        bubble = { _ -> }
+                    )
+                    runOnUiThread {
+                        status.text = if (ok) "Mascote executou e conferiu" else "Mascote nao conseguiu validar"
+                        status.setTextColor(Color.parseColor(if (ok) "#34D399" else "#FBBF24"))
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { status.text = "Erro mascote: " + e.message.orEmpty().take(60) }
+                }
+            }.start()
+        })
         btnRow.addView(actionBtn("Copiar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; cm.setPrimaryClip(android.content.ClipData.newPlainText("terminal", out.text.toString())); status.text="● Saída copiada"; status.setTextColor(Color.parseColor("#7DD3FC")) })
         btnRow.addView(actionBtn("Limpar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { clearTerminalLog(); refreshOut() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
+
+        // Faixa compacta de 1 toque ACIMA do campo — sem digitar para ações comuns.
+        val stripScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            contentDescription = "terminal_chips_acao"
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
+        }
+        val stripRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun chipAcao(rotulo: String, desc: String, comando: String, limpar: Boolean = false): TextView = TextView(this).apply {
+            text = rotulo
+            contentDescription = desc
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            textSize = 11f
+            maxLines = 1
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7),
+                CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 16).toFloat()
+                setColor(Color.parseColor("#132339"))
+                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#2B4B70"))
+            }
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 6) }
+            setOnClickListener {
+                if (limpar) { clearTerminalLog(); refreshOut(); status.text = "● Terminal limpo"; status.setTextColor(Color.parseColor("#7DD3FC")) }
+                else runCmd(comando)
+                if (!input.requestFocus()) registrarFalhaTerminal("Terminal: falha de foco", desc)
+            }
+        }
+        stripRow.addView(chipAcao("Analisar", "terminal_chip_analisar", "analise mercado"))
+        stripRow.addView(chipAcao("Tendência", "terminal_chip_tendencia", "desenhe tendência"))
+        stripRow.addView(chipAcao("SL/TP", "terminal_chip_sltp", "simule sl tp"))
+        stripRow.addView(chipAcao("/sys", "terminal_chip_sys", "/sys"))
+        stripRow.addView(chipAcao("/models", "terminal_chip_models", "/models"))
+        stripRow.addView(chipAcao("Limpar", "terminal_chip_limpar", "", true))
+        stripScroll.addView(stripRow)
+        ide.addView(stripScroll)
 
         ide.addView(input)
         try {
@@ -2229,6 +2448,15 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /** Registra no painel LOGS falhas de foco/exceção do Terminal. */
+    private fun registrarFalhaTerminal(titulo: String, detalhe: String) {
+        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+            com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA,
+            titulo,
+            detalhe.take(180)
+        )
     }
 
     private fun aviso(texto: String) {

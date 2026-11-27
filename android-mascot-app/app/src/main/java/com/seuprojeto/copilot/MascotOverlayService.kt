@@ -417,6 +417,8 @@ class MascotOverlayService : Service() {
         // Controlador de movimento suave (~60 FPS via Choreographer): aceleracao
         // amortecida exponencial + micro-flutuação orgânica (respiração/passarela).
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
+            // Limites reais da tela: acompanham rotação mesmo quando displayMetrics é stale.
+            screenBoundsProvider = { realScreenWidth() to realScreenHeight() }
             onChegou = {
                 onChegadaAoDestino()
                 aoChegarVoo?.invoke()
@@ -1205,6 +1207,31 @@ class MascotOverlayService : Service() {
     }
 
     /**
+     * Rotação Vertical ↔ Horizontal sem reiniciar o serviço: recalcula os limites
+     * da janela com WindowMetrics reais, reencaixa o mascote e mantém áudio/estado.
+     * Chamada por MainActivity.onConfigurationChanged().
+     */
+    fun recalcularLimitesJanela() {
+        if (!::wm.isInitialized || !::rootContainer.isInitialized || !::params.isInitialized) return
+        try {
+            flightXAnim?.cancel()
+            flightYAnim?.cancel()
+            flightXAnim = null
+            flightYAnim = null
+            val sw = realScreenWidth()
+            val sh = realScreenHeight()
+            val margem = (8f * resources.displayMetrics.density).toInt().coerceAtLeast(4)
+            motionController?.screenBoundsProvider = { realScreenWidth() to realScreenHeight() }
+            motionController?.sincronizarLimites(sw, sh)
+            params.width = params.width.coerceAtMost(sw - margem * 2).coerceAtLeast(1)
+            params.height = params.height.coerceAtMost(sh - margem * 2).coerceAtLeast(1)
+            params.x = params.x.coerceIn(margem, (sw - params.width - margem).coerceAtLeast(margem))
+            params.y = params.y.coerceIn(margem, (sh - params.height - margem).coerceAtLeast(margem))
+            wm.updateViewLayout(rootContainer, params)
+        } catch (_: Exception) {}
+    }
+
+    /**
      * O humano pegou o mascote: para qualquer voo automatico em andamento para
      * que o dedo mande (sem "briga" entre o arrasto e a animacao).
      */
@@ -1253,74 +1280,131 @@ class MascotOverlayService : Service() {
     /** Animação/feedback em cada execução real do Copilot. */
     private fun animarExecucaoCopilot(acao: String) {
         try {
+            val movimentos = arrayOf(
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.PIRUETA_360,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.SALTO_ACROBATICO,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.ONDA_ENERGIA,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.POSE_HEROI,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DANCINHA_VITORIA,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DASH_LATERAL,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.FLUTUAR,
+                com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.GIRO_DUPLO
+            )
+            val emojis = arrayOf("\u2728", "\u26A1", "\uD83D\uDCAB", "\uD83C\uDFAF", "\u2705", "\uD83D\uDE80", "\uD83E\uDD16", "\uD83D\uDD25")
+            val seed = kotlin.math.abs(acao.hashCode())
+            val movimento = movimentos[seed % movimentos.size]
+            val emoji = emojis[seed % emojis.size]
+
             if (::avatarView.isInitialized) {
                 avatarView.animate().cancel()
-                avatarView.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).withEndAction {
-                    avatarView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                avatarView.animate().scaleX(0.94f).scaleY(1.06f).setDuration(80L).withEndAction {
+                    avatarView.animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
                 }.start()
+                runCatching { avatarView.squashAndStretch() }
                 runCatching { avatarView.acenar(700L) }
+                runCatching { avatarView.dispararMovimento(movimento) }
             }
-            runCatching { visualEngine.spawnEmojiReaction("⚡") }
-            showBubble("🤖 $acao")
+            runCatching { visualEngine.spawnEmojiReaction(emoji) }
+            showBubble(acao)
         } catch (_: Exception) {}
     }
 
     fun flyToAndTouch(tx: Float, ty: Float, onArrive: () -> Unit) {
         if (minimized) { onArrive(); return }
-        val destX = (tx - params.width / 2).coerceAtLeast(0f)
-        val destY = (ty - params.height / 2).coerceAtLeast(0f)
 
-        // 120 FPS durante o voo (zero ghosting)
+        val density = resources.displayMetrics.density
+        // Destino: mascote centrado no toque, mas TOTALMENTE dentro da tela (cantos incluidos)
+        val screenW = realScreenWidth().toFloat()
+        val screenH = realScreenHeight().toFloat()
+        val folga = 6f
+        val destX = (tx - params.width / 2f).coerceIn(folga, (screenW - params.width - folga).coerceAtLeast(folga))
+        val destY = (ty - params.height / 2f).coerceIn(folga, (screenH - params.height - folga).coerceAtLeast(folga))
+
+        // 120 FPS durante o voo (zero ghosting), restaura depois
         setTargetFps(120f)
+        setTouchPassThrough(true)
 
-        // Pose de voo durante o deslocamento
+        // Pose de voo + olhar para o alvo
         skeletalAnimator?.animateFlyingPose(tx - params.x)
         if (::avatarView.isInitialized) avatarView.olharPara(tx, ty)
 
-        var clicked = false
+        val startX = params.x.toFloat()
+        val startY = params.y.toFloat()
 
-        flightXAnim = SpringAnimation(FloatValueHolder(params.x.toFloat())).apply {
-            spring = SpringForce(destX).apply { stiffness = SpringForce.STIFFNESS_MEDIUM }
-            addUpdateListener { _, v, _ ->
-                params.x = v.toInt()
-                wm.updateViewLayout(rootContainer, params)
+        var concluido = false
+
+        // Um unico progresso sincronizado para X e Y (sem dessincronia entre eixos)
+        val progresso = SpringAnimation(FloatValueHolder(0f)).apply {
+            spring = SpringForce(1f).apply {
+                stiffness = SpringForce.STIFFNESS_MEDIUM
+                // Sem quique: o mascote "pousa" no alvo em vez de oscilar/ghostear.
+                dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
             }
-            start()
-        }
-
-        flightYAnim = SpringAnimation(FloatValueHolder(params.y.toFloat())).apply {
-            spring = SpringForce(destY).apply { stiffness = SpringForce.STIFFNESS_MEDIUM }
             addUpdateListener { _, v, _ ->
-                params.y = v.toInt()
-                wm.updateViewLayout(rootContainer, params)
+                val clamped = v.coerceIn(0f, 1f)
+                params.x = (startX + (destX - startX) * clamped).toInt()
+                params.y = (startY + (destY - startY) * clamped).toInt()
+                // Inclinação direcional suave durante o voo, zerada ao pousar.
+                if (::avatarView.isInitialized) {
+                    avatarView.rotation = ((destX - startX) / 28f).coerceIn(-5f, 5f) *
+                        kotlin.math.sin((clamped * Math.PI).toDouble()).toFloat()
+                }
+                try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
             }
             addEndListener { _, _, _, _ ->
-                if (!clicked) {
-                    clicked = true
-                    skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
+                if (concluido) return@addEndListener
+                concluido = true
+                // assentar exatamente no destino final (canto seguro)
+                params.x = destX.toInt()
+                params.y = destY.toInt()
+                if (::avatarView.isInitialized) avatarView.rotation = 0f
+                try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+                // Toque "real": micro-vibração ao pousar no botão/alvo.
+                try {
+                    rootContainer.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+                } catch (_: Exception) {}
+
+                // Feedback de "apertar o botao": recuo + impacto + ripple no alvo + emoji
+                if (::avatarView.isInitialized) {
+                    avatarView.animate().cancel()
+                    avatarView.animate().scaleX(0.88f).scaleY(0.88f).setDuration(70L).withEndAction {
+                        avatarView.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    }.start()
+                }
+                skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
+                    setTouchPassThrough(false)
+                    visualEngine.spawnEmojiReaction(emojiParaAcao(tx.toString()))
+                    if (::avatarView.isInitialized) { avatarView.acenar(900L); avatarView.squashAndStretch() }
+                    mostrarToqueCopilot(tx, ty)
+                    onArrive()
+                    Handler(Looper.getMainLooper()).postDelayed({
                         setTouchPassThrough(false)
-                        visualEngine.spawnEmojiReaction("🎯")
-                        if (::avatarView.isInitialized) avatarView.acenar(900L)
-                        onArrive()
-                        // Restaura 60 FPS apos o voo concluir (economiza CPU/GPU entre quadros)
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            setTouchPassThrough(false)
-                            skeletalAnimator?.resetToIdlePose()
-                            setTargetFps(60f)
-                        }, 250L)
-                    } ?: run {
+                        skeletalAnimator?.resetToIdlePose()
+                        setTargetFps(60f)
+                    }, 280L)
+                } ?: run {
+                    setTouchPassThrough(false)
+                    visualEngine.spawnEmojiReaction("\uD83E\uDD16")
+                    if (::avatarView.isInitialized) avatarView.acenar(700L)
+                    mostrarToqueCopilot(tx, ty)
+                    onArrive()
+                    Handler(Looper.getMainLooper()).postDelayed({
                         setTouchPassThrough(false)
-                        visualEngine.spawnEmojiReaction("🎯")
-                        onArrive()
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            setTouchPassThrough(false)
-                            setTargetFps(60f)
-                        }, 150L)
-                    }
+                        skeletalAnimator?.resetToIdlePose()
+                        setTargetFps(60f)
+                    }, 200L)
                 }
             }
             start()
         }
+        flightXAnim = progresso
+        flightYAnim = progresso
+    }
+
+    // emoji por contexto (leve variacao visual)
+    private fun emojiParaAcao(seed: String): String {
+        val set = arrayOf("\u2728", "\uD83D\uDE80", "\uD83D\uDCAB", "\uD83C\uDFAF", "\u26A1", "\u2705", "\uD83E\uDD16")
+        return set[(kotlin.math.abs(seed.hashCode()) % set.size + set.size) % set.size]
     }
 
     private fun enviarParaNuvem(texto: String, incluirVisao: Boolean = false) {
@@ -1408,7 +1492,15 @@ class MascotOverlayService : Service() {
             val tagId = match.groupValues[1].toIntOrNull() ?: continue
             Handler(Looper.getMainLooper()).post {
                 animarExecucaoCopilot("Clique #$tagId")
-                CopilotAccessibilityService.instance?.clickByTagId(tagId)
+                val alvo = CopilotAccessibilityService.instance?.tagCenter(tagId)
+                if (alvo != null) {
+                    // Voa até o CENTRO do botão e só então aperta — interação "real".
+                    flyToAndTouch(alvo.first, alvo.second) {
+                        CopilotAccessibilityService.instance?.clickByTagId(tagId)
+                    }
+                } else {
+                    CopilotAccessibilityService.instance?.clickByTagId(tagId)
+                }
             }
         }
 
@@ -1418,7 +1510,32 @@ class MascotOverlayService : Service() {
             val txt = match.groupValues[2]
             Handler(Looper.getMainLooper()).post {
                 animarExecucaoCopilot("Digitando")
-                CopilotAccessibilityService.instance?.setTextOnTag(tagId, txt)
+                val alvo = CopilotAccessibilityService.instance?.tagCenter(tagId)
+                if (alvo != null) {
+                    flyToAndTouch(alvo.first, alvo.second) {
+                        CopilotAccessibilityService.instance?.setTextOnTag(tagId, txt)
+                    }
+                } else {
+                    CopilotAccessibilityService.instance?.setTextOnTag(tagId, txt)
+                }
+            }
+        }
+
+        // 3b) [TERMINAL:comando] - mascote abre Terminal, toca, digita e valida
+        val terminalPattern = Regex("\\[TERMINAL:([^\\]]*)\\]")
+        for (match in terminalPattern.findAll(resp)) {
+            val comandoTerm = match.groupValues[1].trim().ifBlank { "/help" }
+            Handler(Looper.getMainLooper()).post {
+                animarExecucaoCopilot("Mascote no Terminal")
+                Thread {
+                    try {
+                        com.seuprojeto.copilot.automation.engine.MascotTerminalCommander.executarDetalhado(
+                            comando = comandoTerm,
+                            falar = { fala -> try { audioEngine.speak(fala) } catch (_: Exception) {} },
+                            bubble = { b -> try { showBubble(b.take(140)) } catch (_: Exception) {} }
+                        )
+                    } catch (_: Exception) {}
+                }.start()
             }
         }
 
@@ -1450,6 +1567,7 @@ class MascotOverlayService : Service() {
             .replace(Regex("\\[TAP:\\d+,\\d+\\]"), "")
             .replace(Regex("\\[CLICK_TAG:\\d+\\]"), "")
             .replace(Regex("\\[TYPE_TAG:\\d+:[^\\]]*\\]"), "")
+            .replace(Regex("\\[TERMINAL:[^\\]]*\\]"), "")
             .replace(Regex("\\[SCROLL_DOWN\\]"), "")
             .replace(Regex("\\[DONE\\]"), "")
             .trim()
