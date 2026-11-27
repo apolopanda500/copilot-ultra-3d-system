@@ -97,6 +97,7 @@ object NotificationAndBatteryOptimizer {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(0, labelBotaoEnergia, piToggleEconomia)
             .addAction(0, "🎙️ Falar", piVoz)
             .addAction(0, "Parar", piStop)
@@ -135,6 +136,7 @@ object NotificationAndBatteryOptimizer {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val canal = NotificationChannel(CHANNEL_ID, "Copilot IA & Controle de Energia", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(canal)
         }
