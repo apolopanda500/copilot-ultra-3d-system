@@ -51,7 +51,9 @@ class CopilotAccessibilityService : AccessibilityService() {
     private val trabalhoLoop = object : Runnable {
         override fun run() {
             try {
-                CicloTrabalho.tick(this@CopilotAccessibilityService)
+                if (CopilotInteractionGuard.podeAgirNaTela(applicationContext)) {
+                    CicloTrabalho.tick(this@CopilotAccessibilityService)
+                }
             } catch (_: Exception) {
             }
             trabalhoHandler.postDelayed(this, 2_000L)
@@ -63,7 +65,8 @@ class CopilotAccessibilityService : AccessibilityService() {
     private val tarefasLoop = object : Runnable {
         override fun run() {
             try {
-                val permite = ModosTrabalho.permiteTarefas(applicationContext)
+                val permite = CopilotInteractionGuard.podeAgirNaTela(applicationContext) &&
+                    ModosTrabalho.permiteTarefas(applicationContext)
                 val root = rootInActiveWindow
                 val pkg = root?.packageName?.toString()
                 val motivo = WatchToEarnEngine.motivoPausa(applicationContext)
@@ -82,7 +85,7 @@ class CopilotAccessibilityService : AccessibilityService() {
 
     private val heartbeat = object : Runnable {
         override fun run() {
-            if (!CopilotCoreState.isSystemPaused) {
+            if (CopilotInteractionGuard.podeAgirNaTela(applicationContext)) {
                 AutopilotEngine.ciclo(applicationContext)
                 tentarFecharAnuncioAtual()
             }
@@ -92,7 +95,7 @@ class CopilotAccessibilityService : AccessibilityService() {
 
     private val adFaxina = object : Runnable {
         override fun run() {
-            if (CopilotCoreState.isSystemPaused) return
+            if (!CopilotInteractionGuard.podeAgirNaTela(applicationContext)) return
             val fechou = tentarFecharAnuncioAtual()
             if (!fechou && AdSweeper.emEspera()) adHandler.postDelayed(this, 1_000L)
         }
@@ -147,7 +150,13 @@ class CopilotAccessibilityService : AccessibilityService() {
             gamerEngine?.iniciarSessaoGamerAutonoma(
                 service = this,
                 obterModoAtual = {
-                    com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id
+                    // Sem consentimento o modo efetivo é LIVRE: o loop gamer
+                    // continua observando, mas nunca dispara gesto/clique na tela.
+                    if (CopilotInteractionGuard.podeAgirNaTela(applicationContext)) {
+                        com.seuprojeto.copilot.automation.engine.SmartWorkModesEngine.modoAtivo.id
+                    } else {
+                        "LIVRE"
+                    }
                 }
             )
         } catch (_: Exception) {}
@@ -298,6 +307,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         cls: String?,
         titulo: CharSequence?
     ): Boolean {
+        if (!CopilotInteractionGuard.podeAgirNaTela(applicationContext)) return false
         if (!CopilotSettings.fecharAnuncios) return false
         val dm = resources.displayMetrics
         val tocado = AdSweeper.tentarFechar(

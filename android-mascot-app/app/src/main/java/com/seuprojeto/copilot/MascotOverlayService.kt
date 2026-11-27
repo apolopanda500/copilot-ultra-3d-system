@@ -120,6 +120,11 @@ class MascotOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // "Parar" precisa valer para os autômatos, não só para a janela.
+            try {
+                com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
+                    .pararCopilotCompletamente(this, false)
+            } catch (_: Exception) {}
             AutoRevive.marcarDesejado(this, false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -156,13 +161,15 @@ class MascotOverlayService : Service() {
         // Descobre a maior taxa de atualizacao suportada pela tela (ate 120Hz)
         val maxRefreshRate = discoverMaxRefreshRate()
 
-        // Janela minima: envolve so a silhueta do corpo do mascote
-        // Mascote tocavel por padrao (janela pequena 260x340; fora dela, toques vao para o app de baixo)
+        // Janela minima: envolve so a silhueta do corpo do mascote.
+        // Pass-through por padrao: o dedo do humano vai para o app de baixo.
+        // So ligamos a captura se "Mascote intercepta toques" for ativado.
         params = WindowManager.LayoutParams(
             190,
             247,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -192,7 +199,7 @@ class MascotOverlayService : Service() {
         rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            isClickable = true
+            isClickable = false
             isFocusable = false
             clipChildren = false
             clipToPadding = false
@@ -381,11 +388,16 @@ class MascotOverlayService : Service() {
                             try { audioEngine.speak("Atenção: $payload") } catch (_: Exception) {}
                         }
                         "MODO" -> {
-                            val alvo = ModoTrabalho.porId(payload.trim().lowercase())
-                            ModosTrabalho.setModo(applicationContext, alvo)
-                            val aviso = "Modo alterado remotamente para ${alvo.rotulo}."
-                            try { showBubble("⚙️ $aviso") } catch (_: Exception) {}
-                            try { audioEngine.speak(aviso) } catch (_: Exception) {}
+                            // Troca de modo remota não liga automação por conta própria.
+                            if (CopilotInteractionGuard.podeAgirNaTela(applicationContext)) {
+                                val alvo = ModoTrabalho.porId(payload.trim().lowercase())
+                                ModosTrabalho.setModo(applicationContext, alvo)
+                                val aviso = "Modo alterado remotamente para ${alvo.rotulo}."
+                                try { showBubble("⚙️ $aviso") } catch (_: Exception) {}
+                                try { audioEngine.speak(aviso) } catch (_: Exception) {}
+                            } else {
+                                android.util.Log.d("CLOUD_ACTION", "MODO remoto ignorado: sem consentimento")
+                            }
                         }
                         "RADAR" -> {
                             val sinais = try { MascotWorldSystem.scanRadar(applicationContext) } catch (_: Exception) { emptyList() }
@@ -724,28 +736,29 @@ class MascotOverlayService : Service() {
 
     fun isEcoMode(): Boolean = isEco
 
-    fun setTouchPassThrough(passThrough: Boolean) {
-        // Mascote tocável para arrastar/interagir (desbloqueio de modos, gestos).
-        // passThrough=true: adiciona FLAG_NOT_TOUCHABLE (toques passam por cima)
-        // passThrough=false: remove FLAG_NOT_TOUCHABLE (mascote fica tocável)
+    /** Primitiva de baixo nível: passThrough=true => FLAG_NOT_TOUCHABLE. */
+    private fun setTouchPassThrough(passThrough: Boolean) {
         if (passThrough) {
-            // adiciona flag: converte para Int e usa OR
             params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         } else {
-            // remove flag: usa AND com inversão do flag
-            // Use a constante diretamente para evitar problemas de tipo
-            val notFlag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            params.flags = params.flags and notFlag
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
         rootContainer.alpha = 1.0f
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
+    /**
+     * Única fonte da verdade sobre captura de toques. Chamada após voo, bolha,
+     * rotação, troca de modo e expansão da janela — nenhum desses caminhos pode
+     * devolver o mascote ao modo "tocável" por conta própria.
+     */
+    fun aplicarPoliticaToques() {
+        setTouchPassThrough(!CopilotInteractionGuard.podeCapturarToques(this))
+    }
+
     /** Atualiza estado visual/interação do mascote conforme modo. */
     fun atualizarModoLivre() {
-        // Mantém o mascote visível e tocável para o humano (arrastar, interações, desbloqueios).
-        setTouchPassThrough(false)
-        try { wakeUpAndRoam() } catch (_: Exception) {}
+        aplicarPoliticaToques()
         try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
     }
 
@@ -772,8 +785,8 @@ class MascotOverlayService : Service() {
 
     fun wakeUpAndRoam() {
         if (minimized) return
-        // wakeUpAndRoam: roaming livre; mascote continua tocavel (janela pequena)
-        setTouchPassThrough(false)
+        // Roaming é só animação: não muda a política de toques do humano.
+        aplicarPoliticaToques()
         presenceController.enterFreeRoamingMode(visualEngine.activeNode)
         setTargetFps(60f)
         visualEngine.spawnEmojiReaction("\uD83D\uDC42")
@@ -793,6 +806,8 @@ class MascotOverlayService : Service() {
         emojiSavedX = params.x
         emojiSavedY = params.y
         emojiSavedHeight = params.height
+        // Janela cresce para cima: área extra precisa ser transparente ao toque.
+        setTouchPassThrough(true)
         val expandPx = (170 * resources.displayMetrics.density).toInt()
         params.y = (params.y - expandPx).coerceAtLeast(0)
         params.height = emojiSavedHeight + (emojiSavedY - params.y)
@@ -802,6 +817,7 @@ class MascotOverlayService : Service() {
             params.y = emojiSavedY
             params.height = emojiSavedHeight
             try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            aplicarPoliticaToques()
             emojiWindowExpanded = false
         }, 3_000L)
     }
@@ -860,6 +876,8 @@ class MascotOverlayService : Service() {
         params.y = (params.y - deslocamento).coerceIn(0, (sh - params.height).coerceAtLeast(0))
 
         rootContainer.addView(bolha, 0) // nuvem acima do corpo
+        // A nuvem pode ocupar até 82% da largura da tela: nunca intercepta toques.
+        setTouchPassThrough(true)
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
@@ -873,6 +891,7 @@ class MascotOverlayService : Service() {
         bolhaAlturaAtual = 0
         bolhaLarguraAdicional = 0
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+        aplicarPoliticaToques()
     }
 
     /**
@@ -1228,6 +1247,7 @@ class MascotOverlayService : Service() {
             params.x = params.x.coerceIn(margem, (sw - params.width - margem).coerceAtLeast(margem))
             params.y = params.y.coerceIn(margem, (sh - params.height - margem).coerceAtLeast(margem))
             wm.updateViewLayout(rootContainer, params)
+            aplicarPoliticaToques()
         } catch (_: Exception) {}
     }
 
@@ -1240,7 +1260,7 @@ class MascotOverlayService : Service() {
         flightYAnim?.cancel()
         flightXAnim = null
         flightYAnim = null
-        setTouchPassThrough(false)
+        aplicarPoliticaToques()
         setTargetFps(60f)
     }
 
@@ -1372,24 +1392,24 @@ class MascotOverlayService : Service() {
                     }.start()
                 }
                 skeletalAnimator?.animateTouchAction(tx, params.x.toFloat()) {
-                    setTouchPassThrough(false)
+                    aplicarPoliticaToques()
                     visualEngine.spawnEmojiReaction(emojiParaAcao(tx.toString()))
                     if (::avatarView.isInitialized) { avatarView.acenar(900L); avatarView.squashAndStretch() }
                     mostrarToqueCopilot(tx, ty)
                     onArrive()
                     Handler(Looper.getMainLooper()).postDelayed({
-                        setTouchPassThrough(false)
+                        aplicarPoliticaToques()
                         skeletalAnimator?.resetToIdlePose()
                         setTargetFps(60f)
                     }, 280L)
                 } ?: run {
-                    setTouchPassThrough(false)
+                    aplicarPoliticaToques()
                     visualEngine.spawnEmojiReaction("\uD83E\uDD16")
                     if (::avatarView.isInitialized) avatarView.acenar(700L)
                     mostrarToqueCopilot(tx, ty)
                     onArrive()
                     Handler(Looper.getMainLooper()).postDelayed({
-                        setTouchPassThrough(false)
+                        aplicarPoliticaToques()
                         skeletalAnimator?.resetToIdlePose()
                         setTargetFps(60f)
                     }, 200L)
@@ -1468,6 +1488,11 @@ class MascotOverlayService : Service() {
 
     // Processa as tags de acao devolvidas pela nuvem e executa uma a uma
     private fun processarRespostaDaNuvem(resp: String) {
+        // Comando remoto só vira toque/clique/digitação com consentimento ativo.
+        if (!CopilotInteractionGuard.podeAgirNaTela(this)) {
+            android.util.Log.d("CLOUD_ACTION", "ignorado: ações automáticas na tela desligadas")
+            return
+        }
         val clickPattern = Regex("\\[CLICK_TAG:(\\d+)\\]")
         val typePattern = Regex("\\[TYPE_TAG:(\\d+):([^\\]]*)\\]")
         val scrollPattern = Regex("\\[SCROLL_DOWN\\]")

@@ -25,6 +25,7 @@ object ScreenActionAgent {
     ): Boolean {
         if (!modoPermiteExecucao(modoAtual)) return false
         if (service == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        if (!com.seuprojeto.copilot.CopilotInteractionGuard.podeAgirNaTela(service.applicationContext)) return false
 
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()

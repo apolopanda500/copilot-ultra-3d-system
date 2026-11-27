@@ -56,7 +56,7 @@
 | Tamanho do APK | **81,5 MB** (meta do plano: ≤ 48 MB) | R8/shrink já ativos; o volume vem de `.so` e modelos Filament/MediaPipe. Reduzir exigiria revisão de assets/modelos — evolução pós-v11. |
 | `MainActivity.kt` | **2.412 linhas** (meta da Fase 1: ≤ 1.500) | `AjustesTabBuilder` já extraído; faltaria extrair Arena/Mercado. Sem risco funcional, mas fora do escopo deste fechamento. |
 | `catch` vazios | **266** occurrences (principalmente `MascotOverlayService.kt`: 96) | Muitos são guardas defensivas intencionais; converter todos para `CentralEventHub` exigiria auditoria caso a caso. |
-| Tag `v11.0.0-master` | **ainda não criada** | Portão final da Fase 4 depende de confirmação explícita do dono. |
+| Tag `v11.0.0-master` | mantida no remoto em `d3b5681` (protegida) | Publicada `v11.0.0-master-final` em `f2a394f`; a tag antiga não foi reescrita. |
 
 > Conforme o próprio plano (seção 5), “10/10” aqui significa **fechar as lacunas objetivas da auditoria**. O teto absoluto (Compose, DataStore, embeddings on-device, Play Integrity) e os itens acima são evolução pós-v11.
 
@@ -80,4 +80,40 @@ python scripts\doctor_copilot_360.py
 
 ## 6. Veredito
 
-**Fase 1, 1.1, 2 e 3 concluídas.** App 3D estável no aparelho, 5 abas sem crash, rotação sem recriar Activity, cobertura automatizada JVM + instrumentada e documentação sincronizada. **Fase 4 (tag `v11.0.0-master`) aguarda autorização explícita** — nenhuma publicação no MQL5 CodeBase foi feita nem deve ser presumida.
+**Fase 1, 1.1, 2 e 3 concluídas.** App 3D estável no aparelho, 5 abas sem crash, rotação sem recriar Activity, cobertura automatizada JVM + instrumentada e documentação sincronizada. **Fase 4 concluída com a tag `v11.0.0-master-final`** — a tag antiga protegida permanece intacta; nenhuma publicação no MQL5 CodeBase foi feita nem deve ser presumida.
+
+---
+
+## 7. Atualização de segurança — ações na tela e captura de toques (27/11/2026)
+
+Relatos tratados: (a) o Copilot agia na tela sem comando; (b) o mascote “comia” toques destinados ao app de baixo. Base anterior: `f2a394f`; HEAD medido nesta rodada: `f24957b` + alterações locais ainda não commitadas.
+
+### 7.1 Correção aplicada
+
+| Item | Antes | Depois |
+| :--- | :--- | :--- |
+| Ações automáticas | vários motores com defaults ligados (`tarefasAuto`, `fecharAnuncios`, `podeAgirNaTela()=true`, loops de 3 s/1 s/7 s/60 s, comandos remotos) | portão único `CopilotInteractionGuard`; `permite_acoes_automaticas` nasce `false`; nenhum clique/gesto/digitação sem opt-in |
+| Captura de toques | janela criada sem `FLAG_NOT_TOUCHABLE`, `rootContainer.isClickable=true`, `wakeUpAndRoam()`/`atualizarModoLivre()` forçavam captura | `mascote_intercepta_toques` nasce `false`; `aplicarPoliticaToques()` é a única restauração da política; voo/bolha/emoji/rotação usam pass-through temporário |
+| “Parar” | encerrava só a janela | `CopilotMasterStopController.pararCopilotCompletamente()` marca pausa real, cancela `AutoRevive`, encerra ecossistema e derruba o overlay |
+| Controle do humano | não havia chave explícita | cartão **SEGURANÇA E TOQUES** em Ajustes com os dois opt-ins |
+
+Arquivos tocados: `CopilotInteractionGuard.kt` (novo), `CopilotSettings.kt`, `ModosTrabalho.kt`, `CopilotAccessibilityService.kt`, `MascotOverlayService.kt`, `ScreenActionAgent.kt`, `CopilotMasterStopController.kt`, `MainActivity.kt`, `AjustesTabBuilder.kt`.
+
+### 7.2 Validação executada no R9XY1016R6V
+
+| Verificação | Resultado |
+| :--- | :--- |
+| `testReleaseUnitTest assembleRelease` | `BUILD SUCCESSFUL` (5m26s; somente warnings conhecidos) |
+| `connectedDebugAndroidTest` | **1/1 verde** — 5 abas + Arena reaberta 3× sem crash |
+| `validar_dicionarios.py` | `OK` — 150 `.kt`, 63 entradas, 126 chaves únicas |
+| `validar_cantos_e_tempos.py` | **15/15 OK** |
+| `gerar_arvore_projeto.py` | `ARVORE_DO_PROJETO.md` regenerado — 244 linhas |
+| APK release instalado | `81.530.179` bytes · SHA-256 `7F0933E6B20F1574BC1448344AF9371220372E8D8703331D5423D0C72C22085B` · `versionCode=12` · `versionName=11.0.0` |
+| Ajustes no aparelho | cartão `SEGURANÇA E TOQUES` visível; `Ações automáticas na tela: DESLIGADAS` e `Mascote intercepta toques: DESLIGADO` |
+| Janela do mascote | `ty=APPLICATION_OVERLAY`, `fl=0x1000318` → contém `FLAG_NOT_TOUCHABLE` (`0x10`) |
+| Opt-in de toque | ao ligar: `fl=0x1000308` (flag removida); ao desligar: volta a `0x1000318` |
+| Opt-in de ações | rótulo alternou `DESLIGADAS → LIGADAS → DESLIGADAS` na própria UI |
+| Acessibilidade ligada temporariamente com ações desligadas | único log do app: `TAREFAS_LOOP: permite=false root=true pkg=com.seuprojeto.copilot pausa=null`; **zero** `performPhysicalTap`, `dispatchGesture`, `CLOUD_ACTION` ou clique |
+| Estado final do aparelho | `enabled_accessibility_services=null`, `accessibility_enabled=0`, `Bound services:{}`, `Enabled services:{}` — restaurado ao original |
+
+> O consentimento desligado por padrão é a correção funcional; o opt-in continua disponível para quem quiser o comportamento antigo. Nenhuma ordem real, risco ou automação do XAU_AI_PRO foi alterada. Estas alterações **ainda não foram commitadas/pushadas** — aguardam autorização explícita do dono.

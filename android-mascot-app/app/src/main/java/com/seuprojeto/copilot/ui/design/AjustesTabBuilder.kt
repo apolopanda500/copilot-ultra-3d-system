@@ -60,11 +60,50 @@ class AjustesTabBuilder(
             textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setLineSpacing(0f,1.25f)
         })
         v.addView(info)
+        v.addView(buildInteracaoCard())
         v.addView(buildEnergiaCard())
         v.addView(buildPermissoesCard())
         v.addView(buildMascoteCard())
         v.addView(buildVozCard())
         return v
+    }
+
+    /**
+     * Controle explícito do que o Copilot pode tocar. Ambos desligados por padrão:
+     * o mascote apenas observa e o dedo do humano sempre chega ao app de baixo.
+     */
+    private fun buildInteracaoCard(): LinearLayout {
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 10),
+                CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
+        }
+        val acoes = CopilotSettings.permiteAcoesAutomaticas
+        val toques = CopilotSettings.mascoteInterceptaToques
+        body.addView(TextView(context).apply {
+            text = "Segurança: por padrão o Copilot só observa. Cliques/toques automáticos e captura de toques pelo mascote exigem ativação explícita."
+            textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setPadding(0, 2, 0, 8)
+        })
+        body.addView(CopilotDesignSystem.createButton(
+            context,
+            if (acoes) "Ações automáticas na tela: LIGADAS" else "Ações automáticas na tela: DESLIGADAS",
+            if (acoes) CopilotDesignSystem.Tone.SUCCESS else CopilotDesignSystem.Tone.NEUTRAL,
+            true, true
+        ) {
+            CopilotSettings.permiteAcoesAutomaticas = !CopilotSettings.permiteAcoesAutomaticas
+            onAjustesChanged()
+        })
+        body.addView(CopilotDesignSystem.createButton(
+            context,
+            if (toques) "Mascote intercepta toques: LIGADO" else "Mascote intercepta toques: DESLIGADO",
+            if (toques) CopilotDesignSystem.Tone.SUCCESS else CopilotDesignSystem.Tone.NEUTRAL,
+            true, true
+        ) {
+            CopilotSettings.mascoteInterceptaToques = !CopilotSettings.mascoteInterceptaToques
+            try { MascotOverlayService.instance?.aplicarPoliticaToques() } catch (_: Exception) {}
+            onAjustesChanged()
+        })
+        return collapsible("SEGURANÇA E TOQUES", true, body)
     }
 
     private fun buildEnergiaCard(): LinearLayout {

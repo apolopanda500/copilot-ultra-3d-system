@@ -25,6 +25,12 @@ object CopilotMasterStopController {
             "Serviço, overlay e motores parados manualmente pelo usuário."
         )
 
+        // Antes só a janela parava: os laços de acessibilidade continuavam clicando.
+        com.seuprojeto.copilot.CopilotCoreState.isSystemPaused = true
+        try { com.seuprojeto.copilot.TarefasAutomaticas.parar(appCtx) } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.CicloTrabalho.parar(appCtx, "parada manual") } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.AutoRevive.marcarDesejado(appCtx, false) } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.AutoRevive.cancelar(appCtx) } catch (_: Exception) {}
         try { LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}
         try { appCtx.stopService(Intent(appCtx, MascotOverlayService::class.java)) } catch (_: Exception) {}
         try {
@@ -42,6 +48,7 @@ object CopilotMasterStopController {
             .edit()
             .putBoolean("parado_manualmente", false)
             .commit()
+        com.seuprojeto.copilot.CopilotCoreState.isSystemPaused = false
     }
 
     fun foiParadoManualmente(context: Context): Boolean {

@@ -10,7 +10,7 @@
 
 ## 📱 Aplicativo Android (Kotlin + Java)
 
-_164 arquivos_
+_166 arquivos_
 
 
 ### `android-mascot-app/./`
@@ -50,11 +50,12 @@ _164 arquivos_
 - `ClimaTempo.kt` (3 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: ClimaTempo [~77 linhas]
 - `ComportamentoMascote.kt` (2 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: EstadoMascote, ComportamentoMascote [~42 linhas]
 - `ConfiguracaoApps.kt` (3 KB) — PROJETO: Copilot Ultra 3D System — tipos: ConfiguracaoApps [~64 linhas]
-- `CopilotAccessibilityService.kt` (24 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: CopilotAccessibilityService [~497 linhas]
+- `CopilotAccessibilityService.kt` (25 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: CopilotAccessibilityService [~507 linhas]
 - `CopilotCoreState.kt` (1 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: CopilotMode, CopilotCoreState [~43 linhas]
 - `CopilotDesignSystem.kt` (16 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Design System Unificado 2026/2027) — tipos: CopilotDesignSystem [~398 linhas]
 - `CopilotInteligencia.kt` (2 KB) — PROJETO: Copilot Ultra 3D System (Camada de Inteligência do ciclo) — tipos: CopilotInteligencia [~59 linhas]
-- `CopilotSettings.kt` (12 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: VoicePersona, MascotSize, CopilotSettings [~292 linhas]
+- `CopilotInteractionGuard.kt` (2 KB) — PROJETO: Copilot Ultra 3D System — tipos: CopilotInteractionGuard [~42 linhas]
+- `CopilotSettings.kt` (13 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: VoicePersona, MascotSize, CopilotSettings [~309 linhas]
 - `CryptoVault.kt` (3 KB) — PROJETO: Copilot Ultra 3D System (Cofre criptográfico - Android Keystore) — tipos: CryptoVault [~72 linhas]
 - `CustomVoiceLibrary.kt` (6 KB) — `com.seuprojeto.copilot` — Biblioteca de vozes (built-in + personalizadas/baixadas/importadas). — tipos: VoiceSourceType, CustomVoiceProfile, CustomVoiceLibrary [~132 linhas]
 - `DashboardActivity.kt` (1 KB) — `com.seuprojeto.copilot` — tipos: DashboardActivity [~23 linhas]
@@ -67,7 +68,7 @@ _164 arquivos_
 - `LivingMemory.kt` (4 KB) — PROJETO: Copilot Ultra 3D System (Memória viva real) — tipos: LivingMemory [~87 linhas]
 - `LocalVoicePlayer.kt` (3 KB) — `com.seuprojeto.copilot` — Player local para vozes personalizadas/baixadas (arquivos). — tipos: LocalVoicePlayer [~101 linhas]
 - `LoginActivity.kt` (14 KB) — PROJETO: Copilot Ultra 3D System (Tela inicial - login e criação de conta) — tipos: LoginActivity [~328 linhas]
-- `MainActivity.kt` (139 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Dashboard AAA 2026/2027 - 4 Abas) — tipos: MainActivity [~2585 linhas]
+- `MainActivity.kt` (139 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Dashboard AAA 2026/2027 - 4 Abas) — tipos: MainActivity [~2596 linhas]
 - `MarketData.kt` (30 KB) — PROJETO: Copilot Ultra 3D System (Cotações REAIS de mercado) — tipos: MarketData [~585 linhas]
 - `MascotAppearanceCatalog.kt` (6 KB) — `com.seuprojeto.copilot` — Catálogo expandido de aparências/skins do mascote flutuante. — tipos: Rarity, ElementTag, MascotAppearance, MascotAppearanceCatalog [~77 linhas]
 - `MascotAvatarView.kt` (27 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotAvatarView [~649 linhas]
@@ -78,7 +79,7 @@ _164 arquivos_
 - `MascotGamerProgression.kt` (5 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (RPG Levels, Skills & Trader Academy) — tipos: MascotStats, MascotGamerProgression [~148 linhas]
 - `MascotInteractionController.kt` (8 KB) — `com.seuprojeto.copilot` — 2 toques: abre microfone manual (push-to-talk). — tipos: MascotInteractionController [~190 linhas]
 - `MascotInventory.kt` (7 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Inventário RPG + Missões Diárias) — tipos: InventarioItem, MissaoDiaria, MascotInventory [~165 linhas]
-- `MascotOverlayService.kt` (76 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotOverlayService [~1617 linhas]
+- `MascotOverlayService.kt` (77 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotOverlayService [~1642 linhas]
 - `MascotParticleView.kt` (4 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotParticleView [~123 linhas]
 - `MascotPose.kt` (1 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: MascotPose [~41 linhas]
 - `MascotPresenceController.kt` (6 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: PresenceState, MascotPresenceController [~169 linhas]
@@ -98,7 +99,7 @@ _164 arquivos_
 - `MiniChartView.kt` (47 KB) — PROJETO: Copilot Ultra 3D System (Gráfico de CANDLES operacional - OHLC real) — tipos: MiniChartView [~1004 linhas]
 - `MiniRadarHudRenderer.kt` (4 KB) — `com.seuprojeto.copilot` — HUD de mini-radar desenhado no canvas do mascote (overlay). — tipos: MiniRadarHudRenderer [~109 linhas]
 - `MissionEngine.kt` (11 KB) — PROJETO: Copilot Ultra 3D System (Missões diárias, semanais e mensais) — tipos: MissionPeriodo, Missao, MissionEngine [~276 linhas]
-- `ModosTrabalho.kt` (7 KB) — PROJETO: Copilot Ultra 3D System — tipos: ModoTrabalho, ModosTrabalho [~157 linhas]
+- `ModosTrabalho.kt` (7 KB) — PROJETO: Copilot Ultra 3D System — tipos: ModoTrabalho, ModosTrabalho [~161 linhas]
 - `NeuralMemoryDatabase.kt` (3 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: NeuralMemoryDatabase [~92 linhas]
 - `NextGenSilhouetteRenderer.kt` (40 KB) — PROJETO: Copilot Ultra 3D System - NextGenSilhouetteRenderer (v2.0) — tipos: NextGenSilhouetteRenderer [~938 linhas]
 - `OnboardingWizardActivity.kt` (26 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (Onboarding Humano & Wizard de Permissoes) — tipos: OnboardingWizardActivity [~680 linhas]
@@ -118,8 +119,9 @@ _164 arquivos_
 - `TarefasAutomaticas.kt` (6 KB) — PROJETO: Copilot Ultra 3D System (Primeiras tarefas reais) — tipos: TarefasAutomaticas [~127 linhas]
 - `TechnicalAnalysis.kt` (11 KB) — PROJETO: Copilot Ultra 3D System (Motor de análise técnica REAL) — tipos: TechnicalAnalysis [~228 linhas]
 - `TiposMascote.java` (1 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System [~46 linhas]
+- `VoiceCommandCatalog.kt` (18 KB) — `com.seuprojeto.copilot` — VoiceCommandCatalog — tipos: VoiceCommandCatalog [~274 linhas]
 - `VoiceDownloader.kt` (6 KB) — `com.seuprojeto.copilot` — Gerenciador de vozes baixadas/importadas (registro local e metadados). — tipos: StatusDownload, BaixadoVoceMetadata, VoiceDownloader, VoiceDownloaderInstance [~136 linhas]
-- `WakeCommandDispatcher.kt` (56 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: WakeCommandDispatcher [~950 linhas]
+- `WakeCommandDispatcher.kt` (62 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System — tipos: WakeCommandDispatcher [~1061 linhas]
 - `WatchToEarnEngine.kt` (10 KB) — `com.seuprojeto.copilot` — PROJETO: Copilot Ultra 3D System (WatchToEarn + Metas + Energia) — tipos: WatchToEarnEngine [~247 linhas]
 
 ### `android-mascot-app/app/src/main/java/com/seuprojeto/copilot/configuracoes/`
@@ -134,7 +136,7 @@ _164 arquivos_
 - `BackgroundLivingAndXpEngine.kt` (5 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: BackgroundLivingAndXpEngine [~104 linhas]
 - `BrazilianTemporalChronosEngine.kt` (7 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: SnapshotTemporalBrasil, BrazilianTemporalChronosEngine [~147 linhas]
 - `CopilotIdeProFeatures.kt` (5 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: CopilotIdeProFeatures [~107 linhas]
-- `CopilotMasterStopController.kt` (2 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: CopilotMasterStopController [~51 linhas]
+- `CopilotMasterStopController.kt` (3 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: CopilotMasterStopController [~58 linhas]
 - `CopilotProAgentCore.kt` (33 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: CopilotProAgentCore [~610 linhas]
 - `DailyAutoUpdaterAndHardwareMonitor.kt` (8 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: TemaTerminalIde, DailyAutoUpdaterAndHardwareMonitor [~172 linhas]
 - `DocumentEditorEngine.kt` (2 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: DocumentEditorEngine [~45 linhas]
@@ -153,7 +155,7 @@ _164 arquivos_
 - `PolyglotBigProjectEngine.kt` (6 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: PerfilLinguagem, PolyglotBigProjectEngine [~109 linhas]
 - `QuantumCoreV4Integration.kt` (2 KB) — `com.seuprojeto.copilot.automation.engine` — Stub compilável de integração v4.0. — tipos: V4State, PowerProfile, QuantumCoreV4Integration [~54 linhas]
 - `RealActionAndThoughtEngine.kt` (12 KB) — `com.seuprojeto.copilot.automation.engine` — Motor de Pensamentos & Ações Reais (Anti-Repetição): — tipos: RealActionAndThoughtEngine [~264 linhas]
-- `ScreenActionAgent.kt` (1 KB) — `com.seuprojeto.copilot.automation.engine` — Agente Autonomo de Fluxo em Tela (Screen-Action Loop). — tipos: ScreenActionAgent [~36 linhas]
+- `ScreenActionAgent.kt` (1 KB) — `com.seuprojeto.copilot.automation.engine` — Agente Autonomo de Fluxo em Tela (Screen-Action Loop). — tipos: ScreenActionAgent [~37 linhas]
 - `ScreenAutomationEngine.kt` (2 KB) — `com.seuprojeto.copilot.automation.engine` — tipos: ScreenAutomationEngine [~63 linhas]
 - `SmartConnectivityBrain.kt` (5 KB) — `com.seuprojeto.copilot.automation.engine` — Detector real de internet viva + IA online prioritária. — tipos: SmartConnectivityBrain [~110 linhas]
 - `SmartWorkModesEngine.kt` (12 KB) — `com.seuprojeto.copilot.automation.engine` — Motor dos Modos de Trabalho Automáticos (1 toque = ativa tudo): — tipos: ModoTrabalhoUltra, SmartWorkModesEngine [~322 linhas]
@@ -180,7 +182,7 @@ _164 arquivos_
 
 ### `android-mascot-app/app/src/main/java/com/seuprojeto/copilot/ui/design/`
 - `ActivityCenterCard.kt` (8 KB) — `com.seuprojeto.copilot.ui.design` — PROJETO: Copilot Ultra 3D System — tipos: ActivityCenterCard [~197 linhas]
-- `AjustesTabBuilder.kt` (21 KB) — `com.seuprojeto.copilot.ui.design` — Aba AJUSTES — configuração e permissões em um só lugar. — tipos: AjustesTabBuilder [~406 linhas]
+- `AjustesTabBuilder.kt` (23 KB) — `com.seuprojeto.copilot.ui.design` — Aba AJUSTES — configuração e permissões em um só lugar. — tipos: AjustesTabBuilder [~445 linhas]
 - `AppThemeAndBadgesRenderer.kt` (8 KB) — PROJETO: Copilot Ultra 3D System — tipos: AppThemeAndBadgesRenderer [~211 linhas]
 - `ChartScriptAndDrawingEngine.kt` (14 KB) — `com.seuprojeto.copilot.ui.design` — tipos: ModoDesenhoChart, LinhaTendenciaChart, SimulacaoOrdemChart, IndicadorScriptCustom [~304 linhas]
 - `CopilotProPolishSystem.kt` (10 KB) — `com.seuprojeto.copilot.ui.design` — Acabamento visual global do Copilot: — tipos: CopilotProPolishSystem [~266 linhas]
@@ -258,7 +260,7 @@ _9 arquivos_
 - `gerar_arvore_projeto.py` (5 KB) — (sem cabeçalho) [~102 linhas]
 - `smoke.py` (3 KB) — (sem cabeçalho) [~86 linhas]
 - `stress_test_2000_cycles.py` (6 KB) — (sem cabeçalho) [~152 linhas]
-- `validar_cantos_e_tempos.py` (4 KB) — (sem cabeçalho) [~81 linhas]
+- `validar_cantos_e_tempos.py` (4 KB) — (sem cabeçalho) [~82 linhas]
 - `validar_dicionarios.py` (2 KB) — (sem cabeçalho) [~61 linhas]
 - `validate_100_percent_e2e.py` (6 KB) — (sem cabeçalho) [~139 linhas]
 

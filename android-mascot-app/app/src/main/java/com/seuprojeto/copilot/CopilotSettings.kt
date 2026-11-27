@@ -158,6 +158,23 @@ object CopilotSettings {
         get() = p().getBoolean("auto_inteligencia", true)
         set(v) = p().edit().putBoolean("auto_inteligencia", v).apply()
 
+    /**
+     * Portão mestre de ações na tela. Desligado por propósito: nenhum clique,
+     * toque, digitação, faxina de anúncio, tarefa ou comando remoto "encosta"
+     * no app do usuário sem ele ligar explicitamente aqui.
+     */
+    var permiteAcoesAutomaticas: Boolean
+        get() = p().getBoolean("permite_acoes_automaticas", false)
+        set(v) = p().edit().putBoolean("permite_acoes_automaticas", v).apply()
+
+    /**
+     * Mascote captura toques na própria janela (arrastar/gestos).
+     * Desligado = FLAG_NOT_TOUCHABLE, o toque vai direto para o app de baixo.
+     */
+    var mascoteInterceptaToques: Boolean
+        get() = p().getBoolean("mascote_intercepta_toques", false)
+        set(v) = p().edit().putBoolean("mascote_intercepta_toques", v).apply()
+
     /** Fecha anúncios chatos automaticamente (só em contexto de anúncio). */
     var fecharAnuncios: Boolean
         get() = p().getBoolean("fechar_anuncios", true)
