@@ -603,7 +603,7 @@ class MiniChartView(
         val topo = headerH
         val baseTotal = h
 
-        val temVolume = volumes.size >= closes.size && volumes.subList(inicio, fimDados).any { it > 0 }
+        val temVolume = volumes.size >= closes.size && volumes.subList(inicioDados, fimDados).any { it > 0 }
         val volH = if (temVolume) (baseTotal - topo - timeAxisH) * 0.20f else 0f
         val precoBottom = baseTotal - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         val precoH = max(dp(40f), precoBottom - topo)
@@ -654,9 +654,10 @@ class MiniChartView(
         // ---------------- Histograma de volume + média de volume ----------------
         if (temVolume) {
             canvas.drawLine(padLeft, volumeTop - dp(2f), right, volumeTop - dp(2f), separadorPaint)
-            val maxVol = volumes.subList(inicio, fimDados).max().coerceAtLeast(1.0)
+            val maxVol = volumes.subList(inicioDados, fimDados).max().coerceAtLeast(1.0)
             for (i in 0 until n) {
                 val idx = inicio + i
+                if (idx !in closes.indices || idx !in volumes.indices) continue
                 val x = padLeft + i * slot + slot / 2f
                 val vh = (volumes[idx] / maxVol) * volH
                 if (vh > 0f) {
@@ -668,21 +669,25 @@ class MiniChartView(
                     )
                 }
             }
-            // Linha da média de volume (20) na janela visível
+            // Linha da média de volume (20)
             val mediaVol = ArrayList<Double>(n)
             val volBase = volumes
             for (i in 0 until n) {
                 val idx = inicio + i
+                if (idx !in volBase.indices) { mediaVol.add(0.0); continue }
                 val ini = max(0, idx - 19)
                 var soma = 0.0
-                for (j in ini..idx) soma += volBase[j]
+                for (j in ini..idx) if (j in volBase.indices) soma += volBase[j]
                 mediaVol.add(soma / (idx - ini + 1))
             }
             mediaPath.reset()
+            var mvIni = false
             for (i in 0 until n) {
+                val idx = inicio + i
+                if (idx !in volBase.indices || i >= mediaVol.size) continue
                 val x = padLeft + i * slot + slot / 2f
                 val y = volumeBottom - ((mediaVol[i] / maxVol) * volH).toFloat()
-                if (i == 0) mediaPath.moveTo(x, y) else mediaPath.lineTo(x, y)
+                if (!mvIni) { mediaPath.moveTo(x, y); mvIni = true } else mediaPath.lineTo(x, y)
             }
             canvas.drawPath(mediaPath, volMediaPaint)
             canvas.drawText("VOL", padLeft + dp(2f), volumeTop + dp(9f), volumeLabelPaint)
