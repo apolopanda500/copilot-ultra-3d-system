@@ -2,11 +2,16 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
+import android.os.Environment
 import android.os.Process
+import android.os.StatFs
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -98,11 +103,50 @@ object DailyAutoUpdaterAndHardwareMonitor {
     }
 
     fun lerTelemetriaHardwareCompacta(context: Context): String {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val app = context.applicationContext
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = am?.getProcessMemoryInfo(intArrayOf(Process.myPid()))?.firstOrNull()
-        val ramMb = (memInfo?.totalPss ?: 0) / 1024
+        val ramPssMb = (memInfo?.totalPss ?: 0) / 1024
+        val mem = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(mem)
+        val ramTotalMb = (mem.totalMem / (1024 * 1024)).toInt()
+        val ramAvailMb = (mem.availMem / (1024 * 1024)).toInt()
         val cpuPct = lerCargaCpuProcesso()
-        return "CPU: ${cpuPct}% · RAM: ${ramMb}MB"
+        val cores = Runtime.getRuntime().availableProcessors()
+        val heapUsedMb = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024 * 1024)
+        val heapMaxMb = Runtime.getRuntime().maxMemory() / (1024 * 1024)
+        val uptimeMin = SystemClock.elapsedRealtime() / 60000
+        val storage = try {
+            val s = StatFs(Environment.getDataDirectory().path)
+            val totalGb = (s.blockCountLong * s.blockSizeLong) / (1024 * 1024 * 1024)
+            val freeGb = (s.availableBlocksLong * s.blockSizeLong) / (1024 * 1024 * 1024)
+            "${freeGb}GB livre / ${totalGb}GB"
+        } catch (_: Exception) { "n/d" }
+        val thermal = try {
+            val z = File("/sys/class/thermal")
+            val temps = z.listFiles()?.filter { it.name.startsWith("thermal_zone") }
+                ?.mapNotNull { tz -> runCatching { File(tz, "temp").readText().trim().toInt() / 1000 }.getOrNull() }
+                ?.filter { it in 10..90 } ?: emptyList()
+            if (temps.isNotEmpty()) "${temps.maxOrNull()}C" else "n/d"
+        } catch (_: Exception) { "n/d" }
+        val rede = try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val net = cm?.activeNetwork
+            val caps = cm?.getNetworkCapabilities(net)
+            when {
+                caps == null -> "offline"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "Celular"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> "online"
+            }
+        } catch (_: Exception) { "n/d" }
+        val alma = try { com.seuprojeto.copilot.automation.engine.AutonomousSoulAndStorageGuard.humorAtual.id } catch (_: Exception) { "n/d" }
+        val chronos = try { com.seuprojeto.copilot.automation.engine.BrazilianTemporalChronosEngine.gerarRelatorioTemporalParaUsuario(app) } catch (_: Exception) { "n/d" }
+        return "CPU: ${cpuPct}% (${cores}c) • RAM app: ${ramPssMb}MB • RAM sys: ${ramAvailMb}/${ramTotalMb}MB livre\n" +
+            "Heap: ${heapUsedMb}/${heapMaxMb}MB • Storage: $storage • Thermal: $thermal • Rede: $rede\n" +
+            "Uptime: ${uptimeMin}min • Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • ${Build.MODEL}\n" +
+            "Alma: $alma • ${chronos}"
     }
 
     private fun lerCargaCpuProcesso(): Int {
