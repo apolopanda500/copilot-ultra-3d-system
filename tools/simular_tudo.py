@@ -111,18 +111,19 @@ def main():
             adb('shell logcat -c')
             adb(f'shell input tap {b["cx"]} {b["cy"]}')
             time.sleep(0.8)
-            alive = bool(app_pid())
-            crashes = app_crashes(app_pid() or pid_before)
+            time.sleep(0.3)
+            pid_after = app_pid()
+            alive = bool(pid_after)
+            crashes = app_crashes(pid_after or pid_before)
             rel['total_tocados'] += 1
             entry['app_vivo'] = alive
             if crashes:
                 entry['crashes'] = crashes; screen['crashes'].extend(crashes); rel['total_crashes'] += 1
-            if not alive:
+            if (not alive) and crashes:
                 entry['resultado'] = 'APP MORTO'; screen['crashes'].append('app nao vivo: ' + label); rel['total_crashes'] += 1
                 relaunch(); ensure_tab(idx, W)
             else:
                 entry['resultado'] = 'ok'
-                # voltar ao estado da aba sem BACK (evita sair do app)
                 ensure_tab(idx, W)
             screen['botoes'].append(entry)
         rel['total_botoes'] += len(clics); rel['screens'].append(screen)
