@@ -3,7 +3,7 @@
 ## 1. Visão Geral do Ecossistema Sincronizado
 O **Copilot Ultra 3D System v6.0** integra quatro frentes operando em tempo real sem custo recorrente de APIs:
 
-1. **Aplicativo Android Nativo (`android-mascot-app/`):** Mascote 3D/2.5D persistente, voz TTS com Lip-Sync, visão óptica offline (ML Kit), LLM embarcado (MediaPipe GenAI), memória vetorial 128D e governança térmica.
+1. **Aplicativo Android Nativo (`android-mascot-app/`):** Mascote 3D/2.5D persistente, voz TTS com Lip-Sync, leitura de tela offline por árvore de acessibilidade + `SoMVisualTagger` (sem ML Kit), LLM embarcado (MediaPipe GenAI), memória vetorial 128D e governança térmica.
 2. **Sistema de Progressão Difícil & Real (`MasterProgressionSystem.kt`):** Curva exponencial de **25 Níveis** (250 XP até 150.000 XP), **7 Conquistas Auditáveis**, **Títulos Equipáveis** e **5 Habilidades Funcionais** (máximo 3 equipadas simultaneamente).
 3. **Nuvem & Command Center (`nuvem_mcp_hub/cloud_copilot_hub.py`):** Servidor FastAPI hospedado no Render.com (`https://copilot-ultra-3d-hub.onrender.com`) com painel interativo sem reload, persistência em disco, fuso horário de Brasília (GMT-3) e canais sociais multiusuário.
 4. **Ponte MetaTrader 5 (`mt5-adapter-ea/CopilotLiveBridge.mq5`):** Envia execuções de ordens e alertas de mercado diretamente para a fila do mascote no celular.

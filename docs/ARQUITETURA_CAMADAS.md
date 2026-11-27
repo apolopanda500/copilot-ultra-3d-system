@@ -67,7 +67,7 @@ Visual de jogo real, validado em nível de frame.
 
 ### 5. Avatares & customização — nível **9/10**
 20 skins RPG (10 masc + 10 fem), 12 corpos, 8 trajes reais, 6 armas, 10 classes com emblemas,
-60+ cores, **GenderSystemReal** (gênero real: corpo esbelto, cílios, laço, diadema vs. ombreiras
+10 paletas de cores, 33 vozes embutidas + vozes personalizadas, **GenderSystemReal** (gênero real: corpo esbelto, cílios, laço, diadema vs. ombreiras
 e sobrancelhas marcadas). Escolha independente de tipo/gênero/paleta.
 
 ### 6. Ciclo vital & autonomia — nível **9/10**

@@ -133,7 +133,7 @@ git push origin v11.0.0-master
 | Voz personalizada (pré-requisito) | B/C | ✅ `29d61a5` |
 | 1 · UI + modularização | B | ✅ `f50bdd3` — aprovada com 3 ressalvas → **Fase 1.1** |
 | 2 · Testes + R8 + Hub + CI | A | ✅ `27/11/2026` — 12 JVM + smoke instrumentado 1/1; R8, `/ai/health` e CI verdes |
-| 3 · Auditoria final + docs | C | ⏳ aguarda Fases 1.1–2 |
+| 3 · Auditoria final + docs | C | ✅ `27/11/2026` — árvore regenerada (164 arquivos), README/docs sincronizados, laudo em `docs/LAUDO_FINAL_V11_0_MASTER.md` |
 | 4 · Portão + tag | A | ⏳ |
 
 ---

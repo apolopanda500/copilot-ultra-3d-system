@@ -2,7 +2,7 @@
 
 Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, inteligência artificial híbrida (online e 100% offline), visão computacional em tela, rede social multiusuário e integração em tempo real com MetaTrader 5 — sem custo recorrente de APIs.
 
-> **Status atual (nov/2026):** `main` verde no CI (`validate-hub-python` + `assembleRelease`), próxima release **v10.1.0** com APK anexado. Suítes de qualidade: `scripts/stress_test_2000_cycles.py` (**APROVADO_10_10**), `scripts/doctor_copilot_360.py` (7/7 OK), `validar_dicionarios.py` (OK), `validar_cantos_e_tempos.py` (15/15 OK).
+> **Status atual (nov/2026):** `main` verde no CI (**v11.0.0-master**, versionCode 12), APK homologado no R9XY1016R6V. Suítes de qualidade: `testReleaseUnitTest` (12 testes JVM), `connectedDebugAndroidTest` (smoke instrumentado 1/1), `scripts/stress_test_2000_cycles.py` (**APROVADO_10_10**), `scripts/doctor_copilot_360.py` (7/7 OK), `validar_dicionarios.py` (OK), `validar_cantos_e_tempos.py` (15/15 OK). Laudo detalhado em [`docs/LAUDO_FINAL_V11_0_MASTER.md`](./docs/LAUDO_FINAL_V11_0_MASTER.md).
 
 ![Tela inicial](docs/v102.png)
 
@@ -15,7 +15,7 @@ Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, i
 | **`v1.0.0`** | **Core & RPG Edition** | Arquitetura modular em 11 pacotes, cofre PBKDF2 + AES-256/GCM, 33 vozes embutidas + vozes personalizadas, sistema RPG (20 skins, 12 corpos, 10 classes), 9 modos de trabalho e automação 24/7. |
 | **`v2.0.0`** | **Next-Gen Silhouette** | 12 silhuetas geométricas distintas com acessórios físicos articulados, física de mola (*Spring Physics*), rastreamento ocular em tempo real e Lip-Sync reativo à voz TTS. |
 | **`v3.0.0`** | **Quantum & FullBody** | Corpo 3D articulado via **Google Filament** (`.glb` procedural), cérebro híbrido online/offline com **MediaPipe GenAI** (Gemma/Llama), raciocínio paralelo com **Superposição Quântica** e blindagem **Pós-Quântica** (PBKDF2-SHA512 210k iterações). |
-| **`v4.0.0`** | **Multimodal & Thermal** | Visão computacional offline de tela via **ML Kit**, memória semântica vetorial por similaridade de cosseno (128D), governador térmico/bateria adaptativo e painel de telemetria ao vivo. |
+| **`v4.0.0`** | **Multimodal & Thermal** | Leitura de tela offline por **árvore de acessibilidade + `SoMVisualTagger`** (sem ML Kit — não é dependência do projeto), memória semântica vetorial por similaridade de cosseno (128D), governador térmico/bateria adaptativo e painel de telemetria ao vivo. |
 | **`v5.0.0`** | **Command Center & RPG 25** | Painel web ao vivo no Render (`cloud_copilot_hub.py`), progressão exponencial de 25 níveis (`MasterProgressionSystem`), títulos equipáveis, conquistas auditáveis e suporte multi-idioma (PT-BR/EN/ES). |
 | **`v7.0.0`** | **Global Arena & MT5 Shield** | Ranking Global ao vivo, sistema de Clãs, Duelos PvP assíncronos, Backup Pós-Quântico Zero-Knowledge na nuvem, suporte Wear OS e Escudo Econômico automático para MetaTrader 5. |
 | **`v8.2.0`** | **Living Soul & Outfits** | Ciclo vital 24h (acordar, trabalhar, descansar, dormir), clima e cotações em tempo real, espelhamento comportamental (`HumanMirroringEngine`), 8 trajes reais e 6 armas equipáveis. |
@@ -24,7 +24,7 @@ Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, i
 | **`v10.0.0-final`** | **4 Abas 10/10** | Reorganização completa em 4 abas (⚡ NÚCLEO, ⚔️ ARENA, 📈 MERCADO, ⚙️ AJUSTES), Gênero Real (`GenderSystemReal` com corpo esbelto/cílios/laço/diadema), IA online sempre viva (`SmartConnectivityBrain` — Wi-Fi/4G com 12s de timeout + 2ª tentativa), pensamentos contextuais anti-repetição, encoding UTF-8 100% reparado e 2.000 ciclos de estresse aprovados. |
 | **`v10.0.2`** | **Onboarding Premium** | Onboarding premium completo (Boas-vindas → Gestos → Permissões 5/5 ao vivo → Pronto), ciclo vital humano com almoço/jantar, notification & barras reconstruídas, hardening de manifesto (`allowBackup=false`, BootReceiver protegido), `xp_debug` removida, backup/títulos humanizados, layout de jogo real validado em aparelho físico. |
 | **`v10.1.0`** | **Living Cycle** | Ciclo de vida real (`MascotLifeCycle`: filhote → jovem → adulto → maduro → sábio) com renascimento e legado, 12 aparências sem círculos/ovais, arma de plasma redesenhada, textos técnicos removidos da UI, Command Center atualizado para v10.1. |
-| **`v11.0.0-master`** | **Current · Master 10/10** | `AjustesTabBuilder` extraído do MainActivity (modularização), **R8 + shrinkResources** com `proguardFiles` explícito, **suíte JVM Robolectric 10/10** (gênero bidirecional, 25 níveis, blindagem JSON), endpoint **`/ai/health`** no Hub, CI com JVM tests + validadores, APK homologado no R9XY1016R6V (Doctor360 7/7 · 2.000 ciclos · 15/15). |
+| **`v11.0.0-master`** | **Current · Master 10/10** | `AjustesTabBuilder` extraído do MainActivity (modularização), grades 4 colunas e inset da nav bar em landscape, **R8 + shrinkResources** com `proguardFiles` explícito, **12 testes JVM** (Robolectric: gênero bidirecional, 25 níveis, blindagem JSON) + **smoke instrumentado** das 5 abas e da Arena, endpoint **`/ai/health`** no Hub, CI com JVM tests + validadores, APK homologado no R9XY1016R6V (Doctor360 7/7 · 2.000 ciclos · 15/15). |
 
 ---
 
@@ -110,6 +110,7 @@ adb shell run-as com.seuprojeto.copilot cp /sdcard/Download/gemma-2b-it-gpu-int4
 
 * [Árvore Completa do Projeto (entrega)](./docs/ARVORE_COMPLETA_PROJETO.md)
 * [Plano Definitivo v11.0.0-master (fechamento 10/10)](./docs/PLANO_V11_0_MASTER.md)
+* [Laudo Final v11.0.0-master (números medidos)](./docs/LAUDO_FINAL_V11_0_MASTER.md)
 * [Auditoria 10/10 (Agente C)](./docs/AUDITORIA_10_10_AGENTE_C.md)
 * [Inventário automático arquivo a arquivo](./docs/ARVORE_DO_PROJETO.md)
 * [Arquitetura e Camadas (nível de cada tecnologia)](./docs/ARQUITETURA_CAMADAS.md)

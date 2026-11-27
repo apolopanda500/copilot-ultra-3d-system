@@ -86,7 +86,7 @@ LIVRE - Modo passivo de companhia
 - **Tabela de Paletas**: 10 cores disponíveis (Neon, Pastel, Dourado, Gelo, etc.)
 - **Tabela de Skins**: 20 skins (10 masculino + 10 feminino)
 - **Tabela de Modos**: 9 modos de trabalho configuráveis
-- **Tabela de Vozes**: 60+ personas de VoicePersona + download dinâmico
+- **Tabela de Vozes**: 33 vozes embutidas + vozes personalizadas (gravação do usuário)
 
 #### 3.4. Tabelas de Progresso (MissionEngine)
 ```kotlin

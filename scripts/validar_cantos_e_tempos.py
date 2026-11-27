@@ -55,7 +55,8 @@ check('Curva suave (smootherstep/quintic)',
 check('Duração proporcional à distância (ritmo humano)',
       'coerceIn(800f, 2_400f)' in motion or 'calcularDuracaoTrajetoHumano' in motion)
 check('Movimento subpixel via translation da view',
-      'overlayView.translationX = posAtualX - novoX' in motion)
+      'overlayView.translationX = posAtualX - novoX' in motion
+      or 'overlayView.translationX = posAtualX - layoutParams.x' in motion)
 
 # 5. Durações unificadas em 3 segundos
 check('Bolha: 3s no total (3000 - 350 + 350)',
