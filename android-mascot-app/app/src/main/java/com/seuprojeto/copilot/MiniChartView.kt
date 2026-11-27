@@ -257,6 +257,7 @@ class MiniChartView(
         })
 
     init {
+        instanciaVisivel = java.lang.ref.WeakReference(this)
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
         // Gestos livres estilo TradingView: pan 2D solto, pinça zoom, duplo toque reseta.
         // O gráfico captura o toque para navegação livre; role a página tocando fora do gráfico.
@@ -983,5 +984,21 @@ class MiniChartView(
         offsetXCandles = -8f
         mostrarCrosshair = false
         invalidate()
+    }
+
+    companion object {
+        @Volatile
+        private var instanciaVisivel: java.lang.ref.WeakReference<MiniChartView>? = null
+
+        /** Ação real disparada pelo Terminal: mostra a cruz no centro do gráfico aberto. */
+        fun mostrarCruzNoCentro(): Boolean {
+            val vista = instanciaVisivel?.get() ?: return false
+            if (vista.width <= 0 || vista.height <= 0) return false
+            vista.mostrarCrosshair = true
+            vista.crosshairX = (vista.padLeft + (vista.width - vista.axisW).toFloat()) / 2f
+            vista.crosshairY = (vista.lastTopo + (vista.height - vista.dp(22f)).toFloat()) / 2f
+            vista.invalidate()
+            return true
+        }
     }
 }
