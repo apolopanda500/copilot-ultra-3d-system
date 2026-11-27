@@ -86,7 +86,7 @@ python scripts\doctor_copilot_360.py
 
 ## 7. Atualização de segurança — ações na tela e captura de toques (27/11/2026)
 
-Relatos tratados: (a) o Copilot agia na tela sem comando; (b) o mascote “comia” toques destinados ao app de baixo. Base anterior: `f2a394f`; HEAD medido nesta rodada: `f24957b` + alterações locais ainda não commitadas.
+Relatos tratados: (a) o Copilot agia na tela sem comando; (b) o mascote “comia” toques destinados ao app de baixo. Base anterior: `f2a394f`; correção publicada em `origin/main` no commit `895e352`. HEAD medido na rodada ampliada: `dd1948b` (commits de voz posteriores, sem regressão na correção).
 
 ### 7.1 Correção aplicada
 
@@ -116,4 +116,43 @@ Arquivos tocados: `CopilotInteractionGuard.kt` (novo), `CopilotSettings.kt`, `Mo
 | Acessibilidade ligada temporariamente com ações desligadas | único log do app: `TAREFAS_LOOP: permite=false root=true pkg=com.seuprojeto.copilot pausa=null`; **zero** `performPhysicalTap`, `dispatchGesture`, `CLOUD_ACTION` ou clique |
 | Estado final do aparelho | `enabled_accessibility_services=null`, `accessibility_enabled=0`, `Bound services:{}`, `Enabled services:{}` — restaurado ao original |
 
-> O consentimento desligado por padrão é a correção funcional; o opt-in continua disponível para quem quiser o comportamento antigo. Nenhuma ordem real, risco ou automação do XAU_AI_PRO foi alterada. Estas alterações **ainda não foram commitadas/pushadas** — aguardam autorização explícita do dono.
+> O consentimento desligado por padrão é a correção funcional; o opt-in continua disponível para quem quiser o comportamento antigo. Nenhuma ordem real, risco ou automação do XAU_AI_PRO foi alterada. A correção de segurança **foi commitada e enviada apenas ao GitHub** (`895e352`); nada foi publicado no MQL5 CodeBase.
+
+---
+
+## 8. Varredura ampliada de telas e simulações (27/11/2026, rodada 2)
+
+### 8.1 Telas percorridas no aparelho
+
+Capturas e dumps salvos em `C:\Users\Micro\AppData\Local\Temp\opencode\telas_copilot\`.
+
+| Aba | Textos renderizados | Observação |
+| :--- | ---: | :--- |
+| Núcleo | 23 | `COPILOT VIVO`, Controle Rápido, Status Operacional; “sem interferência automática indevida — ação sob comando” |
+| Arena | 99 | personagens, cores, classes, trajes e emblemas — reaberta 3× sem crash |
+| Terminal | 37 | IDE com guardas ativas, `/models`, `/mcp`, botões de análise/clima/código |
+| Mercado | 61 | MT5 conectado, fila 0, cotações e gráfico com timeframes |
+| Ajustes | 31 | cartão `SEGURANÇA E TOQUES` com ambos os opt-ins desligados |
+
+### 8.2 Simulações e auditorias
+
+| Comando | Resultado |
+| :--- | :--- |
+| `scripts/bateria_simulacao.py` | todos os cenários `ok: true` (modo livre, anúncios, bateria 15%, ociosidade 10 min, mercado 120/120, anúncios 300/300, ociosidade 100/100) |
+| `scripts/stress_test_2000_cycles.py` | **APROVADO_10_10** — 500/500 estáticos, 1000/1000 concorrentes, 20/20 APIs reais, PID 22583 saudável em 12,8 s |
+| `scripts/doctor_copilot_360.py` | **7 OK · 0 avisos · 0 falhas** — 125,7 MB RAM, sem crash/ANR em 400 eventos, Hub 200 em 326 ms |
+| `scripts/smoke.py` | **3/3** — `/health` 200, raiz 200, `/mt5/status` 401 esperado sem token |
+| Hub `https://copilot-ultra-3d-hub.onrender.com` | online, `dispositivos_ativos=1`, `pendentes_fila=0` |
+| `scripts/validate_100_percent_e2e.py` | **7/8** — T01–T03, T05–T08 aprovados; **T04 `/comando` HTTP 401** por ausência de `COPILOT_TOKEN` (não há `.env`; token nunca foi impresso) |
+
+### 8.3 Rotação e ciclo “Parar → reabrir”
+
+- Rotação portrait → landscape → portrait: mesmo `ActivityRecord{50b8fb0 ... .MainActivity t613}` antes e depois; `configChanges` declarado no manifest. Parâmetros restaurados para `accelerometer_rotation=1`, `user_rotation=0`.
+- Tentativa de `am startservice -a ACTION_STOP` falhou com `Requires permission not exported` — **esperado**, pois o serviço não é exportado. O acionamento correto é o botão **Parar** da notificação (PendingIntent interno).
+- Toque real em **Parar** pelo painel de notificações: overlay removido (`0` janelas `APPLICATION_OVERLAY`). O shell não é caminho válido; a UI é.
+- Reabertura pelo botão **🎭 Mascote** no Núcleo (após `force-stop` + `start`, necessário porque a Activity já estava em primeiro plano): overlay restabelecido com `fl=0x1000318`, isto é, `FLAG_NOT_TOUCHABLE` preservado. Acessibilidade permaneceu desligada (`null` / `0`).
+- O bloqueio direto do shell ao serviço é uma proteção, não um defeito; expor o serviço para facilitar testes foi **explicitamente evitado**.
+
+### 8.4 Estado do working tree
+
+`docs/DIAGNOSTICO_DOCTOR_360.json`, `docs/RELATORIO_STRESS_2000_CICLOS.json`, `docs/RELATORIO_HOMOLOGACAO_100_E2E.md` e `docs/homologacao_v6_final.png` foram regenerados pelas suítes e permanecem **modificados, não commitados**. Também apareceu o script não rastreado `tools/tirar_prints_todas_telas.py` (não executado nem alterado nesta rodada). O E2E 8/8 depende de `COPILOT_TOKEN` fornecido por ambiente seguro (sem imprimir) e uma nova execução de `python scripts/validate_100_percent_e2e.py`. Nenhum push foi feito nesta rodada.
