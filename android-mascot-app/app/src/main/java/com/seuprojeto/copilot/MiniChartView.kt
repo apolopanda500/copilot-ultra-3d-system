@@ -62,7 +62,27 @@ class MiniChartView(
     private var visibleCount = 60
     private var offsetXCandles = 0f        // Câmera livre: 0 = live, >0 = passado, <0 = futuro
     private var panRestante = 0f          // sobra fracionária do arrasto (pan fino)
-    private var crosshairIndex = -1
+    private var crosshairX = -1f
+    private var crosshairY = -1f
+    private var mostrarCrosshair = false
+    private var arrastandoCrosshair = false
+    private var longPressAtivo = false
+    private val longPressRunnable = Runnable {
+        if (!isPinching && !arrastandoEixoPreco) {
+            val modoLp = try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho } catch (_: Exception) { com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR }
+            if (modoLp == com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR) {
+                mostrarCrosshair = true
+                arrastandoCrosshair = true
+                longPressAtivo = true
+                crosshairX = lastTouchXDown.coerceIn(padLeft, (width - axisW).toFloat())
+                crosshairY = lastTouchYDown.coerceIn(lastTopo, (height - dp(22f)).toFloat())
+                try { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } catch (_: Exception) {}
+                invalidate()
+            }
+        }
+    }
+    private var lastTouchXDown = 0f
+    private var lastTouchYDown = 0f
     private var mostrarMedias = true
 
     // ---------------- Escala de preço livre (eixo direito estilo TradingView) ----------------
@@ -268,21 +288,39 @@ class MiniChartView(
                     arrastou = false
                     isPinching = false
                     arrastandoEixoPreco = width > 0 && event.x >= width - axisW - dp(6f)
+                    arrastandoCrosshair = false
+                    longPressAtivo = false
+                    lastTouchXDown = event.x
+                    lastTouchYDown = event.y
+                    removeCallbacks(longPressRunnable)
+                    if (!arrastandoEixoPreco) postDelayed(longPressRunnable, 420L)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
 
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
-                    if (isPinching) return@setOnTouchListener true
+                    if (isPinching) { removeCallbacks(longPressRunnable); return@setOnTouchListener true }
 
                     val dxTotal = event.x - downX
                     val dyTotal = event.y - downY
+                    if (!arrastandoCrosshair && (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop)) {
+                        removeCallbacks(longPressRunnable)
+                    }
+                    if (arrastandoCrosshair) {
+                        gestoDefinido = true; arrastou = true
+                        crosshairX = event.x.coerceIn(padLeft, (width - axisW).toFloat())
+                        crosshairY = event.y.coerceIn(lastTopo, (height - dp(22f)).toFloat())
+                        lastPanX = event.x; lastPanY = event.y
+                        invalidate()
+                        return@setOnTouchListener true
+                    }
                     if (!gestoDefinido) {
                         if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) {
                             gestoDefinido = true
                             arrastou = true
-                            crosshairIndex = -1
+                            // pan normal: esconde crosshair para não confundir
+                            if (!longPressAtivo) mostrarCrosshair = false
                         } else {
                             return@setOnTouchListener true
                         }
@@ -291,18 +329,23 @@ class MiniChartView(
                     val dxPasso = event.x - lastPanX
                     val dyPasso = event.y - lastPanY
 
-                    // Pan horizontal livre (tempo)
-                    aplicarPanPixels(dxPasso)
-                    usuarioNavegandoPassado = kotlin.math.abs(offsetXCandles) > 1.5f
-
-                    // Pan vertical livre (preço)
-                    if (abs(dyPasso) > 0f) {
-                        val precoH = precoAltura()
-                        if (precoH > 0f) {
-                            offsetYPreco += (dyPasso / precoH) * (1f / zoomVertical)
-                            offsetYPreco = offsetYPreco.coerceIn(-8f, 8f)
+                    if (arrastandoEixoPreco) {
+                        if (abs(dyPasso) > 0f) {
+                            zoomVertical = (zoomVertical * (1f - dyPasso * 0.004f)).coerceIn(0.2f, 25f)
                             precoAuto = false
                             invalidate()
+                        }
+                    } else {
+                        aplicarPanPixels(dxPasso)
+                        usuarioNavegandoPassado = kotlin.math.abs(offsetXCandles) > 1.5f
+                        if (abs(dyPasso) > 0f) {
+                            val precoH = precoAltura()
+                            if (precoH > 0f) {
+                                offsetYPreco += (dyPasso / precoH) * (1f / zoomVertical)
+                                offsetYPreco = offsetYPreco.coerceIn(-8f, 8f)
+                                precoAuto = false
+                                invalidate()
+                            }
                         }
                     }
 
@@ -312,6 +355,8 @@ class MiniChartView(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(longPressRunnable)
+                    val wasCrosshairDrag = arrastandoCrosshair
                     val wasPinching = isPinching
                     isPinching = false
                     val actionUp = event.actionMasked == MotionEvent.ACTION_UP
@@ -356,7 +401,9 @@ class MiniChartView(
                                         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco) } catch (_: Exception) {}
                                         invalidate()
                                     } else {
-                                        crosshairIndex = idxSafe
+                                        crosshairX = tapX
+                                        crosshairY = tapY
+                                        mostrarCrosshair = true
                                         invalidate()
                                     }
                                 }
@@ -364,11 +411,13 @@ class MiniChartView(
                         }
                     }
 
-                    if (actionUp && !wasPinching && arrastou) iniciarFling(vx)
+                    if (actionUp && !wasPinching && arrastou && !wasCrosshairDrag) iniciarFling(vx)
                     gestoDefinido = false
                     gestoVertical = false
                     arrastou = false
                     arrastandoEixoPreco = false
+                    arrastandoCrosshair = false
+                    longPressAtivo = false
                     panRestante = 0f
                     parent?.requestDisallowInterceptTouchEvent(false)
                     true
@@ -411,7 +460,7 @@ class MiniChartView(
         )
         // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
         intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
-        crosshairIndex = -1
+        mostrarCrosshair = false
         visibleCount = visibleCount.coerceIn(12, max(12, closes.size))
         clampOffset()
         invalidate()
@@ -511,6 +560,7 @@ class MiniChartView(
         zoomVertical = 1f
         precoAuto = true
         usuarioNavegandoPassado = false
+        mostrarCrosshair = false
         invalidate()
     }
 
@@ -783,22 +833,24 @@ class MiniChartView(
         canvas.drawRoundRect(RectF(w - axisW + dp(1f), yUlt - dp(9f), w - dp(2f), yUlt + dp(9f)), dp(4f), dp(4f), tagBgPaint)
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yUlt + dp(3.2f), tagTextPaint)
 
-        // ---------------- Crosshair completo ----------------
-        val idxFoco = if (crosshairIndex in inicio until fimDados) crosshairIndex else -1
-        if (idxFoco >= 0) {
-            val rel = idxFoco - inicio
-            val cx = padLeft + rel * slot + slot / 2f
+                // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
+        var idxFocoCross = -1
+        if (mostrarCrosshair && crosshairX >= padLeft && crosshairX <= right) {
+            val cx = crosshairX.coerceIn(padLeft, right)
+            val cy = crosshairY.coerceIn(topo, volumeBottom)
             canvas.drawLine(cx, topo, cx, volumeBottom, crosshairPaint)
-            val yc = yOf(closes[idxFoco]).toFloat()
-            canvas.drawLine(padLeft, yc, right, yc, crosshairPaint)
+            canvas.drawLine(padLeft, cy, right, cy, crosshairPaint)
+            val precoCross = lastMaxVal - ((cy - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
             tagBgPaint.color = Color.parseColor("#334155")
-            canvas.drawRoundRect(RectF(w - axisW + dp(1f), yc - dp(9f), w - dp(2f), yc + dp(9f)), dp(4f), dp(4f), tagBgPaint)
-            canvas.drawText(fmtPrice(closes[idxFoco]), w - axisW / 2f - dp(1f), yc + dp(3.2f), tagTextPaint)
+            canvas.drawRoundRect(RectF(w - axisW + dp(1f), cy - dp(9f), w - dp(2f), cy + dp(9f)), dp(4f), dp(4f), tagBgPaint)
+            canvas.drawText(fmtPrice(precoCross), w - axisW / 2f - dp(1f), cy + dp(3.2f), tagTextPaint)
 
-            // Data do candle tocado na base
-            if (idxFoco in times.indices && times[idxFoco] > 0L) {
-                val label = if (intraday) fmtDataHoraIntra.format(Date(times[idxFoco]))
-                else fmtDataHora.format(Date(times[idxFoco]))
+            val rel = ((cx - padLeft) / slot).toInt().coerceIn(0, (n - 1).coerceAtLeast(0))
+            val idxCand = inicio + rel
+            if (idxCand in times.indices && times[idxCand] > 0L) {
+                idxFocoCross = idxCand.coerceIn(inicio, (fimDados - 1).coerceAtLeast(inicio))
+                val label = if (intraday) fmtDataHoraIntra.format(Date(times[idxCand]))
+                else fmtDataHora.format(Date(times[idxCand]))
                 val tw = timePaint.measureText(label) + dp(12f)
                 tagBgPaint.color = Color.parseColor("#334155")
                 canvas.drawRoundRect(
@@ -806,6 +858,8 @@ class MiniChartView(
                     dp(4f), dp(4f), tagBgPaint
                 )
                 canvas.drawText(label, cx, baseTotal - dp(4f), Paint(timePaint).apply { color = Color.WHITE })
+            } else if (idxCand in closes.indices) {
+                idxFocoCross = idxCand.coerceIn(inicio, (fimDados - 1).coerceAtLeast(inicio))
             }
         }
 
@@ -822,7 +876,7 @@ class MiniChartView(
             )
         } catch (_: Exception) {}
 
-        val foco = if (idxFoco >= 0) idxFoco else fimDados - 1
+        val foco = if (idxFocoCross >= 0) idxFocoCross else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
         canvas.drawText(
             if (rotuloTf.isBlank()) symbol else "$symbol · $rotuloTf",
@@ -927,7 +981,7 @@ class MiniChartView(
     /** Reposiciona para o último candle (toque em "◀ AO VIVO"). */
     fun irAoVivo() {
         offsetXCandles = -8f
-        crosshairIndex = -1
+        mostrarCrosshair = false
         invalidate()
     }
 }
