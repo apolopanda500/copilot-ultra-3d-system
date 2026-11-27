@@ -53,25 +53,41 @@ class AjustesTabBuilder(
                 CopilotDesignSystem.dp(context, 18),
             )
         }
-
-        // Atalho: minimizar/recolher tudo
-        v.addView(CopilotDesignSystem.createButton(
-            context, "Recolher todas as seções", CopilotDesignSystem.Tone.NEUTRAL, true, true
-        ) {
-            collapsibles.forEach { (body, arrow) ->
-                body.visibility = android.view.View.GONE
-                arrow.text = "▸"
-            }
+        val info = CopilotDesignSystem.createCard(context)
+        info.addView(CopilotDesignSystem.createSectionTitle(context, "COPILOT SIMPLES"))
+        info.addView(android.widget.TextView(context).apply {
+            text = "Voz sempre ativa (2 toques no mascote). Terminal pronto para comandos. Mercado MT5 conectado. Configurações técnicas ocultas."
+            textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setLineSpacing(0f,1.25f)
         })
-
+        v.addView(info)
+        v.addView(buildEnergiaCard())
         v.addView(buildPermissoesCard())
         v.addView(buildMascoteCard())
         v.addView(buildVozCard())
-        v.addView(buildContaCard())
-        v.addView(buildBateriaCard())
-        v.addView(buildConfigCard())
-
         return v
+    }
+
+    private fun buildEnergiaCard(): LinearLayout {
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 10),
+                CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
+        }
+        val status = TextView(context).apply { textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED) }
+        lateinit var btn: Button
+        btn = CopilotDesignSystem.createButton(context, "", CopilotDesignSystem.Tone.PRIMARY, true, true) {
+            com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.alternarModoEconomiaBateria(context)
+            val ativoAgora = com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo
+            btn.text = if (ativoAgora) "⚡ Desempenho Máximo" else "🔋 Economia Inteligente"
+            status.text = if (ativoAgora) "Economia Inteligente ativa: 30 FPS adaptativo, IA e voz 100% ativas." else "Desempenho Máximo ativo: animação mais fluida."
+            onAjustesChanged()
+        }
+        val ativo = com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo
+        btn.text = if (ativo) "⚡ Desempenho Máximo" else "🔋 Economia Inteligente"
+        status.text = if (ativo) "Economia Inteligente ativa: 30 FPS adaptativo, IA e voz 100% ativas." else "Desempenho Máximo ativo: animação mais fluida."
+        body.addView(status)
+        body.addView(btn)
+        return collapsible("ENERGIA & DESEMPENHO", true, body)
     }
 
     private fun collapsible(title: String, initiallyOpen: Boolean, body: LinearLayout): LinearLayout {
@@ -239,16 +255,7 @@ class AjustesTabBuilder(
             onNotify("Configuração do mascote aplicada.")
         })
 
-        val cicloVida = runCatching { com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.atualizar(context) }.getOrNull()
-        if (cicloVida != null) {
-            body.addView(TextView(context).apply {
-                text = cicloVida.resumo()
-                textSize = 12f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(CopilotDesignSystem.COLOR_PRIMARY)
-                setPadding(0, 12, 0, 0)
-            })
-        }
+        // Resumo técnico de ciclo de vida removido para manter Ajustes limpo.
 
         return collapsible("MASCOTE", true, body)
     }

@@ -60,10 +60,13 @@ class MascotReactionHudView(context: Context) : View(context) {
 
     fun setVoiceActivity(active: Boolean) {
         isListeningOrSpeaking = active
-        if (active) burstParticles(12)
+        particles.clear()
     }
 
     fun burstParticles(count: Int = 18) {
+        // Desativado: partículas causavam ponto visual seguindo o mascote.
+        particles.clear()
+        return
         val isUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
         val baseColor = if (isUltra) Color.parseColor("#FBBF24") else Color.parseColor("#38BDF8")
         val cx = width / 2f
@@ -97,16 +100,6 @@ class MascotReactionHudView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val cx = width / 2f
-        val cy = height * 0.82f
-        val isUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-
-        // Anéis de base removidos: nenhuma oval dourada/vermelha sob os pés do mascote.
-        // O HUD mantém apenas as partículas de reação (sem poluição visual na base).
-        for (p in particles) {
-            particlePaint.color = p.color
-            particlePaint.alpha = p.alpha.toInt().coerceIn(0, 255)
-            canvas.drawCircle(p.x, p.y, 5f, particlePaint)
-        }
+        // desativado: evitar ponto/anel seguindo o mascote
     }
 }

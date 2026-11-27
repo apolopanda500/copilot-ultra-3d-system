@@ -132,6 +132,11 @@ class MascotInteractionController(
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downTimeMs = android.os.SystemClock.uptimeMillis()
+                    val realX = (params.x + rootContainer.translationX).toInt()
+                    val realY = (params.y + rootContainer.translationY).toInt()
+                    params.x = realX; params.y = realY
+                    rootContainer.translationX = 0f; rootContainer.translationY = 0f
+                    try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX

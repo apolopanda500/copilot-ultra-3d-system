@@ -566,6 +566,47 @@ def health():
     }
 
 
+
+# --- CATÁLOGO DIÁRIO AUTOMÁTICO DE MODELOS GRATUITOS (2026+) ---
+CACHE_CATALOGO_GRATIS = {"atualizado_em": "", "modelos": []}
+
+@app.get("/ai/free-catalog")
+async def obter_catalogo_modelos_gratis_diario(forcar: bool = False):
+    try:
+        hoje_str = _dt.now(_tz(_td(hours=-3))).strftime("%Y-%m-%d")
+    except Exception:
+        import datetime as _d
+        hoje_str = _d.datetime.utcnow().strftime("%Y-%m-%d")
+    if not forcar and CACHE_CATALOGO_GRATIS["atualizado_em"] == hoje_str and CACHE_CATALOGO_GRATIS["modelos"]:
+        return CACHE_CATALOGO_GRATIS
+    modelos_descobertos = [
+        {"id": "pollinations/openai-coder", "nome": "Pollinations Coder (Zero-Key)", "provider": "pollinations", "contexto_max": 128000, "requer_chave": False, "prioridade": 10}
+    ]
+    try:
+        import urllib.request, json as _json
+        req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers={"User-Agent": "CopilotUltra3D-DailySync/11.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            dados = _json.loads(resp.read().decode("utf-8"))
+            for item in dados.get("data", []):
+                mid = item.get("id", "")
+                pricing = item.get("pricing", {})
+                if mid.endswith(":free") or (str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0"):
+                    if any(k in mid.lower() for k in ["coder", "deepseek", "qwen", "llama", "gemini", "mistral"]):
+                        modelos_descobertos.append({
+                            "id": mid,
+                            "nome": item.get("name", mid),
+                            "provider": "openrouter",
+                            "contexto_max": item.get("context_length", 65536),
+                            "requer_chave": True,
+                            "prioridade": 1 if "coder" in mid.lower() else 2
+                        })
+    except Exception:
+        pass
+    modelos_descobertos.sort(key=lambda x: x["prioridade"])
+    CACHE_CATALOGO_GRATIS["atualizado_em"] = hoje_str
+    CACHE_CATALOGO_GRATIS["modelos"] = modelos_descobertos[:15]
+    return CACHE_CATALOGO_GRATIS
+
 @app.get("/ai/health")
 def ai_health():
     """Health da ponte de IA: latência local, fila MT5 e rotas gratuitas disponíveis."""
@@ -1270,3 +1311,37 @@ def consultar_escudo_mt5():
         ESCUDO_NOTICIAS_MT5["motivo"] = "Janela de noticia encerrada"
     return ESCUDO_NOTICIAS_MT5
 
+
+# --- pqc-backup persistente (Zero-Knowledge, por arquivo) ---
+from pathlib import Path as _PqcPath
+_PQC_VAULT_DIR = _PqcPath(os.getenv("COPILOT_VAULT_DIR", "/tmp/copilot_cloud_vault"))
+_PQC_VAULT_DIR.mkdir(parents=True, exist_ok=True)
+
+class PqcCloudBackupPayload(BaseModel):
+    user_id: str
+    apelido: str = "Piloto"
+    encrypted_blob: str
+    timestamp: int = 0
+
+@app.post("/v7/pqc-backup")
+async def salvar_pqc_backup(payload: PqcCloudBackupPayload):
+    if len(payload.user_id) < 8 or not payload.encrypted_blob:
+        raise HTTPException(status_code=400, detail="Identificador ou pacote invalido.")
+    safe_id = "".join(c for c in payload.user_id if c.isalnum())[:64]
+    destino = _PQC_VAULT_DIR / f"{safe_id}.json"
+    registro = {
+        "user_id": safe_id,
+        "apelido": (payload.apelido or "Piloto")[:40],
+        "encrypted_blob": payload.encrypted_blob,
+        "timestamp": payload.timestamp or int(time.time() * 1000),
+    }
+    destino.write_text(json.dumps(registro, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "user_id": safe_id, "salvo_em": registro["timestamp"]}
+
+@app.get("/v7/pqc-backup/{user_id}")
+async def restaurar_pqc_backup(user_id: str):
+    safe_id = "".join(c for c in user_id if c.isalnum())[:64]
+    destino = _PQC_VAULT_DIR / f"{safe_id}.json"
+    if not destino.exists():
+        raise HTTPException(status_code=404, detail="Nenhum progresso encontrado na nuvem.")
+    return json.loads(destino.read_text(encoding="utf-8"))

@@ -45,17 +45,26 @@ object CopilotDesignSystem {
             if (strokeColor != null) setStroke(strokeDp, strokeColor)
         }
 
-    // --- Card padronizado ---
+    private fun compactarTexto(bruto: String): String = bruto
+        .replace("ATIVAR ", "")
+        .replace("DESATIVAR ", "")
+        .replace("CONFIGURAR ", "")
+        .replace("AUTOMÁTICO", "AUTO")
+        .replace("AUTOMATICO", "AUTO")
+        .replace("INICIAR ", "")
+        .trim()
+
+    // --- Card padronizado (escala compacta) ---
     fun createCard(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(context, 18), dp(context, 16), dp(context, 18), dp(context, 16))
-        background = roundedBg(COLOR_SURFACE, dp(context, 16), COLOR_BORDER, dp(context, 1))
+        setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+        background = roundedBg(COLOR_SURFACE, dp(context, 14), COLOR_BORDER_SOFT, dp(context, 1))
         elevation = dp(context, 1).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            setMargins(0, 0, 0, dp(context, 14))
+            setMargins(0, 0, 0, dp(context, 8))
         }
     }
 
@@ -73,7 +82,7 @@ object CopilotDesignSystem {
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), COLOR_BORDER_SOFT, dp(context, 1))
-        setPadding(dp(context, 12), dp(context, 4), dp(context, 12), dp(context, 4))
+        setPadding(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 2))
 
         for ((index, pair) in rows.withIndex()) {
             val valueText = pair.second.trim()
@@ -81,29 +90,32 @@ object CopilotDesignSystem {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(context, 44)
-                setPadding(dp(context, 6), dp(context, 11), dp(context, 6), dp(context, 11))
+                minimumHeight = dp(context, 34)
+                setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
                 if (index % 2 == 1) {
                     background = roundedBg(Color.parseColor("#0E1826"), dp(context, 8))
                 }
             }
             row.addView(TextView(context).apply {
                 text = pair.first
-                textSize = 12f
+                textSize = 11f
                 setTextColor(COLOR_TEXT_MUTED)
                 letterSpacing = 0.01f
                 includeFontPadding = false
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             row.addView(TextView(context).apply {
                 text = valueText
-                textSize = 13.5f
+                textSize = 11.5f
                 setTextColor(COLOR_TEXT)
                 typeface = if (numericLike) Typeface.MONOSPACE else Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 gravity = Gravity.END
                 includeFontPadding = false
                 setLineSpacing(0f, 1.08f)
-                maxLines = 4
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
                     marginStart = dp(context, 10)
                 }
@@ -161,15 +173,17 @@ object CopilotDesignSystem {
         onClick: () -> Unit
     ): Button = Button(context).apply {
         isAllCaps = false
-        text = label
-        textSize = if (compact) 12.5f else 14f
+        text = compactarTexto(label)
+        textSize = if (compact) 11f else 12.5f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         gravity = Gravity.CENTER
         letterSpacing = 0.01f
         includeFontPadding = false
         isFocusable = false
         isFocusableInTouchMode = false
-        minHeight = dp(context, if (compact) 40 else 48)
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        minHeight = dp(context, if (compact) 34 else 40)
 
         val accent = corDoTom(tone)
         val preenchido = enabled && (tone == Tone.PRIMARY || tone == Tone.SUCCESS)
@@ -196,13 +210,13 @@ object CopilotDesignSystem {
                 else -> accent
             }
         )
-        setPadding(dp(context, 14), dp(context, if (compact) 6 else 10),
-            dp(context, 14), dp(context, if (compact) 6 else 10))
+        setPadding(dp(context, 10), dp(context, if (compact) 5 else 7),
+            dp(context, 10), dp(context, if (compact) 5 else 7))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            setMargins(0, dp(context, if (compact) 4 else 6), 0, dp(context, if (compact) 4 else 6))
+            setMargins(0, dp(context, if (compact) 3 else 4), 0, dp(context, if (compact) 3 else 4))
         }
         isEnabled = enabled
         if (enabled) setOnClickListener { onClick() }
@@ -217,20 +231,21 @@ object CopilotDesignSystem {
         onClick: () -> Unit
     ): Button = Button(context).apply {
         isAllCaps = false
-        text = label
-        textSize = 12.5f
+        text = compactarTexto(label)
+        textSize = 11f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         gravity = Gravity.CENTER
         includeFontPadding = false
         isFocusable = false
         isFocusableInTouchMode = false
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
         minHeight = 0
         minWidth = 0
-        // Remove a camada de tema do Button: o fundo desenhado abaixo é o único visível.
         backgroundTintList = null
         stateListAnimator = null
         elevation = 0f
-        setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+        setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
         background = if (selected) {
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
                 clarear(accent, 0.12f), accent
@@ -281,27 +296,27 @@ object CopilotDesignSystem {
     // --- Título de seção ---
     fun createSectionTitle(context: Context, title: String): TextView = TextView(context).apply {
         text = title.uppercase()
-        textSize = 11.5f
+        textSize = 10.5f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         setTextColor(COLOR_TEXT_MUTED)
-        setPadding(dp(context, 2), 0, dp(context, 2), dp(context, 10))
-        letterSpacing = 0.12f
+        setPadding(dp(context, 2), 0, dp(context, 2), dp(context, 6))
+        letterSpacing = 0.10f
         includeFontPadding = false
     }
 
     // --- Texto secundário ---
     fun createSecondaryText(context: Context, text: String): TextView = TextView(context).apply {
-        this.text = text
-        textSize = 13f
+        this.text = compactarTexto(text)
+        textSize = 12f
         setTextColor(COLOR_TEXT_MUTED)
-        setLineSpacing(0f, 1.15f)
+        setLineSpacing(0f, 1.12f)
         includeFontPadding = false
     }
 
     // --- Texto principal ---
     fun createPrimaryText(context: Context, text: String): TextView = TextView(context).apply {
-        this.text = text
-        textSize = 15.5f
+        this.text = compactarTexto(text)
+        textSize = 14f
         setTextColor(COLOR_TEXT)
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         setLineSpacing(0f, 1.1f)

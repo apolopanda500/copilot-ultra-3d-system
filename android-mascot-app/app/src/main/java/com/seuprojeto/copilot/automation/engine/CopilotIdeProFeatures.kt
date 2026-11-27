@@ -1,0 +1,107 @@
+package com.seuprojeto.copilot.automation.engine
+
+import android.content.Context
+import android.graphics.Color
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+object CopilotIdeProFeatures {
+
+    fun gerarDiffVisualColorido(textoAntigo: String, textoNovo: String): SpannableStringBuilder {
+        val linhasAntigas = textoAntigo.lines()
+        val linhasNovas = textoNovo.lines()
+        val builder = SpannableStringBuilder()
+        val removidas = linhasAntigas.filterNot { linhasNovas.contains(it) }
+        val adicionadas = linhasNovas.filterNot { linhasAntigas.contains(it) }
+        if (removidas.isEmpty() && adicionadas.isEmpty()) {
+            builder.append("= Nenhuma alteração estrutural detectada.\n")
+            return builder
+        }
+        removidas.take(15).forEach { linha ->
+            val ini = builder.length
+            builder.append("- $linha\n")
+            builder.setSpan(ForegroundColorSpan(Color.parseColor("#FF5252")), ini, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        adicionadas.take(25).forEach { linha ->
+            val ini = builder.length
+            builder.append("+ $linha\n")
+            builder.setSpan(ForegroundColorSpan(Color.parseColor("#00E676")), ini, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return builder
+    }
+
+    fun listarArvoreWorkspace(context: Context): String {
+        val root = File(context.filesDir, "copilot_workspace")
+        if (!root.exists()) return "Workspace vazio."
+        val arquivos = root.walkTopDown().filter { it.isFile }.toList()
+        if (arquivos.isEmpty()) return "Nenhum arquivo criado ainda."
+        return arquivos.take(60).joinToString("\n") { f ->
+            val rel = f.relativeTo(root).path
+            val kb = "%.1f".format(f.length() / 1024.0)
+            "📄 $rel ($kb KB)"
+        }
+    }
+
+    fun abrirArquivoNumerado(context: Context, caminhoRelativo: String): String {
+        val f = File(File(context.filesDir, "copilot_workspace"), caminhoRelativo.trim())
+        if (!f.exists()) return "Arquivo não encontrado: $caminhoRelativo"
+        return f.readLines(Charsets.UTF_8).take(300)
+            .mapIndexed { idx, line -> "${(idx + 1).toString().padStart(3, ' ')} | $line" }
+            .joinToString("\n")
+    }
+
+    suspend fun pesquisarReferenciaWeb(consulta: String): String = withContext(Dispatchers.IO) {
+        try {
+            val q = URLEncoder.encode(consulta.trim(), "UTF-8")
+            val url = URL("https://api.duckduckgo.com/?q=$q&format=json&no_html=1&skip_disambig=1")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "CopilotUltra3D-IDE/12.0")
+            }
+            if (conn.responseCode == 200) {
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val resumo = json.optString("AbstractText", "").ifBlank {
+                    val topics = json.optJSONArray("RelatedTopics")
+                    if (topics != null && topics.length() > 0) topics.optJSONObject(0)?.optString("Text", "") ?: "" else ""
+                }
+                resumo.take(500).ifBlank { "Sem resumo instantâneo para '$consulta'." }
+            } else "Consulta web indisponível (HTTP ${conn.responseCode})."
+        } catch (_: Exception) {
+            "Sem conexão para consulta web."
+        }
+    }
+
+    fun exportarWorkspaceParaZip(context: Context): Result<File> {
+        return try {
+            val root = File(context.filesDir, "copilot_workspace")
+            if (!root.exists()) root.mkdirs()
+            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            downloads.mkdirs()
+            val zipFile = File(downloads, "Copilot_Workspace_${System.currentTimeMillis() / 1000}.zip")
+            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+                root.walkTopDown().filter { it.isFile }.forEach { file ->
+                    val entryName = file.relativeTo(root).path.replace('\\', '/')
+                    zos.putNextEntry(ZipEntry(entryName))
+                    file.inputStream().use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+            Result.success(zipFile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}

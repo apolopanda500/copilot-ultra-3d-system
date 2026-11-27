@@ -115,8 +115,8 @@ object CopilotSettings {
         set(v) = p().edit().putString("voice_persona", v.id).apply()
 
     var vozAtiva: Boolean
-        get() = p().getBoolean("voz_ativa", false)
-        set(v) = p().edit().putBoolean("voz_ativa", v).apply()
+        get() = true // sempre ativo; 2 toques acionam
+        set(_) = p().edit().putBoolean("voz_ativa", true).apply()
 
     // ---------------- APARÊNCIA ----------------
     var mascotSize: MascotSize

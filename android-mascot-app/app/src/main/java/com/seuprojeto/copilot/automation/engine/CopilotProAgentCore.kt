@@ -1,0 +1,462 @@
+package com.seuprojeto.copilot.automation.engine
+
+import android.content.Context
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+class CopilotProAgentCore(private val context: Context) {
+
+    private val workspaceDir = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+    private val checkpointsDir = File(context.filesDir, "copilot_checkpoints").apply { mkdirs() }
+    private val rulesFile = File(workspaceDir, ".copilotrules")
+
+    private val beforeToolHooks = mutableListOf<(tool: String, alvo: String) -> Boolean>()
+    private val afterToolHooks = mutableListOf<(tool: String, alvo: String, sucesso: Boolean) -> Unit>()
+
+    init { registrarHooksPadraoDeSeguranca() }
+
+    private fun registrarHooksPadraoDeSeguranca() {
+        beforeToolHooks.add { tool, alvo ->
+            if (tool == "shell") {
+                val bloqueados = listOf("rm -rf", "reboot", "format", "su ", "dd if=")
+                bloqueados.none { alvo.lowercase().contains(it) }
+            } else true
+        }
+        afterToolHooks.add { tool, alvo, sucesso ->
+            if (tool == "write_file" || tool == "git_push") {
+                CentralEventHub.registrar(
+                    CategoriaEvento.IA_VOZ,
+                    if (sucesso) "Agente IDE: $tool" else "Falha: $tool",
+                    alvo
+                )
+            }
+        }
+    }
+
+    suspend fun processarEntradaUnificada(
+        entrada: String,
+        onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        var cmd = entrada.trim()
+        if (cmd.isEmpty()) return@withContext ""
+        // GitHub Copilot-style slash/mention expansion
+        try {
+            val traduzido = GitHubCopilotInlineEngine.traduzirSlashCommandCopilot(cmd)
+            if (traduzido != null) cmd = traduzido
+        } catch (_: Exception) {}
+        try { cmd = GitHubCopilotInlineEngine.expandirContextoMencoes(context, cmd, "") } catch (_: Exception) {}
+
+        val lowCmd = cmd.lowercase().trim()
+        when {
+            lowCmd == "/help" || lowCmd == "ajuda" || lowCmd == "?" -> {
+                val msg = com.seuprojeto.copilot.ui.design.TerminalUserHelper.gerarGuiaComandosRapido()
+                onStreamPasso("HELP", "Guia rápido", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/models sync") -> return@withContext sincronizarModelos(onStreamPasso)
+            cmd.startsWith("/models") -> return@withContext gerenciarModelosGratuitos(onStreamPasso)
+            cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
+            cmd.startsWith("/undo") || cmd.startsWith("/checkpoint") -> return@withContext restaurarUltimoCheckpoint(onStreamPasso)
+            cmd.startsWith("/rules") -> return@withContext atualizarRegrasProjeto(cmd.removePrefix("/rules").trim(), onStreamPasso)
+            cmd.startsWith("/compact") -> return@withContext compactarContexto(onStreamPasso)
+            cmd.startsWith("/push") -> return@withContext executarPushRapido(cmd, onStreamPasso)
+            cmd.startsWith("/theme") -> return@withContext alternarTema(onStreamPasso)
+            cmd.startsWith("/sys") || cmd.startsWith("/battery") -> return@withContext telemetriaSistema(onStreamPasso)
+            cmd.startsWith("/script") || cmd.startsWith("/setup") -> return@withContext executarComandoGrafico(cmd, onStreamPasso)
+            cmd.startsWith("/stop") -> {
+                try { CopilotMasterStopController.pararCopilotCompletamente(context, false) } catch (_: Exception) {}
+                val msg = "Copilot encerrado com segurança."
+                onStreamPasso("STOP", "Parada total", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/tree") -> {
+                val msg = try { CopilotIdeProFeatures.listarArvoreWorkspace(context) } catch (e: Exception) { "Erro: ${e.message}" }
+                onStreamPasso("IDE", "Workspace", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/open ") -> {
+                val path = cmd.removePrefix("/open ").trim()
+                val msg = try { CopilotIdeProFeatures.abrirArquivoNumerado(context, path) } catch (e: Exception) { "Erro: ${e.message}" }
+                onStreamPasso("IDE", "Abrir $path", msg.take(4000))
+                return@withContext msg.take(4000)
+            }
+            cmd.startsWith("/zip") -> {
+                val res = try { CopilotIdeProFeatures.exportarWorkspaceParaZip(context) } catch (e: Exception) { Result.failure(e) }
+                val msg = res.fold({ "ZIP criado: ${it.absolutePath}" }, { "Erro ZIP: ${it.message}" })
+                onStreamPasso("IDE", "Exportar ZIP", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/map") -> {
+                val msg = try { PolyglotBigProjectEngine.gerarMapaEstruturalProjetoGrande(context) } catch (e: Exception) { "Erro: ${e.message}" }
+                onStreamPasso("IDE", "RepoMap", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/save") -> {
+                val frase = cmd.removePrefix("/save").trim()
+                val res = try { com.seuprojeto.copilot.data.memory.CloudProgressSyncEngine.salvarProgressoOnlineCompleto(context, frase, false) } catch (e: Exception) { Result.failure(e) }
+                val msg = res.fold({ it }, { it.message ?: "Falha ao salvar." })
+                onStreamPasso("CLOUD", "Salvar progresso", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/load") || cmd.startsWith("/restore") -> {
+                val args = cmd.removePrefix("/load").removePrefix("/restore").trim()
+                val parts = args.split(" ", limit = 2)
+                val apelido = parts.getOrNull(0).orEmpty()
+                val frase = parts.getOrNull(1).orEmpty()
+                val res = try { com.seuprojeto.copilot.data.memory.CloudProgressSyncEngine.restaurarProgressoOnlineCompleto(context, apelido, frase) } catch (e: Exception) { Result.failure(e) }
+                val msg = res.fold({ it }, { it.message ?: "Falha ao restaurar." })
+                onStreamPasso("CLOUD", "Restaurar progresso", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/clean") || cmd.startsWith("/limparcache") -> {
+                val msg = try { AutonomousSoulAndStorageGuard.executarFaxinaRigorosaDeEspaco(context) } catch (e: Exception) { "Falha faxina: ${e.message}" }
+                onStreamPasso("SYSTEM", "Auto-faxina", msg)
+                return@withContext msg
+            }
+        }
+        if (cmd.contains("@web", true)) {
+            val q = cmd.replace("@web", "", true).trim().ifBlank { cmd }
+            val web = try { CopilotIdeProFeatures.pesquisarReferenciaWeb(q) } catch (e: Exception) { "Web indisponível: ${e.message}" }
+            onStreamPasso("WEB", "Referência", web)
+            return@withContext "@web: $web"
+        }
+        // Piloto universal Android (abrir apps, clicar, digitar, rolar, alarmes, timers, settings)
+        try {
+            val acao = UniversalAndroidAppPilot.executarAcaoUniversal(
+                context,
+                try { com.seuprojeto.copilot.CopilotAccessibilityService.instance } catch (_: Exception) { null },
+                cmd
+            )
+            if (acao.isNotBlank()) {
+                onStreamPasso("PILOT", "Android", acao)
+                return@withContext acao
+            }
+        } catch (_: Exception) {}
+
+        val sug = try { com.seuprojeto.copilot.ui.design.TerminalUserHelper.sugestaoParaComandoDesconhecido(cmd) } catch (_: Exception) { null }
+        if (sug != null) {
+            onStreamPasso("HELP", "Comando", sug)
+            return@withContext sug
+        }
+        val low = cmd.lowercase()
+        if (low.contains("limpe o cache") || low.contains("limpar cache") || low.contains("otimize a memoria") || low.contains("otimizar memoria") || low.contains("auto faxina") || low.contains("autofaxina")) {
+            val msg = try { AutonomousSoulAndStorageGuard.executarFaxinaRigorosaDeEspaco(context) } catch (e: Exception) { "Falha faxina: ${e.message}" }
+            onStreamPasso("SYSTEM", "Auto-faxina", msg)
+            return@withContext msg
+        }
+        if (low.contains("que horas") || low.contains("que dia") || low.contains("quanto falta para acabar o dia") ||
+            low.contains("qual semana") || low.contains("qual ano") || low.contains("data de hoje") ||
+            low.contains("horario do brasil") || low.contains("horario rj") || low.contains("fuso") ||
+            low.contains("que mes estamos") || low.contains("decada") || low.contains("que ano estamos")) {
+            val rel = try { BrazilianTemporalChronosEngine.gerarRelatorioTemporalParaUsuario(context) } catch (e: Exception) { "Falha relogio: ${e.message}" }
+            onStreamPasso("CHRONOS", "Horario RJ", rel)
+            return@withContext rel
+        }
+        if (low.contains("script") || low.contains("tendência") || low.contains("tendencia") || low.contains("simular compra") || low.contains("simular venda") || low.contains("setup no gráfico") || low.contains("setup no grafico")) {
+            return@withContext executarComandoGrafico(cmd, onStreamPasso)
+        }
+        if (low.contains("crie uma foto") || low.contains("gere uma foto") || low.contains("gerar imagem") || low.contains("criar imagem") ||
+            low.contains("crie um video") || low.contains("crie um vídeo") || low.contains("gerar video") || low.contains("gerar vídeo") ||
+            low.contains("documento pdf") || low.contains("gerar pdf") || low.contains("crie um pdf") ||
+            low.contains("planilha csv") || low.contains("gerar csv") || low.contains("documento markdown") || low.contains("gerar markdown") ||
+            low.contains("projeto completo") || low.contains("multi-arquivo") || low.contains("multi arquivo")) {
+            return@withContext try {
+                ApexMultiAgentOrchestrator.executarTarefaUnificada(context, cmd) { etapa, detalhe -> onStreamPasso(etapa, "Apex", detalhe) }
+            } catch (e: Exception) { "Falha Apex: ${e.message}" }
+        }
+
+        val regrasAtivas = if (rulesFile.exists()) rulesFile.readText(Charsets.UTF_8) else "Código limpo, seguro e funcional."
+        val arquivos = workspaceDir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }
+            .map { it.relativeTo(workspaceDir).path }.take(35).toList()
+
+        val systemPrompt = """
+            Você é o COPILOT PRO AGENT (arquitetura unificada OpenCode + Cline no Android).
+            Regras do Projeto (.copilotrules): $regrasAtivas
+            Arquivos no Workspace: $arquivos
+            Responda em JSON válido:
+            {
+              "pensamento": "análise técnica objetiva",
+              "passos": [
+                {"tool": "read_file|write_file|search|mcp_hub|git_push|final", "alvo": "caminho ou endpoint", "conteudo": "código completo ou resposta"}
+              ]
+            }
+            Use "final" com resposta clara quando não precisar editar arquivos.
+        """.trimIndent()
+
+        onStreamPasso("PLAN", "Analisando tarefa...", cmd)
+        val respostaIa = FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, cmd)
+        val planoJson = extrairJson(respostaIa)
+
+        if (planoJson == null) {
+            // fallback: encaminha para hub/neural quando não é plano de código local
+            val hub = chamarHubNeural(cmd)
+            val out = hub ?: respostaIa
+            onStreamPasso("AGENT", "Resposta", out.take(1600))
+            return@withContext out
+        }
+
+        val pensamento = planoJson.optString("pensamento")
+        if (pensamento.isNotBlank()) onStreamPasso("THINK", "Estratégia", pensamento.take(800))
+
+        val passos = planoJson.optJSONArray("passos") ?: JSONArray()
+        val resumoFinal = StringBuilder()
+
+        for (i in 0 until passos.length()) {
+            val p = passos.optJSONObject(i) ?: continue
+            val tool = p.optString("tool")
+            val alvo = p.optString("alvo")
+            val conteudo = p.optString("conteudo")
+
+            if (beforeToolHooks.any { !it(tool, alvo) }) {
+                onStreamPasso("HOOK", "Bloqueado por segurança", "$tool → $alvo")
+                continue
+            }
+
+            var ok = true
+            when (tool) {
+                "read_file" -> {
+                    val f = File(workspaceDir, alvo)
+                    val txt = if (f.exists()) f.readText(Charsets.UTF_8) else "Arquivo não encontrado: $alvo"
+                    onStreamPasso("READ", alvo, txt.take(1200))
+                    resumoFinal.appendLine("📄 Lido: $alvo")
+                }
+                "write_file" -> {
+                    criarCheckpointAntesDeEditar(alvo, "Antes de editar $alvo")
+                    val f = File(workspaceDir, alvo)
+                    f.parentFile?.mkdirs()
+                    f.writeText(conteudo, Charsets.UTF_8)
+                    onStreamPasso("WRITE", "Salvo + Checkpoint: $alvo", conteudo.take(1200))
+                    resumoFinal.appendLine("✅ Editado: $alvo")
+                }
+                "search" -> {
+                    val hits = workspaceDir.walkTopDown().filter { it.isFile }.flatMap { file ->
+                        file.readLines().mapIndexedNotNull { idx, line ->
+                            if (line.contains(alvo, ignoreCase = true)) "${file.name}:${idx + 1}: ${line.trim()}" else null
+                        }
+                    }.take(20).joinToString("\n")
+                    onStreamPasso("GREP", "Busca: $alvo", hits.ifEmpty { "Sem ocorrências." })
+                    resumoFinal.appendLine(hits.ifEmpty { "Sem ocorrências para $alvo" })
+                }
+                "mcp_hub" -> {
+                    val respMcp = chamarMcpRemotoNoHub(alvo, conteudo)
+                    onStreamPasso("MCP", alvo, respMcp)
+                    resumoFinal.appendLine("🔌 MCP ($alvo): $respMcp")
+                }
+                "git_push" -> {
+                    val pushRes = GitHubApiDirectEngine.commitEPushArquivoReal(
+                        context = context,
+                        ownerRepo = "apolopanda500/copilot-ultra-3d-system",
+                        caminhoNoRepo = alvo,
+                        conteudoArquivo = conteudo,
+                        mensagemCommit = "feat(copilot-ide): atualiza $alvo via agente mobile"
+                    )
+                    ok = pushRes.isSuccess
+                    val msgPush = pushRes.getOrElse { it.message ?: "Erro" }
+                    onStreamPasso("GIT", "Push → $alvo", msgPush)
+                    resumoFinal.appendLine("🚀 $msgPush")
+                }
+                "final" -> {
+                    onStreamPasso("DONE", "Concluído", conteudo.take(1600))
+                    resumoFinal.appendLine(conteudo)
+                }
+            }
+            afterToolHooks.forEach { it(tool, alvo, ok) }
+        }
+
+        if (FreeModels2026Router.statusAtual.percentualUso >= 82) compactarContexto(onStreamPasso)
+        resumoFinal.toString().trim().ifEmpty { pensamento.ifBlank { respostaIa } }
+    }
+
+    private fun criarCheckpointAntesDeEditar(caminhoRelativo: String, descricao: String) {
+        val alvo = File(workspaceDir, caminhoRelativo)
+        val anterior = if (alvo.exists()) alvo.readText(Charsets.UTF_8) else ""
+        val id = "ckpt_${System.currentTimeMillis()}"
+        val obj = JSONObject().apply {
+            put("id", id)
+            put("caminho", caminhoRelativo)
+            put("anterior", anterior)
+            put("descricao", descricao)
+        }
+        File(checkpointsDir, "$id.json").writeText(obj.toString(), Charsets.UTF_8)
+    }
+
+    private fun restaurarUltimoCheckpoint(onStream: (String, String, String) -> Unit): String {
+        val ultimo = checkpointsDir.listFiles()?.maxByOrNull { it.lastModified() }
+            ?: return "Nenhum checkpoint disponível para restaurar."
+        val json = JSONObject(ultimo.readText(Charsets.UTF_8))
+        val caminho = json.getString("caminho")
+        val anterior = json.getString("anterior")
+        val alvo = File(workspaceDir, caminho)
+        if (anterior.isEmpty()) alvo.delete() else alvo.writeText(anterior, Charsets.UTF_8)
+        ultimo.delete()
+        val msg = "Checkpoint restaurado: $caminho"
+        onStream("UNDO", "Rollback Concluído", msg)
+        return msg
+    }
+
+    private fun gerenciarModelosGratuitos(onStream: (String, String, String) -> Unit): String {
+        val st = FreeModels2026Router.statusAtual
+        val info = "Modelo: ${st.modeloAtivo}\nContexto: ${st.percentualUso}% (${st.tokensUsados}/${st.limiteContexto})\nProvedores: OpenRouter(:free), Groq, Gemini 2.5 Flash, Pollinations zero-key"
+        onStream("MODELS", "Roteador Gratuito 2026", info)
+        return info
+    }
+
+    private fun inspecionarServidoresMcp(onStream: (String, String, String) -> Unit): String {
+        val resp = chamarMcpRemotoNoHub("/health", "")
+        val texto = "MCP Local: [read_file, write_file, search, checkpoint, git_push]\nMCP Hub: $resp"
+        onStream("MCP", "Ferramentas MCP", texto)
+        return texto
+    }
+
+    private fun atualizarRegrasProjeto(novaRegra: String, onStream: (String, String, String) -> Unit): String {
+        if (novaRegra.isBlank()) {
+            val atual = if (rulesFile.exists()) rulesFile.readText() else "Nenhuma regra definida. Use: /rules <instrucao>"
+            onStream("RULES", ".copilotrules", atual)
+            return atual
+        }
+        rulesFile.appendText("\n- $novaRegra", Charsets.UTF_8)
+        onStream("RULES", "Regra Adicionada", novaRegra)
+        return "Regra salva: $novaRegra"
+    }
+
+    private fun sincronizarModelos(onStream: (String, String, String) -> Unit): String {
+        return try {
+            kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DailyAutoUpdaterAndHardwareMonitor.sincronizarCatalogoDiarioSeNecessario(context, forcarAgora = true) }
+            val msg = "Catálogo gratuito sincronizado."
+            onStream("MODELS", "Sync", msg); msg
+        } catch (e: Exception) { "Falha sync: ${e.message}" }
+    }
+
+    private fun alternarTema(onStream: (String, String, String) -> Unit): String {
+        val tema = com.seuprojeto.copilot.automation.engine.DailyAutoUpdaterAndHardwareMonitor.alternarTemaTerminal(context)
+        val msg = "Tema: ${tema.nome}"
+        onStream("THEME", "Terminal", msg)
+        return msg
+    }
+
+    private fun telemetriaSistema(onStream: (String, String, String) -> Unit): String {
+        val hw = com.seuprojeto.copilot.automation.engine.DailyAutoUpdaterAndHardwareMonitor.lerTelemetriaHardwareCompacta(context)
+        val bat = com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.gerarRelatorioRealBateriaDiaADia(context)
+        val st = FreeModels2026Router.statusAtual
+        val msg = "$hw\n$bat\nModelo: ${st.modeloAtivo} · Contexto: ${st.percentualUso}%"
+        onStream("SYS", "Telemetria", msg)
+        return msg
+    }
+
+    private fun executarComandoGrafico(cmd: String, onStream: (String, String, String) -> Unit): String {
+        val low = cmd.lowercase()
+        val closes = com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses
+        if (low.startsWith("/script")) {
+            val spec = cmd.removePrefix("/script").trim().ifEmpty { "ema 21" }
+            val msg = com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.importarEAplicarScript("Script ${spec.take(24)}", spec, closes)
+            onStream("CHART", "Script aplicado", msg)
+            return msg
+        }
+        if (low.contains("limpar") && (low.contains("gráfico") || low.contains("grafico") || low.contains("desenho"))) {
+            com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.limparTodosDesenhosESimulacoes()
+            onStream("CHART", "Gráfico limpo", "Desenhos e simulações removidos.")
+            return "Gráfico limpo."
+        }
+        if (closes.size >= 5) {
+            val ult = closes.last()
+            val prev = closes[(closes.size - 6).coerceAtLeast(0)]
+            val buy = ult >= prev
+            val entrada = ult
+            val sl = if (buy) ult * 0.997 else ult * 1.003
+            val tp = if (buy) ult * 1.006 else ult * 0.994
+            val idx1 = (closes.size - 20).coerceAtLeast(0)
+            val idx2 = closes.lastIndex
+            com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.aplicarSetupNoGrafico(
+                rotuloTendencia = if (buy) "Tendência de alta" else "Tendência de baixa",
+                idx1 = idx1, p1 = closes[idx1],
+                idx2 = idx2, p2 = closes[idx2],
+                tipoOrdem = if (buy) "BUY" else "SELL",
+                entrada = entrada, sl = sl, tp = tp
+            )
+            val msg = "Setup ${if (buy) "BUY" else "SELL"} simulado no gráfico (entrada ${"%.2f".format(entrada)}, SL ${"%.2f".format(sl)}, TP ${"%.2f".format(tp)}). Sem ordem real."
+            onStream("CHART", "Setup aplicado", msg)
+            return msg
+        }
+        val msg = "Sem candles suficientes para traçar setup. Abra a aba Mercado e aguarde carregar o ativo."
+        onStream("CHART", "Gráfico", msg)
+        return msg
+    }
+
+    private fun compactarContexto(onStream: (String, String, String) -> Unit): String {
+        FreeModels2026Router.resetarContextoSessao()
+        val msg = "Contexto compactado (0% usado)."
+        onStream("COMPACT", "Memória Otimizada", msg)
+        return msg
+    }
+
+    private suspend fun executarPushRapido(cmd: String, onStream: (String, String, String) -> Unit): String {
+        val partes = cmd.split(" ", limit = 3)
+        val arquivo = partes.getOrNull(1) ?: return "Uso: /push caminho/arquivo \"mensagem\""
+        val msgCommit = partes.getOrNull(2)?.trim('"') ?: "update: $arquivo via Copilot Mobile"
+        val f = File(workspaceDir, arquivo)
+        if (!f.exists()) return "Arquivo não encontrado no workspace: $arquivo"
+        val res = GitHubApiDirectEngine.commitEPushArquivoReal(
+            context, "apolopanda500/copilot-ultra-3d-system", arquivo, f.readText(Charsets.UTF_8), msgCommit
+        )
+        val out = res.getOrElse { it.message ?: "Erro no push" }
+        onStream("GIT", "Commit & Push", out)
+        return out
+    }
+
+    private fun chamarHubNeural(cmd: String): String? {
+        return try {
+            val base = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
+            val json = JSONObject().apply {
+                put("instrucao", cmd)
+                put("mensagem", cmd)
+                put("canal", "copilot_agent_android")
+                put("usuario", "celular")
+            }
+            val conn = (URL("$base/neural/executar").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 35000
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            conn.outputStream.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode in 200..299) {
+                val raw = conn.inputStream.bufferedReader().use { it.readText() }
+                try { JSONObject(raw).optString("resposta", raw).ifBlank { raw } } catch (_: Exception) { raw }
+            } else null
+        } catch (_: Exception) { null }
+    }
+
+    private fun chamarMcpRemotoNoHub(path: String, payloadJson: String): String {
+        return try {
+            val base = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
+            val rota = if (path.startsWith("/")) path else "/$path"
+            val conn = (URL("$base$rota").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 8000
+                requestMethod = if (payloadJson.isBlank()) "GET" else "POST"
+                if (payloadJson.isNotBlank()) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                }
+            }
+            if (payloadJson.isNotBlank()) conn.outputStream.use { it.write(payloadJson.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() }.take(800)
+            else "HTTP ${conn.responseCode}"
+        } catch (e: Exception) { "Offline (${e.message})" }
+    }
+
+    private fun extrairJson(raw: String): JSONObject? {
+        val i = raw.indexOf('{')
+        val f = raw.lastIndexOf('}')
+        if (i < 0 || f <= i) return null
+        return try { JSONObject(raw.substring(i, f + 1)) } catch (_: Exception) { null }
+    }
+}

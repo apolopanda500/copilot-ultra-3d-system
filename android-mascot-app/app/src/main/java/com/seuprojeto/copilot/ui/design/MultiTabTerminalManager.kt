@@ -1,0 +1,148 @@
+package com.seuprojeto.copilot.ui.design
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.SpannableStringBuilder
+import android.view.Gravity
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlinx.coroutines.Job
+
+data class SessaoAbaTerminal(
+    val id: Int,
+    var titulo: String,
+    val bufferSaida: SpannableStringBuilder = SpannableStringBuilder(),
+    var ocupada: Boolean = false,
+    var jobAtivo: Job? = null
+)
+
+class MultiTabTerminalManager(
+    private val context: Context,
+    private val onAbaSelecionada: (SessaoAbaTerminal) -> Unit
+) {
+    private val abas = mutableListOf<SessaoAbaTerminal>()
+    private var proximoId = 1
+    var abaAtivaId: Int = 1
+        private set
+
+    private val barraContainer = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    val viewBarraAbas: HorizontalScrollView = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        setPadding(0, 2, 0, 4)
+        addView(barraContainer)
+    }
+
+    init {
+        criarNovaAba("Principal")
+    }
+
+    fun obterAbaAtiva(): SessaoAbaTerminal = abas.firstOrNull { it.id == abaAtivaId } ?: abas.first()
+
+    fun criarNovaAba(nomeOpcional: String? = null): SessaoAbaTerminal {
+        if (abas.size >= 5) return obterAbaAtiva()
+        val id = proximoId++
+        val titulo = nomeOpcional ?: "Agente #$id"
+        val nova = SessaoAbaTerminal(id = id, titulo = titulo)
+        nova.bufferSaida.append("⚡ Sessão '$titulo' iniciada.\n")
+        abas.add(nova)
+        selecionarAba(id)
+        return nova
+    }
+
+    fun selecionarAba(id: Int) {
+        val alvo = abas.firstOrNull { it.id == id } ?: return
+        abaAtivaId = alvo.id
+        renderizarBarraAbas()
+        onAbaSelecionada(alvo)
+    }
+
+    fun fecharAba(id: Int) {
+        if (abas.size <= 1) return
+        val idx = abas.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            abas[idx].jobAtivo?.cancel()
+            abas.removeAt(idx)
+            if (abaAtivaId == id) abaAtivaId = abas.last().id
+            renderizarBarraAbas()
+            onAbaSelecionada(obterAbaAtiva())
+        }
+    }
+
+    fun marcarStatusOcupada(id: Int, ocupada: Boolean, novoTitulo: String? = null) {
+        val aba = abas.firstOrNull { it.id == id } ?: return
+        aba.ocupada = ocupada
+        if (!novoTitulo.isNullOrBlank()) aba.titulo = novoTitulo.take(14)
+        barraContainer.post { renderizarBarraAbas() }
+    }
+
+    fun adicionarLinhaNaAba(id: Int, texto: CharSequence) {
+        val aba = abas.firstOrNull { it.id == id } ?: return
+        aba.bufferSaida.append(texto).append("\n")
+        if (aba.id == abaAtivaId) barraContainer.post { onAbaSelecionada(aba) }
+    }
+
+    fun renderizarBarraAbas() {
+        barraContainer.removeAllViews()
+        abas.forEach { aba ->
+            val selecionada = aba.id == abaAtivaId
+            val indicador = if (aba.ocupada) "🔄 " else if (selecionada) "● " else ""
+            val tabRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(16, 6, 12, 6)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 18f
+                    setColor(if (selecionada) Color.parseColor("#132642") else Color.parseColor("#0B1221"))
+                    setStroke(1, if (selecionada) Color.parseColor("#00E5FF") else Color.parseColor("#1E2D4A"))
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 6, 0) }
+            }
+            val txtNome = TextView(context).apply {
+                text = "$indicador${aba.titulo}"
+                textSize = 11f
+                maxLines = 1
+                setTypeface(null, if (selecionada) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (selecionada) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8"))
+                setOnClickListener { selecionarAba(aba.id) }
+            }
+            tabRow.addView(txtNome)
+            if (abas.size > 1) {
+                val btnFechar = TextView(context).apply {
+                    text = "  ×"
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor("#64748B"))
+                    setOnClickListener { fecharAba(aba.id) }
+                }
+                tabRow.addView(btnFechar)
+            }
+            barraContainer.addView(tabRow)
+        }
+        if (abas.size < 5) {
+            val btnNovaAba = TextView(context).apply {
+                text = "+"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#00E5FF"))
+                gravity = Gravity.CENTER
+                setPadding(18, 5, 18, 5)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 18f
+                    setColor(Color.parseColor("#0F1A2E"))
+                    setStroke(1, Color.parseColor("#1E3254"))
+                }
+                setOnClickListener { criarNovaAba() }
+            }
+            barraContainer.addView(btnNovaAba)
+        }
+    }
+}

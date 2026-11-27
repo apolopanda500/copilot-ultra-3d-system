@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * PROJETO: Copilot Ultra 3D System
  * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
@@ -105,7 +105,7 @@ class MascotVisualEngine(
             val nivel = MascotGamerProgression.getStats(context).level.coerceIn(1, 10)
             ((nivel - 1) * (tipos.size - 1) / 9).coerceIn(0, tipos.size - 1)
         }
-        val novo = (base + 1).mod(tipos.size)
+        val novo = ((base + 1) % tipos.size + tipos.size) % tipos.size
         CopilotSettings.tipoIndex = novo
         // Corpo e gênero são escolhas independentes: trocar de corpo nunca muda o gênero.
         avatarView.aplicarAparenciaSalva()

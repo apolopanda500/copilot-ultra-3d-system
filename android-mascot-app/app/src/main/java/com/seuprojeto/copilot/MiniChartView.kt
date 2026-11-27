@@ -11,7 +11,7 @@
  *  - Eixo de preço à direita + etiqueta de preço vivo colorida
  *  - Eixo de tempo real (datas das velas) na base
  *  - Volume com escala própria e separador
- *  - Médias móveis EMA20 / EMA100 (toque na legenda liga/desliga)
+ *  - Médias móveis EMA9 / EMA21 (toque na legenda liga/desliga)
  *  - Crosshair completo (linha vertical, horizontal, preço e data)
  *  - Pan (arrastar), zoom (pinça de 2 dedos) e "◀ AO VIVO"
  *  - Fontes escaladas por densidade (texto legível em qualquer tela)
@@ -152,11 +152,11 @@ class MiniChartView(
     private val volMediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#F59E0B"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
     }
-    private val ema20Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ema9Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#F59E0B"); strokeWidth = max(1.4f, d * 1.1f)
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
-    private val ema100Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val ema21Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#A78BFA"); strokeWidth = max(1.4f, d * 1.1f)
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
@@ -183,20 +183,22 @@ class MiniChartView(
         textSize = sp(11f); isFakeBoldText = true
     }
     private val volumeLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#94A3B8"); textSize = sp(8f); isFakeBoldText = true
+        color = Color.parseColor("#7C93B2"); textSize = sp(8f); isFakeBoldText = true
     }
     private val linhaPrecoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#38BDF8"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
         pathEffect = DashPathEffect(floatArrayOf(dp(6f), dp(5f)), 0f)
     }
     private val crosshairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#8FA3BC"); strokeWidth = max(1f, d * 0.7f); style = Paint.Style.STROKE
+        color = Color.parseColor("#9FB3C8"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
         pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(4f)), 0f)
     }
     private val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE; textSize = sp(9f); isFakeBoldText = true; textAlign = Paint.Align.CENTER
     }
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val mediaPath = Path()
 
     private val fmtData = SimpleDateFormat("dd/MM", Locale.getDefault())
@@ -231,6 +233,7 @@ class MiniChartView(
         })
 
     init {
+        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
         // Gestos livres estilo TradingView: pan 2D solto, pinça zoom, duplo toque reseta.
         // O gráfico captura o toque para navegação livre; role a página tocando fora do gráfico.
         setOnTouchListener { _, event ->
@@ -423,6 +426,7 @@ class MiniChartView(
         highs = high.subList(corte, n)
         lows = low.subList(corte, n)
         closes = close.subList(corte, n)
+        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses = closes } catch (_: Exception) {}
         volumes = if (volume.size >= n) volume.subList(corte, n) else emptyList()
         times = if ((candlesTimes?.size ?: 0) >= n) (candlesTimes?.subList(corte, n) ?: emptyList()) else emptyList()
         fonte = fonteNome.orEmpty()
@@ -551,20 +555,25 @@ class MiniChartView(
         return out
     }
 
-    override fun onDraw(canvas: Canvas) {
+        override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // ---- Estado vazio: explica em vez de deixar a tela em branco ----
+        bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#0B1220"), Color.parseColor("#070D17"), Color.parseColor("#060B14")),
+            floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(android.graphics.RectF(0f, 0f, w, h), dp(10f), dp(10f), bgPaint)
+        bgPaint.shader = null
+
         if (closes.size < 2) {
             canvas.drawText(symbol, padLeft, dp(24f), textPaint)
             canvas.drawText("SEM DADOS DE CANDLES", padLeft, h / 2f - dp(6f), Paint(textPaint).apply {
-                textSize = sp(13f); color = Color.parseColor("#EF4444")
+                textSize = sp(13f); color = Color.parseColor("#F87171")
             })
-            canvas.drawText("Verifique a conexão e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
-            canvas.drawText("Fontes: Yahoo Finance · Binance · Stooq", padLeft, h / 2f + dp(32f), smallPaint)
+            canvas.drawText("Verifique a conexao e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
+            canvas.drawText("Fontes: Yahoo Finance - Binance - Stooq", padLeft, h / 2f + dp(32f), smallPaint)
             return
         }
 
@@ -681,9 +690,9 @@ class MiniChartView(
             )
         }
 
-        // ---------------- Médias móveis (EMA20 / EMA100) ----------------
-        ema20Paint.alpha = if (mostrarMedias) 255 else 70
-        ema100Paint.alpha = if (mostrarMedias) 255 else 70
+        // ---------------- Médias móveis (EMA9 / EMA21) ----------------
+        ema9Paint.alpha = if (mostrarMedias) 255 else 70
+        ema21Paint.alpha = if (mostrarMedias) 255 else 70
         if (mostrarMedias && closes.size >= 3) {
             fun desenharEma(periodo: Int, paint: Paint) {
                 val serie = ema(closes, periodo)
@@ -698,8 +707,8 @@ class MiniChartView(
                 }
                 if (iniciou) canvas.drawPath(mediaPath, paint)
             }
-            desenharEma(20, ema20Paint)
-            desenharEma(100, ema100Paint)
+            desenharEma(9, ema9Paint)
+            desenharEma(21, ema21Paint)
         }
 
         // ---------------- Linha do último preço + etiqueta viva ----------------
@@ -739,6 +748,18 @@ class MiniChartView(
         }
 
         // ---------------- Cabeçalho operacional ----------------
+        try {
+            com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.desenharSobreGrafico(
+                canvas = canvas,
+                visiveisCount = n,
+                indiceInicialVisivel = inicio,
+                precoParaY = { yOf(it).toFloat() },
+                stepX = slot,
+                larguraAreaGrafico = right,
+                paintTexto = smallPaint
+            )
+        } catch (_: Exception) {}
+
         val foco = if (idxFoco >= 0) idxFoco else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
         canvas.drawText(
@@ -771,10 +792,10 @@ class MiniChartView(
         val marcaW = dp(7f)
         val gapMarca = dp(4f)
         val gapEntre = dp(12f)
-        val label20 = "EMA20"
-        val label100 = "EMA100"
-        val w20 = smallPaint.measureText(label20)
-        val w100 = smallPaint.measureText(label100)
+        val label9 = "EMA9"
+        val label21 = "EMA21"
+        val w20 = smallPaint.measureText(label9)
+        val w100 = smallPaint.measureText(label21)
         val totalLargura = marcaW + gapMarca + w20 + gapEntre + marcaW + gapMarca + w100
         val legendaX = right - totalLargura
         legendaEmaRect.set(legendaX - dp(6f), topo + dp(1f), right, topo + dp(17f))
@@ -788,11 +809,11 @@ class MiniChartView(
 
         smallPaint.color = if (mostrarMedias) Color.parseColor("#9FB0C7") else Color.parseColor("#475569")
         marcaEma(legendaX, if (mostrarMedias) Color.parseColor("#F59E0B") else Color.parseColor("#6B5A34"))
-        canvas.drawText(label20, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
+        canvas.drawText(label9, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
-        val x100 = legendaX + marcaW + gapMarca + w20 + gapEntre
-        marcaEma(x100, if (mostrarMedias) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
-        canvas.drawText(label100, x100 + marcaW + gapMarca, topo + dp(12f), smallPaint)
+        val x21 = legendaX + marcaW + gapMarca + w20 + gapEntre
+        marcaEma(x21, if (mostrarMedias) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
+        canvas.drawText(label21, x21 + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
         smallPaint.color = Color.parseColor("#9FB0C7")
 

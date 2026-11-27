@@ -30,6 +30,9 @@ object UnifiedEcosystemRouter {
     @Volatile
     var onAtualizarCardsTela: (() -> Unit)? = null
 
+    @Volatile
+    var onAcionarVozViaNotificacao: (() -> Unit)? = null
+
     /**
      * Ponto único para registrar qualquer conquista real, evoluir nível e avisar o mascote.
      * Retorna true se houve subida de nível.

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ============================================================================
  * PROJETO: Copilot Ultra 3D System
  * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
@@ -130,8 +130,18 @@ class MascotOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.iniciarEcossistema247(applicationContext) } catch (_: Exception) {}
         RealTimeSelfHealing.installGlobalCrashShield(this)
         instance = this
+        try { com.seuprojeto.copilot.configuracoes.AutoBootstrapConfig.aplicarTudoAutomaticamente(this) } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.inicializar(this) } catch (_: Exception) {}
+        com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter.onAcionarVozViaNotificacao = {
+            try { if (::audioEngine.isInitialized) { audioEngine.aplicarPersona(); audioEngine.liberarParaEscutaManual(); audioEngine.listenOnceManual() } } catch (_: Exception) {}
+        }
+        com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.onEstadoEconomiaAlterado = { ativo ->
+            try { setTargetFps(if (ativo) 30f else 60f) } catch (_: Exception) {}
+            try { motionController?.setEconomiaAtiva(ativo) } catch (_: Exception) {}
+        }
         startImmortalNotification()
         DynamicEndpointManager.syncFromCloud(this)
         // 24/7: se o Android matar o serviço, o alarme revive. Dia vira às 00:00 de SP.
@@ -153,6 +163,7 @@ class MascotOverlayService : Service() {
             247,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
@@ -164,7 +175,10 @@ class MascotOverlayService : Service() {
             y = (realScreenHeight() - 247 - margin).coerceAtLeast(0)
             // Desbloqueia 120 FPS reais (ou o maximo da tela)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                preferredRefreshRate = maxRefreshRate
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            preferredRefreshRate = maxRefreshRate
             }
         }
 
@@ -280,12 +294,35 @@ class MascotOverlayService : Service() {
 
         // Motor de audio unificado: wake-word + TTS anti-eco + convivencia com outros apps
         audioEngine = SmartAudioCopilotEngine(this) { comandoLimpo ->
-            WakeCommandDispatcher.dispatch(
-                context = this,
-                comando = comandoLimpo,
-                voiceEngine = audioEngine,
-                onSendToCloud = { cmd: String, visao: Boolean -> enviarParaNuvem(cmd, visao) }
-            )
+            val cmd = comandoLimpo.trim()
+            val roteamentoAgente = cmd.startsWith("/") || cmd.contains("git", true) || cmd.contains("commit", true) ||
+                cmd.contains("push", true) || cmd.contains("arquivo", true) || cmd.contains("código", true) ||
+                cmd.contains("codigo", true) || cmd.contains("workspace", true) || cmd.contains("/models", true)
+            if (roteamentoAgente) {
+                showBubble("🤖 Agente: processando...")
+                Thread {
+                    try {
+                        val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
+                        val resp = kotlinx.coroutines.runBlocking {
+                            agente.processarEntradaUnificada(cmd) { badge, titulo, detalhe ->
+                                try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
+                            }
+                        }
+                        val fala = resp.take(280).ifBlank { "Concluído." }
+                        try { showBubble(fala.take(140)) } catch (_: Exception) {}
+                        try { audioEngine.speak(fala) } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        try { showBubble("Erro no agente: ${e.message.orEmpty().take(80)}") } catch (_: Exception) {}
+                    }
+                }.start()
+            } else {
+                WakeCommandDispatcher.dispatch(
+                    context = this,
+                    comando = comandoLimpo,
+                    voiceEngine = audioEngine,
+                    onSendToCloud = { cmd2: String, visao: Boolean -> enviarParaNuvem(cmd2, visao) }
+                )
+            }
         }
         audioEngine.onSpeakingStateChanged = { falando -> setTalkingState(falando) }
         audioEngine.onWakeWordDetected = { onWakeWordAlert() }
@@ -384,11 +421,12 @@ class MascotOverlayService : Service() {
                 onChegadaAoDestino()
                 aoChegarVoo?.invoke()
                 aoChegarVoo = null
-                setTargetFps(60f)
+                setTargetFps(if (com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo) 30f else 60f)
             }
-            // Sem onMovimento: a nuvem é filha da janela e acompanha o mascote automaticamente.
         }
         motionController?.iniciar()
+        try { motionController?.setEconomiaAtiva(com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo) } catch (_: Exception) {}
+        try { setTargetFps(if (com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo) 30f else 60f) } catch (_: Exception) {}
 
         interactionController = MascotInteractionController(
             context = this,
@@ -1423,61 +1461,27 @@ class MascotOverlayService : Service() {
     }
 
     private fun startImmortalNotification() {
-        val chId = "copilot_24_7"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                chId, "HC — Copilot Vivo", NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Mantém o Copilot ativo e pronto para ajudar."
-                setShowBadge(false); enableVibration(false); setSound(null, null)
+        try { com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.inicializar(this) } catch (_: Exception) {}
+        val notif = try { com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.construirNotificacaoBarra(this) }
+            catch (_: Exception) {
+                NotificationCompat.Builder(this, "copilot_24_7").setContentTitle("Copilot Vivo").setContentText("Ativo").setSmallIcon(R.drawable.ic_launcher_custom).setOngoing(true).build()
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-        val openPi = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val speakPi = PendingIntent.getService(
-            this, 2, Intent(this, MascotOverlayService::class.java).apply { action = ACTION_SPEAK },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopPi = PendingIntent.getService(
-            this, 1, Intent(this, MascotOverlayService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(this, chId)
-            .setContentTitle("Copilot Vivo ativo")
-            .setContentText("Pronto para ajudar. Toque para abrir o app.")
-            .setSmallIcon(R.drawable.ic_launcher_custom)
-            .setOngoing(true)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openPi)
-            .addAction(R.drawable.ic_launcher_custom, "Abrir", openPi)
-            .addAction(R.drawable.ic_launcher_custom, "Falar", speakPi)
-            .addAction(R.drawable.ic_launcher_custom, "Parar", stopPi)
-            .build()
-        val fgsType = if (androidx.core.content.ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.RECORD_AUDIO
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val fgsType = if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, fgsType)
             else startForeground(1001, notif)
-        } catch (se: SecurityException) {
+        } catch (_: SecurityException) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-                    startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
                 else startForeground(1001, notif)
             } catch (_: Exception) {}
         } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
+        try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}
         super.onDestroy()
         pararPasseioOcioso()
         motionController?.parar()
