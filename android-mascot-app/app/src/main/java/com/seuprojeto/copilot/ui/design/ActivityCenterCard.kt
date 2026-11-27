@@ -15,6 +15,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -151,46 +152,44 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
                 CategoriaEvento.SISTEMA -> "⚡" to "#94A3B8"
             }
 
+            // Uma linha por evento: ícone + título · detalhe (elipsado) + hora.
+            val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} · ${ev.detalhe}"
             val itemRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(20, 16, 20, 16)
+                setPadding(10, 4, 10, 4)
+                minimumHeight = 26
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 18f
+                    cornerRadius = 10f
                     setColor(Color.parseColor("#0A0F1C"))
                 }
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 6, 0, 6)
+                    setMargins(0, 3, 0, 3)
                 }
             }
             itemRow.addView(TextView(context).apply {
                 text = icone
-                textSize = 16f
-                setPadding(0, 0, 20, 0)
+                textSize = 12f
+                setPadding(0, 0, 8, 0)
+                includeFontPadding = false
             })
-            itemRow.addView(LinearLayout(context).apply {
-                orientation = VERTICAL
+            itemRow.addView(TextView(context).apply {
+                text = resumo
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(corDestaque))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                includeFontPadding = false
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                addView(TextView(context).apply {
-                    text = ev.titulo
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor(corDestaque))
-                })
-                if (ev.detalhe.isNotEmpty()) {
-                    addView(TextView(context).apply {
-                        text = ev.detalhe
-                        textSize = 12f
-                        setTextColor(Color.parseColor("#CBD5E1"))
-                    })
-                }
             })
             itemRow.addView(TextView(context).apply {
                 text = ev.horaBr.take(5)
-                textSize = 11f
+                textSize = 9.5f
                 setTextColor(Color.parseColor("#64748B"))
-                setPadding(12, 0, 0, 0)
+                setPadding(6, 0, 0, 0)
+                includeFontPadding = false
             })
             listaContainer.addView(itemRow)
         }

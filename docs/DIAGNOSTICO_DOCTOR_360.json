@@ -1,10 +1,17 @@
 {
   "resumo": {
-    "aprovados": 7,
+    "aprovados": 4,
     "avisos": 0,
-    "falhas_criticas": 0
+    "falhas_criticas": 1
   },
-  "falhas": [],
+  "falhas": [
+    {
+      "categoria": "Hub Render",
+      "titulo": "Falha ao conectar no Render",
+      "detalhe": "The read operation timed out",
+      "correcao_sugerida": "Verifique conexao com a internet ou status do servico."
+    }
+  ],
   "avisos": [],
   "aprovados": [
     {
@@ -22,18 +29,6 @@
     {
       "categoria": "Estabilidade Runtime",
       "titulo": "Zero crashes ou ANRs nos ultimos 400 eventos do sistema"
-    },
-    {
-      "categoria": "Memoria RAM",
-      "titulo": "Consumo saudavel: 78.3 MB"
-    },
-    {
-      "categoria": "Resiliencia 24/7",
-      "titulo": "App sobreviveu ao arraste e oscilacao de rede sem reiniciar (PID 23569)"
-    },
-    {
-      "categoria": "Hub Render",
-      "titulo": "Online e saudavel (HTTP 200 em 272ms)"
     }
   ]
 }

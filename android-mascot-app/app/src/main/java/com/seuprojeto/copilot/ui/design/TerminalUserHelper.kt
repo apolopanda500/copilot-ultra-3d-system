@@ -19,7 +19,7 @@ object TerminalUserHelper {
 
     val ATALHOS_INTELIGENTES = listOf(
         AtalhoTerminalUsuario("❓ Ajuda", "/help", false),
-        AtalhoTerminalUsuario("📈 Analisar BTC", "Vamos operar BTCUSD com alvos curtos", false),
+        AtalhoTerminalUsuario("📈 Analisar BTC", "analise mercado", false),
         AtalhoTerminalUsuario("🌤️ Clima", "Olhe o tempo e clima da região", false),
         AtalhoTerminalUsuario("💻 Criar Código", "Crie um script Python ", true),
         AtalhoTerminalUsuario("🤖 Modelos IA", "/models", false),
@@ -60,6 +60,8 @@ object TerminalUserHelper {
         ATALHOS_INTELIGENTES.forEach { atalho ->
             val chip = TextView(context).apply {
                 text = atalho.rotuloCurto
+                contentDescription = "terminal_atalho_" + atalho.comandoReal.replace(Regex("[^a-zA-Z0-9]"), "_").take(36)
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 textSize = 11f
                 maxLines = 1
                 setTypeface(null, Typeface.BOLD)

@@ -1,6 +1,9 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import com.seuprojeto.copilot.DynamicEndpointManager
+import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.MiniChartView
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import kotlinx.coroutines.Dispatchers
@@ -121,6 +124,12 @@ class CopilotProAgentCore(private val context: Context) {
                 return@withContext msg
             }
         }
+
+        // Ação real determinística: executa no app com dados já disponíveis, sem pedir formulário.
+        if (ehAcaoNaturalDeterministica(lowCmd)) {
+            return@withContext acaoNaturalDeterministica(cmd, lowCmd, onStreamPasso)
+        }
+
         if (cmd.contains("@web", true)) {
             val q = cmd.replace("@web", "", true).trim().ifBlank { cmd }
             val web = try { CopilotIdeProFeatures.pesquisarReferenciaWeb(q) } catch (e: Exception) { "Web indisponível: ${e.message}" }
@@ -273,6 +282,135 @@ class CopilotProAgentCore(private val context: Context) {
         if (FreeModels2026Router.statusAtual.percentualUso >= 82) compactarContexto(onStreamPasso)
         resumoFinal.toString().trim().ifEmpty { pensamento.ifBlank { respostaIa } }
     }
+
+    // =====================================================================
+    // AÇÕES NATURAIS DETERMINÍSTICAS — menos digitação, mais execução real
+    // =====================================================================
+
+    private fun ehAcaoNaturalDeterministica(low: String): Boolean =
+        low.contains("analise mercado") || low.contains("analisar mercado") || low.contains("analise o mercado") ||
+        low.contains("analise o grafico") || low.contains("analise o gráfico") ||
+        low.contains("como esta o btc") || low.contains("como está o btc") ||
+        low.contains("preco do btc") || low.contains("preço do btc") ||
+        low.contains("cotacao do btc") || low.contains("cotação do btc") || low.contains("btc agora") ||
+        low.contains("desenhe tendencia") || low.contains("desenhe tendência") ||
+        low.contains("trace tendencia") || low.contains("trace tendência") ||
+        low.contains("arrastar cruz") || low.contains("mover cruz") || low.contains("crosshair") ||
+        low.contains("cruz no grafico") || low.contains("cruz no gráfico") ||
+        low.contains("sl/tp") || low.contains("sl tp") || low.contains("simule sl") || low.contains("simular sl") ||
+        low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") || low.contains("operar btc")
+
+    private fun acaoNaturalDeterministica(
+        cmd: String,
+        low: String,
+        onStream: (String, String, String) -> Unit
+    ): String {
+        when {
+            low.contains("arrastar cruz") || low.contains("mover cruz") || low.contains("crosshair") ||
+            low.contains("cruz no grafico") || low.contains("cruz no gráfico") -> {
+                val ok = try { MiniChartView.mostrarCruzNoCentro() } catch (_: Exception) { false }
+                val msg = if (ok) {
+                    "Cruz ativada no centro do gráfico. Arraste o dedo para medir preço e tempo."
+                } else {
+                    "Abra a aba MERCADO e aguarde o gráfico carregar; a cruz será ativada lá."
+                }
+                onStream("CHART", "Crosshair", msg)
+                return msg
+            }
+            low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") ||
+            low.contains("operar btc") -> {
+                val msg = analisarEMarcarMercado(onStream)
+                onStream("CHART", "Setup aplicado", msg)
+                return msg
+            }
+            low.contains("btc") -> {
+                val q = try { MarketData.fetchQuotes(false)["BTCUSD"] } catch (_: Exception) { null }
+                val msg = if (q != null) {
+                    "BTCUSD: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real já carregada no app."
+                } else {
+                    "Sem cotação do BTC neste instante. Abra a aba MERCADO para atualizar; sem formulário."
+                }
+                onStream("MERCADO", "BTC ao vivo", msg)
+                return msg
+            }
+            else -> {
+                val msg = analisarEMarcarMercado(onStream)
+                onStream("CHART", "Análise aplicada", msg)
+                return msg
+            }
+        }
+    }
+
+    /** Lê o ativo/timeframe reais do app, analisa e desenha o setup — sem ordem real. */
+    private fun analisarEMarcarMercado(onStream: (String, String, String) -> Unit): String {
+        val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val ativo = prefs.getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
+        val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
+        val candles = try { MarketData.fetchCandles(ativo, tf, false) } catch (_: Exception) { null }
+        if (candles != null && candles.close.size >= 5) {
+            val closes = candles.close
+            val ult = closes.last()
+            val ref = closes[(closes.size - 6).coerceAtLeast(0)]
+            val alta = ult >= ref
+            val entrada = ult
+            val sl = if (alta) entrada * 0.997 else entrada * 1.003
+            val tp = if (alta) entrada * 1.006 else entrada * 0.994
+            val idx1 = (closes.size - 20).coerceAtLeast(0)
+            try {
+                com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.aplicarSetupNoGrafico(
+                    rotuloTendencia = if (alta) "Tendência de alta" else "Tendência de baixa",
+                    idx1 = idx1, p1 = closes[idx1],
+                    idx2 = closes.lastIndex, p2 = closes.last(),
+                    tipoOrdem = if (alta) "BUY" else "SELL",
+                    entrada = entrada, sl = sl, tp = tp
+                )
+            } catch (_: Exception) {}
+            val msg = "$ativo $tf: último ${fmtNum(ult)} (${fmtPct(if (ref != 0.0) (ult - ref) / ref * 100.0 else 0.0)}), " +
+                "tendência de ${if (alta) "alta" else "baixa"}. Setup desenhado no gráfico: " +
+                "entrada ${fmtNum(entrada)} · SL ${fmtNum(sl)} · TP ${fmtNum(tp)}. Simulação visual, sem ordem real."
+            onStream("MERCADO", "Análise $ativo", msg)
+            return msg
+        }
+        val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
+        return if (q != null) {
+            "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real obtida; sem candles para desenhar setup ainda."
+        } else {
+            "Aguardando dados de $ativo na aba MERCADO. Nenhuma informação precisa ser digitada."
+        }
+    }
+
+    /** Sugestão proativa exibida ao abrir o Terminal: ativo real, MT5 e último evento. */
+    fun sugestaoContextualTerminal(): String {
+        val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val ativo = prefs.getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
+        val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
+        val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
+        val preco = q?.let { " · ${fmtNum(it.preco)} (${fmtPct(it.variacaoPct)})" } ?: ""
+        val ultimo = try { CentralEventHub.listarPorFiltro(null, 1).firstOrNull() } catch (_: Exception) { null }
+        val evento = ultimo?.let { " · último: ${it.titulo.take(44)}" } ?: ""
+        return "Sugestão: analise mercado · $ativo $tf$preco · MT5 ${statusMt5Compacto()}$evento"
+    }
+
+    private fun statusMt5Compacto(): String = try {
+        val base = DynamicEndpointManager.getUrl(context).trimEnd('/')
+        val req = okhttp3.Request.Builder().url("$base/mt5/status")
+            .addHeader("x-token", DynamicEndpointManager.getToken(context)).get().build()
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build().newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return "em espera"
+                val json = JSONObject(res.body?.string().orEmpty().ifEmpty { "{}" })
+                when {
+                    json.optBoolean("emergency_stop", false) -> "pausado"
+                    json.optInt("fila_mt5", 0) > 0 -> "fila ${json.optInt("fila_mt5", 0)}"
+                    else -> "conectado"
+                }
+            }
+    } catch (_: Exception) { "em espera" }
+
+    private fun fmtNum(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+    private fun fmtPct(v: Double): String = "${if (v >= 0) "+" else ""}${fmtNum(v)}%"
 
     private fun criarCheckpointAntesDeEditar(caminhoRelativo: String, descricao: String) {
         val alvo = File(workspaceDir, caminhoRelativo)

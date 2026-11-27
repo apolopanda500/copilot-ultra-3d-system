@@ -194,17 +194,25 @@ class CopilotAccessibilityService : AccessibilityService() {
         dispatchGesture(gesture, null, null)
     }
 
-    // Executa clique exato na posição do elemento com a tag [id]
-    fun clickByTagId(tagId: Int): Boolean {
-        val nodeInfo = lastSoMMap?.nodes?.get(tagId) ?: return false
+    /**
+     * Centro REAL de um elemento marcado pela tag [id] (Set-of-Mark).
+     * Usado para o mascote VOAR até o local exato do toque antes de apertar.
+     */
+    fun tagCenter(tagId: Int): Pair<Float, Float>? {
+        val nodeInfo = lastSoMMap?.nodes?.get(tagId) ?: return null
         val rect = Rect()
         // tryLock: não trava a Main Thread se outra varredura estiver lendo a árvore agora
         val leuRect = com.seuprojeto.copilot.data.memory.SafeReadingGuard.tryComLeitura {
             runCatching { nodeInfo.getBoundsInScreen(rect) }.isSuccess
-        } ?: return false
-        if (!leuRect) return false
-        if (rect.width() <= 0 || rect.height() <= 0) return false
-        performPhysicalTap(rect.centerX().toFloat(), rect.centerY().toFloat())
+        } ?: return null
+        if (!leuRect || rect.width() <= 0 || rect.height() <= 0) return null
+        return rect.exactCenterX() to rect.exactCenterY()
+    }
+
+    // Executa clique exato na posição do elemento com a tag [id]
+    fun clickByTagId(tagId: Int): Boolean {
+        val centro = tagCenter(tagId) ?: return false
+        performPhysicalTap(centro.first, centro.second)
         return true
     }
 

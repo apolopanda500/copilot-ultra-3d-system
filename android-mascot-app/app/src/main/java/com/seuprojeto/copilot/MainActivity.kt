@@ -196,10 +196,15 @@ class MainActivity : AppCompatActivity() {
         // Sem este inset a barra de abas ficava DENTRO da nav bar do sistema e cada toque
         // abria "Recentes"/Home (a tela parecia recortar sozinha). Reserva o espaço real.
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            val gestureBottom = insets.getInsets(WindowInsetsCompat.Type.systemGestures()).bottom
-            val inferior = maxOf(navBottom, gestureBottom)
-            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, inferior)
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val gestos = insets.getInsets(WindowInsetsCompat.Type.systemGestures())
+            // Retrato: barra embaixo. Paisagem: barra na direita. Reserva ambos os lados.
+            v.setPadding(
+                maxOf(nav.left, gestos.left),
+                v.paddingTop,
+                maxOf(nav.right, gestos.right),
+                maxOf(nav.bottom, gestos.bottom)
+            )
             insets
         }
         root.requestApplyInsets()

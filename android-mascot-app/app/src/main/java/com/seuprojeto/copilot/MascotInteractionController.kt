@@ -166,10 +166,19 @@ class MascotInteractionController(
                     val duracaoToqueMs = android.os.SystemClock.uptimeMillis() - downTimeMs
                     try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(context).observarGestoEHorario(duracaoToqueMs, "TOQUE") } catch (_: Exception) {}
                     if (!isDragging && !longPressDisparado) {
+                        // Micro-vibração: o toque "parece" real, sem ordens nem ações ocultas.
+                        try { rootContainer.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } catch (_: Exception) {}
                         registrarToqueLimpo()
                     } else if (isDragging) {
-                        // Livre: sem encaixe em cantos. Estabiliza onde soltou.
+                        // Cantos suaves: ao soltar perto da borda, dá um leve "encosto"
+                        // visual e estabiliza a rotação sem travar o mascote.
+                        val (sw, sh) = screenBounds()
+                        val pertoDaBorda = params.x < 40 || params.x + params.width > sw - 40 ||
+                            params.y < 40 || params.y + params.height > sh - 40
                         visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
+                        if (pertoDaBorda) {
+                            try { visualEngine.spawnEmojiReaction("✨") } catch (_: Exception) {}
+                        }
                         try { visualEngine.avatarView.squashAndStretch() } catch (_: Exception) {}
                     }
                     true
