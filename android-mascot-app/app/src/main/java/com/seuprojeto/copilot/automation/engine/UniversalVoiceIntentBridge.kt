@@ -94,8 +94,10 @@ object UniversalVoiceIntentBridge {
                 falarResposta(res.take(220))
             }
             "CLIMA" -> {
-                // Clima real nao ha provedor neste app; honesto.
-                falarResposta("Nao ha provedor de clima integrado; $falaCurta")
+                val clima = try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { consultarClimaRealOpenMeteoRJ() }
+                } catch (_: Exception) { "Sem conexao para verificar o clima no momento." }
+                falarResposta(clima)
             }
             "HORA" -> {
                 val rel = try { BrazilianTemporalChronosEngine.gerarRelatorioTemporalParaUsuario(context) } catch (_: Exception) { "" }
@@ -122,6 +124,38 @@ object UniversalVoiceIntentBridge {
                 falarResposta(if (clicou) falaCurta else "Nao encontrei '$param' na tela atual.")
             }
             else -> falarResposta(falaCurta)
+        }
+    }
+
+
+    /** Provedor real de clima, gratis e SEM chave: Open-Meteo. Campo Grande, Rio de Janeiro (-22.90,-43.56). */
+    private fun consultarClimaRealOpenMeteoRJ(): String {
+        return try {
+            val url = java.net.URL(
+                "https://api.open-meteo.com/v1/forecast" +
+                    "?latitude=-22.90&longitude=-43.56" +
+                    "&current=temperature_2m,relative_humidity_2m" +
+                    "&timezone=America%2FSao_Paulo"
+            )
+            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                requestMethod = "GET"
+            }
+            if (conn.responseCode == 200) {
+                val cur = org.json.JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                    .getJSONObject("current")
+                val temp = cur.optDouble("temperature_2m", Double.NaN)
+                val umid = if (cur.has("relative_humidity_2m")) cur.optDouble("relative_humidity_2m", Double.NaN) else Double.NaN
+                if (temp.isNaN()) {
+                    "Nao consegui ler a temperatura agora."
+                } else {
+                    val u = if (umid.isNaN()) "" else ", umidade de " + umid.toInt() + "%"
+                    "Agora em Campo Grande, Rio de Janeiro, faz " + (kotlin.math.round(temp * 10.0) / 10.0) + "\u00B0C" + u + "."
+                }
+            } else "Nao consegui consultar o radar meteorologico agora."
+        } catch (_: Exception) {
+            "Sem conexao para verificar o clima no momento."
         }
     }
 
