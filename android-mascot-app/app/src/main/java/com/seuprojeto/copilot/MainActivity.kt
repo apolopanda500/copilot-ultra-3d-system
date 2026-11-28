@@ -2045,7 +2045,10 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             val selecionado = MascotWardrobe.byId(CopilotSettings.classe).id == cls.id
             val (card, opt) = cardOpcao("${cls.emblema} ${cls.rotulo}", if (selecionado) "Em uso" else "", selecionado, cls.cor) {
                 CopilotSettings.classe = cls.id
+                try { com.seuprojeto.copilot.ui.design.ClassAndEmblemVisualOverlay.definirClasseVisual(this@MainActivity, cls.id) } catch (_: Exception) {}
                 MascotOverlayService.instance?.aplicarConfiguracoes()
+                // redesenhar vitrine + mascote ao vivo
+                try { com.seuprojeto.copilot.MascotOverlayService.atualizarAparenciaAoVivo() } catch (_: Exception) {}
                 classeOpts.forEach { (c, o) -> aplicarSel(o, MascotWardrobe.byId(CopilotSettings.classe).id == c.id, if (MascotWardrobe.byId(CopilotSettings.classe).id == c.id) "Em uso" else "") }
                 onRefresh()
             }

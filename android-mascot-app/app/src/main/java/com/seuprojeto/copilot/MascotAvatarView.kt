@@ -408,6 +408,18 @@ class MascotAvatarView(context: Context) : View(context) {
         invalidate()
     }
 
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        try {
+            if (width == 0 || height == 0) return
+            val cx = width / 2f; val cy = height * 0.56f
+            val escala = (kotlin.math.min(width, height) / 180f).coerceIn(0.6f, 2.2f)
+            val tempoSeg = (System.currentTimeMillis() % 100_000L) / 1000f
+            // Classe + Emblema por cima (mascote classico real + arquetipos); nao redesenha corpo por cima
+            com.seuprojeto.copilot.ui.design.ClassAndEmblemVisualOverlay.desenharClasseEEmblemaNoMascote(context, canvas, cx, cy, escala, tempoSeg)
+        } catch (_: Exception) {}
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width == 0 || height == 0) return

@@ -69,6 +69,16 @@ class MascotOverlayService : Service() {
 
     companion object {
         var instance: MascotOverlayService? = null
+
+        /** Redesenha imediatamente o mascote flutuante ao trocar Corpo/Classe/Emblema. */
+        fun atualizarAparenciaAoVivo() {
+            instance?.let { srv ->
+                try { android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try { if (srv::avatarView.isInitialized) { srv.avatarView.aplicarAparenciaSalva(); srv.avatarView.invalidate() } } catch (_: Exception) {}
+                    try { srv.rootContainer.invalidate() } catch (_: Exception) {}
+                } } catch (_: Exception) {}
+            }
+        }
         const val ACTION_STOP = "com.seuprojeto.copilot.ACTION_STOP"
         const val ACTION_SPEAK = "com.seuprojeto.copilot.ACTION_SPEAK"
         const val ACTION_OPEN = "com.seuprojeto.copilot.ACTION_OPEN"
@@ -530,42 +540,10 @@ class MascotOverlayService : Service() {
     private var watchdogRunnable: Runnable? = null
 
     private fun iniciarPasseioOcioso() {
+        // DESATIVADO autonomous roaming: mascote parado/discreto no canto; so reancora. Nunca cruza a tela sozinho.
         pararPasseioOcioso()
-        val r = object : Runnable {
-            override fun run() {
-                try {
-                    if (!CopilotCoreState.isSystemPaused) {
-                        // Mascote discreto: volta ao canto escolhido, nunca passeia sozinho.
-                        if (!minimized) {
-                            try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
-                        }
-                        // Expressões leves e silenciosas (sem tocar na tela do usuário).
-                        try {
-                            val emojis = listOf("😊", "✨", "👀", "😌")
-                            visualEngine.spawnEmojiReaction(visualEngine.emojiVivo(emojis))
-                        } catch (_: Exception) {}
-                        try {
-                            val roll = (0..99).random()
-                            when {
-                                roll < 15 && ::avatarView.isInitialized -> {
-                                    val x = (0..realScreenWidth()).random().toFloat()
-                                    val y = (0..realScreenHeight()).random().toFloat()
-                                    avatarView.olharPara(x, y)
-                                }
-                                roll < 25 && ::avatarView.isInitialized -> avatarView.acenar(700L)
-                            }
-                        } catch (_: Exception) {}
-                        comentarSeOcioso()
-                        // Autopilot 24/7: relógio, virada do dia em SP e memória viva.
-                        AutopilotEngine.ciclo(applicationContext)
-                    }
-                } catch (_: Exception) {
-                }
-                passeioHandler.postDelayed(this, 16_000L)
-            }
-        }
-        passeioRunnable = r
-        passeioHandler.postDelayed(r, 16_000L)
+        if (minimized) return
+        try { if (!CopilotCoreState.isSystemPaused && !minimized) MascotCornerAnchorController.ancorarNoCanto(this, wm, rootContainer, params) } catch (_: Exception) {}
     }
 
     private fun pararPasseioOcioso() {
@@ -604,10 +582,6 @@ class MascotOverlayService : Service() {
 
         // O dedo manda: garante que o mascote esta liberado para andar
         motionController?.arrastandoPeloUsuario = false
-        motionController?.moverPara(
-            alvoX.toFloat().coerceIn(0f, maxX.toFloat()),
-            alvoY.toFloat().coerceIn(0f, maxY.toFloat())
-        )
     }
 
     /** Chamado uma unica vez quando o mascote atinge o destino do passeio. */

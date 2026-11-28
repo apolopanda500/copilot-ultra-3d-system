@@ -38,7 +38,7 @@ class MascotPresenceController(
     /** Movimento único via SmoothMascotMotionController (sem spring paralelo). */
     private val onMoverSuave: (x: Float, y: Float) -> Unit = { _, _ -> }
 ) {
-    var currentState: PresenceState = PresenceState.FREE_ROAMING
+    var currentState: PresenceState = PresenceState.DOCKED_SENTINEL
         private set
 
     private var lifePulseAnimator: ValueAnimator? = null
