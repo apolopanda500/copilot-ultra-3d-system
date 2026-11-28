@@ -225,6 +225,19 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setMargins(0, 6, 0, 6)
             })
+            // O preview do onboarding e uma area normal do app (nao e overlay):
+            // pode reagir ao toque sem precisar liberar a guarda de interceptacao.
+            preview.setOnClickListener {
+                preview.acenar(900L)
+                preview.squashAndStretch()
+                preview.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            hero.addView(TextView(this).apply {
+                text = "Toque no HC: ele acena e reage."
+                textSize = 12f
+                setTextColor(corMuted)
+                gravity = Gravity.CENTER
+            })
         }
 
         hero.addView(TextView(this).apply {
@@ -273,8 +286,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
             runCatching {
                 armaEquipada = com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.NENHUMA
             }
-            isClickable = false
-            isFocusable = false
+            // Preview interativo: diferente do overlay, nao intercepta toques de terceiros.
+            isClickable = true
+            isFocusable = true
         }
     }
 

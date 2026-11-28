@@ -99,6 +99,7 @@ class MascotInteractionController(
         val runnable = Runnable {
             val total = contadorToques
             contadorToques = 0
+            android.util.Log.i("MascotToque", "PROCESSAR total=$total resting=${isResting()}")
             try {
                 when {
                     total >= 3 -> onToggleRestCorner()
@@ -131,6 +132,7 @@ class MascotInteractionController(
             gestureDetector.onTouchEvent(event)
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    android.util.Log.i("MascotToque", "DOWN raw=(${event.rawX},${event.rawY}) params=(${params.x},${params.y}) flags=${params.flags}")
                     downTimeMs = android.os.SystemClock.uptimeMillis()
                     val realX = (params.x + rootContainer.translationX).toInt()
                     val realY = (params.y + rootContainer.translationY).toInt()
@@ -162,6 +164,7 @@ class MascotInteractionController(
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    android.util.Log.i("MascotToque", "UP dragging=$isDragging contador=$contadorToques")
                     onRelease()
                     val duracaoToqueMs = android.os.SystemClock.uptimeMillis() - downTimeMs
                     try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(context).observarGestoEHorario(duracaoToqueMs, "TOQUE") } catch (_: Exception) {}

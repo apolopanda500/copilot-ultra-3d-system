@@ -1,6 +1,7 @@
 package com.seuprojeto.copilot.ui.design
 
 import android.content.Context
+import android.os.Build
 import android.view.View
 import android.view.WindowManager
 
@@ -16,11 +17,17 @@ enum class CantoTelaMascote(val id: String, val nome: String) {
  *
  * Mascote parado/discreto num canto (nao passeia sozinho atrapalhando leitura),
  * respeita margens do sistema, opacidade serena em repouso, desperta ao ser acionado.
- * NAO esconde acoes/guardas; alpha=0.85 ainda visivel; `despertarAoAcionar` -> 1.0f.
+ *
+ * CORRECAO v12.0.1: a versao anterior usava `115dp/135dp` e `displayMetrics`
+ * (que exclui barras do sistema) para calcular o canto, enquanto a janela real
+ * media 190x247 px. Resultado: o mascote ficava "quase" no canto e saltava ao
+ * trocar de canto/rotacionar. Agora usamos EXATAMENTE o tamanho da janela e as
+ * mesmas WindowMetrics reais usadas pelo controlador de arraste.
  */
 object MascotCornerAnchorController {
 
     private const val PREFS = "copilot_corner_anchor_v12"
+    private const val ALPHA_REPOUSO = 0.85f
 
     fun obterCantoSalvo(context: Context): CantoTelaMascote {
         val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -33,6 +40,18 @@ object MascotCornerAnchorController {
             .edit().putString("canto_ativo", canto.id).apply()
     }
 
+    private fun limitesReais(windowManager: WindowManager): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = windowManager.currentWindowMetrics.bounds
+            return b.width() to b.height()
+        }
+        @Suppress("DEPRECATION")
+        val dm = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(dm)
+        return dm.widthPixels to dm.heightPixels
+    }
+
     fun ancorarNoCanto(
         context: Context,
         windowManager: WindowManager,
@@ -40,29 +59,37 @@ object MascotCornerAnchorController {
         layoutParams: WindowManager.LayoutParams,
         canto: CantoTelaMascote = obterCantoSalvo(context)
     ) {
-        val dm = context.resources.displayMetrics
-        val margemH = (12 * dm.density).toInt()
-        val margemTopo = (56 * dm.density).toInt()
-        val margemBase = (76 * dm.density).toInt()
-        val wMascote = layoutParams.width.coerceAtLeast((115 * dm.density).toInt())
-        val hMascote = layoutParams.height.coerceAtLeast((135 * dm.density).toInt())
+        val (sw, sh) = limitesReais(windowManager)
+        val density = context.resources.displayMetrics.density
+        val margemH = (10f * density).toInt().coerceAtLeast(4)
+        val margemTopo = (52f * density).toInt().coerceAtLeast(8)
+        val margemBase = (56f * density).toInt().coerceAtLeast(8)
+
+        // Tamanho REAL da janela: nunca inventar 115dp/135dp aqui.
+        val w = layoutParams.width.coerceAtLeast(1)
+        val h = layoutParams.height.coerceAtLeast(1)
 
         val targetX = when (canto) {
             CantoTelaMascote.INFERIOR_ESQUERDO, CantoTelaMascote.SUPERIOR_ESQUERDO -> margemH
             CantoTelaMascote.INFERIOR_DIREITO, CantoTelaMascote.SUPERIOR_DIREITO ->
-                (dm.widthPixels - wMascote - margemH).coerceAtLeast(margemH)
-        }
+                (sw - w - margemH).coerceAtLeast(margemH)
+        }.coerceIn(0, (sw - w).coerceAtLeast(0))
+
         val targetY = when (canto) {
             CantoTelaMascote.SUPERIOR_ESQUERDO, CantoTelaMascote.SUPERIOR_DIREITO -> margemTopo
             CantoTelaMascote.INFERIOR_ESQUERDO, CantoTelaMascote.INFERIOR_DIREITO ->
-                (dm.heightPixels - hMascote - margemBase).coerceAtLeast(margemTopo)
-        }
+                (sh - h - margemBase).coerceAtLeast(margemTopo)
+        }.coerceIn(margemTopo.coerceAtMost(sh), (sh - h).coerceAtLeast(margemTopo))
+
+        rootContainer.translationX = 0f
+        rootContainer.translationY = 0f
+        rootContainer.alpha = ALPHA_REPOUSO
+
+        // Evita updateViewLayout redundante (era uma das causas do "tremidinho" no canto).
+        if (layoutParams.x == targetX && layoutParams.y == targetY) return
 
         layoutParams.x = targetX
         layoutParams.y = targetY
-        rootContainer.translationX = 0f
-        rootContainer.translationY = 0f
-        rootContainer.alpha = 0.85f
         try { windowManager.updateViewLayout(rootContainer, layoutParams) } catch (_: Exception) {}
     }
 
@@ -77,7 +104,7 @@ object MascotCornerAnchorController {
             // Volta ao modo discreto logo após a resposta, sem ficar vigiando a tela.
             rootContainer.postDelayed({
                 try {
-                    rootContainer.animate().alpha(0.85f).setDuration(260L).start()
+                    rootContainer.animate().alpha(ALPHA_REPOUSO).setDuration(260L).start()
                 } catch (_: Exception) {}
             }, 1800L)
         } catch (_: Exception) {}

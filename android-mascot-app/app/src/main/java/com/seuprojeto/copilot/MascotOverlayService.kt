@@ -110,6 +110,11 @@ class MascotOverlayService : Service() {
     private var baseWinH = 0
     private var bolhaAlturaAtual = 0
     private var bolhaLarguraAdicional = 0
+    // Geometria EXATA antes da expansão do balão: restaura sem acumular desvio no canto.
+    private var bolhaSavedX = 0
+    private var bolhaSavedY = 0
+    private var bolhaSavedWidth = 0
+    private var bolhaSavedHeight = 0
     private lateinit var interactionController: MascotInteractionController
     private lateinit var presenceController: MascotPresenceController
     private lateinit var audioEngine: SmartAudioCopilotEngine
@@ -742,7 +747,10 @@ class MascotOverlayService : Service() {
 
     /** Reancora imediatamente no canto escolhido na Arena (sem passear). */
     fun reancorarMascoteNoCanto() {
+        // Nunca reancora com a janela expandida pelo balão: era o salto ao trocar de canto.
+        try { removerBolha() } catch (_: Exception) {}
         try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
+        android.util.Log.i("MascotGeom", "CANTO final=${params.width}x${params.height} @(${params.x},${params.y})")
     }
 
     /** Redesenha o avatar após troca de corpo na Arena. */
@@ -861,6 +869,10 @@ class MascotOverlayService : Service() {
             bottomMargin = -encoste
         }
 
+        bolhaSavedX = params.x
+        bolhaSavedY = params.y
+        bolhaSavedWidth = params.width
+        bolhaSavedHeight = params.height
         bolhaLarguraAdicional = novaLargura - baseWinW
         bolhaAlturaAtual = deslocamento
         params.width = novaLargura
@@ -875,18 +887,35 @@ class MascotOverlayService : Service() {
         // A nuvem pode ocupar até 82% da largura da tela: nunca intercepta toques.
         setTouchPassThrough(true)
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+        android.util.Log.i("MascotGeom", "ABRIR bolha=$altura params=${params.width}x${params.height} @(${params.x},${params.y}) saved=${bolhaSavedWidth}x${bolhaSavedHeight}")
     }
 
     /** Devolve a janela única ao tamanho original quando a nuvem sai. */
     private fun removerNuvemDaJanelaUnica() {
-        if (bolhaAlturaAtual == 0 && bolhaLarguraAdicional == 0) return
-        params.width = baseWinW
-        params.height = baseWinH
-        params.x = params.x + bolhaLarguraAdicional / 2
-        params.y = params.y + bolhaAlturaAtual
+        if (bolhaAlturaAtual == 0 && bolhaLarguraAdicional == 0 &&
+            bolhaSavedWidth == 0 && bolhaSavedHeight == 0) return
+        // Restauração exata (antes: x + larguraAdicional/2 acumulava desvio a cada balão,
+        // fazendo o mascote "pular" de lugar ao trocar de canto).
+        val sw = realScreenWidth()
+        val sh = realScreenHeight()
+        // Geometria CANÔNICA: a versão anterior restaurava bolhaSavedWidth/Height,
+        // que herdava expansões de ciclos anteriores (247 -> 257 -> 383 px).
+        val largura = baseWinW.coerceAtLeast(1)
+        val altura = baseWinH.coerceAtLeast(1)
+        params.width = largura
+        params.height = altura
+        params.x = bolhaSavedX.coerceIn(0, (sw - largura).coerceAtLeast(0))
+        params.y = bolhaSavedY.coerceIn(0, (sh - altura).coerceAtLeast(0))
         bolhaAlturaAtual = 0
         bolhaLarguraAdicional = 0
+        bolhaSavedWidth = 0
+        bolhaSavedHeight = 0
+        // Aplica a geometria restaurada na janela real (sem isto o WindowManager
+        // mantinha a altura expandida do balão: 383px em vez de 247px).
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+        android.util.Log.i("MascotGeom", "FECHAR bolha params=${params.width}x${params.height} @(${params.x},${params.y})")
+        // Restaura também a política de toques: o balão usou pass-through por segurança,
+        // mas ao sair o opt-in do usuário volta a valer (antes ficava DESLIGADO sozinho).
         aplicarPoliticaToques()
     }
 
@@ -897,6 +926,7 @@ class MascotOverlayService : Service() {
     fun showBubble(texto: String) {
         try {
             if (texto.isBlank()) return
+            android.util.Log.i("MascotOverlay", "BOLHA: $texto")
             removerBolha()
 
             val dm = resources.displayMetrics
@@ -930,10 +960,14 @@ class MascotOverlayService : Service() {
 
     /** Remove a nuvem atual (sem afetar o mascote). */
     private fun removerBolha(alvo: MascotBubbleView? = null) {
-        val b = alvo ?: bolhaAtual ?: return
+        val atual = bolhaAtual ?: return
+        val b = alvo ?: atual
+        // Callback tardio de um balão já substituído: não pode restaurar a geometria
+        // do balão novo (era o que fazia a janela crescer e o mascote saltar).
+        if (b !== atual) return
         try { b.animate().cancel() } catch (_: Exception) {}
         try { rootContainer.removeView(b) } catch (_: Exception) {}
-        if (bolhaAtual === b) bolhaAtual = null
+        bolhaAtual = null
         removerNuvemDaJanelaUnica()
     }
 
@@ -1045,18 +1079,27 @@ class MascotOverlayService : Service() {
 
     private fun restInCorner() {
         try {
+            android.util.Log.i("MascotGeom", "DESCANSO entrada ${params.width}x${params.height} @(${params.x},${params.y})")
             resting = true
             minimized = false
             pararPasseioOcioso()
             motionController?.parar()
-            val sw = realScreenWidth()
-            val sh = realScreenHeight()
-            val face = (80f * resources.displayMetrics.density).toInt().coerceIn(96, 220)
-            params.width = face
-            params.height = face
-            params.x = (sw - face).coerceAtLeast(0)
-            params.y = (sh - face).coerceAtLeast(0)
-            try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            // Salva a geometria EXATA para o despertar nao inflar a janela.
+            beforeMinWidth = params.width.coerceAtLeast(1)
+            beforeMinHeight = params.height.coerceAtLeast(1)
+            beforeMinX = params.x
+            beforeMinY = params.y
+            // Mantem o corpo inteiro: o quadrado de 80dp cortava o mascote e
+            // era a origem do "movimento bugado" ao sair do descanso.
+            params.width = baseWinW.coerceAtLeast(1)
+            params.height = baseWinH.coerceAtLeast(1)
+            try { removerBolha() } catch (_: Exception) {}
+            try {
+                MascotCornerAnchorController.ancorarNoCanto(
+                    this@MascotOverlayService, wm, rootContainer, params,
+                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService)
+                )
+            } catch (_: Exception) {}
             showBubble("Descansando. Toque 1x para voltar.")
             try { avatarView.acenar(600L) } catch (_: Exception) {}
         } catch (_: Exception) {}
@@ -1064,14 +1107,21 @@ class MascotOverlayService : Service() {
 
     private fun wakeFromRest() {
         try {
+            android.util.Log.i("MascotGeom", "VOLTA before=${beforeMinWidth}x${beforeMinHeight} atual=${params.width}x${params.height} @(${params.x},${params.y})")
             resting = false
-            params.width = beforeMinWidth.coerceAtLeast((120f * resources.displayMetrics.density).toInt())
-            params.height = beforeMinHeight.coerceAtLeast((160f * resources.displayMetrics.density).toInt())
-            val sw = realScreenWidth()
-            val sh = realScreenHeight()
-            params.x = params.x.coerceIn(0, (sw - params.width).coerceAtLeast(0))
-            params.y = params.y.coerceIn(0, (sh - params.height).coerceAtLeast(0))
+            // Antes: beforeMinWidth/Height nunca eram salvos no descanso e ainda
+            // recebiam minimos de 120dp/160dp -> janela inchada (383px) e salto.
+            try { removerBolha() } catch (_: Exception) {}
+            params.width = baseWinW.coerceAtLeast(1)
+            params.height = baseWinH.coerceAtLeast(1)
             try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+            // Volta exatamente ao canto salvo, com a geometria base — sem deriva.
+            try {
+                MascotCornerAnchorController.ancorarNoCanto(
+                    this@MascotOverlayService, wm, rootContainer, params,
+                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService)
+                )
+            } catch (_: Exception) {}
             motionController?.iniciar()
             motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
             iniciarPasseioOcioso()
