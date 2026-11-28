@@ -53,39 +53,69 @@ object FreeModels2026Router {
 
         val orKey = prefs.getString("key_openrouter", "") ?: ""
         if (orKey.isNotBlank()) {
-            chamarOpenAiCompatible(
-                endpoint = "https://openrouter.ai/api/v1/chat/completions",
-                apiKey = orKey,
-                model = "qwen/qwen-2.5-coder-32b-instruct:free",
-                nomeExibicao = "OpenRouter · Qwen-Coder-32B (Free)",
-                system = systemPrompt,
-                user = userPrompt,
-                tokensEntrada = tokensEstimadosEntrada
-            )?.let { return@withContext it }
+            comRetry {
+                chamarOpenAiCompatible(
+                    endpoint = "https://openrouter.ai/api/v1/chat/completions",
+                    apiKey = orKey,
+                    model = "qwen/qwen-2.5-coder-32b-instruct:free",
+                    nomeExibicao = "OpenRouter · Qwen-Coder-32B (Free)",
+                    system = systemPrompt,
+                    user = userPrompt,
+                    tokensEntrada = tokensEstimadosEntrada
+                )
+            }?.let { return@withContext it }
         }
 
         val groqKey = prefs.getString("key_groq", "") ?: ""
         if (groqKey.isNotBlank()) {
-            chamarOpenAiCompatible(
-                endpoint = "https://api.groq.com/openai/v1/chat/completions",
-                apiKey = groqKey,
-                model = "llama-3.3-70b-versatile",
-                nomeExibicao = "Groq · Llama-3.3-70B (Free)",
-                system = systemPrompt,
-                user = userPrompt,
-                tokensEntrada = tokensEstimadosEntrada
-            )?.let { return@withContext it }
+            comRetry {
+                chamarOpenAiCompatible(
+                    endpoint = "https://api.groq.com/openai/v1/chat/completions",
+                    apiKey = groqKey,
+                    model = "llama-3.3-70b-versatile",
+                    nomeExibicao = "Groq · Llama-3.3-70B (Free)",
+                    system = systemPrompt,
+                    user = userPrompt,
+                    tokensEntrada = tokensEstimadosEntrada
+                )
+            }?.let { return@withContext it }
         }
 
         val geminiKey = prefs.getString("key_gemini", "") ?: ""
         if (geminiKey.isNotBlank()) {
-            chamarGeminiGratuito(geminiKey, systemPrompt, userPrompt, tokensEstimadosEntrada)
+            comRetry { chamarGeminiGratuito(geminiKey, systemPrompt, userPrompt, tokensEstimadosEntrada) }
                 ?.let { return@withContext it }
         }
 
-        chamarPollinationsSemChave(systemPrompt, userPrompt, tokensEstimadosEntrada)
+        comRetry { chamarPollinationsSemChave(systemPrompt, userPrompt, tokensEstimadosEntrada) }
             ?: "Sem resposta dos provedores gratuitos no momento. Verifique sua conexão."
     }
+
+    /** Uma nova tentativa automática quando a chamada gratuita oscila (timeout/rede). */
+    private fun <T> comRetry(bloco: () -> T?): T? {
+        bloco()?.let { return it }
+        try { Thread.sleep(400L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        return bloco()
+    }
+
+    /**
+     * Matriz de saúde das rotas gratuitas. Mostra apenas se a chave existe,
+     * nunca o valor. Usada pelo diagnóstico local sem depender de LLM.
+     */
+    fun matrizSaudeGratuita(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        fun estado(k: String) = if ((prefs.getString(k, "") ?: "").isNotBlank()) "chave configurada" else "sem chave"
+        val st = statusAtual
+        return buildString {
+            appendLine("Modelo ativo: ${st.modeloAtivo} · contexto ${st.percentualUso}%")
+            appendLine("- OpenRouter (:free): ${estado("key_openrouter")}")
+            appendLine("- Groq (Llama 3.3 70B): ${estado("key_groq")}")
+            appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
+            appendLine("- Pollinations (zero-key): pronto (sem chave)")
+            append("Fallback: 1 retry automático por provedor")
+        }
+    }
+
 
     private fun chamarOpenAiCompatible(
         endpoint: String,

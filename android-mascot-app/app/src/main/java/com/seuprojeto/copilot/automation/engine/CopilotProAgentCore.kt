@@ -232,6 +232,11 @@ class CopilotProAgentCore(private val context: Context) {
             }
         }
 
+        // Roteamento local-first: clima real (Open-Meteo) e diagnóstico do sistema
+        // nunca dependem do LLM. Respondem com selo de origem [API]/[LOCAL].
+        if (ehConsultaClima(lowCmd)) return@withContext responderClima(lowCmd, onStreamPasso)
+        if (ehDiagnosticoLocal(lowCmd)) return@withContext diagnosticoLocal(onStreamPasso)
+
         // Ação real determinística: executa no app com dados já disponíveis, sem pedir formulário.
         if (ehAcaoNaturalDeterministica(lowCmd)) {
             return@withContext acaoNaturalDeterministica(cmd, lowCmd, onStreamPasso)
@@ -388,6 +393,76 @@ class CopilotProAgentCore(private val context: Context) {
 
         if (FreeModels2026Router.statusAtual.percentualUso >= 82) compactarContexto(onStreamPasso)
         resumoFinal.toString().trim().ifEmpty { pensamento.ifBlank { respostaIa } }
+    }
+
+    // =====================================================================
+    // CLIMA REAL E DIAGNÓSTICO LOCAL — determinísticos, sem passar pelo LLM
+    // =====================================================================
+
+    private fun ehConsultaClima(low: String): Boolean {
+        if (low.contains("clima") || low.contains("previsao") || low.contains("previsão") ||
+            low.contains("temperatura") || low.contains("chuva") ||
+            low.contains("como esta o tempo") || low.contains("como está o tempo")
+        ) return true
+        return low.contains("tempo") && (
+            low.contains("hoje") || low.contains("agora") || low.contains("regiao") ||
+            low.contains("região") || low.contains("cidade") || low.contains("vai fazer") ||
+            low.contains("fazer")
+        )
+    }
+
+    /** Coordenadas locais por cidade; padrão Rio de Janeiro (Campo Grande) conforme solicitado. */
+    private fun coordenadasClima(low: String): Triple<String, Double, Double> = when {
+        low.contains("campo grande") || low.contains("rio de janeiro") ||
+            low.contains(" rj") || low.contains("rj ") || low.endsWith("rj") ->
+            Triple("Rio de Janeiro · RJ", -22.90, -43.56)
+        low.contains("sao paulo") || low.contains("são paulo") ||
+            low.contains(" sp") || low.endsWith("sp") ->
+            Triple("São Paulo · SP", -23.55, -46.63)
+        low.contains("brasilia") || low.contains("brasília") ->
+            Triple("Brasília · DF", -15.79, -47.88)
+        low.contains("belo horizonte") || low.contains(" bh") ->
+            Triple("Belo Horizonte · MG", -19.92, -43.94)
+        else -> Triple("Rio de Janeiro · RJ", -22.90, -43.56)
+    }
+
+    private fun responderClima(low: String, onStream: (String, String, String) -> Unit): String {
+        val (rotulo, lat, lon) = coordenadasClima(low)
+        val r = try { com.seuprojeto.copilot.ClimaTempo.buscar(lat, lon) } catch (_: Exception) { null }
+        val msg = if (r != null) {
+            "[API] Clima agora · $rotulo\n" + com.seuprojeto.copilot.ClimaTempo.dicaSaida(r)
+        } else {
+            "Não consegui consultar o Open-Meteo agora ($rotulo). Tente novamente em instantes."
+        }
+        onStream("CLIMA", "Open-Meteo · $rotulo", msg)
+        return msg
+    }
+
+    private fun ehDiagnosticoLocal(low: String): Boolean =
+        low.contains("diagnostico") || low.contains("diagnóstico") ||
+        low.contains("status do sistema") || low.contains("status do terminal") ||
+        low.contains("status das apis") || low.contains("status da api") ||
+        low.contains("apis gratis") || low.contains("apis grátis") || low.contains("api gratis") ||
+        low.contains("saude do sistema") || low.contains("saúde do sistema")
+
+    private fun diagnosticoLocal(onStream: (String, String, String) -> Unit): String {
+        val sys = try { telemetriaSistema(onStream) } catch (e: Exception) { "Falha telemetria: ${e.message}" }
+        val modelos = try { FreeModels2026Router.matrizSaudeGratuita(context) } catch (e: Exception) { "Falha modelos: ${e.message}" }
+        val ps = try { PersistentTerminalDaemon.listarSubProcessosVivos() } catch (e: Exception) { "Falha /ps: ${e.message}" }
+        val msg = buildString {
+            appendLine("[DIAGNÓSTICO LOCAL — sem LLM]")
+            appendLine()
+            appendLine("[LOCAL] Sistema")
+            appendLine(sys)
+            appendLine()
+            appendLine("[LOCAL] Modelos e APIs grátis")
+            appendLine(modelos)
+            appendLine()
+            appendLine("[LOCAL] Processos")
+            appendLine(ps)
+        }.trim()
+        onStream("DIAG", "Diagnóstico local", msg.take(1600))
+        return msg
     }
 
     // =====================================================================
