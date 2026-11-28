@@ -149,7 +149,7 @@ object MultimodalStudioCreatorEngine {
             val arquivoGarantido = salvo ?: return@withContext Result.failure(Exception("Video nao foi salvo no celular."))
             UniversalFilePersistenceManager.registrarCriacao(context, arquivoGarantido, UniversalFilePersistenceManager.TipoArquivo.VIDEO)
 
-            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Vídeo MP4 Criado", salvo.caminhoAbsoluto)
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Vídeo MP4 Criado", arquivoGarantido.absolutePath)
             Result.success(arquivoGarantido)
         } catch (e: Exception) {
             Result.failure(e)

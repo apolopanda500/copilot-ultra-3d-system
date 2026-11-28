@@ -89,10 +89,16 @@ class CopilotProAgentCore(private val context: Context) {
                 onStreamPasso("IDE", "Workspace", msg)
                 return@withContext msg
             }
-            cmd.startsWith("/open ") -> {
-                val path = cmd.removePrefix("/open ").trim()
-                val msg = try { CopilotIdeProFeatures.abrirArquivoNumerado(context, path) } catch (e: Exception) { "Erro: ${e.message}" }
-                onStreamPasso("IDE", "Abrir $path", msg.take(4000))
+            cmd.startsWith("/open ") || cmd.startsWith("/extract ") || lowCmd.startsWith("abrir arquivo ") || lowCmd.startsWith("extrair ") -> {
+                val alvo = cmd.substringAfter(" ").trim()
+                val msg = try { OmniFileUniverseEngine.processarArquivoUniversal(context, alvo, compartilharSocial = false) } catch (e: Exception) { "Erro: ${e.message}" }
+                onStreamPasso("FILE", "Abrir/Extrair", msg.take(4000))
+                return@withContext msg.take(4000)
+            }
+            cmd.startsWith("/share ") || lowCmd.startsWith("compartilhar ") -> {
+                val alvo = cmd.substringAfter(" ").trim()
+                val msg = try { OmniFileUniverseEngine.processarArquivoUniversal(context, alvo, compartilharSocial = true) } catch (e: Exception) { "Erro: ${e.message}" }
+                onStreamPasso("FILE", "Compartilhar", msg.take(4000))
                 return@withContext msg.take(4000)
             }
             cmd.startsWith("/zip") -> {
@@ -228,6 +234,66 @@ class CopilotProAgentCore(private val context: Context) {
                     }
                 }
                 onStreamPasso("FORGE", "Auto-ajuste", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/newproject ") -> {
+                val partes = cmd.removePrefix("/newproject ").trim().split(Regex("\\s+"), limit = 2)
+                val nome = partes.getOrElse(0) { "projeto_copilot" }
+                val desc = partes.getOrElse(1) { "Projeto gerado pelo Copilot" }
+                val msg = try { WorkspaceCrudExecutionValidator.criarProjetoCompleto(context, nome, desc) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("CRUD", "Projeto", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/run ") -> {
+                val msg = try { WorkspaceCrudExecutionValidator.executarCodigoOuScriptLocal(context, cmd.removePrefix("/run ")) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("RUN", "Execucao", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/del ") || cmd.startsWith("/rm ") -> {
+                val msg = try { WorkspaceCrudExecutionValidator.excluirComSeguranca(context, cmd.substringAfter(" ")) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("CRUD", "Exclusao segura", msg)
+                return@withContext msg
+            }
+            lowCmd == "/validate" || cmd.startsWith("/validate ") -> {
+                val alvo = if (lowCmd == "/validate") "" else cmd.removePrefix("/validate ").trim()
+                val msg = try { WorkspaceCrudExecutionValidator.validarProjetoOuArquivo(context, alvo) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("CRUD", "Validacao", msg)
+                return@withContext msg
+            }
+            lowCmd == "/net" || lowCmd.contains("diagnostico de rede") || lowCmd.contains("minha internet") -> {
+                val status = try { NetworkAndVpnPilotEngine.obterDiagnosticoRedeCompleto(context) } catch (e: Exception) { "Rede: ${e.message}" }
+                val ping = try { NetworkAndVpnPilotEngine.testarLatenciaRealMs() } catch (_: Exception) { "" }
+                val msg = listOf(status, ping).filter { it.isNotBlank() }.joinToString("\n")
+                onStreamPasso("NET", "Rede", msg)
+                return@withContext msg
+            }
+            lowCmd.contains("abrir wifi") || lowCmd.contains("abrir wi-fi") || lowCmd.contains("abrir bluetooth") || lowCmd.contains("dados moveis") -> {
+                val msg = try { NetworkAndVpnPilotEngine.abrirPainelConectividade(context, cmd) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("NET", "Conectividade", msg)
+                return@withContext msg
+            }
+            lowCmd.contains("abrir vpn") || lowCmd.contains("sockslite") -> {
+                val msg = try { NetworkAndVpnPilotEngine.abrirClienteVpnInstalado(context) } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("NET", "VPN", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/macro ") -> {
+                val msg = try { HyperAutomationMacrosEngine.executarMacroSequencial(context, cmd.removePrefix("/macro ")) { } } catch (e: Exception) { "Falha macro: ${e.message}" }
+                onStreamPasso("MACRO", "Macro", msg)
+                return@withContext msg
+            }
+            lowCmd == "/readscreen" || lowCmd.contains("leia a tela") || lowCmd.contains("ler a tela") -> {
+                val msg = try { HyperAutomationMacrosEngine.extrairTextoCompletoDaTelaAtual() } catch (e: Exception) { "Falha: ${e.message}" }
+                onStreamPasso("VISION", "Tela", msg)
+                return@withContext msg
+            }
+            lowCmd == "/fixclip" || lowCmd.contains("corrigir o que copiei") || lowCmd.contains("corrigir area de transferencia") -> {
+                val clip = try { HyperAutomationMacrosEngine.lerAreaTransferencia(context) } catch (_: Exception) { "Área de transferência vazia." }
+                if (clip == "Área de transferência vazia.") { onStreamPasso("CLIP", "Clipboard", clip); return@withContext clip }
+                val ajustado = try { HeavyEngineeringAndMediaForge.corrigirEAjustarEscrita(context, clip) } catch (e: Exception) { "Falha: ${e.message}" }
+                try { HyperAutomationMacrosEngine.copiarParaAreaTransferencia(context, "Copilot Corrigido", ajustado) } catch (_: Exception) {}
+                val msg = "Texto corrigido e copiado para colar:\n$ajustado"
+                onStreamPasso("CLIP", "Corrigido", msg)
                 return@withContext msg
             }
         }
