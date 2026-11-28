@@ -88,10 +88,8 @@ object CopilotIdeProFeatures {
         return try {
             val root = File(context.filesDir, "copilot_workspace")
             if (!root.exists()) root.mkdirs()
-            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            downloads.mkdirs()
-            val zipFile = File(downloads, "Copilot_Workspace_${System.currentTimeMillis() / 1000}.zip")
-            ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+            val tmpZip = File(context.cacheDir, "Copilot_Workspace_${System.currentTimeMillis() / 1000}.zip")
+            ZipOutputStream(FileOutputStream(tmpZip)).use { zos ->
                 root.walkTopDown().filter { it.isFile }.forEach { file ->
                     val entryName = file.relativeTo(root).path.replace('\\', '/')
                     zos.putNextEntry(ZipEntry(entryName))
@@ -99,7 +97,11 @@ object CopilotIdeProFeatures {
                     zos.closeEntry()
                 }
             }
-            Result.success(zipFile)
+            val salvo = UniversalFilePersistenceManager.salvarLocalmente(
+                context, tmpZip.readBytes(), tmpZip.name, UniversalFilePersistenceManager.TipoArquivo.PROJETO
+            ) ?: return Result.failure(Exception("Workspace zip nao foi salvo."))
+            runCatching { tmpZip.delete() }
+            Result.success(salvo)
         } catch (e: Exception) {
             Result.failure(e)
         }

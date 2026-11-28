@@ -188,7 +188,6 @@ class MascotOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -448,6 +447,12 @@ class MascotOverlayService : Service() {
         motionController = SmoothMascotMotionController(wm, rootContainer, params).apply {
             // Limites reais da tela: acompanham rotação mesmo quando displayMetrics é stale.
             screenBoundsProvider = { realScreenWidth() to realScreenHeight() }
+            isDockedProvider = {
+                try { presenceController.currentState == PresenceState.DOCKED_SENTINEL } catch (_: Exception) { false }
+            }
+            onAnchorRequested = {
+                try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
+            }
             onChegou = {
                 onChegadaAoDestino()
                 aoChegarVoo?.invoke()

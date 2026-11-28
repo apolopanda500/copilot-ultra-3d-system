@@ -218,11 +218,12 @@ class MainActivity : AppCompatActivity() {
             // statusBars: empurra o cabecalho "Copilot" para baixo do relogio/bateria; respeita nav inferior/lateral.
             val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(
                 maxOf(nav.left, gestos.left, bars.left),
                 maxOf(status.top, bars.top),
                 maxOf(nav.right, gestos.right, bars.right),
-                maxOf(nav.bottom, gestos.bottom, bars.bottom)
+                maxOf(nav.bottom, gestos.bottom, bars.bottom, ime.bottom)
             )
             insets
         }

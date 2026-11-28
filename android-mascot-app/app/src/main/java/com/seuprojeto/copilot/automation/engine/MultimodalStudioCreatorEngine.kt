@@ -56,16 +56,17 @@ object MultimodalStudioCreatorEngine {
             }
 
             val bytes = conn.inputStream.use { it.readBytes() }
-            val pastaFotos = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "CopilotStudio"
-            ).apply { mkdirs() }
-            val arquivoFoto = File(pastaFotos, "Copilot_Foto_${System.currentTimeMillis() / 1000}.jpg")
-            arquivoFoto.writeBytes(bytes)
+            val nomeFoto = "Copilot_Foto_${System.currentTimeMillis() / 1000}.jpg"
+            val salvo = RealStorageVaultHelper.salvarBytes(
+                context, bytes, nomeFoto, "CopilotStudio",
+                RealStorageVaultHelper.ColecaoPublica.PICTURES, "image/jpeg"
+            ).getOrElse { return@withContext Result.failure(Exception("Foto nao foi salva no celular: ${it.message}")) }
+            val arquivoGarantido = salvo.arquivo
+            UniversalFilePersistenceManager.registrarCriacao(context, arquivoGarantido, UniversalFilePersistenceManager.TipoArquivo.IMAGEM)
 
             try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
-            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Foto Criada", "Pictures/CopilotStudio/${arquivoFoto.name}")
-            Result.success(arquivoFoto)
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Foto Criada", salvo.caminhoAbsoluto)
+            Result.success(arquivoGarantido)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -92,21 +93,27 @@ object MultimodalStudioCreatorEngine {
                 ).ifEmpty { "Documento: $tituloDocumento\n\n$instrucaoConteudo" }
             } catch (_: Exception) { "Documento: $tituloDocumento\n\n$instrucaoConteudo" }
 
-            val pastaDocs = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "CopilotDocs"
-            ).apply { mkdirs() }
-            val nomeLimpo = tituloDocumento.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(26).ifEmpty { "Doc" }
+                        val nomeLimpo = tituloDocumento.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(26).ifEmpty { "Doc" }
             val ts = System.currentTimeMillis() / 1000
-
-            val arquivoFinal = when (formato.uppercase()) {
-                "CSV" -> File(pastaDocs, "${nomeLimpo}_$ts.csv").apply { writeText(textoGerado, Charsets.UTF_8) }
-                "MD" -> File(pastaDocs, "${nomeLimpo}_$ts.md").apply { writeText("# $tituloDocumento\n\n$textoGerado", Charsets.UTF_8) }
-                else -> File(pastaDocs, "${nomeLimpo}_$ts.pdf").apply { gravarPdfNativo(this, tituloDocumento, textoGerado) }
+            val (nomeFinal, bytesFinal, mime) = when (formato.uppercase()) {
+                "CSV" -> Triple("${nomeLimpo}_$ts.csv", textoGerado.toByteArray(Charsets.UTF_8), "text/csv")
+                "MD" -> Triple("${nomeLimpo}_$ts.md", "# $tituloDocumento\n\n$textoGerado".toByteArray(Charsets.UTF_8), "text/markdown")
+                else -> {
+                    val tmp = File(context.cacheDir, "${nomeLimpo}_$ts.pdf")
+                    gravarPdfNativo(tmp, tituloDocumento, textoGerado)
+                    val b = tmp.readBytes(); runCatching { tmp.delete() }
+                    Triple("${nomeLimpo}_$ts.pdf", b, "application/pdf")
+                }
             }
+            val salvo = RealStorageVaultHelper.salvarBytes(
+                context, bytesFinal, nomeFinal, "CopilotDocs",
+                RealStorageVaultHelper.ColecaoPublica.DOWNLOADS, mime
+            ).getOrElse { return@withContext Result.failure(Exception("Documento nao foi salvo no celular: ${it.message}")) }
+            val arquivoFinal = salvo.arquivo
+            UniversalFilePersistenceManager.registrarCriacao(context, arquivoFinal, UniversalFilePersistenceManager.TipoArquivo.DOCUMENTO)
 
             try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
-            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Documento ${formato.uppercase()}", "Downloads/CopilotDocs/${arquivoFinal.name}")
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Documento ${formato.uppercase()}", salvo.caminhoAbsoluto)
             Result.success(arquivoFinal)
         } catch (e: Exception) {
             Result.failure(e)
@@ -132,17 +139,18 @@ object MultimodalStudioCreatorEngine {
             val fotoFundo = gerarFotoReal(context, temaVideo, 720, 1280).getOrNull()
             val bmp = fotoFundo?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
 
-            val pastaVideos = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-                "CopilotStudio"
-            ).apply { mkdirs() }
-            val arquivoVideo = File(pastaVideos, "Copilot_Video_${System.currentTimeMillis() / 1000}.mp4")
-
-            codificarMp4ComSurface(arquivoVideo, bmp, cenas, duracaoSegundos.coerceIn(3, 8))
+            val tmpVideo = File(context.cacheDir, "Copilot_Video_${System.currentTimeMillis() / 1000}.mp4")
+            codificarMp4ComSurface(tmpVideo, bmp, cenas, duracaoSegundos.coerceIn(3, 8))
             bmp?.recycle()
+            val salvo = UniversalFilePersistenceManager.salvarLocalmente(
+                context, tmpVideo.readBytes(), tmpVideo.name, UniversalFilePersistenceManager.TipoArquivo.VIDEO
+            )
+            runCatching { tmpVideo.delete() }
+            val arquivoGarantido = salvo ?: return@withContext Result.failure(Exception("Video nao foi salvo no celular."))
+            UniversalFilePersistenceManager.registrarCriacao(context, arquivoGarantido, UniversalFilePersistenceManager.TipoArquivo.VIDEO)
 
-            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Vídeo MP4 Criado", "Movies/CopilotStudio/${arquivoVideo.name}")
-            Result.success(arquivoVideo)
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Vídeo MP4 Criado", salvo.caminhoAbsoluto)
+            Result.success(arquivoGarantido)
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -24,6 +24,9 @@ class SmoothMascotMotionController(
     var destinoY = posAtualY
     var arrastandoPeloUsuario = false
     @Volatile private var economiaDesligandoMovimento = false
+    /** Fonte única no canto: quando DOCKED_SENTINEL, não anima sozinho; ancora. */
+    var isDockedProvider: (() -> Boolean)? = null
+    var onAnchorRequested: (() -> Unit)? = null
 
     private var origemX = posAtualX
     private var origemY = posAtualY
@@ -64,6 +67,16 @@ class SmoothMascotMotionController(
                 posAtualX = layoutParams.x.toFloat()
                 posAtualY = layoutParams.y.toFloat()
                 emMovimento = false
+                choreographer.postFrameCallback(this)
+                return
+            }
+            if (isDockedProvider?.invoke() == true) {
+                if (emMovimento) consolidarPosicaoFinal()
+                emMovimento = false
+                callbackChegadaEspecifico = null
+                overlayView.translationX = 0f; overlayView.translationY = 0f
+                overlayView.rotation = 0f; overlayView.scaleX = 1f; overlayView.scaleY = 1f
+                try { onAnchorRequested?.invoke() } catch (_: Exception) {}
                 choreographer.postFrameCallback(this)
                 return
             }
@@ -144,6 +157,14 @@ class SmoothMascotMotionController(
 
     fun moverPara(x: Float, y: Float, aoChegar: (() -> Unit)? = null) {
         if (com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.modoEconomiaAtivo) {
+            aoChegar?.invoke()
+            return
+        }
+        if (isDockedProvider?.invoke() == true && !arrastandoPeloUsuario) {
+            emMovimento = false; callbackChegadaEspecifico = null
+            overlayView.translationX = 0f; overlayView.translationY = 0f
+            overlayView.rotation = 0f; overlayView.scaleX = 1f; overlayView.scaleY = 1f
+            try { onAnchorRequested?.invoke() } catch (_: Exception) {}
             aoChegar?.invoke()
             return
         }

@@ -61,9 +61,9 @@ object MascotCornerAnchorController {
     ) {
         val (sw, sh) = limitesReais(windowManager)
         val density = context.resources.displayMetrics.density
-        val margemH = (10f * density).toInt().coerceAtLeast(4)
-        val margemTopo = (52f * density).toInt().coerceAtLeast(8)
-        val margemBase = (56f * density).toInt().coerceAtLeast(8)
+        val margemH = (12f * density).toInt().coerceAtLeast(8)
+        val margemTopo = (104f * density).toInt().coerceAtLeast(16)
+        val margemBase = (84f * density).toInt().coerceAtLeast(16)
 
         // Tamanho REAL da janela: nunca inventar 115dp/135dp aqui.
         val w = layoutParams.width.coerceAtLeast(1)

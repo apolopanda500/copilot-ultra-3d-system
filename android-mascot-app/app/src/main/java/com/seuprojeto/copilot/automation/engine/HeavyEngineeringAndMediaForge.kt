@@ -200,10 +200,18 @@ object HeavyEngineeringAndMediaForge {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {
                         try {
-                            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Audio Gerado", destino.name)
-                            registrarAprendizadoTecnico(appCtx, "Audio WAV sintetizado: ${destino.name}")
-                        } catch (_: Exception) {}
-                        finalizar(Result.success(destino))
+                            val verificado = if (destino.exists() && destino.length() > 0L) destino else null
+                            val finalFile = verificado?.let {
+                                UniversalFilePersistenceManager.salvarLocalmente(
+                                    appCtx, it.readBytes(), it.name, UniversalFilePersistenceManager.TipoArquivo.AUDIO
+                                ) ?: it
+                            } ?: destino
+                            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Audio Gerado", finalFile.absolutePath)
+                            registrarAprendizadoTecnico(appCtx, "Audio WAV sintetizado: ${finalFile.name}")
+                            finalizar(Result.success(finalFile))
+                        } catch (_: Exception) {
+                            finalizar(Result.success(destino))
+                        }
                     }
                     override fun onError(id: String?) {
                         finalizar(Result.failure(Exception("Erro ao gravar arquivo de audio.")))
