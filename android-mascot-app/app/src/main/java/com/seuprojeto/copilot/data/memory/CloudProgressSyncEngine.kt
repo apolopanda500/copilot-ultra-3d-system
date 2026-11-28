@@ -83,8 +83,8 @@ object CloudProgressSyncEngine {
             val baseUrl = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
             val conn = (URL("$baseUrl/v7/pqc-backup").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 12_000
-                readTimeout = 15_000
+                connectTimeout = 25_000
+                readTimeout = 25_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
@@ -126,8 +126,8 @@ object CloudProgressSyncEngine {
             val baseUrl = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
             val conn = (URL("$baseUrl/v7/pqc-backup/$hashSlot").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 15_000
+                connectTimeout = 25_000
+                readTimeout = 25_000
             }
             if (conn.responseCode !in 200..299) {
                 return@withContext Result.failure(Exception("Nenhum progresso online encontrado para este usuário."))
