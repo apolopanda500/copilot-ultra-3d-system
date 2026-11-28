@@ -296,6 +296,101 @@ class CopilotProAgentCore(private val context: Context) {
                 onStreamPasso("CLIP", "Corrigido", msg)
                 return@withContext msg
             }
+            lowCmd.startsWith("/council ") || lowCmd.startsWith("conselho ") -> {
+                val msg = try { OmniQuantum3DAndCouncilEngine.consultarConselhoMultiIA(context, cmd.substringAfter(" ")) } catch (e: Exception) { "Falha conselho: ${e.message}" }
+                onStreamPasso("COUNCIL", "Conselho Multi-IA", msg)
+                return@withContext msg
+            }
+            lowCmd == "/holo" || lowCmd.startsWith("/holo ") || lowCmd.contains("holograma") -> {
+                if (lowCmd.contains("off") || lowCmd.contains("fechar")) {
+                    try { com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.fecharHologramaSilencioso(null) } catch (_: Exception) {}
+                    val msg = "Projecao holografica 3D encerrada."
+                    onStreamPasso("HOLO", "Holograma", msg)
+                    return@withContext msg
+                }
+                val tipo = when {
+                    lowCmd.contains("mercado") || lowCmd.contains("btc") -> com.seuprojeto.copilot.ui.design.TipoHolograma3D.MERCADO_RADAR
+                    lowCmd.contains("rj") || lowCmd.contains("hora") || lowCmd.contains("clima") -> com.seuprojeto.copilot.ui.design.TipoHolograma3D.CRONOS_CLIMA_RJ
+                    else -> com.seuprojeto.copilot.ui.design.TipoHolograma3D.TELEMETRIA_SISTEMA
+                }
+                val srv = try { com.seuprojeto.copilot.MascotOverlayService.instance } catch (_: Exception) { null }
+                val msg = if (srv != null) srv.projetarHolograma3D(tipo) else "Ative primeiro o mascote em Nucleo > Mascote para projetar o holograma 3D."
+                onStreamPasso("HOLO", "Holograma", msg)
+                return@withContext msg
+            }
+            lowCmd == "/vidas" || lowCmd.contains("status das vidas") || lowCmd.contains("ciclos vitais") -> {
+                val msg = try { OmniQuantum3DAndCouncilEngine.obterEstadoVidasECiclos(context) } catch (e: Exception) { "Falha vidas: ${e.message}" }
+                onStreamPasso("LIFE", "Ciclos Vitais", msg)
+                return@withContext msg
+            }
+            lowCmd == "/hw" || lowCmd == "/raiox" || lowCmd.contains("raio x") -> {
+                val msg = try { OmniSystemAndAppCatalogEngine.lerRaioXCompletoSistema(context) } catch (e: Exception) { "Falha hw: ${e.message}" }
+                onStreamPasso("HW", "Raio-X", msg)
+                return@withContext msg
+            }
+            lowCmd == "/apps" || lowCmd.startsWith("/apps ") || lowCmd.contains("listar apps") || lowCmd.contains("apps instalados") -> {
+                val filtro = if (lowCmd.startsWith("/apps ")) cmd.removePrefix("/apps ").trim() else ""
+                val msg = try { OmniSystemAndAppCatalogEngine.listarAppsPorDominio(context, filtro) } catch (e: Exception) { "Falha apps: ${e.message}" }
+                onStreamPasso("APPS", "Catalogo", msg)
+                return@withContext msg
+            }
+            lowCmd.startsWith("/gps ") || lowCmd.startsWith("rota para ") || lowCmd.startsWith("navegar para ") -> {
+                val destino = cmd.substringAfter(" ").removePrefix("para ").trim()
+                val msg = try { OmniSystemAndAppCatalogEngine.iniciarNavegacaoGps(context, destino) } catch (e: Exception) { "Falha gps: ${e.message}" }
+                onStreamPasso("GPS", "Navegacao", msg)
+                return@withContext msg
+            }
+            lowCmd == "/turbo" || lowCmd.contains("limpeza profunda") || lowCmd.contains("otimizar celular") || lowCmd.contains("otimizar sistema") -> {
+                val msg = try { ProSystemAndCodeOptimizerEngine.executarLimpezaProfundaPro(context) } catch (e: Exception) { "Falha turbo: ${e.message}" }
+                onStreamPasso("TURBO", "Otimizacao Pro", msg)
+                return@withContext msg
+            }
+            lowCmd == "/optimize" || lowCmd.startsWith("/optimize ") || lowCmd.contains("otimizar projeto") || lowCmd.contains("otimizar codigo") -> {
+                val alvo = if (lowCmd.startsWith("/optimize ")) cmd.removePrefix("/optimize ").trim() else ""
+                val msg = try { ProSystemAndCodeOptimizerEngine.auditarEOtimizarProjeto(context, alvo) } catch (e: Exception) { "Falha optimize: ${e.message}" }
+                onStreamPasso("OPT", "Projeto", msg)
+                return@withContext msg
+            }
+            lowCmd == "/bot" || lowCmd.startsWith("/bot ") -> {
+                val args = cmd.removePrefix("/bot").removePrefix("/BOT").trim()
+                val tokens = args.split("\\s+".toRegex(), limit = 3)
+                val sub = tokens.getOrElse(0) { "" }.lowercase()
+                val msg = try {
+                    when (sub) {
+                        "telegram" -> BotForgeAndConnectorEngine.conectarBotTelegram(
+                            context,
+                            tokens.getOrElse(1) { "" },
+                            tokens.getOrElse(2) { "" }
+                        )
+                        "chatid" -> BotForgeAndConnectorEngine.vincularChatIdTelegram(
+                            context,
+                            tokens.getOrElse(1) { "" }
+                        )
+                        "webhook" -> BotForgeAndConnectorEngine.conectarBotWebhook(
+                            context,
+                            tokens.getOrElse(1) { "webhook" },
+                            tokens.getOrElse(2) { "" }
+                        )
+                        "send" -> BotForgeAndConnectorEngine.enviarMensagemBot(
+                            context,
+                            args.removePrefix("send").removePrefix("SEND").trim()
+                        )
+                        "push" -> BotForgeAndConnectorEngine.enviarMensagemBot(
+                            context,
+                            tokens.getOrElse(2) { "" },
+                            nomeWebhook = tokens.getOrElse(1) { "" }
+                        )
+                        "criar", "create" -> BotForgeAndConnectorEngine.criarCodigoBotCompleto(
+                            context,
+                            tokens.getOrElse(1) { "telegram" },
+                            tokens.getOrElse(2) { "Automacao inteligente" }
+                        )
+                        else -> BotForgeAndConnectorEngine.ajuda()
+                    }
+                } catch (e: Exception) { "Falha bot: ${e.message}" }
+                onStreamPasso("BOT", "Bots", msg)
+                return@withContext msg
+            }
         }
 
         // Roteamento local-first: clima real (Open-Meteo) e diagnóstico do sistema

@@ -110,7 +110,7 @@ object PersistentTerminalDaemon {
 
     fun obterLogAba(context: Context, abaId: Int): String {
         if (logsPorAba.isEmpty()) carregarEstadoSessoesDoDisco(context)
-        return logsPorAba[abaId]?.toString() ?: "Sessao #$abaId pronta em segundo plano.\n"
+        return logsPorAba[abaId]?.toString() ?: "Copilot CLI pronto. Digite um comando ou /ajuda.\n"
     }
 
     /** /ps estilo PC. */

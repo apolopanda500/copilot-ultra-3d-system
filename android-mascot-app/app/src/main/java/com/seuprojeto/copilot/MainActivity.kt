@@ -445,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         polish.aplicarEstadoAba(this, tabBtnMercado, index == 2)
         polish.aplicarEstadoAba(this, tabBtnTerminal, index == 3)
         polish.aplicarEstadoAba(this, tabBtnAjustes, index == 4)
-        if (index == 3) atualizarSugestaoTerminal?.invoke()
+        if (index == 3 && terminalAjudaAberta) atualizarSugestaoTerminal?.invoke()
     }
 
     // =====================================================================
@@ -2145,6 +2145,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
     private var atualizarSugestaoTerminal: (() -> Unit)? = null
     /** Próximos passos em 1 toque, atualizados após cada comando do Terminal. */
     private var atualizarSugestoesTerminal: ((String) -> Unit)? = null
+    private var terminalAjudaAberta = false
+    private var onAjudaTerminalAberta: (() -> Unit)? = null
     private fun appendTerminalLog(line: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val txt = "[" + ts + "] " + line + "\n"
@@ -2301,7 +2303,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         ide.addView(hintSugestao)
 
         val input = android.widget.EditText(this).apply {
-            hint = "Comando ou prompt... ex: analise mercado, /help, /models"
+            hint = "Digite um comando..."
             // Campo explicitamente focável e identificável por acessibilidade/uiautomator.
             contentDescription = "campo_comando_terminal"
             isFocusable = true
@@ -2336,6 +2338,12 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 }
             } catch (_: Exception) {}
             val cLow = c.lowercase()
+            if (cLow == "/help" || cLow == "/ajuda" || cLow == "ajuda" || cLow == "?") {
+                runOnUiThread {
+                    terminalAjudaAberta = true
+                    try { onAjudaTerminalAberta?.invoke() } catch (_: Exception) {}
+                }
+            }
             if (cLow == "/new" || cLow.startsWith("/new ")) {
                 val nome = c.removePrefix("/new").removePrefix("/NEW").trim().ifBlank { null }
                 val aba = tabMgr.criarNovaAba(nome)
@@ -2438,6 +2446,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         // Faixa compacta de 1 toque ACIMA do campo — sem digitar para ações comuns.
         val stripScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            visibility = android.view.View.GONE
             contentDescription = "terminal_chips_acao"
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
         }
@@ -2478,6 +2487,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         // Próximos passos contextuais (1 toque): surgem após cada ação real do agente.
         val sugestoesScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            visibility = android.view.View.GONE
             contentDescription = "terminal_sugestoes_proximos_passos"
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
         }
@@ -2510,8 +2520,13 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 sugestoesScroll.visibility = if (sugestoesRow.childCount > 0) android.view.View.VISIBLE else android.view.View.GONE
             } catch (_: Exception) {}
         }
-        atualizarSugestoesTerminal?.invoke("analise mercado")
-
+        onAjudaTerminalAberta = {
+            try { stripScroll.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
+            try { sugestoesScroll.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
+            try { atualizarSugestaoTerminal?.invoke() } catch (_: Exception) {}
+            try { atualizarSugestoesTerminal?.invoke("ajuda") } catch (_: Exception) {}
+        }
+        // Sugestoes ocultas na abertura inicial - mostrar apenas em /ajuda
         ide.addView(input)
         // Segunda fileira de atalhos removida: os atalhos vivos estao unificados
         // na unica faixa rolavel acima do campo (Analisar ... Ajuda | Clima | Limpar).

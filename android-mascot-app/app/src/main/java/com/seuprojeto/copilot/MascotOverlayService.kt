@@ -1675,7 +1675,16 @@ class MascotOverlayService : Service() {
         } catch (_: Exception) {}
     }
 
+    fun projetarHolograma3D(tipo: com.seuprojeto.copilot.ui.design.TipoHolograma3D = com.seuprojeto.copilot.ui.design.TipoHolograma3D.TELEMETRIA_SISTEMA): String {
+        return try {
+            if (!::wm.isInitialized) return "Overlay nao inicializado."
+            com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.projetarMiniTelaHolograma3D(this, wm, tipo)
+            "Mini-tela holografica 3D (${tipo.titulo}) projetada (pass-through ativo)."
+        } catch (e: Exception) { "Falha holograma: ${e.message}" }
+    }
+
     override fun onDestroy() {
+        try { com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.fecharHologramaSilencioso(if (::wm.isInitialized) wm else null) } catch (_: Exception) {}
         try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}
         super.onDestroy()
         pararPasseioOcioso()
