@@ -10,6 +10,8 @@
 
 package com.seuprojeto.copilot
 
+import com.seuprojeto.copilot.ui.design.MascotCornerAnchorController
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -494,7 +496,7 @@ class MascotOverlayService : Service() {
         // Mascote parado/discreto no canto; desperta ao ser acionado. Nunca esconde acoes nem sai da tela.
         try {
             val sw = realScreenWidth(); val sh = realScreenHeight()
-            com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.ancorarNoCanto(this, wm, rootContainer, params)
+            com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params)
             rootContainer.visibility = android.view.View.VISIBLE
             motionController?.sincronizarLimites(sw, sh)
         } catch (_: Exception) {}
@@ -533,31 +535,24 @@ class MascotOverlayService : Service() {
             override fun run() {
                 try {
                     if (!CopilotCoreState.isSystemPaused) {
-                        val podePassear = !CopilotSettings.modoLivreQuandoOcioso || HumanIdleWatcher.devePassearLivre() || true
-                        if (podePassear && !minimized) {
-                            darUmPasseio()
+                        // Mascote discreto: volta ao canto escolhido, nunca passeia sozinho.
+                        if (!minimized) {
+                            try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
                         }
-                        // Interações espontâneas visuais livres (sem tocar na tela do usuário)
+                        // Expressões leves e silenciosas (sem tocar na tela do usuário).
                         try {
-                            val emojis = listOf("😊", "🤔", "😄", "✨", "🎵", "👀", "🌟", "😌", "💭")
+                            val emojis = listOf("😊", "✨", "👀", "😌")
                             visualEngine.spawnEmojiReaction(visualEngine.emojiVivo(emojis))
                         } catch (_: Exception) {}
                         try {
                             val roll = (0..99).random()
                             when {
-                                roll < 20 && ::avatarView.isInitialized -> {
+                                roll < 15 && ::avatarView.isInitialized -> {
                                     val x = (0..realScreenWidth()).random().toFloat()
                                     val y = (0..realScreenHeight()).random().toFloat()
                                     avatarView.olharPara(x, y)
                                 }
-                                roll < 35 && ::avatarView.isInitialized -> avatarView.acenar(900L)
-                                roll < 45 -> {
-                                    val msgs = listOf("Por aqui...", "Tudo tranquilo ✨", "Só observando 👀", "Hmm...", "Estou aqui")
-                                    showBubble(msgs.random())
-                                }
-                                roll < 55 -> {
-                                    try { presenceController.enterFreeRoamingMode(visualEngine.activeNode) } catch (_: Exception) {}
-                                }
+                                roll < 25 && ::avatarView.isInitialized -> avatarView.acenar(700L)
                             }
                         } catch (_: Exception) {}
                         comentarSeOcioso()
@@ -751,7 +746,8 @@ class MascotOverlayService : Service() {
         } else {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         }
-        rootContainer.alpha = 1.0f
+        // Transparencia de repouso preservada: o modo pass-through nao pode devolver opacidade total.
+        rootContainer.alpha = if (passThrough) 0.85f else 1.0f
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
     }
 
@@ -767,7 +763,24 @@ class MascotOverlayService : Service() {
     /** Atualiza estado visual/interação do mascote conforme modo. */
     fun atualizarModoLivre() {
         aplicarPoliticaToques()
-        try { rootContainer.alpha = 1.0f } catch (_: Exception) {}
+        try { rootContainer.alpha = if (resting || !CopilotInteractionGuard.podeCapturarToques(this)) 0.85f else 1.0f } catch (_: Exception) {}
+    }
+
+    /** Reancora imediatamente no canto escolhido na Arena (sem passear). */
+    fun reancorarMascoteNoCanto() {
+        try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
+    }
+
+    /** Redesenha o avatar após troca de corpo na Arena. */
+    fun atualizarCorpoMascote() {
+        try { if (::avatarView.isInitialized) avatarView.invalidate() } catch (_: Exception) {}
+        try { rootContainer.invalidate() } catch (_: Exception) {}
+    }
+
+    /** Feedback expressivo quando o usuario aciona o mascote por voz, toque, chip ou notificacao. */
+    fun despertarMascoteAcionado() {
+        try { MascotCornerAnchorController.despertarAoAcionar(rootContainer) } catch (_: Exception) {}
+        try { if (::avatarView.isInitialized) avatarView.acenar(800L) } catch (_: Exception) {}
     }
 
     fun pararWakeWord() {
@@ -793,12 +806,13 @@ class MascotOverlayService : Service() {
 
     fun wakeUpAndRoam() {
         if (minimized) return
-        // Roaming é só animação: não muda a política de toques do humano.
+        // Acionado pelo humano: desperta no canto com expressão, sem passear pela tela.
         aplicarPoliticaToques()
-        presenceController.enterFreeRoamingMode(visualEngine.activeNode)
+        try { MascotCornerAnchorController.despertarAoAcionar(rootContainer) } catch (_: Exception) {}
+        try { if (::avatarView.isInitialized) avatarView.acenar(900L) } catch (_: Exception) {}
         setTargetFps(60f)
         visualEngine.spawnEmojiReaction("\uD83D\uDC42")
-        hudView.burstParticles(24)
+        hudView.burstParticles(14)
         showBubble("To aqui! \uD83D\uDC42")
     }
 

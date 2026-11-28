@@ -203,6 +203,12 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
 
+        // Segunda janela (split-screen) pode pedir para abrir direto no Terminal.
+        try {
+            val abaForcada = intent.getIntExtra("aba_inicial_forcada", -1)
+            if (abaForcada in 0..4) selectTab(abaForcada)
+        } catch (_: Exception) {}
+
         // Android 15 (targetSdk=35) força edge-to-edge: setDecorFitsSystemWindows é ignorado.
         // Sem este inset a barra de abas ficava DENTRO da nav bar do sistema e cada toque
         // abria "Recentes"/Home (a tela parecia recortar sozinha). Reserva o espaço real.
@@ -675,8 +681,13 @@ class MainActivity : AppCompatActivity() {
         corpos.forEach { tp ->
             linhaCorpo.addView(CopilotDesignSystem.createButton(this, tp.nome, CopilotDesignSystem.Tone.NEUTRAL, true, true) {
                 com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.definirCorpo(this@MainActivity, tp)
-                try { MascotOverlayService.instance } catch (_: Exception) {}
-                try { com.seuprojeto.copilot.MascotOverlayService.instance?.showBubble("Corpo: " + tp.nome) } catch (_: Exception) {}
+                try {
+                    com.seuprojeto.copilot.MascotOverlayService.instance?.let { svc ->
+                        svc.atualizarCorpoMascote()
+                        svc.despertarMascoteAcionado()
+                        svc.showBubble("Corpo: " + tp.nome)
+                    }
+                } catch (_: Exception) {}
             }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 } })
         }
         blocoMascote.addView(scrollCorpo)
@@ -687,7 +698,13 @@ class MainActivity : AppCompatActivity() {
         cantos.forEach { ct ->
             linhaCanto.addView(CopilotDesignSystem.createButton(this, ct.nome, CopilotDesignSystem.Tone.NEUTRAL, true, true) {
                 com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.salvarCanto(this@MainActivity, ct)
-                try { com.seuprojeto.copilot.MascotOverlayService.instance } catch (_: Exception) {}
+                try {
+                    com.seuprojeto.copilot.MascotOverlayService.instance?.let { svc ->
+                        svc.reancorarMascoteNoCanto()
+                        svc.despertarMascoteAcionado()
+                        svc.showBubble("Canto: " + ct.nome)
+                    }
+                } catch (_: Exception) {}
             }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 } })
         }
         blocoMascote.addView(scrollCanto)
@@ -1570,6 +1587,10 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             this, "🛑 PARAR TUDO AGORA",
             CopilotDesignSystem.COLOR_ALERT
         ) {
+            try {
+                com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
+                    .pararCopilotCompletamente(this, false)
+            } catch (_: Exception) {}
             CopilotCoreState.currentMode = CopilotMode.NORMAL
             CopilotCoreState.isSystemPaused = true
             stopService(Intent(this, MascotOverlayService::class.java))
@@ -2118,6 +2139,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
     private var terminalTabManager: com.seuprojeto.copilot.ui.design.MultiTabTerminalManager? = null
     /** Sugestão contextual chamada ao abrir a aba Terminal (preenchida em buildTabTerminalContent). */
     private var atualizarSugestaoTerminal: (() -> Unit)? = null
+    /** Próximos passos em 1 toque, atualizados após cada comando do Terminal. */
+    private var atualizarSugestoesTerminal: ((String) -> Unit)? = null
     private fun appendTerminalLog(line: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val txt = "[" + ts + "] " + line + "\n"
@@ -2206,6 +2229,41 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             try { appendTerminalLog(com.seuprojeto.copilot.ui.design.TerminalUserHelper.gerarBoasVindasInterativa("Piloto")) } catch (_: Exception) {}
         }
         fun refreshOut() { val tl = terminalLogText(); out.text = if (tl.isEmpty()) "$ copilot agent --workspace MQL5\nDigite /help para ver comandos." else tl.takeLast(12000) }
+        // Ponte UI <-> daemon em segundo plano / cofre de sessões (sem tocar na UI fora da thread principal).
+        fun registrarEstadoTerminal() {
+            try {
+                com.seuprojeto.copilot.automation.engine.TerminalSessionVault.registrarEstadoAbas(
+                    tabMgr.listarAbas(), tabMgr.abaAtivaId, tabMgr.mapearLogs()
+                )
+            } catch (_: Exception) {}
+        }
+        registrarEstadoTerminal()
+
+        com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.abaAtivaProvider = { tabMgr.abaAtivaId }
+        val tamanhosDaemonPorAba = mutableMapOf<Int, Int>()
+        com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.onAtualizacaoTerminalLive = { abaId, textoCompleto ->
+            runOnUiThread {
+                val inicio = tamanhosDaemonPorAba[abaId] ?: 0
+                val trechoNovo = if (textoCompleto.length >= inicio) textoCompleto.substring(inicio) else textoCompleto
+                tamanhosDaemonPorAba[abaId] = textoCompleto.length
+                if (trechoNovo.isNotBlank()) tabMgr.adicionarLinhaNaAba(abaId, trechoNovo.trimEnd())
+                registrarEstadoTerminal()
+                if (tabMgr.abaAtivaId == abaId) {
+                    refreshOut()
+                    outScroll.post { outScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+                }
+            }
+        }
+        com.seuprojeto.copilot.automation.engine.TerminalSessionVault.restauradorUi = { id, titulo, conteudoLog, ativa ->
+            runOnUiThread {
+                tabMgr.restaurarAba(id, titulo, conteudoLog, ativa)
+                registrarEstadoTerminal()
+                refreshOut()
+                status.text = "● Sessão restaurada"
+                status.setTextColor(Color.parseColor("#34D399"))
+            }
+        }
+
         fun renderLogs() {
             try {
                 val ev = com.seuprojeto.copilot.data.memory.CentralEventHub.listarPorFiltro(null, 50).joinToString("\n") { e -> "[${e.categoria}] ${e.titulo}: ${e.detalhe}" }
@@ -2263,23 +2321,34 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
 
         val agent = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
         fun runCmd(cmd: String) {
-            val c = cmd.trim()
+            // Estagio 0: facilitacao + comando nativo CLI instantaneo (<5ms, sem IA)
+            val bruta = cmd.trim()
+            val c = com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(bruta)
             if (c.isEmpty()) return
+            try {
+                val nativo = com.seuprojeto.copilot.automation.engine.CopilotCliShellEngine.tentarExecutarComandoNativoCli(this@MainActivity, c)
+                if (nativo != null) {
+                    appendTerminalLog("$ " + c); appendTerminalLog(nativo); setMode("OUTPUT"); refreshOut(); return
+                }
+            } catch (_: Exception) {}
             val cLow = c.lowercase()
             if (cLow == "/new" || cLow.startsWith("/new ")) {
                 val nome = c.removePrefix("/new").removePrefix("/NEW").trim().ifBlank { null }
                 val aba = tabMgr.criarNovaAba(nome)
                 appendTerminalLog("Nova aba: ${aba.titulo}")
+                registrarEstadoTerminal()
                 refreshOut(); return
             }
             if (cLow == "/close" || cLow.startsWith("/close ")) {
                 val alvo = c.substringAfter(" ", "").trim().toIntOrNull() ?: tabMgr.abaAtivaId
                 tabMgr.fecharAba(alvo)
+                registrarEstadoTerminal()
                 refreshOut(); return
             }
             terminalHistory.add(0, c); while (terminalHistory.size > 20) terminalHistory.removeAt(terminalHistory.lastIndex)
             val abaExecId = tabMgr.abaAtivaId
             appendTerminalLog("$ $c")
+            registrarEstadoTerminal()
             setMode("OUTPUT"); refreshOut()
             status.text = "● Executando agente..."; status.setTextColor(Color.parseColor("#FBBF24"))
             tabMgr.marcarStatusOcupada(abaExecId, true)
@@ -2290,6 +2359,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                             val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
                             runOnUiThread {
                                 tabMgr.adicionarLinhaNaAba(abaExecId, line)
+                                registrarEstadoTerminal()
                                 if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); outScroll.post { outScroll.fullScroll(android.view.View.FOCUS_DOWN) } }
                                 refreshTelemetry()
                             }
@@ -2307,6 +2377,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                     status.text = "● Pronto • Auditoria ativa • Guardas ativas"; status.setTextColor(Color.parseColor("#34D399"))
                     if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); outScroll.post { outScroll.fullScroll(android.view.View.FOCUS_DOWN) } }
                     refreshTelemetry()
+                    registrarEstadoTerminal()
+                    atualizarSugestoesTerminal?.invoke(c)
                 }
             }.start()
         }
@@ -2398,6 +2470,43 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         stripRow.addView(chipAcao("Limpar", "terminal_chip_limpar", "", true))
         stripScroll.addView(stripRow)
         ide.addView(stripScroll)
+
+        // Próximos passos contextuais (1 toque): surgem após cada ação real do agente.
+        val sugestoesScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            contentDescription = "terminal_sugestoes_proximos_passos"
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
+        }
+        val sugestoesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        sugestoesScroll.addView(sugestoesRow)
+        ide.addView(sugestoesScroll)
+        atualizarSugestoesTerminal = { acao ->
+            try {
+                sugestoesRow.removeAllViews()
+                com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant
+                    .sugerirProximosPassosContextuais(acao).take(3).forEach { sug ->
+                        sugestoesRow.addView(TextView(this).apply {
+                            text = "→ " + sug.tituloBotao
+                            contentDescription = "sugestao_" + sug.tituloBotao
+                            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                            textSize = 11f
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setTextColor(Color.parseColor("#93C5FD"))
+                            setPadding(CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 6),
+                                CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 6))
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 14).toFloat()
+                                setColor(Color.parseColor("#0E2036"))
+                                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#244E7A"))
+                            }
+                            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 6) }
+                            setOnClickListener { input.setText(sug.comandoExecutar); runCmd(sug.comandoExecutar) }
+                        })
+                    }
+                sugestoesScroll.visibility = if (sugestoesRow.childCount > 0) android.view.View.VISIBLE else android.view.View.GONE
+            } catch (_: Exception) {}
+        }
+        atualizarSugestoesTerminal?.invoke("analise mercado")
 
         ide.addView(input)
         // Segunda fileira de atalhos removida: os atalhos vivos estao unificados

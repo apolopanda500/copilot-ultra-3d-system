@@ -32,8 +32,15 @@ object MultiBodyMascotRenderer {
     }
 
     fun definirCorpo(context: Context, tipo: TipoCorpoMascote) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("tipo_corpo", tipo.id).commit()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("tipo_corpo", tipo.id)
+            .putBoolean("corpo_completo_ativo", true)
+            .commit()
     }
+
+    /** Só substitui a silhueta padrão depois que o usuário escolhe um dos 5 corpos na Arena. */
+    fun deveDesenharCorpoCompleto(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("corpo_completo_ativo", false)
 
     fun desenharCorpoCompleto(
         canvas: Canvas, cx: Float, cy: Float, escala: Float, tempoSegundos: Float,

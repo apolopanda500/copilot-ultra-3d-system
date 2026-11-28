@@ -25,7 +25,10 @@ object TerminalUserHelper {
         AtalhoTerminalUsuario("🤖 Modelos IA", "/models", false),
         AtalhoTerminalUsuario("↩️ Desfazer", "/undo", false),
         AtalhoTerminalUsuario("🎨 Cores", "/theme", false),
-        AtalhoTerminalUsuario("🔋 Sys", "/sys", false)
+        AtalhoTerminalUsuario("🔋 Sys", "/sys", false),
+        AtalhoTerminalUsuario("🧵 Processos", "/ps", false),
+        AtalhoTerminalUsuario("🪟 Janela", "/window", false),
+        AtalhoTerminalUsuario("💾 Sessões", "/sessions", false)
     )
 
     fun gerarBoasVindasInterativa(apelidoUsuario: String): String {
@@ -37,11 +40,16 @@ object TerminalUserHelper {
     }
 
     fun gerarGuiaComandosRapido(): String {
-        return "📘 GUIA RÁPIDO\n" +
+        val basico = "📘 GUIA RÁPIDO\n" +
             "/models · /mcp · /rules · /undo · /compact\n" +
             "/script ema 21 · /setup · /theme · /sys · /battery\n" +
             "/push caminho \"msg\" · /backup · /stop\n" +
-            "Ou fale naturalmente: mercado, gráfico, clima, código, tarefas."
+            "/ps · /kill <pid>|all · /window · /session save|load · /sessions\n" +
+            "/clone usuario/repo · /build-apk · /audio texto · /fixtext texto\n"
+        val facil = try {
+            com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.gerarCartaoBoasVindasFacil()
+        } catch (_: Exception) { "" }
+        return basico + facil + "\nOu fale naturalmente: btc, ouro, clima, salvar, parar."
     }
 
     fun criarBarraAtalhosUsuario(
@@ -91,7 +99,11 @@ object TerminalUserHelper {
     fun sugestaoParaComandoDesconhecido(cmd: String): String? {
         val c = cmd.trim().lowercase()
         if (!c.startsWith("/")) return null
-        val known = listOf("/help", "/models", "/mcp", "/undo", "/rules", "/compact", "/push", "/theme", "/sys", "/battery", "/script", "/setup", "/backup", "/stop")
+        val known = listOf(
+            "/help", "/models", "/mcp", "/undo", "/rules", "/compact", "/push", "/theme", "/sys", "/battery",
+            "/script", "/setup", "/backup", "/stop", "/time", "/save", "/load", "/clean", "/ps", "/kill",
+            "/window", "/session", "/sessions", "/clone", "/build-apk", "/audio", "/fixtext", "/zip", "/tree", "/open", "/map"
+        )
         if (known.any { c == it || c.startsWith("$it ") }) return null
         val sugestao = known.minByOrNull { levenshtein(c.substringBefore(' '), it) }
         return if (sugestao != null && levenshtein(c.substringBefore(' '), sugestao) <= 4) {

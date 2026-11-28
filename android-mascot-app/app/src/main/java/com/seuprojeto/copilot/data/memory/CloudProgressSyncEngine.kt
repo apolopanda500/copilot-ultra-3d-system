@@ -5,6 +5,7 @@ import android.util.Base64
 import com.seuprojeto.copilot.automation.engine.UnifiedEcosystemRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -28,7 +29,9 @@ object CloudProgressSyncEngine {
         "copilot_auto_apps_v10",
         "copilot_gamer_brain_v11",
         "copilot_multiuser_identity_v12",
-        "copilot_bootstrap_v12"
+        "copilot_bootstrap_v12",
+        "copilot_corner_anchor_v12",
+        "copilot_body_shape_v12"
     )
 
     suspend fun salvarProgressoOnlineCompleto(
@@ -72,6 +75,7 @@ object CloudProgressSyncEngine {
                 put("buckets", bucketsJson)
                 put("copilot_rules", rulesTxt)
                 put("copilot_md", memMdTxt)
+                put("sessoes_salvas", coletarSessoesParaBackup(context))
             }
 
             val blobCifrado = cifrarAes256Gcm(envelopeCompleto.toString(), chaveSecreta)
@@ -162,6 +166,19 @@ object CloudProgressSyncEngine {
             val memMd = envelope.optString("copilot_md", "")
             if (memMd.isNotBlank()) File(workspace, "COPILOT.md").writeText(memMd, Charsets.UTF_8)
 
+            val sessoes = envelope.optJSONArray("sessoes_salvas") ?: JSONArray()
+            if (sessoes.length() > 0) {
+                val pastaSessoes = File(context.filesDir, "copilot_saved_sessions").apply { mkdirs() }
+                for (i in 0 until sessoes.length()) {
+                    val item = sessoes.optJSONObject(i) ?: continue
+                    val nome = item.optString("nome").replace(Regex("[^a-zA-Z0-9_.-]"), "_")
+                    val conteudo = item.optString("conteudo")
+                    if (nome.isNotBlank() && conteudo.isNotBlank()) {
+                        File(pastaSessoes, nome).writeText(conteudo, Charsets.UTF_8)
+                    }
+                }
+            }
+
             val apelidoRestaurado = envelope.optString("apelido", userId)
             CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Progresso Online Restaurado", "Perfil '$apelidoRestaurado' carregado.")
             Result.success("✅ Progresso online de '$apelidoRestaurado' restaurado.")
@@ -176,6 +193,26 @@ object CloudProgressSyncEngine {
         if (System.currentTimeMillis() - ultimo >= 30 * 60 * 1000L) {
             salvarProgressoOnlineCompleto(context, silencioso = true)
         }
+    }
+
+    /** Inclui até 8 sessões recentes do TerminalSessionVault no envelope cifrado. */
+    private fun coletarSessoesParaBackup(context: Context): JSONArray {
+        val arr = JSONArray()
+        val pasta = File(context.filesDir, "copilot_saved_sessions")
+        val arquivos = pasta.listFiles()?.filter { it.isFile && it.extension == "json" }
+            ?.sortedByDescending { it.lastModified() }?.take(8) ?: return arr
+        for (arquivo in arquivos) {
+            try {
+                val texto = arquivo.readText(Charsets.UTF_8)
+                    .replace(Regex("Bearer\\s+[A-Za-z0-9._-]+", RegexOption.IGNORE_CASE), "Bearer [REDACTED]")
+                    .take(12_000)
+                arr.put(JSONObject().apply {
+                    put("nome", arquivo.name.replace(Regex("[^a-zA-Z0-9_.-]"), "_"))
+                    put("conteudo", texto)
+                })
+            } catch (_: Exception) {}
+        }
+        return arr
     }
 
     private fun gerarSlotUnicoServidor(userId: String, chave: String): String {

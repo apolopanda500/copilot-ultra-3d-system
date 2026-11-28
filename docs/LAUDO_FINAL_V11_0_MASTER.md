@@ -156,3 +156,57 @@ Capturas e dumps salvos em `C:\Users\Micro\AppData\Local\Temp\opencode\telas_cop
 ### 8.4 Estado do working tree
 
 `docs/DIAGNOSTICO_DOCTOR_360.json`, `docs/RELATORIO_STRESS_2000_CICLOS.json`, `docs/RELATORIO_HOMOLOGACAO_100_E2E.md` e `docs/homologacao_v6_final.png` foram regenerados pelas suítes e permanecem **modificados, não commitados**. Também apareceu o script não rastreado `tools/tirar_prints_todas_telas.py` (não executado nem alterado nesta rodada). O E2E 8/8 depende de `COPILOT_TOKEN` fornecido por ambiente seguro (sem imprimir) e uma nova execução de `python scripts/validate_100_percent_e2e.py`. Nenhum push foi feito nesta rodada.
+
+---
+
+## 9. Fechamento final — persistência, forja e polimento do mascote (27/11/2026)
+
+Base medida antes do pacote: `main` @ `c8e7e7f` (`HEAD` e `origin/main` alinhados). Escopo deste fechamento: terminal persistente, multi-janelas, forja pesada, comandos em linguagem natural, cofre de sessões e polimento discreto do mascote no R9XY1016R6V.
+
+### 9.1 Build, instalação e validadores
+
+| Verificação | Resultado |
+| :--- | :--- |
+| Limpeza de cache Kotlin corrompido | `gradlew --stop` + remoção de `app/build/kotlin/compileReleaseKotlin/cacheable/caches-jvm/lookups` |
+| `testReleaseUnitTest assembleRelease --no-daemon` | **`BUILD SUCCESSFUL in 3m 13s`** (somente warnings conhecidos) |
+| Instalação no aparelho | `adb -s R9XY1016R6V install -r app\build\outputs\apk\release\app-release.apk` → `Success` |
+| Abertura | `monkey -p com.seuprojeto.copilot -c android.intent.category.LAUNCHER 1` → `Events injected: 1` |
+| `validar_dicionarios.py` | `OK` — **159 `.kt`**, 63 entradas, 126 chaves únicas, nenhum texto corrompido/vazio/duplicado |
+| `validar_cantos_e_tempos.py` | **15/15 OK** — sem passeio ocioso, retorno ao canto, curva suave, bolha/emoji/HUD em 3 s, sem mojibake |
+
+### 9.2 Terminal persistente e próximos passos
+
+Smoke no dispositivo com a aba Terminal aberta:
+
+- `COPILOT IDE`, aba `● Principal`, saída `OUTPUT` em `[72,688][1008,1265]`;
+- campo `campo_comando_terminal`, barra `terminal_chips_acao` e faixa `terminal_sugestoes_proximos_passos` presentes;
+- sugestões renderizadas: **`→ Analisar BTC`**, **`→ Clima RJ`**, **`→ Salvar Progresso`** (1 toque cada).
+- `PersistentTerminalDaemon`: até **5 subprocessos**, `withTimeout(10 min)`, `/ps`, `/kill <pid>`, `/kill all`, `abaAtivaProvider` e persistência em `terminal_sessions_persist.json`; saída em segundo plano chega à aba ativa por delta, sem tocar na UI fora da thread principal.
+- `TerminalSessionVault`: `registrarEstadoAbas(...)`, `salvarSessaoComEstadoAtual(...)`, `restaurarSessaoComUi(...)` com snapshot de logs por aba e redação de `Bearer ...` no backup cifrado.
+
+### 9.3 Mascote discreto — corpos completos e cantos
+
+- Arena exibiu os 5 arquetipos completos: **Mini Robo**, **Mecha Guardiao**, **Drone Orbital**, **Cyber Raposa** e **Nucleo Astral**. O corpo completo só substitui a silhueta padrão após escolha explícita (`corpo_completo_ativo=true`), evitando duplicar o desenho atual.
+- Cada corpo foi acionado na Arena; as capturas do overlay diferiram na região do mascote (diferença média por canal de **4,68 a 11,71** entre os estados), confirmando a troca real de desenho sem crash.
+- Os 4 chips de canto foram acionados com o overlay vivo. A janela repoisionou e, ao fim da animação de despertar, voltou ao canto escolhido: inferior esquerdo `(0,1391)`, superior esquerdo `(0,137)`, superior direito `(748,147)` e inferior direito `(748,1847)` em tela `1080x2400`. Estado final restaurado para o canto inferior direito.
+- Janela medida: `ty=APPLICATION_OVERLAY`, `appop=SYSTEM_ALERT_WINDOW`, `alpha=0.8`, **`fl=0x1000318`** em todos os cantos — `FLAG_NOT_TOUCHABLE` preservado; opt-in continua mudando para `0x1000308`. `CopilotInteractionGuard` segue como fonte única de toques.
+- Acessibilidade permaneceu desligada: `enabled_accessibility_services=null`, `accessibility_enabled=0`.
+
+### 9.4 Forja pesada, comandos naturais e trava total
+
+- `HeavyEngineeringAndMediaForge`: clone seletivo via GitHub Trees/Raw API, dispatch de workflow (`actions/workflows/{arquivo}/dispatches`), áudio WAV em `Music/CopilotAudio` e `/fixtext`; `/build-apk` **apenas dispara o workflow** e avisa para enviar commits próprios antes — sem commit/push automático do celular.
+- `UniversalEasyCommandAssistant`: apelidos, correção de entrada, comandos por linguagem natural e próximos passos contextuais; integrado ao `CopilotProAgentCore` (`/window`, `/session save|load`, `/sessions`, `/clone`, `/build-apk`, `/audio`, `/fixtext`).
+- `AndroidManifest.xml`: `android:resizeableActivity="true"` em `.MainActivity` para multi-janelas/split-screen.
+- Kill-switch unificado: notificação, Ajustes, `/kill all`, `/stop` e voz (`parar copilot`, `pare o copilot`, `parar tudo agora`, `kill all`) convergem para `CopilotMasterStopController.pararCopilotCompletamente(context, false)`.
+- Token GitHub permanece **somente** em `SharedPreferences copilot_free_models_2026` / `key_github`; nenhum token foi impresso, versionado ou enviado ao hub. Nenhuma guarda de risco, ordem real ou automação do XAU_AI_PRO foi alterada.
+
+### 9.5 Publicação seletiva e pendência opcional
+
+- Commit final com a mensagem exata `feat(forge): adiciona HeavyEngineeringAndMediaForge (clone repo, build APK nuvem, audio WAV, auto-ajuste escrita) e terminal persistente`, enviado **somente** a `origin/main`. Nada foi publicado no MQL5 CodeBase.
+- Fora deste commit, por solicitação (versões regeneradas): `docs/DIAGNOSTICO_DOCTOR_360.json`, `docs/RELATORIO_STRESS_2000_CICLOS.json`, `docs/RELATORIO_HOMOLOGACAO_100_E2E.md`, `docs/homologacao_v6_final.png` e `tools/tirar_prints_todas_telas.py`. Os quatro documentos/screenshot já eram rastreados em commits anteriores (`f2a394f`/`9a3ce2f`) e foram preservados no estado original; o script permanece não rastreado.
+- Também fora do commit: `OpenCodeTuiTerminalRenderer.kt` e `ClineOpenCodePopupsRenderer.kt` (par de renderizadores órfãos, sem chamadas a partir do app), para não publicar código morto.
+- E2E 8/8 segue opcional e dependente de token seguro; sem `COPILOT_TOKEN`, T04 `/comando` retorna HTTP 401 (7/8). Comando exato, sem imprimir o segredo:
+
+```powershell
+$env:COPILOT_TOKEN = "<SEU_TOKEN_AQUI>"; python scripts\validate_100_percent_e2e.py; Remove-Item Env:\COPILOT_TOKEN
+```

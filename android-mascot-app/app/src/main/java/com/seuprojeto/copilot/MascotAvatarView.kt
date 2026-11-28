@@ -456,42 +456,61 @@ class MascotAvatarView(context: Context) : View(context) {
         // --- Atualizações de física para o renderer Next-Gen ---
         val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
 
-        // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
-        desenharBracos(canvas, cx, cy, r)
+        val corpoCompletoAtivo = com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer
+            .deveDesenharCorpoCompleto(context)
+        if (corpoCompletoAtivo) {
+            // 5 arquetipos completos (bracos/pernas articuladas, drone, raposa, crystal).
+            // Desenha no lugar da silhueta atual para nao duplicar o corpo.
+            val escalaCorpo = (r / 42f).coerceIn(0.35f, 2.2f)
+            com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.desenharCorpoCompleto(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                escala = escalaCorpo,
+                tempoSegundos = expressao.tempo,
+                ativoFalando = agoraMs < bocaAteMs || expressao.aceno > 0.25f,
+                tipo = com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.obterCorpoAtual(context),
+                corPrimaria = paleta.olho,
+                corSecundaria = paleta.corpoTopo
+            )
+        } else {
+            // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
+            desenharBracos(canvas, cx, cy, r)
 
-        // Inicializa o renderer Next-Gen (12 silhuetas distintas)
-        NextGenSilhouetteRenderer.desenharNextGen(
-            canvas = canvas,
-            cx = cx,
-            cy = cy,
-            r = r,
-            tipo = tipo,
-            genero = genero,
-            ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
-            fase = phase,
-            olharX = expressao.olharX,
-            olharY = expressao.olharY,
-            pulsoAudio = pulsoAudio,
-            palette = paleta,
-            faseVida = faseVida
-        )
+            // Inicializa o renderer Next-Gen (12 silhuetas distintas)
+            NextGenSilhouetteRenderer.desenharNextGen(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                r = r,
+                tipo = tipo,
+                genero = genero,
+                ultraSecret = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET,
+                fase = phase,
+                olharX = expressao.olharX,
+                olharY = expressao.olharY,
+                pulsoAudio = pulsoAudio,
+                palette = paleta,
+                faseVida = faseVida
+            )
 
-        // Traje/roupa REAL por cima do corpo (mapeia o traje selecionado do app)
-        com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.desenharTrajeSobreCorpo(
-            canvas = canvas,
-            cx = cx,
-            cy = cy,
-            raio = r,
-            traje = com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.obterTrajeAtivo(context),
-            corPaletaPrimaria = paleta.olho,
-            corPaletaSecundaria = paleta.corpoTopo,
-            faseRespiracao = phase
-        )
+            // Traje/roupa REAL por cima do corpo (mapeia o traje selecionado do app)
+            com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.desenharTrajeSobreCorpo(
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                raio = r,
+                traje = com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer.obterTrajeAtivo(context),
+                corPaletaPrimaria = paleta.olho,
+                corPaletaSecundaria = paleta.corpoTopo,
+                faseRespiracao = phase
+            )
 
-        // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
-        com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(
-            canvas, cx, cy, r, armaEquipada, movimentoAtual, progressoMovimentoAtual(), phase
-        )
+            // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
+            com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(
+                canvas, cx, cy, r, armaEquipada, movimentoAtual, progressoMovimentoAtual(), phase
+            )
+        }
 
         // Ação cotidiana ancorada (mesmas coordenadas/fase do corpo — acompanha o mascote)
         com.seuprojeto.copilot.ui.design.DailyLifeActionsFX.desenharAcaoCotidiana(
@@ -523,10 +542,12 @@ class MascotAvatarView(context: Context) : View(context) {
             )
             brilhoShaderKey = specKey
         }
-        specPaint.shader = brilhoShader
-        specPaint.alpha = specAlpha
-        canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, specPaint)
-        specPaint.shader = null
+        if (!corpoCompletoAtivo) {
+            specPaint.shader = brilhoShader
+            specPaint.alpha = specAlpha
+            canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, specPaint)
+            specPaint.shader = null
+        }
 
         canvas.restore()
     }

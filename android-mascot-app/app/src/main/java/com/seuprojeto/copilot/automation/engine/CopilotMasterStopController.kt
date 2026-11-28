@@ -14,6 +14,10 @@ object CopilotMasterStopController {
 
     fun pararCopilotCompletamente(context: Context, fecharTelaApp: Boolean = false) {
         val appCtx = context.applicationContext
+        // TRAVA DE SEGURANCA: encerrar TODOS sub-processos + servicos (kill-switch). Nao oculta nada.
+        try { PersistentTerminalDaemon.encerrarTodosSubProcessos(appCtx) } catch (_: Exception) {}
+        try { LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}
+        try { BackgroundLivingAndXpEngine.encerrar() } catch (_: Exception) {}
         appCtx.getSharedPreferences("copilot_master_control", Context.MODE_PRIVATE)
             .edit()
             .putBoolean("parado_manualmente", true)

@@ -305,8 +305,22 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 0.5 Comando soberano de parada: "MASCOTE PARAR"
-        if (cmd == "parar" || cmd == "pare" || cmd == "pode parar" || cmd == "chega" || cmd == "cancela" || cmd == "cancelar" || cmd == "silencio" || cmd == "silêncio" || cmd == "para tudo" || cmd == "pare tudo" || cmd == "parar tudo") {
+        // 0.5 TRAVA TOTAL por voz: "PARAR COPILOT" / "PARAR TUDO AGORA" encerra
+        // subprocessos, servicos e notificacao — mesmo efeito do botao de emergencia.
+        if (cmd.contains("parar copilot") || cmd.contains("pare o copilot") || cmd.contains("parar tudo agora") ||
+            cmd.contains("pare tudo agora") || cmd == "parar tudo" || cmd == "pare tudo" || cmd == "para tudo" ||
+            cmd == "/stop" || cmd.contains("kill all")) {
+            try {
+                com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
+                    .pararCopilotCompletamente(context, false)
+            } catch (_: Exception) {}
+            voiceEngine.speak("Copilot parado completamente. Processos e servicos encerrados.")
+            MascotOverlayService.instance?.showBubble("🛑 Copilot parado")
+            return
+        }
+
+        // 0.5 Comando soberano de parada leve: pausa midia / volta ao modo livre.
+        if (cmd == "parar" || cmd == "pare" || cmd == "pode parar" || cmd == "chega" || cmd == "cancela" || cmd == "cancelar" || cmd == "silencio" || cmd == "silêncio") {
             // Se há música/vídeo tocando, "parar" também pausa a mídia (play/pause)
             val amCtx = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             if (amCtx.isMusicActive) {

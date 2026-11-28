@@ -49,6 +49,11 @@ class CopilotProAgentCore(private val context: Context) {
     ): String = withContext(Dispatchers.IO) {
         var cmd = entrada.trim()
         if (cmd.isEmpty()) return@withContext ""
+        // Facilidade universal: apelidos de 1-2 palavras, erros de digitacao e frases de parada.
+        try {
+            val facilitada = UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(cmd)
+            if (facilitada.isNotBlank()) cmd = facilitada
+        } catch (_: Exception) {}
         // GitHub Copilot-style slash/mention expansion
         try {
             val traduzido = GitHubCopilotInlineEngine.traduzirSlashCommandCopilot(cmd)
@@ -121,6 +126,108 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.startsWith("/clean") || cmd.startsWith("/limparcache") -> {
                 val msg = try { AutonomousSoulAndStorageGuard.executarFaxinaRigorosaDeEspaco(context) } catch (e: Exception) { "Falha faxina: ${e.message}" }
                 onStreamPasso("SYSTEM", "Auto-faxina", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/ps") -> {
+                val msg = try { PersistentTerminalDaemon.listarSubProcessosVivos() } catch (e: Exception) { "Falha /ps: ${e.message}" }
+                onStreamPasso("PS", "Sub-processos vivos", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/kill") -> {
+                val arg = cmd.removePrefix("/kill").trim()
+                val msg = if (arg.equals("all", true) || arg.equals("todos", true)) {
+                    try {
+                        PersistentTerminalDaemon.encerrarTodosSubProcessos(context)
+                        "Todos os sub-processos em segundo plano foram encerrados."
+                    } catch (e: Exception) { "Falha /kill all: ${e.message}" }
+                } else {
+                    val pid = arg.toIntOrNull()
+                    when {
+                        pid == null -> "Uso: /kill <pid> ou /kill all. Veja os PIDs com /ps."
+                        try { pid?.let { PersistentTerminalDaemon.encerrarSubProcesso(it) } == true } catch (_: Exception) { false } ->
+                            "Sub-processo $pid encerrado; as outras abas seguem ativas."
+                        else -> "PID $pid nao encontrado. Use /ps para listar."
+                    }
+                }
+                onStreamPasso("KILL", "Controle de processos", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/window") -> {
+                val msg = try {
+                    withContext(Dispatchers.Main) {
+                        com.seuprojeto.copilot.ui.design.DesktopMultiWindowWorkspace.abrirSegundaJanelaSimultanea(context, 3)
+                    }
+                    "Segunda janela do Copilot aberta ao lado (aba Terminal). Use o botao do Android para dividir/redimensionar."
+                } catch (e: Exception) { "Nao foi possivel abrir a janela: ${e.message}" }
+                onStreamPasso("WINDOW", "Multi-janela", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/sessions") -> {
+                val msg = try { TerminalSessionVault.listarSessoesDisponiveis(context) } catch (e: Exception) { "Falha /sessions: ${e.message}" }
+                onStreamPasso("VAULT", "Sessoes salvas", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/session") -> {
+                val partes = cmd.removePrefix("/session").trim().split(Regex("\\s+"), limit = 2)
+                val acao = partes.getOrNull(0).orEmpty().lowercase()
+                val nome = partes.getOrNull(1).orEmpty()
+                val msg = when (acao) {
+                    "save" -> try {
+                        TerminalSessionVault.salvarSessaoComEstadoAtual(context, nome).fold({ it }, { "Falha ao salvar: ${it.message}" })
+                    } catch (e: Exception) { "Falha ao salvar: ${e.message}" }
+                    "load" -> try {
+                        TerminalSessionVault.restaurarSessaoComUi(context, nome).fold({ it }, { "Falha ao restaurar: ${it.message}" })
+                    } catch (e: Exception) { "Falha ao restaurar: ${e.message}" }
+                    else -> "Uso: /session save <nome> · /session load [nome] · /sessions"
+                }
+                onStreamPasso("VAULT", "Cofre de sessoes", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/clone") -> {
+                val repo = cmd.removePrefix("/clone").trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+                val msg = if (repo.isBlank()) {
+                    "Uso: /clone usuario/repositorio"
+                } else {
+                    iniciarTarefaPesada("clone $repo") { emitir ->
+                        val res = HeavyEngineeringAndMediaForge.clonarRepositorioGitHub(context, repo, onProgresso = emitir)
+                        emitir(res.fold({ it }, { "Falha: ${it.message}" }))
+                    }
+                }
+                onStreamPasso("FORGE", "Clone GitHub", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/build-apk") -> {
+                val msg = iniciarTarefaPesada("build APK nuvem") { emitir ->
+                    val res = HeavyEngineeringAndMediaForge.dispararBuildApkNaNuvem(context)
+                    emitir(res.fold({ it }, { "Falha: ${it.message}" }))
+                }
+                onStreamPasso("FORGE", "Build APK", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/audio") -> {
+                val texto = cmd.removePrefix("/audio").trim()
+                val msg = if (texto.isBlank()) {
+                    "Uso: /audio <texto para falar>"
+                } else {
+                    iniciarTarefaPesada("audio WAV") { emitir ->
+                        val res = HeavyEngineeringAndMediaForge.gerarArquivoAudioReal(context, texto)
+                        emitir(res.fold({ "Audio WAV pronto: ${it.absolutePath}" }, { "Falha: ${it.message}" }))
+                    }
+                }
+                onStreamPasso("FORGE", "Audio WAV", msg)
+                return@withContext msg
+            }
+            cmd.startsWith("/fixtext") -> {
+                val texto = cmd.removePrefix("/fixtext").trim()
+                val msg = if (texto.isBlank()) {
+                    "Uso: /fixtext <texto ou codigo>"
+                } else {
+                    iniciarTarefaPesada("auto-ajuste de escrita") { emitir ->
+                        val corrigido = HeavyEngineeringAndMediaForge.corrigirEAjustarEscrita(context, texto)
+                        emitir("Versao corrigida:\n$corrigido")
+                    }
+                }
+                onStreamPasso("FORGE", "Auto-ajuste", msg)
                 return@withContext msg
             }
         }
@@ -376,6 +483,21 @@ class CopilotProAgentCore(private val context: Context) {
             "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real obtida; sem candles para desenhar setup ainda."
         } else {
             "Aguardando dados de $ativo na aba MERCADO. Nenhuma informação precisa ser digitada."
+        }
+    }
+
+    /** Enfileira trabalho pesado no daemon (PID proprio, teto de 5 e timeout de 10 min). */
+    private fun iniciarTarefaPesada(nomeTarefa: String, bloco: suspend (emitir: (String) -> Unit) -> Unit): String {
+        val aba = PersistentTerminalDaemon.abaAtivaVinculada()
+        val pid = try {
+            PersistentTerminalDaemon.lancarSubProcessoVivo(context, aba, nomeTarefa, bloco)
+        } catch (e: Exception) {
+            return "Nao foi possivel iniciar '$nomeTarefa': ${e.message.orEmpty().take(160)}"
+        }
+        return if (pid > 0) {
+            "Tarefa '$nomeTarefa' rodando em segundo plano (PID $pid · aba #$aba). Acompanhe com /ps e encerre com /kill $pid."
+        } else {
+            "Limite de ${PersistentTerminalDaemon.MAX_PROCESSOS} sub-processos atingido. Encerre um com /kill <pid> ou use /kill all."
         }
     }
 

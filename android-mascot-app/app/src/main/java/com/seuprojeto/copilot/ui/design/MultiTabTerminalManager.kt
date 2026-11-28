@@ -45,6 +45,27 @@ class MultiTabTerminalManager(
 
     fun obterAbaAtiva(): SessaoAbaTerminal = abas.firstOrNull { it.id == abaAtivaId } ?: abas.first()
 
+    /** Estado completo para o cofre de sessoes e para o daemon de segundo plano. */
+    fun listarAbas(): List<Pair<Int, String>> = abas.map { it.id to it.titulo }
+    fun mapearLogs(): Map<Int, String> = abas.associate { it.id to it.bufferSaida.toString() }
+    fun obterLogAba(id: Int): String = abas.firstOrNull { it.id == id }?.bufferSaida?.toString().orEmpty()
+
+    /** Recria uma aba vinda de uma sessao salva, preservando id/titulo/conteudo. */
+    fun restaurarAba(id: Int, titulo: String, conteudoLog: String, ativa: Boolean) {
+        if (id >= proximoId) proximoId = id + 1
+        val existente = abas.firstOrNull { it.id == id }
+        if (existente != null) {
+            existente.titulo = titulo
+            existente.bufferSaida.clear()
+            existente.bufferSaida.append(conteudoLog)
+        } else if (abas.size < 5) {
+            val aba = SessaoAbaTerminal(id = id, titulo = titulo)
+            aba.bufferSaida.append(conteudoLog)
+            abas.add(aba)
+        }
+        if (ativa) selecionarAba(id) else renderizarBarraAbas()
+    }
+
     fun criarNovaAba(nomeOpcional: String? = null): SessaoAbaTerminal {
         if (abas.size >= 5) return obterAbaAtiva()
         val id = proximoId++

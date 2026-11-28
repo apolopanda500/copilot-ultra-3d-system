@@ -74,6 +74,12 @@ object MascotCornerAnchorController {
                 .alpha(1.0f).scaleX(1.06f).scaleY(1.06f).setDuration(180L)
                 .withEndAction { rootContainer.animate().scaleX(1.0f).scaleY(1.0f).setDuration(160L).start() }
                 .start()
+            // Volta ao modo discreto logo após a resposta, sem ficar vigiando a tela.
+            rootContainer.postDelayed({
+                try {
+                    rootContainer.animate().alpha(0.85f).setDuration(260L).start()
+                } catch (_: Exception) {}
+            }, 1800L)
         } catch (_: Exception) {}
     }
 }
