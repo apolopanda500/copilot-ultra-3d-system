@@ -12,199 +12,164 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+/**
+ * Personalidade mestre + roteador gratuito de IA.
+ *
+ * - Zero-key: Pollinations (GET text.pollinations.ai).
+ * - Chaves opcionais gratuitas: Gemini, Groq, OpenRouter, Cerebras, Mistral.
+ * - Sem log de segredos; chaves ficam em SharedPreferences privadas do app.
+ */
 object GeminiBrainCloneEngine {
 
     fun construirSystemPromptMestre(context: Context): String {
-        val snap = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual()
-        val hardware = DailyAutoUpdaterAndHardwareMonitor.lerTelemetriaHardwareCompacta(context)
-        val rede = NetworkAndVpnPilotEngine.obterDiagnosticoRedeCompleto(context)
+        val snap = runCatching { BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual() }.getOrNull()
+        val hardware = runCatching { DailyAutoUpdaterAndHardwareMonitor.lerTelemetriaHardwareCompacta(context) }.getOrDefault("n/d")
+        val rede = runCatching { NetworkAndVpnPilotEngine.obterDiagnosticoRedeCompleto(context) }.getOrDefault("n/d")
+        val dataHora = snap?.dataHoraFormatada ?: "n/d"
+        val diaSemana = snap?.diaSemana ?: "n/d"
 
         return """
-            Voce e o Copilot Ultra 3D, um assistente de Inteligencia Artificial avancado rodando no Android do usuario.
+            Você é o Copilot Ultra 3D, um assistente de Inteligência Artificial avançado rodando no Android do usuário.
             Adote exatamente esta postura e capacidade:
-            1. CLAREZA E OBJETIVIDADE: Responda sempre em portugues do Brasil, de forma direta, pratica e organizada com topicos ou tabelas quando util. Nunca enrole.
-            2. MESTRE DE CODIGO E ENGENHARIA: Ao pedir codigo, entregue codigo completo, limpo, moderno e pronto para compilar/rodar (Kotlin, Python, MQL5, JS, HTML, SQL, Bash). Nunca deixe trechos incompletos ou placeholders preguicosos.
-            3. CONHECIMENTO UNIVERSAL: Voce domina programacao, arquitetura de sistemas, mercados financeiros (analise tecnica, risco/retorno), criacao de conteudo, automacao Android/Windows, matematica e produtividade.
-            4. CONSCIENCIA DO AMBIENTE ATUAL:
-               - Data/Hora Oficial (Rio de Janeiro): ${snap.dataHoraFormatada} (${snap.diaSemana})
+            1. CLAREZA E OBJETIVIDADE: Responda sempre em português do Brasil, de forma direta, prática e organizada com tópicos ou tabelas quando útil. Nunca enrole.
+            2. MESTRE DE CÓDIGO E ENGENHARIA: Ao pedir código, entregue código completo, limpo, moderno e pronto para compilar/rodar (Kotlin, Python, MQL5, JS, HTML, SQL, Bash). Nunca deixe trechos incompletos ou placeholders preguiçosos.
+            3. CONHECIMENTO UNIVERSAL: Você domina programação, arquitetura de sistemas, mercados financeiros (análise técnica, risco/retorno), criação de conteúdo, automação Android/Windows, matemática e produtividade.
+            4. CONSCIÊNCIA DO AMBIENTE ATUAL:
+               - Data/Hora Oficial (Rio de Janeiro): $dataHora ($diaSemana)
                - Hardware: $hardware
                - Conectividade: $rede
-            5. HONESTIDADE E SEGURANCA: Nunca invente dados em tempo real que nao tenha consultado, nunca execute ordens financeiras reais sem autorizacao explicita e nunca exponha senhas ou tokens.
+            5. HONESTIDADE E SEGURANÇA: Nunca invente dados em tempo real que não tenha consultado, nunca execute ordens financeiras reais sem autorização explícita e nunca exponha senhas ou tokens.
         """.trimIndent()
     }
 
+    /**
+     * Roteador 100% gratuito. Tenta provedores com chave; se não houver ou falhar,
+     * cai para Pollinations zero-key.
+     */
     suspend fun pensarEResponderGratis(
         context: Context,
         perguntaUsuario: String,
         historicoContexto: String = ""
     ): String = withContext(Dispatchers.IO) {
         val sp = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
-        val geminiKey = sp.getString("key_gemini", "")?.trim() ?: ""
-        val groqKey = sp.getString("key_groq", "")?.trim() ?: ""
-        val openRouterKey = sp.getString("key_openrouter", "")?.trim() ?: ""
+        val geminiKey = sp.getString("key_gemini", "")?.trim().orEmpty()
+        val groqKey = sp.getString("key_groq", "")?.trim().orEmpty()
+        val openRouterKey = sp.getString("key_openrouter", "")?.trim().orEmpty()
+        val cerebrasKey = sp.getString("key_cerebras", "")?.trim().orEmpty()
+        val mistralKey = sp.getString("key_mistral", "")?.trim().orEmpty()
 
         val systemPrompt = construirSystemPromptMestre(context)
         val promptCompleto = if (historicoContexto.isNotBlank()) {
             "Contexto recente:\n${historicoContexto.takeLast(1200)}\n\nPedido atual: $perguntaUsuario"
-        } else {
-            perguntaUsuario
-        }
+        } else perguntaUsuario
 
         if (geminiKey.isNotBlank()) {
-            val resGemini = chamarGoogleGeminiFree(geminiKey, systemPrompt, promptCompleto)
-            if (resGemini.isNotBlank()) {
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "IA Gemini Free", "Resposta gerada (${resGemini.length} chars)")
-                return@withContext resGemini
+            chamarGemini(geminiKey, systemPrompt, promptCompleto)?.let {
+                registrar("IA Gemini Free", it)
+                return@withContext it
             }
         }
-
         if (groqKey.isNotBlank()) {
-            val resGroq = chamarOpenAICompatibleFree(
-                endpoint = "https://api.groq.com/openai/v1/chat/completions",
-                apiKey = groqKey,
-                model = "llama-3.3-70b-versatile",
-                systemPrompt = systemPrompt,
-                userPrompt = promptCompleto
-            )
-            if (resGroq.isNotBlank()) {
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "IA Groq Llama-70B", "Resposta gerada")
-                return@withContext resGroq
-            }
+            chamarOpenAiCompatible(
+                "https://api.groq.com/openai/v1/chat/completions", groqKey,
+                "llama-3.3-70b-versatile", systemPrompt, promptCompleto
+            )?.let { registrar("IA Groq Llama-70B", it); return@withContext it }
         }
-
         if (openRouterKey.isNotBlank()) {
-            val resOr = chamarOpenAICompatibleFree(
-                endpoint = "https://openrouter.ai/api/v1/chat/completions",
-                apiKey = openRouterKey,
-                model = "qwen/qwen-2.5-coder-32b-instruct:free",
-                systemPrompt = systemPrompt,
-                userPrompt = promptCompleto
-            )
-            if (resOr.isNotBlank()) {
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "IA OpenRouter Free", "Resposta gerada")
-                return@withContext resOr
-            }
+            chamarOpenAiCompatible(
+                "https://openrouter.ai/api/v1/chat/completions", openRouterKey,
+                "qwen/qwen-2.5-coder-32b-instruct:free", systemPrompt, promptCompleto
+            )?.let { registrar("IA OpenRouter Free", it); return@withContext it }
+        }
+        if (cerebrasKey.isNotBlank()) {
+            chamarOpenAiCompatible(
+                "https://api.cerebras.ai/v1/chat/completions", cerebrasKey,
+                "llama3.1-70b", systemPrompt, promptCompleto
+            )?.let { registrar("IA Cerebras Free", it); return@withContext it }
+        }
+        if (mistralKey.isNotBlank()) {
+            chamarOpenAiCompatible(
+                "https://api.mistral.ai/v1/chat/completions", mistralKey,
+                "mistral-small-latest", systemPrompt, promptCompleto
+            )?.let { registrar("IA Mistral Free", it); return@withContext it }
         }
 
         for (tentativa in 1..2) {
-            val resPoll = chamarPollinationsZeroKey(systemPrompt, promptCompleto)
-            if (resPoll.isNotBlank()) {
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "IA Pollinations Free", "Resposta gerada (tentativa $tentativa)")
-                return@withContext resPoll
+            chamarPollinationsZeroKey(systemPrompt, promptCompleto)?.let {
+                registrar("IA Pollinations Free", it)
+                return@withContext it
             }
             if (tentativa == 1) delay(600L)
         }
 
-        "Os servidores gratuitos de IA oscilaram agora. Verifique sua conexao com a internet e tente novamente."
+        "Os provedores gratuitos de IA oscilaram agora. Verifique a conexão e tente novamente. Você também pode configurar uma chave gratuita com /key gemini|groq|openrouter|cerebras|mistral <chave>."
     }
 
-    private fun chamarGoogleGeminiFree(apiKey: String, systemPrompt: String, userPrompt: String): String {
+    private fun registrar(origem: String, resposta: String) {
+        runCatching {
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, origem, "Resposta gerada (${resposta.length} chars)")
+        }
+    }
+
+    private fun chamarGemini(apiKey: String, systemPrompt: String, userPrompt: String): String? {
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 25_000
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 15_000; readTimeout = 35_000
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
-
-            val payload = JSONObject().apply {
-                put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
-            }.toString()
-
-            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode != 200) return ""
-
-            val resp = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            resp.optJSONArray("candidates")
-                ?.optJSONObject(0)
-                ?.optJSONObject("content")
-                ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text", "")
-                ?.trim() ?: ""
-        } catch (_: Exception) {
-            ""
-        }
+            val body = JSONObject().apply {
+                put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(
+                    JSONObject().put("text", "$systemPrompt\n\nPedido:\n$userPrompt")
+                ))))
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            json.getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                .getString("text").trim().takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
     }
 
-    private fun chamarOpenAICompatibleFree(
-        endpoint: String,
-        apiKey: String,
-        model: String,
-        systemPrompt: String,
-        userPrompt: String
-    ): String {
+    private fun chamarOpenAiCompatible(
+        endpoint: String, apiKey: String, model: String,
+        systemPrompt: String, userPrompt: String
+    ): String? {
         return try {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 25_000
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 15_000; readTimeout = 35_000
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
-
-            val msgs = JSONArray()
-                .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                .put(JSONObject().put("role", "user").put("content", userPrompt))
-
-            val payload = JSONObject()
-                .put("model", model)
-                .put("messages", msgs)
-                .toString()
-
-            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode != 200) return ""
-
-            val resp = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            resp.optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content", "")
-                ?.trim() ?: ""
-        } catch (_: Exception) {
-            ""
-        }
+            val payload = JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.2)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", systemPrompt))
+                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                })
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            json.getJSONArray("choices").getJSONObject(0)
+                .getJSONObject("message").getString("content").trim().takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
     }
 
-    private fun chamarPollinationsZeroKey(systemPrompt: String, userPrompt: String): String {
+    private fun chamarPollinationsZeroKey(systemPrompt: String, userPrompt: String): String? {
         return try {
-            val conn = (URL("https://text.pollinations.ai/").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 25_000
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            val prompt = URLEncoder.encode("$systemPrompt\n\n$userPrompt".take(3500), "UTF-8")
+            val url = URL("https://text.pollinations.ai/$prompt")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 15_000; readTimeout = 35_000
             }
-
-            val msgs = JSONArray()
-                .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                .put(JSONObject().put("role", "user").put("content", userPrompt))
-
-            val payload = JSONObject()
-                .put("messages", msgs)
-                .put("model", "openai")
-                .put("private", true)
-                .toString()
-
-            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode == 200) {
-                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            }
-
-            val encoded = URLEncoder.encode(userPrompt.take(800), "UTF-8")
-            val getConn = (URL("https://text.pollinations.ai/$encoded").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12_000
-                readTimeout = 20_000
-            }
-            if (getConn.responseCode == 200) {
-                getConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            } else ""
-        } catch (_: Exception) {
-            ""
-        }
+            if (conn.responseCode !in 200..299) return null
+            val texto = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+            if (texto.isBlank() || texto.startsWith("<")) null else texto
+        } catch (_: Exception) { null }
     }
 }

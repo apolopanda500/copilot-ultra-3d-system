@@ -70,6 +70,7 @@ class CopilotProAgentCore(private val context: Context) {
             }
             cmd.startsWith("/models sync") -> return@withContext sincronizarModelos(onStreamPasso)
             cmd.startsWith("/models") -> return@withContext gerenciarModelosGratuitos(onStreamPasso)
+            cmd.startsWith("/key") -> return@withContext configurarChaveIaGratuita(cmd, onStreamPasso)
             cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
             cmd.startsWith("/undo") || cmd.startsWith("/checkpoint") -> return@withContext restaurarUltimoCheckpoint(onStreamPasso)
             cmd.startsWith("/rules") -> return@withContext atualizarRegrasProjeto(cmd.removePrefix("/rules").trim(), onStreamPasso)
@@ -458,11 +459,15 @@ class CopilotProAgentCore(private val context: Context) {
         val arquivos = workspaceDir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }
             .map { it.relativeTo(workspaceDir).path }.take(35).toList()
 
+        val personalidadeMestre = runCatching { GeminiBrainCloneEngine.construirSystemPromptMestre(context) }.getOrDefault("")
         val systemPrompt = """
-            Você é o COPILOT PRO AGENT (arquitetura unificada OpenCode + Cline no Android).
+            $personalidadeMestre
+
+            VOCÊ TAMBÉM É O COPILOT PRO AGENT (arquitetura unificada OpenCode + Cline no Android).
             Regras do Projeto (.copilotrules): $regrasAtivas
             Arquivos no Workspace: $arquivos
-            Responda em JSON válido:
+
+            FORMATO OBRIGATÓRIO: responda SOMENTE em JSON válido:
             {
               "pensamento": "análise técnica objetiva",
               "passos": [
@@ -797,9 +802,45 @@ class CopilotProAgentCore(private val context: Context) {
         return msg
     }
 
+    private fun configurarChaveIaGratuita(cmd: String, onStream: (String, String, String) -> Unit): String {
+        val parts = cmd.trim().split(Regex("\\s+"), limit = 3)
+        val provider = parts.getOrNull(1)?.lowercase()?.trim().orEmpty()
+        val key = parts.getOrNull(2)?.trim().orEmpty()
+        if (provider.isBlank() || provider == "status" || provider == "list") {
+            val msg = FreeModels2026Router.matrizSaudeGratuita(context) +
+                "\n\nUso: /key <gemini|groq|openrouter|cerebras|mistral|github> <chave>" +
+                "\nSem chave: Pollinations zero-key continua ativo."
+            onStream("KEY", "Chaves IA gratuitas", msg)
+            return msg
+        }
+        if (key.isBlank()) {
+            val msg = "Informe a chave: /key $provider <chave>"
+            onStream("KEY", "Chave ausente", msg)
+            return msg
+        }
+        when (provider) {
+            "gemini" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, geminiKey = key)
+            "groq" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, groqKey = key)
+            "openrouter" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, openRouterKey = key)
+            "cerebras" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, cerebrasKey = key)
+            "mistral" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, mistralKey = key)
+            "github" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, githubToken = key)
+            else -> {
+                val msg = "Provedor desconhecido: $provider. Use gemini|groq|openrouter|cerebras|mistral|github."
+                onStream("KEY", "Provedor inválido", msg)
+                return msg
+            }
+        }
+        val masked = if (key.length <= 8) "****" else key.take(4) + "..." + key.takeLast(4)
+        val msg = "Chave $provider configurada ($masked). Valor não foi exibido em log."
+        onStream("KEY", "Chave configurada", "Provedor $provider configurado com sucesso.")
+        return msg
+    }
+
     private fun gerenciarModelosGratuitos(onStream: (String, String, String) -> Unit): String {
         val st = FreeModels2026Router.statusAtual
-        val info = "Modelo: ${st.modeloAtivo}\nContexto: ${st.percentualUso}% (${st.tokensUsados}/${st.limiteContexto})\nProvedores: OpenRouter(:free), Groq, Gemini 2.5 Flash, Pollinations zero-key"
+        val saude = FreeModels2026Router.matrizSaudeGratuita(context)
+        val info = "Modelo: ${st.modeloAtivo}\nContexto: ${st.percentualUso}% (${st.tokensUsados}/${st.limiteContexto})\n\n$saude\n\nConfigurar chave: /key <gemini|groq|openrouter|cerebras|mistral> <chave>"
         onStream("MODELS", "Roteador Gratuito 2026", info)
         return info
     }
