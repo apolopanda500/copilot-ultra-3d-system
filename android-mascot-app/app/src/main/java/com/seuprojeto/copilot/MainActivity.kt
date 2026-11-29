@@ -2436,27 +2436,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         val btnRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,10) } }
         fun actionBtn(t:String, tone:CopilotDesignSystem.Tone, w:Float, onClick:()->Unit): android.view.View =
             CopilotDesignSystem.createButton(this, t, tone, true, true, onClick).apply { layoutParams = LinearLayout.LayoutParams(0,-2,w).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,8) } }
-        btnRow.addView(actionBtn("Run", CopilotDesignSystem.Tone.PRIMARY, 1.1f) { val c = input.text?.toString().orEmpty(); input.setText(""); runCmd(c) })
-        // Mascote toca, digita o que esta no campo e aperta Run sozinho (acessibilidade).
-        btnRow.addView(actionBtn("Mascote", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) {
-            val comando = input.text?.toString().orEmpty().trim().ifBlank { "/help" }
-            Thread {
-                try {
-                    val cmd = com.seuprojeto.copilot.automation.engine.MascotTerminalCommander
-                    val ok = cmd.executar(
-                        comando = comando,
-                        falar = { _ -> },
-                        bubble = { _ -> }
-                    )
-                    runOnUiThread {
-                        status.text = if (ok) "Mascote executou e conferiu" else "Mascote nao conseguiu validar"
-                        status.setTextColor(Color.parseColor(if (ok) "#34D399" else "#FBBF24"))
-                    }
-                } catch (e: Exception) {
-                    runOnUiThread { status.text = "Erro mascote: " + e.message.orEmpty().take(60) }
-                }
-            }.start()
-        })
+        btnRow.addView(actionBtn("Executar", CopilotDesignSystem.Tone.PRIMARY, 1.2f) { val c = input.text?.toString().orEmpty(); input.setText(""); runCmd(c) })
         btnRow.addView(actionBtn("Copiar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; cm.setPrimaryClip(android.content.ClipData.newPlainText("terminal", out.text.toString())); status.text="● Saída copiada"; status.setTextColor(Color.parseColor("#7DD3FC")) })
         btnRow.addView(actionBtn("Limpar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { clearTerminalLog(); refreshOut() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
 
