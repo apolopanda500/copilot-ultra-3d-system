@@ -81,7 +81,22 @@ object FreeModels2026Router {
             }?.let { return@withContext it }
         }
 
-        val geminiKey = prefs.getString("key_gemini", "") ?: ""
+                val cerebrasKey = prefs.getString("key_cerebras", "") ?: ""
+        if (cerebrasKey.isNotBlank()) {
+            comRetry {
+                chamarOpenAiCompatible(
+                    endpoint = "https://api.cerebras.ai/v1/chat/completions",
+                    apiKey = cerebrasKey,
+                    model = "llama3.1-70b",
+                    nomeExibicao = "Cerebras - Llama-3.1-70B (Free)",
+                    system = systemPrompt,
+                    user = userPrompt,
+                    tokensEntrada = tokensEstimadosEntrada
+                )
+            }?.let { return@withContext it }
+        }
+
+val geminiKey = prefs.getString("key_gemini", "") ?: ""
         if (geminiKey.isNotBlank()) {
             comRetry { chamarGeminiGratuito(geminiKey, systemPrompt, userPrompt, tokensEstimadosEntrada) }
                 ?.let { return@withContext it }
@@ -110,7 +125,8 @@ object FreeModels2026Router {
             appendLine("Modelo ativo: ${st.modeloAtivo} · contexto ${st.percentualUso}%")
             appendLine("- OpenRouter (:free): ${estado("key_openrouter")}")
             appendLine("- Groq (Llama 3.3 70B): ${estado("key_groq")}")
-            appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
+            appendLine("- Cerebras (Llama 3.1 70B): ${estado("key_cerebras")}")
+appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
             appendLine("- Pollinations (zero-key): pronto (sem chave)")
             append("Fallback: 1 retry automático por provedor")
         }
