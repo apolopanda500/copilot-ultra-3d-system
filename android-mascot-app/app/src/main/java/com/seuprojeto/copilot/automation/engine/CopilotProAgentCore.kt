@@ -131,6 +131,8 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
             cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
             cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
+            cmd.lowercase().startsWith("abrir novo terminal") || cmd.lowercase().startsWith("abrir nova aba") || cmd.lowercase().startsWith("novo terminal") -> return@withContext "Nova aba de terminal aberta e pronta."
+            cmd.lowercase().startsWith("abrir pasta local") || cmd.lowercase().startsWith("abrir meus arquivos") || cmd.lowercase().startsWith("abrir workspace") -> return@withContext "Arquivos do workspace:\n" + (java.io.File(context.filesDir, "copilot_workspace").listFiles()?.joinToString("\n") { "[arquivo] " + it.name } ?: "(vazio)")
             cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("/canvas") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "canvas", cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("criar script") || cmd.lowercase().startsWith("gerar script") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd.substringAfter(" ").trim())
@@ -507,6 +509,11 @@ class CopilotProAgentCore(private val context: Context) {
             onStreamPasso("CHRONOS", "Horario RJ", rel)
             return@withContext rel
         }
+        if (low in setOf("faça você pra mim", "faca voce pra mim", "faça pra mim", "faca pra mim", "faz você", "faz voce", "faz pra mim", "resolve pra mim")) {
+            val msg = "Posso fazer agora. Me diga exatamente qual tarefa, arquivo ou script você quer que eu crie/execute no seu workspace atual."
+            onStreamPasso("ASK", "Preciso do objetivo", msg)
+            return@withContext msg
+        }
         val pedeImagem = low.contains("criar foto") || low.contains("criar fotos") || low.contains("gere uma foto") || low.contains("gerar foto") || low.contains("gerar fotos") ||
             low.contains("criar imagem") || low.contains("gerar imagem") || low.contains("gere uma imagem") || low.contains("crie uma imagem") ||
             low.contains("/img ")
@@ -538,16 +545,19 @@ class CopilotProAgentCore(private val context: Context) {
         }
 
         val regrasAtivas = if (rulesFile.exists()) rulesFile.readText(Charsets.UTF_8) else "Código limpo, seguro e funcional."
-        val arquivos = workspaceDir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }
-            .map { it.relativeTo(workspaceDir).path }.take(35).toList()
-
+        val arquivosReais = workspaceDir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.take(12)?.joinToString(", ") { it.name }?.ifBlank { "nenhum arquivo criado ainda" } ?: "nenhum arquivo criado ainda"
+        val ativoSel = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getString("simbolo_ativo_mercado", "")?.trim().orEmpty()
+        val contextoMercadoDinamico = if (ativoSel.isNotEmpty()) "Ativo selecionado pelo usuário: $ativoSel." else "Nenhum ativo específico fixado pelo usuário no momento."
         val personalidadeMestre = runCatching { GeminiBrainCloneEngine.construirSystemPromptMestre(context) }.getOrDefault("")
         val systemPrompt = """
             $personalidadeMestre
 
             VOCÊ TAMBÉM É O COPILOT PRO AGENT (arquitetura unificada OpenCode + Cline no Android).
             Regras do Projeto (.copilotrules): $regrasAtivas
-            Arquivos no Workspace: $arquivos
+            Arquivos reais no workspace: $arquivosReais
+            Contexto de mercado: $contextoMercadoDinamico
+
+            DIRETRIZ CRÍTICA: Nunca cite ativos financeiros nem crie scripts de mercado sem solicitação explícita do usuário na mensagem atual. Liste apenas arquivos realmente gravados no dispositivo.
 
             FORMATO OBRIGATÓRIO: responda SOMENTE em JSON válido:
             {
@@ -753,14 +763,15 @@ class CopilotProAgentCore(private val context: Context) {
                 onStream("CHART", "Setup aplicado", msg)
                 return msg
             }
-            low.contains("btc") -> {
-                val q = try { MarketData.fetchQuotes(false)["BTCUSD"] } catch (_: Exception) { null }
+            Regex("\\b(btc|bitcoin|eth|ethereum|xau|ouro|gold)\\b").containsMatchIn(low) -> {
+                val ativo = context.getSharedPreferences("copilot_setup_prefs", android.content.Context.MODE_PRIVATE).getString("foco_ativo", "")?.ifBlank { com.seuprojeto.copilot.MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
+                val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
                 val msg = if (q != null) {
-                    "BTCUSD: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real já carregada no app."
+                    "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real carregada no app."
                 } else {
-                    "Sem cotação do BTC neste instante. Abra a aba MERCADO para atualizar; sem formulário."
+                    "Sem cotação de $ativo neste instante. Abra a aba MERCADO para atualizar."
                 }
-                onStream("MERCADO", "BTC ao vivo", msg)
+                onStream("MERCADO", "$ativo ao vivo", msg)
                 return msg
             }
             else -> {
@@ -774,7 +785,7 @@ class CopilotProAgentCore(private val context: Context) {
     /** Lê o ativo/timeframe reais do app, analisa e desenha o setup — sem ordem real. */
     private fun analisarEMarcarMercado(onStream: (String, String, String) -> Unit): String {
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-        val ativo = prefs.getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
+        val ativo = prefs.getString("foco_ativo", "")?.ifBlank { MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
         val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
         val candles = try { MarketData.fetchCandles(ativo, tf, false) } catch (_: Exception) { null }
         if (candles != null && candles.close.size >= 5) {

@@ -1985,7 +1985,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         if (terminalLogText().isEmpty()) {
             out.text = ""
         }
-        fun refreshOut() { val tl = terminalLogText(); out.text = if (tl.isEmpty()) "" else tl.takeLast(12000); terminalHeaderHandles?.atualizarDadosReais?.invoke(1, tl.length) }
+        fun refreshOut() { val tl = terminalLogText(); out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(if (tl.isEmpty()) "" else tl.takeLast(12000)), android.widget.TextView.BufferType.SPANNABLE); terminalHeaderHandles?.atualizarDadosReais?.invoke(1, tl.length) }
         // Ponte UI <-> daemon em segundo plano / cofre de sessões (sem tocar na UI fora da thread principal).
         fun registrarEstadoTerminal() {
             try {
@@ -2023,8 +2023,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             try {
                 val ev = com.seuprojeto.copilot.data.memory.CentralEventHub.listarPorFiltro(null, 50).joinToString("\n") { e -> "[${e.categoria}] ${e.titulo}: ${e.detalhe}" }
                 val scr = com.seuprojeto.copilot.ScreenEventLog.snapshot().takeLast(30).joinToString("\n")
-                out.text = "=== LOGS UNIFICADOS ===\n-- CentralEventHub --\n${ev.ifBlank { "(vazio)" }}\n\n-- ScreenEventLog --\n${scr.ifBlank { "(vazio)" }}"
-            } catch (e: Exception) { out.text = "ERRO logs: ${e.message}" }
+                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("=== LOGS UNIFICADOS ===\n-- CentralEventHub --\n${ev.ifBlank { "(vazio)" }}\n\n-- ScreenEventLog --\n${scr.ifBlank { "(vazio)" }}"), android.widget.TextView.BufferType.SPANNABLE)
+            } catch (e: Exception) { out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO logs: ${e.message}"), android.widget.TextView.BufferType.SPANNABLE) }
         }
         fun renderArquivosReais() {
             try {
@@ -2046,9 +2046,9 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                     }
                 }
                 if (total == 0) sb.append("\nNenhum arquivo encontrado ainda. Use /img ou /canvas para gerar.")
-                out.text = sb.toString().take(12000)
+                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(sb.toString().take(12000)), android.widget.TextView.BufferType.SPANNABLE)
             } catch (e: Exception) {
-                out.text = "ERRO ao listar arquivos: ${e.message}"
+                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO ao listar arquivos: ${e.message}"), android.widget.TextView.BufferType.SPANNABLE)
             }
         }
         fun setMode(m: String) { currentMode = m; if (m == "LOGS") renderLogs() else if (m == "ARQUIVOS") renderArquivosReais() else refreshOut() }
@@ -2103,7 +2103,63 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                     appendTerminalLog("$ " + logCmd); appendTerminalLog(nativo); setMode("OUTPUT"); refreshOut(); return
                 }
             } catch (_: Exception) {}
+            com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.registrarNoHistorico(c)
             val cLow = c.lowercase()
+            if (cLow.startsWith("/bg ")) {
+                val bgCmd = c.removePrefix("/bg ").trim()
+                appendTerminalLog("$ /bg $bgCmd")
+                val msg = com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.executarEmSegundoPlano(this@MainActivity, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main), bgCmd, { one ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        var r = ""
+                        agent.processarEntradaUnificada(one) { badge, titulo, detalhe ->
+                            r += "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}\n"
+                        }
+                        r.ifBlank { "Concluído." }
+                    }
+                }) { done -> runOnUiThread { appendTerminalLog(done); refreshOut() } }
+                appendTerminalLog(msg); refreshOut(); return
+            }
+            if (c.contains("&&")) {
+                appendTerminalLog("$ " + c)
+                Thread {
+                    val res = kotlinx.coroutines.runBlocking {
+                        com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.executarPipelineComCronometro(this@MainActivity, c) { one ->
+                            var r = ""
+                            agent.processarEntradaUnificada(one) { badge, titulo, detalhe ->
+                                r += "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}\n"
+                            }
+                            r.ifBlank { "Concluído." }
+                        }
+                    }
+                    runOnUiThread { appendTerminalLog(res); refreshOut() }
+                }.start()
+                return
+            }
+            if (cLow.contains("novo terminal") || cLow.contains("nova aba terminal") || cLow.contains("abrir novo terminal") || cLow == "nova aba") {
+                runOnUiThread {
+                    val aba = tabMgr.criarNovaAba("Aba ${tabMgr.listarAbas().size + 1}")
+                    appendTerminalLog("[OK] Nova aba de terminal aberta: ${aba.titulo}")
+                    registrarEstadoTerminal(); refreshOut()
+                }
+                return
+            }
+            if (cLow.contains("abrir pasta local") || cLow.contains("meus arquivos") || cLow.contains("abrir workspace") || cLow.contains("pasta do workspace")) {
+                runOnUiThread {
+                    try {
+                        val dir = java.io.File(filesDir, "copilot_workspace").apply { mkdirs() }
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                        intent.setDataAndType(android.net.Uri.parse(dir.absolutePath), "resource/folder")
+                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try { startActivity(intent) } catch (_: Exception) {
+                            val i2 = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply { type = "*/*"; addCategory(android.content.Intent.CATEGORY_OPENABLE) }
+                            startActivity(android.content.Intent.createChooser(i2, "Abrir arquivos"))
+                        }
+                        appendTerminalLog("[OK] Pasta local: ${dir.absolutePath}")
+                    } catch (e: Exception) { appendTerminalLog("[ERRO] ${e.message}") }
+                    refreshOut()
+                }
+                return
+            }
             if (cLow == "/help" || cLow == "/ajuda" || cLow == "ajuda" || cLow == "?") {
                 runOnUiThread {
                     terminalAjudaAberta = true

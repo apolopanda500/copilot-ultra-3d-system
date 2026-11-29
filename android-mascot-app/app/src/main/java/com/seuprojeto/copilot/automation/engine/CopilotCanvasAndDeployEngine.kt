@@ -90,4 +90,8 @@ object CopilotCanvasAndDeployEngine {
             .flatMap { it.walkTopDown().filter { f -> f.isFile && !f.name.endsWith(".json") }.toList() }
             .maxByOrNull { it.lastModified() }
     }
+
+    fun exibirModalCanvas(context: android.content.Context, arquivo: java.io.File, conteudo: String) {
+        android.app.AlertDialog.Builder(context).setTitle(arquivo.name).setMessage(conteudo.take(4000)).setPositiveButton("OK", null).show()
+    }
 }
