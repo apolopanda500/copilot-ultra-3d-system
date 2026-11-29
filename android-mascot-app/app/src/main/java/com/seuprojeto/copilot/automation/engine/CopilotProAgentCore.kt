@@ -68,6 +68,29 @@ class CopilotProAgentCore(private val context: Context) {
                 onStreamPasso("HELP", "Guia rápido", msg)
                 return@withContext msg
             }
+            cmd.startsWith("/img ") || cmd.startsWith("/imagem ") -> {
+                val prompt = cmd.substringAfter(" ").trim()
+                onStreamPasso("IMG", "Gerando imagem", prompt.take(120))
+                val msg = com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, prompt)
+                onStreamPasso("IMG", "Imagem", msg.take(1600))
+                return@withContext msg
+            }
+            cmd.startsWith("/canvas ") -> {
+                val resto = cmd.substringAfter(" ").trim()
+                val titulo = resto.substringBefore(" ").ifBlank { "canvas" }
+                val pedido = resto.substringAfter(" ", resto)
+                onStreamPasso("CANVAS", "Criando canvas", titulo)
+                val msg = com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, titulo, pedido)
+                onStreamPasso("CANVAS", "Canvas", msg.take(1600))
+                return@withContext msg
+            }
+            cmd.startsWith("/share") -> {
+                val alvo = cmd.removePrefix("/share").trim()
+                val path = if (alvo.isBlank()) com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.buscarUltimoArquivoGerado(context)?.absolutePath.orEmpty() else alvo
+                val msg = com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.compartilharArquivoCriado(context, path)
+                onStreamPasso("SHARE", "Compartilhar", msg.take(800))
+                return@withContext msg
+            }
             cmd.startsWith("/models sync") -> return@withContext sincronizarModelos(onStreamPasso)
             cmd.startsWith("/models") -> return@withContext gerenciarModelosGratuitos(onStreamPasso)
             cmd.startsWith("/key") -> return@withContext configurarChaveIaGratuita(cmd, onStreamPasso)
@@ -805,36 +828,63 @@ class CopilotProAgentCore(private val context: Context) {
     private fun configurarChaveIaGratuita(cmd: String, onStream: (String, String, String) -> Unit): String {
         val parts = cmd.trim().split(Regex("\\s+"), limit = 3)
         val provider = parts.getOrNull(1)?.lowercase()?.trim().orEmpty()
-        val key = parts.getOrNull(2)?.trim().orEmpty()
+        val raw = parts.getOrNull(2)?.trim().orEmpty()
         if (provider.isBlank() || provider == "status" || provider == "list") {
             val msg = FreeModels2026Router.matrizSaudeGratuita(context) +
-                "\n\nUso: /key <gemini|groq|openrouter|cerebras|mistral|huggingface|github> <chave>" +
+                "\n\nUso: /key <gemini|groq|openrouter|cerebras|mistral|huggingface|github|openai|anthropic|xai|opencode|cline|custom|limpar> <chave|valor>" +
+                "\nOpcional: /key opencode CHAVE|https://endpoint/v1/chat/completions|modelo" +
                 "\nSem chave: Pollinations zero-key continua ativo."
-            onStream("KEY", "Chaves IA gratuitas", msg)
+            onStream("KEY", "Chaves IA", msg)
             return msg
         }
-        if (key.isBlank()) {
+        if (provider == "limpar" || provider == "reset") {
+            context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE).edit()
+                .remove("key_gemini").remove("key_groq").remove("key_openrouter").remove("key_cerebras")
+                .remove("key_mistral").remove("key_huggingface").remove("key_github")
+                .remove("key_openai").remove("key_anthropic").remove("key_xai")
+                .remove("key_opencode").remove("key_cline").remove("key_custom")
+                .remove("url_opencode").remove("model_opencode").remove("url_cline").remove("model_cline")
+                .remove("url_custom").remove("model_custom")
+                .putString("modelo_ativo_id", "pollinations/openai-coder")
+                .putString("modelo_ativo_nome", "Pollinations Coder (Zero-Key)")
+                .putBoolean("modo_zero_key_ativo", true)
+                .apply()
+            val msg = "Chaves opcionais removidas. Modo Zero-Key ativo."
+            onStream("KEY", "Reset", msg)
+            return msg
+        }
+        if (raw.isBlank()) {
             val msg = "Informe a chave: /key $provider <chave>"
             onStream("KEY", "Chave ausente", msg)
             return msg
         }
+        val segs = raw.split("|")
+        val key = segs.getOrNull(0)?.trim().orEmpty()
+        val url = segs.getOrNull(1)?.trim().orEmpty()
+        val model = segs.getOrNull(2)?.trim().orEmpty()
         when (provider) {
-            "gemini" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, geminiKey = key)
+            "gemini", "google" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, geminiKey = key)
             "groq" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, groqKey = key)
-            "openrouter" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, openRouterKey = key)
+            "openrouter", "or" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, openRouterKey = key)
             "cerebras" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, cerebrasKey = key)
-            "huggingface" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, huggingfaceKey = key)
+            "huggingface", "hf" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, huggingfaceKey = key)
             "mistral" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, mistralKey = key)
             "github" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, githubToken = key)
+            "openai" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, openaiKey = key)
+            "anthropic", "claude" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, anthropicKey = key)
+            "xai", "grok" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, xaiKey = key)
+            "opencode" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, opencodeKey = key, opencodeUrl = url, opencodeModel = model)
+            "cline" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, clineKey = key, clineUrl = url, clineModel = model)
+            "custom" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, customKey = key, customUrl = url, customModel = model)
             else -> {
-                val msg = "Provedor desconhecido: $provider. Use gemini|groq|openrouter|cerebras|mistral|huggingface|github."
+                val msg = "Provedor desconhecido: $provider. Use gemini|groq|openrouter|cerebras|mistral|huggingface|github|openai|anthropic|xai|opencode|cline|custom|limpar."
                 onStream("KEY", "Provedor inválido", msg)
                 return msg
             }
         }
         val masked = if (key.length <= 8) "****" else key.take(4) + "..." + key.takeLast(4)
-        val msg = "Chave $provider configurada ($masked). Valor não foi exibido em log."
-        onStream("KEY", "Chave configurada", "Provedor $provider configurado com sucesso.")
+        val msg = "Chave $provider configurada ($masked). Valor não exibido em log."
+        onStream("KEY", "Chave configurada", "Provedor $provider configurado.")
         return msg
     }
 
@@ -866,9 +916,11 @@ class CopilotProAgentCore(private val context: Context) {
 
     private fun sincronizarModelos(onStream: (String, String, String) -> Unit): String {
         return try {
-            kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DailyAutoUpdaterAndHardwareMonitor.sincronizarCatalogoDiarioSeNecessario(context, forcarAgora = true) }
-            val msg = "Catálogo gratuito sincronizado."
-            onStream("MODELS", "Sync", msg); msg
+            val modelos = kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) }
+            val msg = "Catálogo vivo sincronizado: ${modelos.size} modelo(s) descobertos.\n" +
+                modelos.take(12).joinToString("\n") { "• ${it.nomeExibicao}${if (it.isGratuito) " [free]" else ""}" }
+            onStream("MODELS", "Sync ao vivo", msg)
+            msg
         } catch (e: Exception) { "Falha sync: ${e.message}" }
     }
 

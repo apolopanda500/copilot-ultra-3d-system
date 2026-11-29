@@ -49,7 +49,8 @@ object GeminiBrainCloneEngine {
     suspend fun pensarEResponderGratis(
         context: Context,
         perguntaUsuario: String,
-        historicoContexto: String = ""
+        historicoContexto: String = "",
+        systemPromptExtra: String = ""
     ): String = withContext(Dispatchers.IO) {
         val sp = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         val geminiKey = sp.getString("key_gemini", "")?.trim().orEmpty()
@@ -58,7 +59,8 @@ object GeminiBrainCloneEngine {
         val cerebrasKey = sp.getString("key_cerebras", "")?.trim().orEmpty()
         val mistralKey = sp.getString("key_mistral", "")?.trim().orEmpty()
 
-        val systemPrompt = construirSystemPromptMestre(context)
+        val mestre = construirSystemPromptMestre(context)
+        val systemPrompt = if (systemPromptExtra.isNotBlank()) "$mestre\n\n$systemPromptExtra" else mestre
         val promptCompleto = if (historicoContexto.isNotBlank()) {
             "Contexto recente:\n${historicoContexto.takeLast(1200)}\n\nPedido atual: $perguntaUsuario"
         } else perguntaUsuario

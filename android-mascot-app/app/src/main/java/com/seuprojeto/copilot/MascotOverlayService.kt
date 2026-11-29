@@ -1894,8 +1894,8 @@ class MascotOverlayService : Service() {
     }
 
     private fun startImmortalNotification() {
-        try { com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.inicializar(this) } catch (_: Exception) {}
-        val notif = try { com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.construirNotificacaoBarra(this) }
+        try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.garantirCanal(this) } catch (_: Exception) {}
+        val notif = try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.construirNotificacao(this) }
             catch (_: Exception) {
                 NotificationCompat.Builder(this, "copilot_24_7").setContentTitle("Copilot Vivo").setContentText("Ativo").setSmallIcon(R.drawable.ic_launcher_custom).setOngoing(true).build()
             }

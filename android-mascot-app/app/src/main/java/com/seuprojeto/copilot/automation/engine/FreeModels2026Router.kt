@@ -55,7 +55,19 @@ object FreeModels2026Router {
         cerebrasKey: String = "",
         huggingfaceKey: String = "",
         githubToken: String = "",
-        mistralKey: String = ""
+        mistralKey: String = "",
+        openaiKey: String = "",
+        anthropicKey: String = "",
+        xaiKey: String = "",
+        opencodeKey: String = "",
+        clineKey: String = "",
+        customKey: String = "",
+        customUrl: String = "",
+        customModel: String = "",
+        opencodeUrl: String = "",
+        opencodeModel: String = "",
+        clineUrl: String = "",
+        clineModel: String = ""
     ) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (openRouterKey.isNotBlank()) putString("key_openrouter", openRouterKey.trim())
@@ -65,6 +77,18 @@ object FreeModels2026Router {
             if (huggingfaceKey.isNotBlank()) putString("key_huggingface", huggingfaceKey.trim())
             if (githubToken.isNotBlank()) putString("key_github", githubToken.trim())
             if (mistralKey.isNotBlank()) putString("key_mistral", mistralKey.trim())
+            if (openaiKey.isNotBlank()) putString("key_openai", openaiKey.trim())
+            if (anthropicKey.isNotBlank()) putString("key_anthropic", anthropicKey.trim())
+            if (xaiKey.isNotBlank()) putString("key_xai", xaiKey.trim())
+            if (opencodeKey.isNotBlank()) putString("key_opencode", opencodeKey.trim())
+            if (clineKey.isNotBlank()) putString("key_cline", clineKey.trim())
+            if (customKey.isNotBlank()) putString("key_custom", customKey.trim())
+            if (customUrl.isNotBlank()) putString("url_custom", customUrl.trim())
+            if (customModel.isNotBlank()) putString("model_custom", customModel.trim())
+            if (opencodeUrl.isNotBlank()) putString("url_opencode", opencodeUrl.trim())
+            if (opencodeModel.isNotBlank()) putString("model_opencode", opencodeModel.trim())
+            if (clineUrl.isNotBlank()) putString("url_cline", clineUrl.trim())
+            if (clineModel.isNotBlank()) putString("model_cline", clineModel.trim())
             apply()
         }
     }
@@ -75,17 +99,58 @@ object FreeModels2026Router {
         userPrompt: String,
         variante: Int = 0
     ): String = withContext(Dispatchers.IO) {
-        // Delega para o cerebro unificado (GeminiBrainCloneEngine) que usa o System Prompt mestre
-        // e rotas gratuitas com fallback automatico (Gemini -> Groq -> OpenRouter -> Pollinations).
+        // Delega para o cerebro unificado (GeminiBrainCloneEngine) com system prompt do chamador
+        // (inclui formato JSON/ferramentas quando vindo do CopilotProAgentCore).
         val respostaClone = try {
-            GeminiBrainCloneEngine.pensarEResponderGratis(context, userPrompt)
+            GeminiBrainCloneEngine.pensarEResponderGratis(
+                context = context,
+                perguntaUsuario = userPrompt,
+                historicoContexto = "",
+                systemPromptExtra = systemPrompt
+            )
         } catch (_: Exception) { "" }
-        if (respostaClone.isNotBlank() && !respostaClone.startsWith("⚠️") && !respostaClone.startsWith("Os servidores")) {
+        if (respostaClone.isNotBlank() && !respostaClone.startsWith("Os provedores gratuitos de IA oscilaram")) {
             return@withContext respostaClone
         }
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val tokensEstimadosEntrada = ((systemPrompt.length + userPrompt.length) / 4).coerceAtLeast(1)
+
+        val modeloAtivoId = prefs.getString("modelo_ativo_id", "") ?: ""
+        // BYOK / provedores configuráveis (mantêm systemPrompt do chamador intacto)
+        val openaiKey = prefs.getString("key_openai", "") ?: ""
+        if (openaiKey.isNotBlank() && (modeloAtivoId.startsWith("gpt-") || modeloAtivoId.startsWith("openai"))) {
+            comRetry { chamarOpenAiCompatible("https://api.openai.com/v1/chat/completions", openaiKey, modeloAtivoId.ifBlank { "gpt-4o-mini" }, "OpenAI", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
+        val anthropicKey = prefs.getString("key_anthropic", "") ?: ""
+        if (anthropicKey.isNotBlank() && (modeloAtivoId.startsWith("claude-") || modeloAtivoId.startsWith("anthropic"))) {
+            comRetry { chamarAnthropic("https://api.anthropic.com/v1/messages", anthropicKey, modeloAtivoId.removePrefix("anthropic/").ifBlank { "claude-3-5-sonnet-latest" }, "Anthropic", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
+        val xaiKey = prefs.getString("key_xai", "") ?: ""
+        if (xaiKey.isNotBlank() && (modeloAtivoId.startsWith("grok-") || modeloAtivoId.startsWith("xai"))) {
+            comRetry { chamarOpenAiCompatible("https://api.x.ai/v1/chat/completions", xaiKey, modeloAtivoId.ifBlank { "grok-3-mini" }, "xAI", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
+        val opencodeKey = prefs.getString("key_opencode", "") ?: ""
+        if (opencodeKey.isNotBlank() && modeloAtivoId.startsWith("opencode")) {
+            val ocUrl = prefs.getString("url_opencode", "")?.ifBlank { "https://opencode.ai/v1/chat/completions" } ?: "https://opencode.ai/v1/chat/completions"
+            val ocModel = prefs.getString("model_opencode", "")?.ifBlank { "gpt-4.1-mini" } ?: "gpt-4.1-mini"
+            val isClaude = ocModel.startsWith("claude-", true)
+            val resp = if (isClaude) comRetry { chamarAnthropic("https://opencode.ai/inference/anthropic/v1/messages", opencodeKey, ocModel, "OpenCode", systemPrompt, userPrompt, tokensEstimadosEntrada) }
+                       else comRetry { chamarOpenAiCompatible(ocUrl, opencodeKey, ocModel, "OpenCode", systemPrompt, userPrompt, tokensEstimadosEntrada) }
+            resp?.let { return@withContext it }
+        }
+        val clineKey = prefs.getString("key_cline", "") ?: ""
+        if (clineKey.isNotBlank() && modeloAtivoId.startsWith("cline")) {
+            val clUrl = prefs.getString("url_cline", "")?.ifBlank { "https://api.cline.bot/v1/chat/completions" } ?: "https://api.cline.bot/v1/chat/completions"
+            val clModel = prefs.getString("model_cline", "")?.ifBlank { "cline-free/nemotron-3.5-super-vl" } ?: "cline-free/nemotron-3.5-super-vl"
+            comRetry { chamarOpenAiCompatible(clUrl, clineKey, clModel, "Cline", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
+        val customKey = prefs.getString("key_custom", "") ?: ""
+        if (customKey.isNotBlank() && modeloAtivoId.startsWith("custom")) {
+            val cuUrl = prefs.getString("url_custom", "") ?: ""
+            val cuModel = prefs.getString("model_custom", "")?.ifBlank { "default" } ?: "default"
+            if (cuUrl.isNotBlank()) comRetry { chamarOpenAiCompatible(cuUrl, customKey, cuModel, "Custom", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
 
         val orKey = prefs.getString("key_openrouter", "") ?: ""
         if (orKey.isNotBlank()) {
@@ -178,14 +243,19 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         return buildString {
             appendLine("Modelo ativo: ${st.modeloAtivo} · contexto ${st.percentualUso}%")
             appendLine("- OpenRouter (:free): ${estado("key_openrouter")}")
-            appendLine("- Groq (Llama 3.3 70B): ${estado("key_groq")}")
-            appendLine("- Cerebras (Llama 3.1 70B): ${estado("key_cerebras")}")
+            appendLine("- Groq: ${estado("key_groq")}")
+            appendLine("- Cerebras: ${estado("key_cerebras")}")
             appendLine("- HuggingFace: ${estado("key_huggingface")}")
-            appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
-            appendLine("- Mistral Small: ${estado("key_mistral")}")
+            appendLine("- Gemini: ${estado("key_gemini")}")
+            appendLine("- Mistral: ${estado("key_mistral")}")
+            appendLine("- OpenAI: ${estado("key_openai")}")
+            appendLine("- Anthropic: ${estado("key_anthropic")}")
+            appendLine("- xAI: ${estado("key_xai")}")
+            appendLine("- OpenCode: ${estado("key_opencode")}")
+            appendLine("- Cline: ${estado("key_cline")}")
+            appendLine("- Custom: ${estado("key_custom")}")
             appendLine("- Pollinations (zero-key): pronto (sem chave)")
-            appendLine("- Cadeias: ${MODELOS_OPENROUTER.size} OpenRouter · ${MODELOS_GROQ.size} Groq · ${MODELOS_CEREBRAS.size} Cerebras")
-            append("Fallback: 1 retry automático por provedor")
+            append("BYOK ativo preserva systemPrompt/planner JSON do agente.")
         }
     }
 
@@ -227,6 +297,44 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun chamarAnthropic(
+        endpoint: String,
+        apiKey: String,
+        model: String,
+        nomeExibicao: String,
+        system: String,
+        user: String,
+        tokensEntrada: Int
+    ): String? {
+        return try {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15_000
+                readTimeout = 45_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("x-api-key", apiKey)
+                setRequestProperty("anthropic-version", "2023-06-01")
+            }
+            val payload = JSONObject().apply {
+                put("model", model)
+                put("max_tokens", 2048)
+                put("system", system)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "user").put("content", user))
+                })
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode in 200..299) {
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val texto = json.optJSONArray("content")?.optJSONObject(0)?.optString("text", "")?.trim().orEmpty()
+                if (texto.isBlank()) return null
+                atualizarTelemetriaTokens(nomeExibicao, tokensEntrada + (texto.length / 4))
+                texto
+            } else null
+        } catch (_: Exception) { null }
     }
 
     private fun chamarGeminiGratuito(

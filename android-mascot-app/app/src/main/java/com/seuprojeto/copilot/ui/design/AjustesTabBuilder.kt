@@ -63,6 +63,7 @@ class AjustesTabBuilder(
         v.addView(buildInteracaoCard())
         v.addView(buildEnergiaCard())
         v.addView(buildPermissoesCard())
+        v.addView(buildConfigCard())
         v.addView(buildMascoteCard())
         v.addView(buildVozCard())
         return v
@@ -417,8 +418,11 @@ class AjustesTabBuilder(
             setPadding(CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 10),
                 CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
         }
+        body.addView(DeviceFullMonitorAndShareBar.criarPainelMonitoramentoECompartilhamento(context) { rel ->
+            onNotify(rel.take(120))
+        })
         body.addView(TextView(context).apply {
-            text = "Comandos rápidos de configuração"
+            text = "Comandos rapidos de configuracao"
             textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setPadding(0,2,0,8)
         })
         body.addView(CopilotDesignSystem.createButton(context, "Abrir configurações do app", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
