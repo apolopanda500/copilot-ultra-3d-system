@@ -600,7 +600,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val req = okhttp3.Request.Builder().url("$base/mt5/status")
                         .addHeader("x-token", token).get().build()
-                    okhttp3.OkHttpClient().newCall(req).execute().use { res -> hubOk = res.isSuccessful }
+                    okhttp3.OkHttpClient.Builder().connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS).readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { res -> hubOk = res.isSuccessful }
                 } catch (_: Exception) {}
                 runOnUiThread {
                     iaStatusTxt.text = if (hubOk) "● Conectado ao Copilot" else "● Aguardando conexão"
@@ -619,8 +619,10 @@ class MainActivity : AppCompatActivity() {
             try {
                 val req = okhttp3.Request.Builder().url("$base/mt5/status")
                     .addHeader("x-token", token).get().build()
-                okhttp3.OkHttpClient().newCall(req).execute().use { res -> hubOk = res.isSuccessful; msg = "HTTP ${res.code}" }
-            } catch (e: Exception) { msg = e.javaClass.simpleName }
+                okhttp3.OkHttpClient.Builder().connectTimeout(25, java.util.concurrent.TimeUnit.SECONDS).readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { res -> hubOk = res.isSuccessful; msg = "HTTP ${res.code}" }
+            } catch (e: Exception) {
+                msg = if (e is java.net.SocketTimeoutException) "Hub acordando (Render Free) · reconectando..." else e.javaClass.simpleName
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 iaStatusTxt.text = if (hubOk) "COPILOT ON • Motor IA real conectado" else "COPILOT em espera • Hub não confirmou ($msg)"
