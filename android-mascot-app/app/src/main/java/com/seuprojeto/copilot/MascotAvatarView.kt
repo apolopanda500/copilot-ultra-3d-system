@@ -400,15 +400,26 @@ class MascotAvatarView(context: Context) : View(context) {
     }
 
     fun setSkin(skin: RpgMascotSkin) {
-        tipo = when (skin.gender) {
-            MascotGender.FEMININE -> TiposMascote.GATA
-            else -> TiposMascote.ROBO
-        }
-        // Gênero canônico (CopilotSettings.genero) manda; a skin não sobrescreve a escolha do jogador.
+        // Genero canonico manda; skin nao sobrescreve escolha do jogador.
         genero = com.seuprojeto.copilot.ui.design.GenderSystemReal.obterGeneroAtual(context)
-        paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
 
-        invalidate()
+        // Respeita escolha manual de corpo/cor feita na Arena.
+        // Antes forçava GATA/ROBO e PALETA_NORMAL/ULTRA, apagando selecao do usuario.
+        val temTipoManual = try { CopilotSettings.tipoIndex >= 0 } catch (_: Exception) { false }
+        val temPaletaManual = try { CopilotSettings.paletaIndex >= 0 } catch (_: Exception) { false }
+
+        if (!temTipoManual) {
+            tipo = when (skin.gender) {
+                MascotGender.FEMININE -> TiposMascote.GATA
+                else -> TiposMascote.ROBO
+            }
+        }
+        if (!temPaletaManual) {
+            paleta = if (skin.tier == SkinTier.ULTRA) PALETA_ULTRA else PALETA_NORMAL
+        }
+
+        // Reaplica fonte de verdade (CopilotSettings) para garantir consistencia.
+        aplicarAparenciaSalva()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
