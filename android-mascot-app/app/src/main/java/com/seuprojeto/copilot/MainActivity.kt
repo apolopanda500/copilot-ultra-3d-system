@@ -796,43 +796,59 @@ class MainActivity : AppCompatActivity() {
             getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE).edit().putString("foco_ativo", focoAtual).apply()
         }
 
-        // Grade de ativos: 4 colunas compactas (1 linha por ativo, sem quebra)
-        val grid = GridLayout(this).apply {
-            columnCount = colunasArena()
-            alignmentMode = GridLayout.ALIGN_BOUNDS
+        // Robo-Grid compacta: ATIVO | ÚLTIMO | VAR % | SINAL (32dp, bordas 2dp, divisores 1dp)
+        val roboTable = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0C1422"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 8).toFloat()
+                setStroke(CopilotDesignSystem.dp(this@MainActivity, 2), Color.parseColor("#1E3254"))
+            }
         }
-        val colunas = colunasArena()
-        val quoteViews = mutableMapOf<String, Pair<TextView, TextView>>()
+        fun mkCell(txt: String, w: Float, bold: Boolean = false, color: Int = CopilotDesignSystem.COLOR_TEXT_MUTED, gravityEnd: Boolean = false): TextView =
+            TextView(this).apply {
+                text = txt
+                textSize = 10.5f
+                setTextColor(color)
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = (if (gravityEnd) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+                setPadding(CopilotDesignSystem.dp(this@MainActivity, 6), 0, CopilotDesignSystem.dp(this@MainActivity, 6), 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity, 32), w)
+            }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.parseColor("#111D30")) }
+        header.addView(mkCell("ATIVO", 1.1f, true, Color.parseColor("#93C5FD")))
+        header.addView(mkCell("ÚLTIMO", 1.1f, true, Color.parseColor("#93C5FD"), true))
+        header.addView(mkCell("VAR %", 0.9f, true, Color.parseColor("#93C5FD"), true))
+        header.addView(mkCell("SINAL", 0.9f, true, Color.parseColor("#93C5FD"), true))
+        roboTable.addView(header)
+        roboTable.addView(android.view.View(this).apply { layoutParams = LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this@MainActivity, 1)); setBackgroundColor(Color.parseColor("#1E3254")) })
+
+        val quoteViews = mutableMapOf<String, Triple<TextView, TextView, TextView>>()
         val ativos = MarketData.UNIVERSO[grupoAtivo].orEmpty()
-        val linhas = (ativos.size + colunas - 1) / colunas
-        ativos.forEachIndexed { i, (nomeAtivo, _) ->
-            grid.addView(buildQuoteRow(this, nomeAtivo, destaque = nomeAtivo == focoAtual) {
-                getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-                    .edit().putString("foco_ativo", nomeAtivo).apply()
-                recarregarAbaMercado()
-            }.apply {
-                @Suppress("UNCHECKED_CAST")
-                quoteViews[nomeAtivo] = tag as Pair<TextView, TextView>
-            }, GridLayout.LayoutParams().apply {
-                rowSpec = GridLayout.spec(i / colunas, 1f)
-                columnSpec = GridLayout.spec(i % colunas, 1f)
-                width = 0
-                height = GridLayout.LayoutParams.WRAP_CONTENT
-                val margem = CopilotDesignSystem.dp(this@MainActivity, 4)
-                setMargins(margem, margem, margem, margem)
-            })
+        ativos.forEachIndexed { idx, (nomeAtivo, _) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                minimumHeight = CopilotDesignSystem.dp(this@MainActivity, 32)
+                setBackgroundColor(if (nomeAtivo == focoAtual) Color.parseColor("#122033") else Color.parseColor("#0C1422"))
+                isClickable = true
+                setOnClickListener {
+                    getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE).edit().putString("foco_ativo", nomeAtivo).apply()
+                    recarregarAbaMercado()
+                }
+            }
+            val tvAtivo = mkCell(nomeAtivo, 1.1f, true, if (nomeAtivo == focoAtual) CopilotDesignSystem.COLOR_PRIMARY else CopilotDesignSystem.COLOR_TEXT)
+            val tvUlt = mkCell("-", 1.1f, true, CopilotDesignSystem.COLOR_TEXT, true)
+            val tvVar = mkCell("-", 0.9f, true, CopilotDesignSystem.COLOR_TEXT_MUTED, true)
+            val tvSinal = mkCell("-", 0.9f, true, CopilotDesignSystem.COLOR_TEXT_MUTED, true)
+            row.addView(tvAtivo); row.addView(tvUlt); row.addView(tvVar); row.addView(tvSinal)
+            roboTable.addView(row)
+            if (idx < ativos.lastIndex) roboTable.addView(android.view.View(this).apply { layoutParams = LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this@MainActivity, 1)); setBackgroundColor(Color.parseColor("#18263A")) })
+            quoteViews[nomeAtivo] = Triple(tvUlt, tvVar, tvSinal)
         }
-        // Células vazias para fechar a última linha quando o grupo é ímpar
-        for (i in ativos.size until linhas * colunas) {
-            grid.addView(android.view.View(this), GridLayout.LayoutParams().apply {
-                rowSpec = GridLayout.spec(i / colunas, 1f)
-                columnSpec = GridLayout.spec(i % colunas, 1f)
-                width = 0
-                height = 0
-            })
-        }
-        cotacoesCard.addView(grid)
-        v.addView(cotacoesCard)
+        cotacoesCard.addView(roboTable)
+        // chart on top: cotacoesCard added after chartCard
 
         // ---------- EVOLUÇÃO DO MERCADO ----------
         val evolucaoCard = CopilotDesignSystem.createCard(this)
@@ -969,6 +985,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             recarregarAbaMercado()
         })
         v.addView(chartCard)
+        v.addView(cotacoesCard)
 
         // ---------- INDICADORES PRINCIPAIS ----------
         val indCard = CopilotDesignSystem.createCard(this)
@@ -1338,17 +1355,22 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                     if (geracao != mercadoGeracao || isFinishing || isDestroyed) return@post
 
                     // --- cotações reais ---
-                    quoteViews.forEach { (nome, par) ->
+                    quoteViews.forEach { (nome, triple) ->
                         val q = quotes[nome]
                         if (q != null) {
-                            par.first.text = fmtPreco(q.preco)
+                            triple.first.text = fmtPreco(q.preco)
                             val up = q.variacaoPct >= 0
-                            par.second.text = "${if (up) "▲ +" else "▼ "}%.2f%%".format(q.variacaoPct)
-                            par.second.setTextColor(Color.parseColor(if (up) "#22C55E" else "#EF4444"))
+                            triple.second.text = (if (up) "+" else "") + "%.2f%%".format(q.variacaoPct)
+                            triple.second.setTextColor(Color.parseColor(if (up) "#22C55E" else "#EF4444"))
+                            val sinal = when { q.variacaoPct > 0.05 -> "COMPRA"; q.variacaoPct < -0.05 -> "VENDA"; else -> "NEUTRO" }
+                            triple.third.text = sinal
+                            triple.third.setTextColor(Color.parseColor(if (up) "#22C55E" else if (q.variacaoPct < -0.05) "#EF4444" else "#F59E0B"))
                         } else {
-                            par.first.text = "—"
-                            par.second.text = "sem dados"
-                            par.second.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                            triple.first.text = "-"
+                            triple.second.text = "-"
+                            triple.second.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+                            triple.third.text = "-"
+                            triple.third.setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
                         }
                     }
                     val agora = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
