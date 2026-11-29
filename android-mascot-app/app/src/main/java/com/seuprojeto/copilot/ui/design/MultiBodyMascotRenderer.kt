@@ -16,7 +16,7 @@ enum class TipoCorpoMascote(val id: String, val nome: String) {
     ASTRAL_CORE("ASTRAL_CORE", "Nucleo Astral")
 }
 
-/** MultiBodyMascotRenderer: 5 arquetipos + articulacoes + respiracao/aceno. */
+/** Overlay legado desativado: corpo/cor canonicos ficam em MascotAvatarView/TiposMascote. */
 object MultiBodyMascotRenderer {
 
     private const val PREFS = "copilot_body_shape_v12"
@@ -32,15 +32,16 @@ object MultiBodyMascotRenderer {
     }
 
     fun definirCorpo(context: Context, tipo: TipoCorpoMascote) {
+        // Mantem apenas a preferencia, mas NAO ativa o overlay legado que escondia
+        // o corpo/cor selecionados no avatar Canvas (sistema canonico: TiposMascote).
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("tipo_corpo", tipo.id)
-            .putBoolean("corpo_completo_ativo", true)
+            .putBoolean("corpo_completo_ativo", false)
             .commit()
     }
 
-    /** Só substitui a silhueta padrão depois que o usuário escolhe um dos 5 corpos na Arena. */
-    fun deveDesenharCorpoCompleto(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("corpo_completo_ativo", false)
+    /** Overlay legado desativado: corpo/cor canonicos ficam em MascotAvatarView/TiposMascote. */
+    fun deveDesenharCorpoCompleto(context: Context): Boolean = false
 
     fun desenharCorpoCompleto(
         canvas: Canvas, cx: Float, cy: Float, escala: Float, tempoSegundos: Float,

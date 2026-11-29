@@ -58,14 +58,14 @@ object CopilotDesignSystem {
     // --- Card padronizado (escala compacta) ---
     fun createCard(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
-        background = roundedBg(COLOR_SURFACE, dp(context, 12), COLOR_BORDER_SOFT, dp(context, 1))
-        elevation = dp(context, 1).toFloat()
+        setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9))
+        background = roundedBg(COLOR_SURFACE, dp(context, 12), COLOR_BORDER, dp(context, 2))
+        elevation = dp(context, 2).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            setMargins(0, 0, 0, dp(context, 6))
+            setMargins(0, 0, 0, dp(context, 8))
         }
     }
 
@@ -82,8 +82,8 @@ object CopilotDesignSystem {
         rows: List<Pair<String, String>>
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), COLOR_BORDER_SOFT, dp(context, 1))
-        setPadding(dp(context, 6), dp(context, 1), dp(context, 6), dp(context, 1))
+        background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), COLOR_BORDER, dp(context, 2))
+        setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
 
         for ((index, pair) in rows.withIndex()) {
             val valueText = pair.second.trim()
@@ -91,11 +91,12 @@ object CopilotDesignSystem {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(context, 29)
-                setPadding(dp(context, 3), dp(context, 2), dp(context, 3), dp(context, 2))
+                minimumHeight = dp(context, 34)
+                setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
                 if (index % 2 == 1) {
                     background = roundedBg(Color.parseColor("#0E1826"), dp(context, 8))
                 }
+
             }
             row.addView(TextView(context).apply {
                 text = pair.first
@@ -121,6 +122,14 @@ object CopilotDesignSystem {
                     marginStart = dp(context, 6)
                 }
             })
+            if (index > 0) {
+                addView(View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1)).apply {
+                        setMargins(0, dp(context, 2), 0, dp(context, 2))
+                    }
+                    setBackgroundColor(COLOR_BORDER)
+                })
+            }
             addView(row)
         }
     }

@@ -675,25 +675,8 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
         }
 
-        // ===== FORMA DE CORPO + CANTO (discreto no canto, 5 arquetipos) =====
+        // ===== CANTO DA TELA (corpo/cor ficam no card unico "ESCOLHA SEU CORPO" abaixo) =====
         val blocoMascote = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 12, 16, 8) }
-        blocoMascote.addView(CopilotDesignSystem.createSectionTitle(this, "FORMA DO MASCOTE"))
-        val corpos = com.seuprojeto.copilot.ui.design.TipoCorpoMascote.entries
-        val linhaCorpo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val scrollCorpo = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(linhaCorpo) }
-        corpos.forEach { tp ->
-            linhaCorpo.addView(CopilotDesignSystem.createButton(this, tp.nome, CopilotDesignSystem.Tone.NEUTRAL, true, true) {
-                com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.definirCorpo(this@MainActivity, tp)
-                try {
-                    com.seuprojeto.copilot.MascotOverlayService.instance?.let { svc ->
-                        svc.atualizarCorpoMascote()
-                        svc.despertarMascoteAcionado()
-                        svc.showBubble("Corpo: " + tp.nome)
-                    }
-                } catch (_: Exception) {}
-            }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = 8 } })
-        }
-        blocoMascote.addView(scrollCorpo)
         blocoMascote.addView(CopilotDesignSystem.createSectionTitle(this, "CANTO DA TELA"))
         val cantos = com.seuprojeto.copilot.ui.design.CantoTelaMascote.entries
         val linhaCanto = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -2002,6 +1985,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             val (card, opt) = cardOpcao(corpo.rotulo, "Nível ${corpo.nivelMinimo}", selecionado, Color.parseColor("#3B82F6")) {
                 CopilotSettings.corpoId = corpo.id
                 CopilotSettings.tipoIndex = tipoCompativel.ordinal
+                try { getSharedPreferences("copilot_body_shape_v12", MODE_PRIVATE).edit().putBoolean("corpo_completo_ativo", false).apply() } catch (_: Exception) {}
                 MascotOverlayService.instance?.aplicarConfiguracoes()
                 corpoOpts.forEach { (c, o) -> aplicarSel(o, CopilotSettings.corpoId == c.id) }
                 onRefresh()
