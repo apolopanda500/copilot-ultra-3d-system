@@ -10,7 +10,6 @@ import android.view.View
 import android.view.WindowManager
 import io.github.sceneview.math.Rotation
 import kotlin.math.hypot
-import kotlin.random.Random
 
 class MascotInteractionController(
     private val context: Context,
@@ -23,12 +22,15 @@ class MascotInteractionController(
     private val onAnnounceStatus: () -> Unit = {},
     private val onGrab: () -> Unit = {},
     private val onRelease: () -> Unit = {},
-    /** 2 toques: abre microfone manual (push-to-talk). */
+    /** 2 toques: ativa comando por voz. */
     private val onMicAtivado: () -> Unit = {},
-    /** 3 toques: descansar em canto / acordar. */
+    /** Mantido por compatibilidade; nao usado no novo gesto simplificado. */
     private val onToggleRestCorner: () -> Unit = {},
-    /** 1 toque quando descansando: acordar e voltar ao normal. */
     private val isResting: () -> Boolean = { false },
+    /** 1 toque: abre mini teclado para comando escrito. */
+    private val onSingleTap: () -> Unit = {},
+    /** Soltar apos arraste: ancora no canto mais proximo. */
+    private val onSnapToCorner: (() -> Unit)? = null,
 ) {
     private var initialX = 0
     private var initialY = 0
@@ -41,9 +43,6 @@ class MascotInteractionController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var contadorToques = 0
     private var processarToques: Runnable? = null
-
-    private val moves = com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.values()
-        .filter { it != com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.NENHUM }
 
     private fun screenBounds(): Pair<Int, Int> {
         return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
@@ -67,29 +66,23 @@ class MascotInteractionController(
         return y.coerceIn(0, (sh - height).coerceAtLeast(0))
     }
 
-    private fun dispararAnimacaoVariada() {
+    private fun snapToNearestCorner() {
+        if (onSnapToCorner != null) {
+            try { onSnapToCorner.invoke() } catch (_: Exception) {}
+            return
+        }
         try {
-            val av = visualEngine.avatarView
-            av.squashAndStretch()
-            // Variação ampla: escolhe movimento, repetições e efeitos aleatórios
-            val reps = Random.nextInt(1, 4)
-            repeat(reps) { i ->
-                val delay = i * 180L
-                mainHandler.postDelayed({
-                    try {
-                        val move = moves[Random.nextInt(moves.size)]
-                        av.dispararMovimento(move)
-                        when (Random.nextInt(0, 6)) {
-                            0 -> av.acenar(900L)
-                            1 -> av.squashAndStretch()
-                            2 -> try { visualEngine.playIdleSafely() } catch (_: Exception) {}
-                            3 -> try { visualEngine.spawnEmojiReaction(listOf("✨","🔥","⚡","🎯","💫","🌀","⭐","🤖")[Random.nextInt(8)]) } catch (_: Exception) {}
-                            4 -> try { visualEngine.playWave() } catch (_: Exception) {}
-                            else -> try { visualEngine.playJump() } catch (_: Exception) {}
-                        }
-                    } catch (_: Exception) {}
-                }, delay)
-            }
+            val (sw, sh) = screenBounds()
+            val margin = (16 * context.resources.displayMetrics.density).toInt()
+            val maxX = (sw - params.width - margin).coerceAtLeast(margin)
+            val maxY = (sh - params.height - margin).coerceAtLeast(margin)
+            val centerX = params.x + params.width / 2
+            val centerY = params.y + params.height / 2
+            val targetX = if (centerX < sw / 2) margin else maxX
+            val targetY = if (centerY < sh / 2) margin else maxY
+            params.x = targetX
+            params.y = targetY
+            windowManager.updateViewLayout(rootContainer, params)
         } catch (_: Exception) {}
     }
 
@@ -99,18 +92,10 @@ class MascotInteractionController(
         val runnable = Runnable {
             val total = contadorToques
             contadorToques = 0
-            android.util.Log.i("MascotToque", "PROCESSAR total=$total resting=${isResting()}")
             try {
                 when {
-                    total >= 3 -> onToggleRestCorner()
-                    total == 2 -> onMicAtivado()
-                    else -> {
-                        if (isResting()) {
-                            onToggleRestCorner() // 1 toque acorda
-                        } else {
-                            dispararAnimacaoVariada()
-                        }
-                    }
+                    total >= 2 -> onMicAtivado() // 2 toques: comando por voz
+                    else -> onSingleTap()          // 1 toque: mini teclado para comando escrito
                 }
             } catch (_: Exception) {}
         }
@@ -130,9 +115,8 @@ class MascotInteractionController(
     fun attachToView() {
         rootContainer.setOnTouchListener { _, event ->
             gestureDetector.onTouchEvent(event)
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    android.util.Log.i("MascotToque", "DOWN raw=(${event.rawX},${event.rawY}) params=(${params.x},${params.y}) flags=${params.flags}")
                     downTimeMs = android.os.SystemClock.uptimeMillis()
                     val realX = (params.x + rootContainer.translationX).toInt()
                     val realY = (params.y + rootContainer.translationY).toInt()
@@ -156,32 +140,23 @@ class MascotInteractionController(
                         isDragging = true
                         params.x = clampX(initialX + dx, params.width)
                         params.y = clampY(initialY + dy, params.height)
-                        windowManager.updateViewLayout(rootContainer, params)
+                        try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
                         val tiltY = (dx * 0.12f).coerceIn(-30f, 30f)
                         val tiltZ = (-dx * 0.05f).coerceIn(-15f, 15f)
-                        visualEngine.activeNode?.rotation = Rotation(0f, tiltY, tiltZ)
+                        try { visualEngine.activeNode?.rotation = Rotation(0f, tiltY, tiltZ) } catch (_: Exception) {}
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    android.util.Log.i("MascotToque", "UP dragging=$isDragging contador=$contadorToques")
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     onRelease()
                     val duracaoToqueMs = android.os.SystemClock.uptimeMillis() - downTimeMs
                     try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(context).observarGestoEHorario(duracaoToqueMs, "TOQUE") } catch (_: Exception) {}
-                    if (!isDragging && !longPressDisparado) {
-                        // Micro-vibração: o toque "parece" real, sem ordens nem ações ocultas.
+                    if (!isDragging && !longPressDisparado && event.actionMasked == MotionEvent.ACTION_UP) {
                         try { rootContainer.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } catch (_: Exception) {}
                         registrarToqueLimpo()
                     } else if (isDragging) {
-                        // Cantos suaves: ao soltar perto da borda, dá um leve "encosto"
-                        // visual e estabiliza a rotação sem travar o mascote.
-                        val (sw, sh) = screenBounds()
-                        val pertoDaBorda = params.x < 40 || params.x + params.width > sw - 40 ||
-                            params.y < 40 || params.y + params.height > sh - 40
-                        visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f)
-                        if (pertoDaBorda) {
-                            try { visualEngine.spawnEmojiReaction("✨") } catch (_: Exception) {}
-                        }
+                        try { visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f) } catch (_: Exception) {}
+                        snapToNearestCorner()
                         try { visualEngine.avatarView.squashAndStretch() } catch (_: Exception) {}
                     }
                     true

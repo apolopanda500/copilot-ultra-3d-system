@@ -25,24 +25,30 @@ object OmniQuantum3DAndCouncilEngine {
 
         val promptEstrategista = "Voce e o Arquiteto Estrategista do Copilot. De a melhor solucao tecnica, direta e pratica em portugues."
         val promptAuditor = "Voce e o Auditor Critico de Seguranca e Qualidade do Copilot. Aponte riscos ocultos, falhas potenciais e melhorias essenciais em 3 topicos curtos."
+        val promptExecutor = "Voce e o Engenheiro Executor do Copilot. Transforme a ideia em passos concretos de implementacao, verificacoes e criterios de pronto."
 
         val jobEstrategia = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptEstrategista, pergunta) }.getOrDefault("") }
         val jobAuditoria = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptAuditor, pergunta) }.getOrDefault("") }
+        val jobExecutor = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptExecutor, pergunta) }.getOrDefault("") }
 
         val solucao = jobEstrategia.await().trim().ifBlank { "Sem resposta do estrategista no momento." }
         val critica = jobAuditoria.await().trim().ifBlank { "Sem resposta do auditor no momento." }
+        val execucao = jobExecutor.await().trim().ifBlank { "Sem resposta do executor no momento." }
 
         try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
-        CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Conselho Multi-IA", "Debate concluido: ${pergunta.take(40)}")
+        CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Conselho Multi-IA", "Debate concluido (3 modelos): ${pergunta.take(40)}")
 
         """
-        [CONSELHO MULTI-IA - SINTESE AUDITADA]
+        [CONSELHO MULTI-IA - 3 PERSPECTIVAS]
 
-        ▸ SOLUCAO DO ARQUITETO:
+        • ARQUITETO ESTRATEGISTA:
         $solucao
 
-        ▸ PARECER DO AUDITOR CRITICO:
+        • AUDITOR CRITICO:
         $critica
+
+        • ENGENHEIRO EXECUTOR:
+        $execucao
         """.trimIndent()
     }
 

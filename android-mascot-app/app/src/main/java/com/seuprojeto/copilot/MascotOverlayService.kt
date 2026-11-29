@@ -104,6 +104,8 @@ class MascotOverlayService : Service() {
     private var autonomiaLoop: com.seuprojeto.copilot.automation.engine.LiveMascotAutonomyLoop? = null
     private var realEngine: RealActionAndThoughtEngine? = null
     private var bolhaAtual: MascotBubbleView? = null
+    private var miniInputView: android.view.View? = null
+    private var miniInputParams: WindowManager.LayoutParams? = null
     // Container UNIFICADO (LinearLayout vertical): nuvem em cima, mascote embaixo,
     // irmãos na MESMA janela — o Android mantém colados sem recalcular x/y da bolha.
     private var baseWinW = 0
@@ -473,6 +475,7 @@ class MascotOverlayService : Service() {
             presenceController = presenceController,
             onMicAtivado = {
                 try {
+                    if (resting) wakeFromRest()
                     if (!CopilotSettings.vozAtiva) {
                         showBubble("Microfone desligado. Ative em Ajustes > Voz.")
                     } else {
@@ -481,7 +484,7 @@ class MascotOverlayService : Service() {
                         audioEngine.listenOnceManual()
                         showBubble(if (audioEngine.isCurrentlyListening) "Ouvindo... fale agora." else "Microfone ocupado. Tente de novo.")
                     }
-                } catch (_: Exception) { showBubble("Não foi possível abrir o microfone.") }
+                } catch (_: Exception) { showBubble("Nao foi possivel abrir o microfone.") }
             },
             onAnnounceStatus = { mostrarStatusEmBolha() },
             onGrab = {
@@ -494,10 +497,22 @@ class MascotOverlayService : Service() {
                 motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
             },
             onToggleRestCorner = { if (resting) wakeFromRest() else restInCorner() },
-            isResting = { resting }
+            isResting = { resting },
+            onSingleTap = {
+                try { if (resting) wakeFromRest() } catch (_: Exception) {}
+                try { mostrarMiniTecladoComando() } catch (_: Exception) { showBubble("Nao foi possivel abrir o teclado.") }
+            },
+            onSnapToCorner = {
+                try {
+                    MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params)
+                    motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
+                } catch (_: Exception) {}
+            }
         )
 
         interactionController.attachToView()
+        try { CopilotSettings.mascoteInterceptaToques = true } catch (_: Exception) {}
+        try { aplicarPoliticaToques() } catch (_: Exception) {}
 
         // Carrega a skin inicial do modo Normal
         CoroutineScope(Dispatchers.Main).launch {
@@ -540,6 +555,7 @@ class MascotOverlayService : Service() {
     // PASSEIO LIVRE QUANDO O HUMANO SOME (>= 10 min sem toque)
     // =====================================================================
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val passeioHandler = Handler(Looper.getMainLooper())
     private var passeioRunnable: Runnable? = null
     private var ultimaFalaOciosaMs = 0L
@@ -889,8 +905,8 @@ class MascotOverlayService : Service() {
         params.y = (params.y - deslocamento).coerceIn(0, (sh - params.height).coerceAtLeast(0))
 
         rootContainer.addView(bolha, 0) // nuvem acima do corpo
-        // A nuvem pode ocupar até 82% da largura da tela: nunca intercepta toques.
-        setTouchPassThrough(true)
+        // Nuvem nao deve bloquear toques do mascote quando interacao esta ativa.
+        if (!CopilotInteractionGuard.podeCapturarToques(this)) setTouchPassThrough(true)
         try { wm.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
         android.util.Log.i("MascotGeom", "ABRIR bolha=$altura params=${params.width}x${params.height} @(${params.x},${params.y}) saved=${bolhaSavedWidth}x${bolhaSavedHeight}")
     }
@@ -928,6 +944,139 @@ class MascotOverlayService : Service() {
      * Balão de fala/pensamento acima do mascote (legível por ~6 s).
      * Nuvem e mascote são irmãos na MESMA janela: zero descolamento e zero atraso.
      */
+    fun mostrarMiniTecladoComando() {
+        try { mainHandler.post { mostrarMiniTecladoComandoInternal() } } catch (_: Exception) { mostrarMiniTecladoComandoInternal() }
+    }
+
+    private fun mostrarMiniTecladoComandoInternal() {
+        try {
+            if (miniInputView != null) {
+                miniInputView?.findViewById<android.widget.EditText>(android.R.id.edit)?.requestFocus()
+                return
+            }
+            val dm = resources.displayMetrics
+            val density = dm.density
+            val pad = (12 * density).toInt()
+            val card = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(pad, pad, pad, pad)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 16f * density
+                    setColor(android.graphics.Color.parseColor("#F21A2333"))
+                    setStroke((1 * density).toInt(), android.graphics.Color.parseColor("#55B4D7FF"))
+                }
+            }
+            val title = android.widget.TextView(this).apply {
+                text = "Comando do Copilot"
+                setTextColor(android.graphics.Color.parseColor("#E6F3FF"))
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            val input = android.widget.EditText(this).apply {
+                id = android.R.id.edit
+                hint = "Digite um comando..."
+                setHintTextColor(android.graphics.Color.parseColor("#88B4D7FF"))
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 14f
+                isSingleLine = true
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.END
+            }
+            fun mkBtn(label: String, bg: String): android.widget.TextView = android.widget.TextView(this).apply {
+                text = label
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 13f
+                setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 12f * density
+                    setColor(android.graphics.Color.parseColor(bg))
+                }
+            }
+            val btnCancel = mkBtn("Fechar", "#334155")
+            val btnSend = mkBtn("Enviar", "#2563EB")
+            val lpBtn = android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = (8 * density).toInt()
+            }
+            row.addView(btnCancel, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(btnSend, lpBtn)
+            card.addView(title)
+            card.addView(input, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(row, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (8 * density).toInt() })
+
+            fun enviar() {
+                val cmd = input.text?.toString()?.trim().orEmpty()
+                fecharMiniTecladoComando()
+                if (cmd.isNotBlank()) executarComandoPorTexto(cmd)
+            }
+            btnCancel.setOnClickListener { fecharMiniTecladoComando() }
+            btnSend.setOnClickListener { enviar() }
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { enviar(); true } else false
+            }
+
+            val type = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            val p = WindowManager.LayoutParams(
+                (dm.widthPixels * 0.86f).toInt().coerceAtMost((420 * density).toInt()),
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                type,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+                y = (96 * density).toInt()
+                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+            wm.addView(card, p)
+            miniInputView = card
+            miniInputParams = p
+            input.post {
+                input.requestFocus()
+                try {
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                } catch (_: Exception) {}
+            }
+        } catch (e: Exception) {
+            try { showBubble("Falha ao abrir mini teclado: ${e.message}") } catch (_: Exception) {}
+        }
+    }
+
+    fun fecharMiniTecladoComando() {
+        try {
+            val v = miniInputView ?: return
+            try {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.hideSoftInputFromWindow(v.windowToken, 0)
+            } catch (_: Exception) {}
+            try { wm.removeView(v) } catch (_: Exception) {}
+        } catch (_: Exception) {}
+        miniInputView = null
+        miniInputParams = null
+    }
+
+    private fun executarComandoPorTexto(cmd: String) {
+        try { showBubble("Comando: ${cmd.take(60)}") } catch (_: Exception) {}
+        Thread {
+            try {
+                val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
+                val resp = kotlinx.coroutines.runBlocking {
+                    agente.processarEntradaUnificada(cmd) { badge, titulo, detalhe ->
+                        try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
+                    }
+                }
+                val fala = resp.take(280).ifBlank { "Concluido." }
+                try { mainHandler.post { showBubble(fala.take(140)) } } catch (_: Exception) {}
+                try { audioEngine.speak(fala) } catch (_: Exception) {}
+            } catch (e: Exception) {
+                try { mainHandler.post { showBubble("Erro: ${e.message.orEmpty().take(80)}") } } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
     fun showBubble(texto: String) {
         try {
             if (texto.isBlank()) return
@@ -1684,6 +1833,7 @@ class MascotOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        try { fecharMiniTecladoComando() } catch (_: Exception) {}
         try { com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.fecharHologramaSilencioso(if (::wm.isInitialized) wm else null) } catch (_: Exception) {}
         try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}
         super.onDestroy()
