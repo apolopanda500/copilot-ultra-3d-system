@@ -19,7 +19,8 @@ data class EventoCentralizado(
     val horaBr: String,
     val categoria: CategoriaEvento,
     val titulo: String,
-    val detalhe: String
+    val detalhe: String,
+    val timestampMs: Long = System.currentTimeMillis()
 )
 
 /** Central unica de logs, mensagens e avisos de todo o app. */
@@ -34,15 +35,36 @@ object CentralEventHub {
     }
 
     fun registrar(categoria: CategoriaEvento, titulo: String, detalhe: String = "") {
-        // Não poluir o console com o mesmo evento repetido consecutivamente (ex.: offline aguardando reconexão)
+        val tituloLimpo = titulo.trim()
+        val detalheLimpo = detalhe.trim()
+        val agora = System.currentTimeMillis()
+        val tituloNorm = tituloLimpo.lowercase(Locale.getDefault())
+
+        // Não registrar ticks automáticos repetitivos de cotação em background para não poluir a linha do tempo.
+        if (categoria == CategoriaEvento.MERCADO_MT5) {
+            if (tituloNorm.contains("cotação atualiz") || tituloNorm.contains("cotacoes atualiz") || tituloNorm.contains("cotações atualiz")) return
+            if (tituloNorm == "tick" || tituloNorm == "preço atualizado" || tituloNorm == "preco atualizado") return
+        }
+
+        // Deduplicação inteligente: mesma categoria + mesmo título em <30s atualiza a entrada.
         val primeiro = listaEventos.firstOrNull()
-        if (primeiro != null && primeiro.titulo == titulo.trim() && primeiro.detalhe == detalhe.trim()) return
+        if (primeiro != null && primeiro.categoria == categoria && primeiro.titulo.equals(tituloLimpo, ignoreCase = true) && (agora - primeiro.timestampMs) < 30_000L) {
+            listaEventos[0] = primeiro.copy(detalhe = detalheLimpo, horaBr = sdfBr.format(Date(agora)), timestampMs = agora)
+            ouvintesUi.forEach { runCatching { it.invoke() } }
+            return
+        }
+
+        // Deduplicação extra: mesmo título+detalhe exato nos últimos 10s evita spam.
+        val recenteIgual = listaEventos.firstOrNull { it.categoria == categoria && it.titulo.equals(tituloLimpo, ignoreCase = true) && it.detalhe == detalheLimpo && (agora - it.timestampMs) < 10_000L }
+        if (recenteIgual != null) return
+
         val novo = EventoCentralizado(
             id = System.nanoTime(),
-            horaBr = sdfBr.format(Date()),
+            horaBr = sdfBr.format(Date(agora)),
             categoria = categoria,
-            titulo = titulo.trim(),
-            detalhe = detalhe.trim()
+            titulo = tituloLimpo,
+            detalhe = detalheLimpo,
+            timestampMs = agora
         )
         listaEventos.add(0, novo)
         while (listaEventos.size > MAX_EVENTOS) {
@@ -50,6 +72,8 @@ object CentralEventHub {
         }
         ouvintesUi.forEach { runCatching { it.invoke() } }
     }
+
+    fun listarEventosRecentes(limite: Int = 30): List<EventoCentralizado> = listarPorFiltro(null, limite)
 
     fun listarPorFiltro(filtro: CategoriaEvento? = null, limite: Int = 30): List<EventoCentralizado> {
         val base = if (filtro == null) listaEventos else listaEventos.filter { it.categoria == filtro }

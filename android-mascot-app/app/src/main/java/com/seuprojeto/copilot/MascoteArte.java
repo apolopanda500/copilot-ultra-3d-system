@@ -458,14 +458,7 @@ public final class MascoteArte {
         c.drawCircle(cx, cy + r * 0.05f, r * 0.10f, fill);
         fill.setAlpha(255);
 
-        // --- 6. EMBLEMA CLASSE RPG (código existente) ---
-        try {
-            String classeId = com.seuprojeto.copilot.CopilotSettings.INSTANCE.getClasse();
-            com.seuprojeto.copilot.MascotWardrobe.INSTANCE.byId(classeId);
-            // ... (código existente do emblema)
-        } catch (Throwable ignore) {
-            // Sem falhas de runtime por causa da classe
-        }
+        // Emblema de classe é desenhado no overlay Kotlin; nada extra é pintado aqui.
 
         // --- 7. Cabeça (código existente, praticamente inalterado) ---
         float cabecaY = cy - r * 0.42f;

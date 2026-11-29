@@ -77,16 +77,10 @@ class AjustesTabBuilder(
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/apolopanda500/copilot-ultra-3d-system"))
                     context.startActivity(intent)
                 } catch (_: Exception) { onNotify("Não foi possível abrir a política.") }
-            }
+            },
+            onExibirMensagem = { msg -> onNotify(msg) }
         )
         v.addView(master)
-
-        try {
-            val monClass = Class.forName("com.seuprojeto.copilot.ui.design.DeviceFullMonitorAndShareBar")
-            val mth = monClass.getDeclaredMethod("criarBarraMonitorCompleta", android.content.Context::class.java)
-            val view = mth.invoke(null, context) as? android.view.View
-            if (view != null) v.addView(view)
-        } catch (_: Exception) {}
 
         return v
     }

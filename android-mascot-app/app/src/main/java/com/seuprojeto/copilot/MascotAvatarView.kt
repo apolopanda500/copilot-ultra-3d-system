@@ -482,8 +482,12 @@ class MascotAvatarView(context: Context) : View(context) {
         // --- Atualizações de física para o renderer Next-Gen ---
         val pulsoAudio = if (bocaAteMs > agoraMs) 1.1f else 1.0f
 
-        val corpoCompletoAtivo = com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer
-            .deveDesenharCorpoCompleto(context)
+        // Profundidade 3D sem camada duplicada; sombra real no chão.
+        com.seuprojeto.copilot.ui.design.Engine3DLightingAndDepth.desenharSombraFlutuacao3D(canvas, cx, cy + r * 1.18f, r * 0.95f, phase)
+        com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelTraseiros(context, canvas, cx, cy, r, expressao.tempo)
+
+        // Mascote único: legado de corpo completo sempre desligado.
+        val corpoCompletoAtivo = false
         if (corpoCompletoAtivo) {
             val escalaCorpo = (r / 42f).coerceIn(0.35f, 2.2f)
             runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaTraseira(context, canvas, cx, cy, r, expressao.tempo) }
@@ -498,7 +502,9 @@ class MascotAvatarView(context: Context) : View(context) {
                 corPrimaria = paleta.olho,
                 corSecundaria = paleta.corpoTopo
             )
-            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r) }
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r)
+            com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharEquipamentosNasMaosECorpo(context, canvas, cx, cy, r, expressao.tempo)
+            com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelFrontais(context, canvas, cx, cy, cy - r * 0.85f, r, expressao.tempo) }
         } else {
             runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaTraseira(context, canvas, cx, cy, r, expressao.tempo) }
             // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
@@ -532,7 +538,9 @@ class MascotAvatarView(context: Context) : View(context) {
                 corPaletaSecundaria = paleta.corpoTopo,
                 faseRespiracao = phase
             )
-            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r) }
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r)
+            com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharEquipamentosNasMaosECorpo(context, canvas, cx, cy, r, expressao.tempo)
+            com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelFrontais(context, canvas, cx, cy, cy - r * 0.85f, r, expressao.tempo) }
 
             // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
             com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(

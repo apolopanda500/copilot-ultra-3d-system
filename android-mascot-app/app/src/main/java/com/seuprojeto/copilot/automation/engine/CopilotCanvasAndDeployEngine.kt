@@ -30,42 +30,10 @@ object CopilotCanvasAndDeployEngine {
         "Canvas criado e salvo em: ${arquivo.absolutePath}\nUse /share ${arquivo.name} para compartilhar."
     }
 
-    suspend fun gerarImagemRealVerificada(context: Context, promptImagem: String): String = withContext(Dispatchers.IO) {
+    suspend fun gerarImagemRealVerificada(context: Context, promptImagem: String): String {
         val promptLimpo = promptImagem.trim()
-        if (promptLimpo.isEmpty()) return@withContext "Descreva a imagem que deseja criar."
-        try {
-            val lowP = promptLimpo.lowercase()
-            val promptEnriquecido = when {
-                lowP.contains("avatar") || lowP.contains("copilot") || lowP.contains("robo") || lowP.contains("robô") || lowP.contains("mascote") ->
-                    "futuristic sleek 3D cyber robot mascot assistant, dark obsidian armor with glowing cyan neon visor and energy core, high detail 3D octane render, clean dark studio background, no human face, no watermark, " + promptLimpo
-                else -> "$promptLimpo, ultra detailed, clean composition, high resolution, no watermark"
-            }
-            val encoded = URLEncoder.encode(promptEnriquecido, "UTF-8")
-            val seed = System.currentTimeMillis() % 99999
-            val url = URL("https://image.pollinations.ai/prompt/$encoded?width=1024&height=1024&nologo=true&model=flux&enhance=true&seed=$seed")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 45_000
-            }
-            if (conn.responseCode !in 200..299) return@withContext "Servidor de imagem indisponível (HTTP ${conn.responseCode})."
-            val bytes = conn.inputStream.use { it.readBytes() }
-            val nome = "Copilot_Img_${System.currentTimeMillis() / 1000}.jpg"
-            val res = RealStorageVaultHelper.salvarBytes(
-                context = context,
-                bytes = bytes,
-                nomeArquivo = nome,
-                subpasta = "CopilotStudio",
-                colecao = RealStorageVaultHelper.ColecaoPublica.PICTURES,
-                mimeType = "image/jpeg",
-                pedirNuvem = false
-            ).getOrElse { return@withContext "Falha ao salvar imagem: ${it.message}" }
-            if (!UniversalFilePersistenceManager.verificarArquivo(res.arquivo)) {
-                return@withContext "Imagem não passou na verificação física de gravação."
-            }
-            "Imagem HD criada e salva em: ${res.caminhoAbsoluto}"
-        } catch (e: Exception) {
-            "Erro ao gerar imagem: ${e.message}"
-        }
+        if (promptLimpo.isEmpty()) return "Descreva a imagem que deseja criar."
+        return CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "FOTO", promptLimpo)
     }
 
     fun compartilharArquivoCriado(context: Context, caminhoOuNome: String): String {

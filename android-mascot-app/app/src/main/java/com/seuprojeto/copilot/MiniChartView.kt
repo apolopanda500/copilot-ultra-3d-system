@@ -42,6 +42,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Gráfico de velas japonesas operacional, com dados OHLC reais e navegação por toque. */
+data class CandleOhlcSimples(val open: Float, val high: Float, val low: Float, val close: Float)
+
 class MiniChartView(
     context: Context,
     private val symbol: String = "XAUUSD"
@@ -388,7 +390,14 @@ class MiniChartView(
                         when {
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
                             offsetXCandles > 0f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
-                            legendaEmaRect.contains(tapX, tapY) -> { mostrarMedias = !mostrarMedias; invalidate() }
+                            legendaEmaRect.contains(tapX, tapY) -> {
+                                val novo = !(com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21"))
+                                com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = novo
+                                com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = novo
+                                com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarEma9e21 = novo
+                                mostrarMedias = novo
+                                invalidate()
+                            }
                             else -> {
                                 val slot = slotWidth()
                                 val (inicio, fim) = janela()
@@ -434,6 +443,13 @@ class MiniChartView(
         velocityTracker?.recycle()
         velocityTracker = null
         super.onDetachedFromWindow()
+    }
+
+    fun obterPenultimoCandleOuNull(): CandleOhlcSimples? {
+        val n = minOf(opens.size, highs.size, lows.size, closes.size)
+        if (n < 2) return null
+        val i = n - 2
+        return CandleOhlcSimples(opens[i].toFloat(), highs[i].toFloat(), lows[i].toFloat(), closes[i].toFloat())
     }
 
     fun setCandles(
@@ -786,26 +802,7 @@ class MiniChartView(
             }
         }
 
-        // ---------------- Médias móveis (EMA9 / EMA21) ----------------
-        ema9Paint.alpha = if (mostrarMedias) 255 else 70
-        ema21Paint.alpha = if (mostrarMedias) 255 else 70
-        if (mostrarMedias && closes.size >= 3) {
-            fun desenharEma(periodo: Int, paint: Paint) {
-                val serie = ema(closes, periodo)
-                mediaPath.reset()
-                var iniciou = false
-                for (i in 0 until n) {
-                    val idx = inicio + i
-                    if (idx !in serie.indices) continue
-                    val x = padLeft + i * slot + slot / 2f
-                    val y = yOf(serie[idx]).toFloat()
-                    if (!iniciou) { mediaPath.moveTo(x, y); iniciou = true } else mediaPath.lineTo(x, y)
-                }
-                if (iniciou) canvas.drawPath(mediaPath, paint)
-            }
-            desenharEma(9, ema9Paint)
-            desenharEma(21, ema21Paint)
-        }
+        // EMAs desenhadas pelo ChartProAnalyticsOverlay (fonte única) para evitar duplicação/persistência.
 
                 // ---------------- Compare overlay ----------------
         try {
@@ -968,12 +965,13 @@ class MiniChartView(
             )
         }
 
-        smallPaint.color = if (mostrarMedias) Color.parseColor("#9FB0C7") else Color.parseColor("#475569")
-        marcaEma(legendaX, if (mostrarMedias) Color.parseColor("#F59E0B") else Color.parseColor("#6B5A34"))
+        val emaAtivaUi = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(mostrarMedias)
+        smallPaint.color = if (emaAtivaUi) Color.parseColor("#9FB0C7") else Color.parseColor("#475569")
+        marcaEma(legendaX, if (emaAtivaUi) Color.parseColor("#F59E0B") else Color.parseColor("#6B5A34"))
         canvas.drawText(label9, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
         val x21 = legendaX + marcaW + gapMarca + w20 + gapEntre
-        marcaEma(x21, if (mostrarMedias) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
+        marcaEma(x21, if (emaAtivaUi) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
         canvas.drawText(label21, x21 + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
         smallPaint.color = Color.parseColor("#9FB0C7")

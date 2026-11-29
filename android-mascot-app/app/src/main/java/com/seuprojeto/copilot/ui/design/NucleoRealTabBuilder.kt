@@ -122,7 +122,9 @@ object NucleoRealTabBuilder {
             txtHw.text = "${txtHw.text} · ${NetworkAndVpnPilotEngine.obterDiagnosticoRedeCompleto(context)}"
 
             listaEventos.removeAllViews()
-            val recentes = CentralEventHub.listarPorFiltro(null, 6)
+            val recentes = CentralEventHub.listarEventosRecentes(15)
+                .distinctBy { "${it.titulo}|${it.detalhe}" }
+                .take(6)
             if (recentes.isEmpty()) {
                 listaEventos.addView(TextView(context).apply { text = "Aguardando primeira acao."; textSize = 11f; setTextColor(Color.parseColor("#64748B")) })
             } else {

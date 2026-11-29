@@ -175,6 +175,25 @@ object MascotArmorAndGearRenderer {
         }
     }
 
+    fun desenharEquipamentosNasMaosECorpo(context: Context, canvas: Canvas, cx: Float, cyCorpo: Float, raioCorpo: Float, tempoSeg: Float) {
+        val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val maoDireitaId = sp.getString("gear_mao_dir_id", "ESPADA_PLASMA") ?: "ESPADA_PLASMA"
+        val maoEsquerdaId = sp.getString("gear_mao_esq_id", "ESCUDO_HOLO") ?: "ESCUDO_HOLO"
+        val corEnergia = Color.parseColor(obterRoupaAtiva(context).corEnergia)
+        val maoEsqX = cx - raioCorpo * 0.82f; val maoEsqY = cyCorpo + raioCorpo * 0.14f
+        val maoDirX = cx + raioCorpo * 0.82f; val maoDirY = cyCorpo + raioCorpo * 0.14f
+        val paintNeon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corEnergia; style = Paint.Style.STROKE; strokeWidth = 3.2f; strokeCap = Paint.Cap.ROUND }
+        val paintPreench = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia)); style = Paint.Style.FILL }
+        when (maoDireitaId) {
+            "ESPADA_PLASMA" -> { canvas.drawLine(maoDirX - 4f, maoDirY + 8f, maoDirX + 6f, maoDirY - 6f, paintNeon); paintNeon.strokeWidth = 4.2f; canvas.drawLine(maoDirX + 6f, maoDirY - 6f, maoDirX + raioCorpo * 0.65f, maoDirY - raioCorpo * 0.95f, paintNeon); paintNeon.strokeWidth = 3.2f }
+            "CETRO_IA" -> { canvas.drawLine(maoDirX, maoDirY + raioCorpo * 0.35f, maoDirX + 4f, maoDirY - raioCorpo * 0.75f, paintNeon); canvas.drawCircle(maoDirX + 4f, maoDirY - raioCorpo * 0.82f, 7f, paintPreench); canvas.drawCircle(maoDirX + 4f, maoDirY - raioCorpo * 0.82f, 7f, paintNeon) }
+        }
+        when (maoEsquerdaId) {
+            "ESCUDO_HOLO" -> { val rEscudo = raioCorpo * 0.42f; val escudo = Path(); for (i in 0 until 6) { val ang = Math.toRadians(i * 60.0); val sx = maoEsqX + (kotlin.math.cos(ang) * rEscudo).toFloat(); val sy = maoEsqY + (kotlin.math.sin(ang) * rEscudo * 1.15f).toFloat(); if (i == 0) escudo.moveTo(sx, sy) else escudo.lineTo(sx, sy) }; escudo.close(); canvas.drawPath(escudo, paintPreench); canvas.drawPath(escudo, paintNeon) }
+            "ORBE_DADOS" -> { val pulso = 1f + kotlin.math.sin(tempoSeg * 5f) * 0.12f; canvas.drawCircle(maoEsqX, maoEsqY - 6f, 9f * pulso, paintPreench); canvas.drawCircle(maoEsqX, maoEsqY - 6f, 9f * pulso, paintNeon) }
+        }
+    }
+
     fun obterRoupaAtiva(context: Context): ConjuntoRoupaMascote {
         val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         val id = sp.getString("gear_roupa_id", "CYBER_ARMOR") ?: "CYBER_ARMOR"

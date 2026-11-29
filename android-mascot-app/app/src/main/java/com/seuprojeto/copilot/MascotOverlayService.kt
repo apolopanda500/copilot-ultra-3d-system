@@ -91,6 +91,7 @@ class MascotOverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var params: WindowManager.LayoutParams
     private lateinit var rootContainer: LinearLayout
+    private var rootContainerView: android.view.View? = null
     private lateinit var corpoContainer: FrameLayout
     private lateinit var avatarView: MascotAvatarView
     private var minimized = false
@@ -534,7 +535,7 @@ class MascotOverlayService : Service() {
             }
         }
 
-        wm.addView(rootContainer, params)
+        anexarViewUnicaNoWindowManager(rootContainer, params)
 
         // Mascote parado/discreto no canto; desperta ao ser acionado. Nunca esconde acoes nem sai da tela.
         try {
@@ -666,7 +667,7 @@ class MascotOverlayService : Service() {
                         // Saúde do overlay: se a view sumiu, tenta reanexar
                         try {
                             if (::rootContainer.isInitialized && rootContainer.parent == null && ::params.isInitialized) {
-                                wm.addView(rootContainer, params)
+                                anexarViewUnicaNoWindowManager(rootContainer, params)
                             }
                         } catch (_: Exception) {}
                         // Ouvidos: aguarda palavra-chave "Mascote" quando possível (sem mídia, voz ativa).
@@ -1921,6 +1922,13 @@ class MascotOverlayService : Service() {
         } catch (e: Exception) { "Falha holograma: ${e.message}" }
     }
 
+    private fun anexarViewUnicaNoWindowManager(novaView: android.view.View, params: android.view.WindowManager.LayoutParams) {
+        rootContainerView?.let { antiga -> try { wm.removeViewImmediate(antiga) } catch (_: Exception) {} }
+        try { if (novaView.parent != null) wm.removeViewImmediate(novaView) } catch (_: Exception) {}
+        rootContainerView = novaView
+        wm.addView(novaView, params)
+    }
+
     override fun onDestroy() {
         try { fecharMiniTecladoComando() } catch (_: Exception) {}
         try { com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.fecharHologramaSilencioso(if (::wm.isInitialized) wm else null) } catch (_: Exception) {}
@@ -1935,7 +1943,8 @@ class MascotOverlayService : Service() {
         try { if (::presenceController.isInitialized) presenceController.stopOrganicIdleLife() } catch (_: Exception) {}
         try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
         removerBolha()
-        try { wm.removeView(rootContainer) } catch (_: Exception) {}
+        try { wm.removeViewImmediate(rootContainerView ?: rootContainer) } catch (_: Exception) {}
+        rootContainerView = null
         try { audioEngine.shutdown() } catch (_: Exception) {}
         instance = null
     }

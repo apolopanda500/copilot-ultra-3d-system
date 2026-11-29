@@ -110,6 +110,11 @@ object TradingViewProWorkspaceEngine {
                 ind.ativo = !ind.ativo
                 status.text = if (ind.ativo) "ATIVO" else "OFF"
                 status.setTextColor(if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#787B86"))
+                row.background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 8).toFloat()
+                    setColor(if (ind.ativo) Color.parseColor("#1E222D") else Color.parseColor("#0E111A"))
+                    setStroke(1, if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#2A2E39"))
+                }
                 ChartProAnalyticsOverlay.mostrarEma9e21 = isIndicadorAtivo("EMA_9") || isIndicadorAtivo("EMA_21")
                 onRedesenharGrafico()
             }

@@ -158,6 +158,20 @@ object MasterProgressionSystem {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_HABILIDADES_EQUIPADAS, emptySet()) ?: emptySet()
 
+    @Synchronized
+    fun adicionarXp(context: Context, xpGanhoRaw: Int, motivo: String = "") {
+        val xpGanho = xpGanhoRaw.coerceAtLeast(1)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        var nivel = obterNivel(context)
+        var xp = obterXpAtual(context) + xpGanho
+        val xpTotalVida = prefs.getInt(KEY_XP_ACUMULADO, 0) + xpGanho
+        while (nivel < 25) {
+            val meta = NIVEIS_25.first { it.nivel == nivel }.xpNecessario
+            if (xp >= meta) { xp -= meta; nivel++ } else break
+        }
+        prefs.edit().putInt(KEY_NIVEL, nivel).putInt(KEY_XP, xp).putInt(KEY_XP_ACUMULADO, xpTotalVida).apply()
+    }
+
     /**
      * Registra progresso real, verifica conquistas e sobe nível.
      * Retorna lista de novidades (Level Up / Conquista) para notificar o usuário.

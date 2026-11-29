@@ -183,7 +183,7 @@ object CopilotSettings {
     /** Segundos de espera após detectar o anúncio. 0 = agir imediatamente (automático). */
     var segundosEsperaAnuncio: Int
         get() = p().getInt("ads_espera_segundos", 0)
-        set(v) = p().edit().putInt("ads_espera_segundos", 0).apply()
+        set(v) = p().edit().putInt("ads_espera_segundos", v).apply()
 
     /** Depois de N minutos sem toque humano, o mascote passeia livre e comenta. */
     var modoLivreQuandoOcioso: Boolean
@@ -312,6 +312,10 @@ private object InMemoryPrefs : SharedPreferences {
 
     fun salvarTipoIndex(context: android.content.Context, index: Int) {
         context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).edit().putInt("tipo_index", index).apply()
+    }
+
+    fun definirModoAtivo(context: android.content.Context, ativo: Boolean) {
+        context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("modo_mestre_unificado_ativo", ativo).putBoolean("modo_ativo", ativo).apply()
     }
 
     fun salvarPreferenciasSegurasPadrao(context: android.content.Context) {

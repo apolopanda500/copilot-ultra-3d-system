@@ -78,12 +78,15 @@ object ChartProAnalyticsOverlay {
 
         fun precoParaY(p: Float): Float = alturaGrafico - ((p - minPreco) / range) * alturaGrafico
 
-        if (mostrarEma9e21) {
-            desenharLinhaEma(canvas, candles, 9, paintEma9, passoX, offsetX, larguraCandles, ::precoParaY)
-            desenharLinhaEma(canvas, candles, 21, paintEma21, passoX, offsetX, larguraCandles, ::precoParaY)
+        val ema9Ativa = runCatching { TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") }.getOrDefault(false)
+        val ema21Ativa = runCatching { TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(false)
+        if (ema9Ativa || ema21Ativa) {
+            if (ema9Ativa) desenharLinhaEma(canvas, candles, 9, paintEma9, passoX, offsetX, larguraCandles, ::precoParaY)
+            if (ema21Ativa) desenharLinhaEma(canvas, candles, 21, paintEma21, passoX, offsetX, larguraCandles, ::precoParaY)
         }
 
-        if (mostrarFibonacciAuto) {
+        val fiboAtiva = mostrarFibonacciAuto
+        if (fiboAtiva) {
             val topo = candles.maxOf { it.high }
             val fundo = candles.minOf { it.low }
             val diff = topo - fundo

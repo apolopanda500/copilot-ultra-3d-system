@@ -29,7 +29,9 @@ object SmartCommandIntentParser {
             // 4. Criação de Scripts, Sites, Apps e Projetos
             low.startsWith("criar script") || low.startsWith("crie um script") || low.startsWith("gerar script") ->
                 "/canvas script_${System.currentTimeMillis() / 1000} $txt"
-            low.startsWith("criar site") || low.startsWith("criar app") || low.startsWith("criar projeto") ->
+            low.startsWith("criar app") ->
+                "/criarapp " + txt.substring("criar app".length).trim()
+            low.startsWith("criar site") || low.startsWith("criar projeto") ->
                 "/newproject projeto_${System.currentTimeMillis() / 1000} $txt"
 
             // 5. Pesquisas Estilo Google

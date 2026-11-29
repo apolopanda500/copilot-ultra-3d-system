@@ -230,6 +230,10 @@ object HeavyEngineeringAndMediaForge {
         }
     }
 
+    /** Vídeo MP4 animado real, usando o motor nativo verificado. */
+    suspend fun gerarVideoAnimadoMp4Real(context: Context, temaVideo: String, duracaoSegundos: Int = 4): Result<File> =
+        MultimodalStudioCreatorEngine.gerarVideoMp4Real(context.applicationContext, temaVideo, duracaoSegundos)
+
     /** 4. Correcao automatica de redacao/codigo usando o roteador de modelos ja existente. */
     suspend fun corrigirEAjustarEscrita(context: Context, textoOuCodigo: String): String {
         val systemPrompt = """

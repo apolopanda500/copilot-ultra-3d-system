@@ -60,9 +60,11 @@ object CopilotDesignSystem {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9))
         val radius = dp(context, 12).toFloat()
-        val base = android.graphics.drawable.GradientDrawable().apply {
+        val base = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(android.graphics.Color.parseColor("#131E36"), android.graphics.Color.parseColor("#0A101D"))
+        ).apply {
             cornerRadius = radius
-            setColor(COLOR_SURFACE)
             setStroke(dp(context, 2), android.graphics.Color.parseColor("#233862"))
         }
         val topLine = android.graphics.drawable.GradientDrawable().apply {
@@ -73,7 +75,7 @@ object CopilotDesignSystem {
         background = android.graphics.drawable.LayerDrawable(arrayOf(base, topLine)).apply {
             setLayerInset(1, dp(context, 1), 0, dp(context, 1), dp(context, 1))
         }
-        elevation = dp(context, 2).toFloat()
+        elevation = dp(context, 6).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT

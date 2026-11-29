@@ -67,6 +67,105 @@ class CopilotProAgentCore(private val context: Context) {
 
         val lowCmd = cmd.lowercase().trim()
         when {
+            // CreativeMediaAndRepoForge: artefatos reais verificados, não texto simulado.
+            lowCmd.startsWith("/img") || lowCmd.startsWith("/foto") ||
+                lowCmd.startsWith("criar foto") || lowCmd.startsWith("criar fotos") ||
+                lowCmd.startsWith("crie uma foto") || lowCmd.startsWith("crie uma imagem") ||
+                lowCmd.startsWith("criar imagem") || lowCmd.startsWith("gerar imagem") ||
+                lowCmd.startsWith("gerar foto") || lowCmd.startsWith("gerar fotos") -> {
+                val prefixo = listOf("/img", "/foto", "criar foto", "criar fotos", "crie uma foto", "crie uma imagem", "criar imagem", "gerar imagem", "gerar foto", "gerar fotos").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val desc = if (prefixo.isBlank()) cmd.substringAfter(" ").trim() else cmd.substring(prefixo.length).trim()
+                onStreamPasso("CREATIVE", "Gerando foto HD real", desc.take(160))
+                val msg = CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "FOTO", desc)
+                onStreamPasso("CREATIVE", "Foto", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar selo") || lowCmd.startsWith("gerar selo") || lowCmd.startsWith("criar logo") || lowCmd.startsWith("gerar logo") -> {
+                val prefixo = listOf("criar selo", "gerar selo", "criar logo", "gerar logo").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val tipo = if (prefixo.contains("logo")) "LOGO" else "SELO"
+                val desc = cmd.substring(prefixo.length).trim()
+                val msg = CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, tipo, desc)
+                onStreamPasso("CREATIVE", tipo, msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar icone") || lowCmd.startsWith("criar ícone") || lowCmd.startsWith("gerar icone") || lowCmd.startsWith("gerar ícone") || lowCmd.startsWith("criar icon") -> {
+                val prefixo = listOf("criar icone", "criar ícone", "gerar icone", "gerar ícone", "criar icon").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val desc = cmd.substring(prefixo.length).trim()
+                val msg = CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "ICONE", desc)
+                onStreamPasso("CREATIVE", "Ícone", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar audio") || lowCmd.startsWith("criar áudio") || lowCmd.startsWith("gerar audio") || lowCmd.startsWith("gerar áudio") -> {
+                val prefixo = listOf("criar audio", "criar áudio", "gerar audio", "gerar áudio").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val texto = cmd.substring(prefixo.length).trim()
+                val msg = CreativeMediaAndRepoForge.gerarAudioRealWav(context, texto)
+                onStreamPasso("CREATIVE", "Áudio WAV", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar video") || lowCmd.startsWith("criar vídeo") || lowCmd.startsWith("gerar video") || lowCmd.startsWith("gerar vídeo") || lowCmd.startsWith("crie um video") || lowCmd.startsWith("crie um vídeo") -> {
+                val prefixo = listOf("criar video", "criar vídeo", "gerar video", "gerar vídeo", "crie um video", "crie um vídeo").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val desc = cmd.substring(prefixo.length).trim()
+                val msg = CreativeMediaAndRepoForge.gerarVideoAnimadoMp4Real(context, desc)
+                onStreamPasso("CREATIVE", "Vídeo MP4", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd == "recortar" || lowCmd.startsWith("recortar ") || lowCmd.startsWith("recorte ") || lowCmd.startsWith("recorte circular") -> {
+                val circular = lowCmd.startsWith("recorte circular") || lowCmd.contains("circular")
+                val prefixo = if (lowCmd.startsWith("recorte circular")) "recorte circular" else if (lowCmd.startsWith("recorte")) "recorte" else "recortar"
+                val alvo = cmd.substring(prefixo.length).trim()
+                val msg = CreativeMediaAndRepoForge.recortarImagemReal(context, alvo, circular)
+                onStreamPasso("CREATIVE", "Recorte", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd == "tirar print" || lowCmd == "print da tela" || lowCmd == "screenshot" || lowCmd == "/print" -> {
+                val activity = context as? android.app.Activity
+                val msg = if (activity == null) "Print real exige Activity ativa no Terminal." else CreativeMediaAndRepoForge.capturarPrintTelaAtual(activity)
+                onStreamPasso("CREATIVE", "Print", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar repositorio") || lowCmd.startsWith("criar repositório") || lowCmd.startsWith("/criarrepo") -> {
+                val prefixo = listOf("criar repositorio", "criar repositório", "/criarrepo").firstOrNull { lowCmd.startsWith(it) }.orEmpty()
+                val resto = cmd.substring(prefixo.length).trim()
+                val nome = resto.substringBefore(" ").ifBlank { "projeto_copilot" }
+                val desc = resto.substringAfter(" ", "").trim().ifBlank { "Projeto criado pelo Copilot" }
+                val msg = CreativeMediaAndRepoForge.criarRepositorioRealGitHub(context, nome, desc)
+                onStreamPasso("CREATIVE", "Repositório", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("criar app") || lowCmd.startsWith("/criarapp") -> {
+                val prefixo = if (lowCmd.startsWith("/criarapp")) "/criarapp" else "criar app"
+                val resto = cmd.substring(prefixo.length).trim()
+                val nome = resto.substringBefore(" ").ifBlank { "app_copilot" }
+                val desc = resto.substringAfter(" ", "").trim().ifBlank { "App Android e web criado pelo Copilot" }
+                val msg = CreativeMediaAndRepoForge.criarAppReal(context, nome, desc)
+                onStreamPasso("CREATIVE", "App", msg.take(1600))
+                return@withContext msg
+            }
+            // TerminalLinksAndProjectRunner: teste vivo, limpeza real e abertura física.
+            lowCmd == "testar" || lowCmd == "/testar" || lowCmd.startsWith("testar projeto") || lowCmd.startsWith("/testar ") -> {
+                val prefixo = if (lowCmd.startsWith("testar projeto")) "testar projeto" else if (lowCmd.startsWith("/testar")) "/testar" else "testar"
+                val alvo = cmd.substring(prefixo.length).trim()
+                val msg = TerminalLinksAndProjectRunner.testarProjetoAoVivo(context, alvo)
+                onStreamPasso("TEST", "Teste vivo", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd == "limpar sistema" || lowCmd == "limpar memoria" || lowCmd == "limpar memória" || lowCmd == "/limpar" -> {
+                val msg = TerminalLinksAndProjectRunner.limparSistemaReal(context)
+                onStreamPasso("SYSTEM", "Limpeza real", msg.take(1600))
+                return@withContext msg
+            }
+            lowCmd.startsWith("abrir ") && !lowCmd.startsWith("abrir app") && !lowCmd.startsWith("abrir novo") && !lowCmd.startsWith("abrir pasta") -> {
+                val rawAlvo = cmd.substringAfter(" ").trim()
+                val app = context.applicationContext
+                val ws = java.io.File(app.filesDir, "copilot_workspace").apply { mkdirs() }
+                val resolved = if (rawAlvo.startsWith("~/")) rawAlvo.replaceFirst("~/", app.filesDir.absolutePath + java.io.File.separator) else rawAlvo
+                val existe = OmniFileUniverseEngine.localizarArquivoGlobal(app, resolved) != null || TerminalLinksAndProjectRunner.resolverCaminho(ws, app.filesDir, resolved) != null
+                if (existe) {
+                    val msg = TerminalLinksAndProjectRunner.abrirArquivoNativoAndroid(app, resolved)
+                    onStreamPasso("FILE", "Abrir arquivo", msg.take(800))
+                    return@withContext msg
+                }
+            }
             lowCmd == "/help" || lowCmd == "/ajuda" || lowCmd == "ajuda" || lowCmd == "?" -> {
                 val msg = com.seuprojeto.copilot.ui.design.TerminalUserHelper.gerarGuiaComandosRapido()
                 onStreamPasso("HELP", "Guia rápido", msg)
@@ -146,6 +245,25 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase() == "/testes" || cmd.lowercase() == "rodar testes reais" -> return@withContext AndroidExternalExecutionBridge.executarBateriaTestesReais(context)
             cmd.lowercase().startsWith("abrir novo terminal") || cmd.lowercase().startsWith("abrir nova aba") || cmd.lowercase().startsWith("novo terminal") -> return@withContext "Nova aba de terminal aberta e pronta."
             cmd.lowercase().startsWith("abrir pasta local") || cmd.lowercase().startsWith("abrir meus arquivos") || cmd.lowercase().startsWith("abrir workspace") -> return@withContext "Arquivos do workspace:\n" + (java.io.File(context.filesDir, "copilot_workspace").listFiles()?.joinToString("\n") { "[arquivo] " + it.name } ?: "(vazio)")
+            cmd.lowercase().startsWith("criar selo") || cmd.lowercase().startsWith("gerar selo") -> return@withContext CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "SELO", cmd.substringAfter("selo").trim())
+            cmd.lowercase().startsWith("criar icone") || cmd.lowercase().startsWith("criar ícone") || cmd.lowercase().startsWith("gerar icone") || cmd.lowercase().startsWith("gerar ícone") -> return@withContext CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "ICONE", cmd.substringAfter("cone").trim())
+            cmd.lowercase().startsWith("criar logo") || cmd.lowercase().startsWith("gerar logo") || cmd.lowercase().startsWith("criar logotipo") -> return@withContext CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "LOGO", cmd.substringAfter("logo").trim())
+            cmd.lowercase().startsWith("criar sticker") || cmd.lowercase().startsWith("criar figurinha") || cmd.lowercase().startsWith("criar adesivo") -> return@withContext CreativeMediaAndRepoForge.gerarArteVisualProfissional(context, "STICKER", cmd.substringAfter(" ").substringAfter(" ").trim())
+            cmd.lowercase().startsWith("criar audio") || cmd.lowercase().startsWith("criar áudio") || cmd.lowercase().startsWith("gerar audio") || cmd.lowercase().startsWith("gerar áudio") -> return@withContext CreativeMediaAndRepoForge.gerarAudioRealWav(context, cmd.substringAfter("audio").replace("áudio", "audio").substringAfter("udio").trim().ifBlank { cmd.substringAfter(" ").trim() })
+            cmd.lowercase().startsWith("tirar print") || cmd.lowercase().startsWith("print da tela") || cmd.lowercase().startsWith("captura de tela") || cmd.lowercase().startsWith("screenshot") -> return@withContext CreativeMediaAndRepoForge.capturarPrintTelaAtual(context)
+            cmd.lowercase().startsWith("recortar ") || cmd.lowercase().startsWith("recorte ") -> {
+                val circular = cmd.lowercase().contains("circular")
+                val alvo = cmd.replace("recortar", "", true).replace("recorte", "", true).replace("circular", "", true).trim()
+                return@withContext CreativeMediaAndRepoForge.recortarImagemReal(context, alvo, circular)
+            }
+            cmd.lowercase().startsWith("criar repositorio") || cmd.lowercase().startsWith("criar repositório") || cmd.lowercase().startsWith("criar repo") -> return@withContext CreativeMediaAndRepoForge.criarRepositorioRealGitHub(context, cmd.substringAfter("repositorio").substringAfter("repositório").substringAfter("repo").trim())
+            cmd.lowercase().startsWith("criar app") || cmd.lowercase().startsWith("criar aplicativo") || cmd.lowercase().startsWith("criar projeto") -> {
+                val resto = cmd.substringAfter("app").substringAfter("aplicativo").substringAfter("projeto").trim()
+                val nome = resto.substringBefore(" ").ifBlank { "CopilotApp" }
+                val desc = resto.substringAfter(" ", resto)
+                return@withContext CreativeMediaAndRepoForge.criarAppScaffold(context, nome, desc)
+            }
+            cmd.lowercase().startsWith("criar video") || cmd.lowercase().startsWith("criar vídeo") || cmd.lowercase().startsWith("gerar video") || cmd.lowercase().startsWith("gerar vídeo") -> return@withContext "🎬 Geração de vídeo MP4 nativa completa ainda não está integrada neste build. Posso criar agora: (1) sequência de imagens/frames, (2) animação HTML5 Canvas salva no workspace, ou (3) storyboard/script. Responda com qual formato deseja."
             cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("/canvas") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "canvas", cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("criar script") || cmd.lowercase().startsWith("gerar script") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd.substringAfter(" ").trim())

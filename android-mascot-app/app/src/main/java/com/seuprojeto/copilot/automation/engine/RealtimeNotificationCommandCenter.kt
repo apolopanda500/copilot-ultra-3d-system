@@ -22,6 +22,8 @@ object RealtimeNotificationCommandCenter {
     const val ACTION_NOTIF_REPLY = "com.seuprojeto.copilot.ACTION_NOTIF_REPLY"
     const val KEY_REMOTE_CMD = "key_remote_cmd_input"
 
+    private val IDS_LEGADOS = listOf(1, 2, 10, 100, 101, 200, 999, 1002)
+
     @Volatile private var progressoAtual = -1
     @Volatile private var tituloTarefaAtual = ""
     @Volatile private var detalheTarefaAtual = ""
@@ -30,20 +32,27 @@ object RealtimeNotificationCommandCenter {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Copilot · Progresso e Comando", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Progresso em tempo real e ações rápidas"
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Copilot • Progresso e Comando", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Progresso em tempo real, monitoramento e ações rápidas"
                     setShowBadge(false)
                 })
             }
         }
     }
 
+    fun garantirCanalNotificacao(context: Context) = garantirCanal(context)
+
     fun atualizarProgressoEmTempoReal(context: Context, titulo: String, etapa: String, porcentagem: Int) {
-        progressoAtual = porcentagem.coerceIn(0, 100)
-        tituloTarefaAtual = titulo
-        detalheTarefaAtual = etapa
+        if (porcentagem < 0) {
+            progressoAtual = -1
+            tituloTarefaAtual = titulo
+            detalheTarefaAtual = etapa
+        } else {
+            progressoAtual = porcentagem.coerceIn(0, 100)
+            tituloTarefaAtual = titulo
+            detalheTarefaAtual = etapa
+        }
         atualizarNotificacaoAgora(context)
-        if (progressoAtual >= 100) progressoAtual = -1
     }
 
     fun encerrarProgresso(context: Context) {
@@ -51,7 +60,14 @@ object RealtimeNotificationCommandCenter {
         atualizarNotificacaoAgora(context)
     }
 
-    fun construirNotificacao(context: Context): Notification {
+    fun construirNotificacao(context: Context): Notification = construirNotificacaoUnica(context)
+
+    fun construirNotificacaoUnica(
+        context: Context,
+        tituloCustom: String? = null,
+        textoCurtoCustom: String? = null,
+        progressoPct: Int? = null
+    ): Notification {
         garantirCanal(context)
         val flagsPi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE else PendingIntent.FLAG_UPDATE_CURRENT
         val openIntent = Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
@@ -65,9 +81,14 @@ object RealtimeNotificationCommandCenter {
         val remoteInput = RemoteInput.Builder(KEY_REMOTE_CMD).setLabel("Comando ao Copilot...").build()
         val actionReply = NotificationCompat.Action.Builder(android.R.drawable.ic_menu_send, "Comando", piReply).addRemoteInput(remoteInput).build()
 
-        val monitorVivo = runCatching { DeviceFullMonitorAndShareBar.lerDadosModoAtual(context) }.getOrDefault("Monitor ativo")
-        val titulo = if (progressoAtual >= 0) "⚡ $tituloTarefaAtual ($progressoAtual%)" else "Copilot Ativo"
-        val corpo = if (progressoAtual >= 0) detalheTarefaAtual else monitorVivo
+        val (tituloLive, corpoLive) = runCatching {
+            LiveWorkAndTokenTelemetryTracker.formatarResumoNotificacaoReal(context)
+        }.getOrDefault("Copilot 3D" to "Monitor ativo")
+
+        val progressoEfetivo = progressoPct ?: progressoAtual
+        val temProgresso = progressoEfetivo in 0..99
+        val titulo = tituloCustom ?: if (tituloTarefaAtual.isNotBlank()) tituloTarefaAtual else tituloLive
+        val corpo = textoCurtoCustom ?: if (detalheTarefaAtual.isNotBlank()) detalheTarefaAtual else corpoLive
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -79,16 +100,17 @@ object RealtimeNotificationCommandCenter {
             .setOnlyAlertOnce(true)
             .addAction(actionReply)
             .addAction(android.R.drawable.ic_btn_speak_now, "Voz", piVoz)
-            .addAction(android.R.drawable.ic_media_next, "Monitor", piMonitor)
+            .addAction(android.R.drawable.ic_menu_info_details, "Monitor", piMonitor)
             .addAction(android.R.drawable.ic_delete, "Parar", piParar)
 
-        if (progressoAtual >= 0) builder.setProgress(100, progressoAtual, false)
+        if (temProgresso) builder.setProgress(100, progressoEfetivo, false) else builder.setProgress(0, 0, false)
         return builder.build()
     }
 
     fun atualizarNotificacaoAgora(context: Context) {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            IDS_LEGADOS.forEach { runCatching { nm.cancel(it) } }
             nm.notify(NOTIFICATION_ID, construirNotificacao(context))
         } catch (_: SecurityException) { }
     }
@@ -98,7 +120,7 @@ class NotificationCommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             RealtimeNotificationCommandCenter.ACTION_NOTIF_MONITOR -> {
-                DeviceFullMonitorAndShareBar.avancarMonitoramentoDispositivo(context)
+                runCatching { DeviceFullMonitorAndShareBar.avancarMonitoramentoDispositivo(context) }
                 RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context)
             }
             RealtimeNotificationCommandCenter.ACTION_NOTIF_VOZ -> {
@@ -126,6 +148,4 @@ class NotificationCommandReceiver : BroadcastReceiver() {
             }
         }
     }
-
-    fun garantirCanalNotificacao(context: android.content.Context) {}
 }
