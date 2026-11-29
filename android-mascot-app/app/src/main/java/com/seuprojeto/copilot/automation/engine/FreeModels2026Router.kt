@@ -73,6 +73,15 @@ object FreeModels2026Router {
         userPrompt: String,
         variante: Int = 0
     ): String = withContext(Dispatchers.IO) {
+        // Delega para o cerebro unificado (GeminiBrainCloneEngine) que usa o System Prompt mestre
+        // e rotas gratuitas com fallback automatico (Gemini -> Groq -> OpenRouter -> Pollinations).
+        val respostaClone = try {
+            GeminiBrainCloneEngine.pensarEResponderGratis(context, userPrompt)
+        } catch (_: Exception) { "" }
+        if (respostaClone.isNotBlank() && !respostaClone.startsWith("⚠️") && !respostaClone.startsWith("Os servidores")) {
+            return@withContext respostaClone
+        }
+
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val tokensEstimadosEntrada = ((systemPrompt.length + userPrompt.length) / 4).coerceAtLeast(1)
 
