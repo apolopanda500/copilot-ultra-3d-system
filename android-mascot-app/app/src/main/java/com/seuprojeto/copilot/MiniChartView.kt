@@ -835,6 +835,50 @@ class MiniChartView(
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yUlt + dp(3.2f), tagTextPaint)
 
                 // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
+        // Overlay analítico Pro (EMA/Fibo/MaxMin/HUD)
+        try {
+            val pontosOverlay = ArrayList<com.seuprojeto.copilot.ui.design.CandleOhlcPonto>(fimDados - inicioDados)
+            for (idx in inicioDados until fimDados) {
+                pontosOverlay.add(
+                    com.seuprojeto.copilot.ui.design.CandleOhlcPonto(
+                        open = opens[idx].toFloat(),
+                        high = highs[idx].toFloat(),
+                        low = lows[idx].toFloat(),
+                        close = closes[idx].toFloat(),
+                        labelTempo = if (idx in times.indices && times[idx] > 0L) labelTempo(times[idx]) else ""
+                    )
+                )
+            }
+            val toqueOverlayX: Float? = null
+            val toqueOverlayY: Float? = null
+            canvas.save()
+            canvas.clipRect(padLeft, topo, right, precoBottom)
+            canvas.translate(0f, topo)
+            com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.desenharAnaliseAvancada(
+                canvas = canvas,
+                candles = pontosOverlay,
+                larguraCandles = right,
+                alturaGrafico = precoH,
+                minPreco = lastMinVal.toFloat(),
+                maxPreco = lastMaxVal.toFloat(),
+                passoX = slot,
+                offsetX = padLeft + slot / 2f,
+                toqueX = toqueOverlayX,
+                toqueY = toqueOverlayY
+            )
+            com.seuprojeto.copilot.ui.design.IndicatorScriptEngine.desenharScriptsNoCanvas(
+                canvas = canvas,
+                candles = pontosOverlay,
+                larguraCandles = right,
+                alturaGrafico = precoH,
+                minPreco = lastMinVal.toFloat(),
+                maxPreco = lastMaxVal.toFloat(),
+                passoX = slot,
+                offsetX = padLeft + slot / 2f
+            )
+            canvas.restore()
+        } catch (_: Exception) {}
+
         var idxFocoCross = -1
         if (mostrarCrosshair && crosshairX >= padLeft && crosshairX <= right) {
             val cx = crosshairX.coerceIn(padLeft, right)

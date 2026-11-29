@@ -449,7 +449,7 @@ object MarketData {
 
     private val CALENDARIO_PAISES = "US,BR,EU,GB,JP,CA,AU,CN,DE,FR,IT,CH,NZ,MX,AR,ZA,IN,KR,TR"
 
-    /** Calendário real de TradingView Economics (traz RESULTADO, previsão, anterior, unidade). */
+    /** Calendário econômico global (traz RESULTADO, previsão, anterior, unidade). */
     private fun calendarioTradingView(): List<CalendarioEvento> {
         val agora = System.currentTimeMillis()
         val de = isoUtc(agora - 2L * 24 * 60 * 60 * 1000)
@@ -493,7 +493,7 @@ object MarketData {
                         atual = fmtEcon(num("actual"), unidade),
                         unidade = unidade,
                         periodo = o.optString("period"),
-                        fonte = "TradingView Economics"
+                        fonte = "Calendário Econômico Global"
                     )
                 }
                 out.sortedBy { it.dataHoraMs }
@@ -501,7 +501,7 @@ object MarketData {
         } catch (_: Exception) { emptyList() }
     }
 
-    /** Reserva: feed ForexFactory (sem resultado) caso o TradingView bloqueie. */
+    /** Reserva: feed ForexFactory (sem resultado) caso a fonte primária bloqueie. */
     private fun calendarioForexFactory(): List<CalendarioEvento> {
         return try {
             val req = Request.Builder().url("https://nfs.faireconomy.media/ff_calendar_thisweek.json")

@@ -59,7 +59,20 @@ object CopilotDesignSystem {
     fun createCard(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9))
-        background = roundedBg(COLOR_SURFACE, dp(context, 12), COLOR_BORDER, dp(context, 2))
+        val radius = dp(context, 12).toFloat()
+        val base = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(COLOR_SURFACE)
+            setStroke(dp(context, 2), android.graphics.Color.parseColor("#233862"))
+        }
+        val topLine = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(dp(context, 1), android.graphics.Color.parseColor("#3300E5FF"))
+        }
+        background = android.graphics.drawable.LayerDrawable(arrayOf(base, topLine)).apply {
+            setLayerInset(1, dp(context, 1), 0, dp(context, 1), dp(context, 1))
+        }
         elevation = dp(context, 2).toFloat()
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -82,26 +95,32 @@ object CopilotDesignSystem {
         rows: List<Pair<String, String>>
     ): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), COLOR_BORDER, dp(context, 2))
+        background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), android.graphics.Color.parseColor("#233862"), dp(context, 2))
         setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
 
         for ((index, pair) in rows.withIndex()) {
             val valueText = pair.second.trim()
             val numericLike = valueText.matches(Regex("^[+\\-]?[0-9.,%/:xX\\s]+.*$"))
+            val isHeader = index == 0
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(context, 34)
-                setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
-                if (index % 2 == 1) {
-                    background = roundedBg(Color.parseColor("#0E1826"), dp(context, 8))
-                }
-
+                minimumHeight = dp(context, 36)
+                setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+                background = roundedBg(
+                    when {
+                        isHeader -> android.graphics.Color.parseColor("#132038")
+                        index % 2 == 1 -> android.graphics.Color.parseColor("#0F182B")
+                        else -> android.graphics.Color.parseColor("#0B1220")
+                    },
+                    dp(context, 6)
+                )
             }
             row.addView(TextView(context).apply {
                 text = pair.first
                 textSize = 10.5f
-                setTextColor(COLOR_TEXT_MUTED)
+                setTextColor(if (isHeader) android.graphics.Color.parseColor("#38BDF8") else COLOR_TEXT_MUTED)
+                typeface = if (isHeader) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
                 letterSpacing = 0.01f
                 includeFontPadding = false
                 maxLines = 1
@@ -110,9 +129,13 @@ object CopilotDesignSystem {
             })
             row.addView(TextView(context).apply {
                 text = valueText
-                textSize = 11.5f
-                setTextColor(COLOR_TEXT)
-                typeface = if (numericLike) Typeface.MONOSPACE else Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textSize = if (isHeader) 10.5f else 11.5f
+                setTextColor(if (isHeader) android.graphics.Color.parseColor("#38BDF8") else COLOR_TEXT)
+                typeface = when {
+                    isHeader -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    numericLike -> Typeface.MONOSPACE
+                    else -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
                 gravity = Gravity.END
                 includeFontPadding = false
                 setLineSpacing(0f, 1.08f)
@@ -125,9 +148,9 @@ object CopilotDesignSystem {
             if (index > 0) {
                 addView(View(context).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1)).apply {
-                        setMargins(0, dp(context, 2), 0, dp(context, 2))
+                        setMargins(0, dp(context, 1), 0, dp(context, 1))
                     }
-                    setBackgroundColor(COLOR_BORDER)
+                    setBackgroundColor(android.graphics.Color.parseColor("#1E3254"))
                 })
             }
             addView(row)
