@@ -51,6 +51,8 @@ object TerminalBottomDockBuilder {
             text = rotulo; textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor); setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) }; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }; setOnClickListener { onClick() }
         }
 
+        rowTools.addView(micro("↑", Color.parseColor("#FACC15")) { val h = TerminalSuperPowerAddon.obterComandoAnterior(); if (h != null) { campoInput.setText(h); campoInput.setSelection(campoInput.text.length) } })
+        rowTools.addView(micro("↓", Color.parseColor("#FACC15")) { val h = TerminalSuperPowerAddon.obterComandoProximo(); campoInput.setText(h); campoInput.setSelection(campoInput.text.length) })
         rowTools.addView(micro("Canvas", Color.parseColor("#38BDF8")) { abrirPrompt(context, "Criar Canvas Real", "Ex: painel_vendas") { onExecutarComando("/canvas $it") } })
         rowTools.addView(micro("Imagem", Color.parseColor("#00E5FF")) { abrirPrompt(context, "Gerar Imagem HD Real", "Descreva...") { onExecutarComando("/img $it") } })
         rowTools.addView(micro("Colar", Color.parseColor("#CBD5E1")) { val c = GoogleUniversalAssistantTools.lerTextoColar(context); if (c.isNotBlank()) campoInput.append(c) else onNotificarStatus("Area de transferencia vazia.") })

@@ -1,11 +1,18 @@
 package com.seuprojeto.copilot.ui.design
 
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.text.Spannable
 import android.text.SpannableStringBuilder
+import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.view.View
+import java.io.File
 
 object TerminalSyntaxColorizer {
 
@@ -60,10 +67,42 @@ object TerminalSyntaxColorizer {
             ssb.setSpan(ForegroundColorSpan(COR_TIMESTAMP), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         REGEX_CAMINHO.findAll(linha).forEach { m ->
-            ssb.setSpan(ForegroundColorSpan(COR_CAMINHO_ARQUIVO), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val start = ini + m.range.first
+            val end = ini + m.range.last + 1
+            val caminho = m.value
+            ssb.setSpan(ForegroundColorSpan(COR_CAMINHO_ARQUIVO), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ssb.setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) { abrirAcoesCaminho(widget.context, caminho) }
+                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = COR_CAMINHO_ARQUIVO; ds.isUnderlineText = true }
+            }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         REGEX_CODIGO_INLINE.findAll(linha).forEach { m ->
             ssb.setSpan(ForegroundColorSpan(COR_COMANDO_USER), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 }
+
+
+    private fun abrirAcoesCaminho(context: Context, caminho: String) {
+        val f = File(caminho)
+        val opcoes = arrayOf("Ler no Terminal", "Abrir/Compartilhar", "Copiar caminho")
+        AlertDialog.Builder(context).setTitle(f.name.ifBlank { caminho }).setItems(opcoes) { _, which ->
+            when (which) {
+                0 -> {
+                    val txt = if (f.exists() && f.isFile) runCatching { f.readText(Charsets.UTF_8).take(4000) }.getOrDefault("(não foi possível ler)") else "(arquivo não encontrado: $caminho)"
+                    AlertDialog.Builder(context).setTitle(f.name).setMessage(txt).setPositiveButton("OK", null).show()
+                }
+                1 -> {
+                    runCatching {
+                        val uri = Uri.fromFile(f)
+                        val intent = Intent(Intent.ACTION_SEND).apply { type = "*/*"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        context.startActivity(Intent.createChooser(intent, "Abrir/Compartilhar"))
+                    }
+                }
+                2 -> runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("path", caminho))
+                }
+            }
+        }.setNegativeButton("Fechar", null).show()
+    }

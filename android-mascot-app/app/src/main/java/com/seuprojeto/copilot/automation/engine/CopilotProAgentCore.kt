@@ -54,6 +54,10 @@ class CopilotProAgentCore(private val context: Context) {
             val facilitada = UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(cmd)
             if (facilitada.isNotBlank()) cmd = facilitada
         } catch (_: Exception) {}
+        try {
+            val facil = AutoSessionResumeAndEasyCommands.traduzirComandoFacilParaTecnico(cmd)
+            if (facil.isNotBlank()) cmd = facil
+        } catch (_: Exception) {}
         // GitHub Copilot-style slash/mention expansion
         try {
             val traduzido = GitHubCopilotInlineEngine.traduzirSlashCommandCopilot(cmd)
