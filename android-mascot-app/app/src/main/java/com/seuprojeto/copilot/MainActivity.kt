@@ -2090,7 +2090,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 }
             } else c
             val abaExecId = tabMgr.abaAtivaId
-            appendTerminalLog("$ " + if (anexoPendente != null) "${c.ifBlank { "(anexo)" }} [📎 ${anexoPendente.nomeArquivo}]" else c)
+            val logCmd2 = if (c.trim().lowercase().startsWith("/key ")) { val ps = c.trim().split("\\s+".toRegex(), 3); if (ps.size >= 3) "${ps[0]} ${ps[1]} ********" else c } else c
+            appendTerminalLog("$ " + if (anexoPendente != null) "${logCmd2.ifBlank { "(anexo)" }} [📎 ${anexoPendente.nomeArquivo}]" else logCmd2)
             registrarEstadoTerminal()
             setMode("OUTPUT"); refreshOut()
             tabMgr.marcarStatusOcupada(abaExecId, true)
@@ -2128,13 +2129,6 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         leitorOutputTerminal = { terminalLogText() }
         campoTerminalBridge = input
 
-        val btnRow = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,10) } }
-        fun actionBtn(t:String, tone:CopilotDesignSystem.Tone, w:Float, onClick:()->Unit): android.view.View =
-            CopilotDesignSystem.createButton(this, t, tone, true, true, onClick).apply { layoutParams = LinearLayout.LayoutParams(0,-2,w).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,8) } }
-        btnRow.addView(actionBtn("Executar", CopilotDesignSystem.Tone.PRIMARY, 1.2f) { val c = input.text?.toString().orEmpty(); input.setText(""); runCmd(c) })
-        btnRow.addView(actionBtn("Limpar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { clearTerminalLog(); refreshOut() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
-
-        // Sugestoes/chips removidos por solicitacao do usuario.
         badgeAnexoView = TextView(this).apply {
             text = ""
             textSize = 12f
@@ -2155,37 +2149,17 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         }
         ide.addView(badgeAnexoView)
 
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
-        }
-        val btnAnexar = TextView(this).apply {
-            text = "📎"
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#00E5FF"))
-            setPadding(CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor("#0B1624"))
-                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
-                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#24415F"))
-            }
-            contentDescription = "Anexar arquivo"
-            setOnClickListener {
-                try { seletorArquivoUniversalLauncher.launch(arrayOf("*/*")) } catch (_: Exception) {}
-            }
-            layoutParams = LinearLayout.LayoutParams(CopilotDesignSystem.dp(this@MainActivity, 44), CopilotDesignSystem.dp(this@MainActivity, 44)).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 8) }
-        }
-        (input.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = 0; it.weight = 1f; it.topMargin = 0 } ?: run {
-            input.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        inputRow.addView(btnAnexar)
-        inputRow.addView(input)
-        ide.addView(inputRow)
-        // Segunda fileira de atalhos removida: os atalhos vivos estao unificados
-        // na unica faixa rolavel acima do campo (Analisar ... Ajuda | Clima | Limpar).
-        ide.addView(btnRow)
+        (input.parent as? android.view.ViewGroup)?.removeView(input)
+        val dock = com.seuprojeto.copilot.ui.design.TerminalBottomDockBuilder.criarRodapeProfissionalTerminal(
+            context = this,
+            campoInput = input,
+            onAnexarArquivo = { try { seletorArquivoUniversalLauncher.launch(arrayOf("*/*")) } catch (_: Exception) {} },
+            onExecutarComando = { cmd -> runCmd(cmd) },
+            onObterUltimoOutput = { terminalLogText().takeLast(4000) },
+            onLimparVisorAba = { clearTerminalLog(); refreshOut() },
+            onNotificarStatus = { msg -> try { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Exception) {} }
+        )
+        ide.addView(dock)
         v.addView(ide)
         bOut.performClick()
 

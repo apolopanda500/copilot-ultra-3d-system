@@ -873,7 +873,7 @@ class CopilotProAgentCore(private val context: Context) {
         val raw = parts.getOrNull(2)?.trim().orEmpty()
         if (provider.isBlank() || provider == "status" || provider == "list") {
             val msg = FreeModels2026Router.matrizSaudeGratuita(context) +
-                "\n\nUso: /key <gemini|groq|openrouter|cerebras|mistral|huggingface|github|openai|anthropic|xai|opencode|cline|custom|limpar> <chave|valor>" +
+                "\n\nUso: /key <gemini|groq|openrouter|cerebras|mistral|huggingface|github|github_classic|openai|anthropic|xai|opencode|cline|custom|limpar> <chave|valor>" +
                 "\nOpcional: /key opencode CHAVE|https://endpoint/v1/chat/completions|modelo" +
                 "\nSem chave: Pollinations zero-key continua ativo."
             onStream("KEY", "Chaves IA", msg)
@@ -919,7 +919,7 @@ class CopilotProAgentCore(private val context: Context) {
             "cline" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, clineKey = key, clineUrl = url, clineModel = model)
             "custom" -> FreeModels2026Router.salvarChavesOpcionaisGratuitas(context, customKey = key, customUrl = url, customModel = model)
             else -> {
-                val msg = "Provedor desconhecido: $provider. Use gemini|groq|openrouter|cerebras|mistral|huggingface|github|openai|anthropic|xai|opencode|cline|custom|limpar."
+                val msg = "Provedor desconhecido: $provider. Use gemini|groq|openrouter|cerebras|mistral|huggingface|github|github_classic|openai|anthropic|xai|opencode|cline|custom|limpar."
                 onStream("KEY", "Provedor inválido", msg)
                 return msg
             }

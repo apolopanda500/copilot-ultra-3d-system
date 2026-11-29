@@ -145,6 +145,14 @@ object FreeModels2026Router {
             val clModel = prefs.getString("model_cline", "")?.ifBlank { "cline-free/nemotron-3.5-super-vl" } ?: "cline-free/nemotron-3.5-super-vl"
             comRetry { chamarOpenAiCompatible(clUrl, clineKey, clModel, "Cline", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
+        val githubKey = prefs.getString("key_github", "")?.ifBlank { prefs.getString("key_github_classic", "") ?: "" } ?: ""
+        if (githubKey.isNotBlank() && (modeloAtivoId.startsWith("github") || modeloAtivoId.startsWith("github/"))) {
+            val ghModel = when {
+                modeloAtivoId.startsWith("github/") -> modeloAtivoId.removePrefix("github/")
+                else -> prefs.getString("model_github", "")?.ifBlank { "gpt-4o" } ?: "gpt-4o"
+            }
+            comRetry { chamarOpenAiCompatible("https://models.github.ai/inference/chat/completions", githubKey, ghModel.ifBlank { "gpt-4o" }, "GitHub Models", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+        }
         val customKey = prefs.getString("key_custom", "") ?: ""
         if (customKey.isNotBlank() && modeloAtivoId.startsWith("custom")) {
             val cuUrl = prefs.getString("url_custom", "") ?: ""

@@ -38,7 +38,8 @@ object TerminalModelsShowcasePanel {
         InfoModeloTerminal("claude-3-7-sonnet-latest", "Anthropic Claude 3.7", "anthropic", "Arquitetura e escrita técnica de alta precisão (Chave Anthropic)", true),
         InfoModeloTerminal("grok-3", "xAI Grok 3", "xai", "Análise direta e raciocínio técnico (Chave xAI)", true),
         InfoModeloTerminal("huggingface/auto", "HuggingFace Inference", "huggingface", "Modelos abertos hospedados (Chave HuggingFace)", true),
-        InfoModeloTerminal("cerebras/llama-3.3-70b", "Cerebras Ultra-Fast", "cerebras", "Inferência em altíssima velocidade (Chave Cerebras)", true)
+        InfoModeloTerminal("cerebras/llama-3.3-70b", "Cerebras Ultra-Fast", "cerebras", "Inferência em altíssima velocidade (Chave Cerebras)", true),
+        InfoModeloTerminal("github/gpt-4o", "GitHub Models (GPT-4o / Llama)", "github", "Usa seu token GitHub (Classic ou Fine-Grained) para inferência IA + Push/Deploy", true)
     )
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
@@ -239,7 +240,7 @@ object TerminalModelsShowcasePanel {
             btnSync.text = "Sincronizando..."
             btnSync.isEnabled = false
             Thread {
-                runCatching { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) }
+                runCatching { kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) } }
                 val act = context as? android.app.Activity
                 val ui = Runnable {
                     btnSync.text = "🔄 Sincronizar Modelos Ao Vivo"
