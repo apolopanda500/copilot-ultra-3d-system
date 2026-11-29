@@ -319,6 +319,18 @@ class MainActivity : AppCompatActivity() {
         atualizarStatusPainel()
     }
 
+    override fun onPause() {
+        try {
+            val tm = terminalTabManager
+            if (tm != null) {
+                val abas = tm.listarAbas()
+                val nomes = abas.toMap()
+                com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.salvarEstadoAutomatico(this, tm.abaAtivaId, tm.mapearLogs(), nomes)
+            }
+        } catch (_: Exception) {}
+        super.onPause()
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         try {
@@ -405,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         tabArena = buildTabArenaRpgContent()
         tabMercado = buildTabMercadoSave()
         tabAjustes = buildScrollTabOf(buildTabAjustesContent())
-        tabTerminal = buildScrollTabOf(buildTabTerminalContent())
+        tabTerminal = buildScrollTabOf(buildTabTerminalContent()).apply { layoutParams = android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT) }
 
         frame.addView(tabInicio)
         frame.addView(tabArena)
@@ -1931,7 +1943,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
     private fun buildTabTerminalContent(): LinearLayout {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,16), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,24))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,8))
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
         }
 
@@ -1970,16 +1983,16 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             setTextColor(Color.parseColor("#B7F7C6"))
             setPadding(CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12))
             setTextIsSelectable(true)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.parseColor("#07111D")); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,12).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#16324A")) }
+            movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         outRef = out
         val outScroll = ScrollView(this).apply {
             addView(out)
-            // Ocupa o espaco util restante; minHeight preserva a leitura quando o
-            // container e medido em modo UNSPECIFIED (ScrollView externa).
+            background = com.seuprojeto.copilot.ui.design.ClineStyleTerminalBackgroundAndBlocks.criarFundoGradeCline(this@MainActivity)
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2))
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
                 topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
-                minimumHeight = CopilotDesignSystem.dp(this@MainActivity,220)
             }
         }
         if (terminalLogText().isEmpty()) {
@@ -1992,6 +2005,11 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 com.seuprojeto.copilot.automation.engine.TerminalSessionVault.registrarEstadoAbas(
                     tabMgr.listarAbas(), tabMgr.abaAtivaId, tabMgr.mapearLogs()
                 )
+            } catch (_: Exception) {}
+            try {
+                val abas = tabMgr.listarAbas()
+                val nomes = abas.toMap()
+                com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.salvarEstadoAutomatico(this@MainActivity, tabMgr.abaAtivaId, tabMgr.mapearLogs(), nomes)
             } catch (_: Exception) {}
         }
         registrarEstadoTerminal()
@@ -2018,6 +2036,21 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 refreshOut()
             }
         }
+        try {
+            val estadoSalvo = com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.restaurarEstadoAutomatico(this@MainActivity)
+            if (estadoSalvo != null) {
+                val ids = estadoSalvo.logsPorAba.keys.sorted()
+                ids.forEach { id ->
+                    val nome = estadoSalvo.nomesAbas[id] ?: if (id == 1) "Principal" else "Agente #$id"
+                    val log = estadoSalvo.logsPorAba[id] ?: ""
+                    tabMgr.restaurarAba(id, nome, log, id == estadoSalvo.abaAtivaId)
+                }
+                registrarEstadoTerminal()
+                refreshOut()
+                appendTerminalLog("🔄 Sessão restaurada automaticamente (última atividade: ${estadoSalvo.ultimaAtividadeRj} · RJ). Continue de onde parou.")
+                refreshOut()
+            }
+        } catch (_: Exception) {}
 
         fun renderLogs() {
             try {
@@ -2031,22 +2064,36 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 val dirs = mutableListOf<java.io.File>()
                 dirs.add(java.io.File(filesDir, "copilot_workspace"))
                 dirs.add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "CopilotStudio"))
-                val sb = StringBuilder("=== ARQUIVOS REAIS ===\n")
+                dirs.add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "CopilotBackups"))
+                val ssb = android.text.SpannableStringBuilder()
+                ssb.append("=== ARQUIVOS REAIS ===\n(Toque no caminho para Ler/Canvas/Compartilhar)\n")
                 var total = 0
                 for (dir in dirs) {
-                    sb.append("\n[").append(dir.absolutePath).append("]\n")
-                    val files = dir.walkTopDown().filter { it.isFile }.sortedByDescending { it.lastModified() }.take(40).toList()
-                    if (files.isEmpty()) { sb.append("  (vazio)\n"); continue }
+                    ssb.append("\n[").append(dir.absolutePath).append("]\n")
+                    val files = dir.walkTopDown().maxDepth(2).filter { it.isFile }.sortedByDescending { it.lastModified() }.take(25).toList()
+                    if (files.isEmpty()) { ssb.append("  (vazio)\n"); continue }
                     for (f in files) {
                         total++
                         val kb = (f.length() / 1024.0)
                         val dt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.lastModified()))
-                        sb.append("  - ").append(f.name).append("  (").append(String.format(java.util.Locale.US, "%.1f", kb)).append(" KB, ").append(dt).append(")\n")
-                        sb.append("    ").append(f.absolutePath).append("\n")
+                        ssb.append("  - ").append(f.name).append("  (").append(String.format(java.util.Locale.US, "%.1f", kb)).append(" KB, ").append(dt).append(")\n")
+                        val pathStart = ssb.length
+                        ssb.append("    ").append(f.absolutePath).append("\n")
+                        val pathEnd = ssb.length - 1
+                        val pathStr = f.absolutePath
+                        ssb.setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.parseColor("#FACC15")), pathStart, pathEnd, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        ssb.setSpan(object : android.text.style.ClickableSpan() {
+                            override fun onClick(widget: android.view.View) {
+                                com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.abrirAcoesArquivoReal(widget.context, pathStr) { preview ->
+                                    appendTerminalLog(preview); refreshOut()
+                                }
+                            }
+                            override fun updateDrawState(ds: android.text.TextPaint) { ds.color = android.graphics.Color.parseColor("#FACC15"); ds.isUnderlineText = true }
+                        }, pathStart, pathEnd, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
-                if (total == 0) sb.append("\nNenhum arquivo encontrado ainda. Use /img ou /canvas para gerar.")
-                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(sb.toString().take(12000)), android.widget.TextView.BufferType.SPANNABLE)
+                if (total == 0) ssb.append("\nNenhum arquivo encontrado ainda. Use /img ou /canvas para gerar.")
+                out.setText(ssb, android.widget.TextView.BufferType.SPANNABLE)
             } catch (e: Exception) {
                 out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO ao listar arquivos: ${e.message}"), android.widget.TextView.BufferType.SPANNABLE)
             }
@@ -2180,6 +2227,20 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             }
             terminalHistory.add(0, c); while (terminalHistory.size > 20) terminalHistory.removeAt(terminalHistory.lastIndex)
             val anexoPendente = com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.obterAnexoPendente()
+            val isImagemAnexo = anexoPendente?.mimeType?.startsWith("image/") == true
+            val pedeMelhoriaImg = isImagemAnexo && listOf("melhorar", "melhore", "refazer", "refaca", "transformar", "versao 3d", "versão 3d", "aprimorar", "melhorar imagem").any { cLow.contains(it) }
+            if (pedeMelhoriaImg && anexoPendente != null) {
+                com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.limparAnexoPendente()
+                runOnUiThread { badgeAnexoView?.visibility = android.view.View.GONE; badgeAnexoView?.text = "" }
+                appendTerminalLog("$ " + c + " [📎 ${anexoPendente.nomeArquivo}]")
+                appendTerminalLog("[IMG] Gerando nova versão aprimorada...")
+                Thread {
+                    val prompt = "Improve and regenerate as high quality 3D render: ${c}. Reference attached image: ${anexoPendente.arquivoLocal.absolutePath}"
+                    val res = kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(this@MainActivity, prompt) }
+                    runOnUiThread { appendTerminalLog(res); refreshOut() }
+                }.start()
+                return
+            }
             val cmdParaAgente = if (anexoPendente != null) {
                 com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.limparAnexoPendente()
                 runOnUiThread { badgeAnexoView?.visibility = android.view.View.GONE; badgeAnexoView?.text = "" }
@@ -2255,6 +2316,13 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         ide.addView(badgeAnexoView)
 
         (input.parent as? android.view.ViewGroup)?.removeView(input)
+        val planRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,6) } }
+        planRow.addView(TextView(this).apply { text = "Modo agente:"; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+        planRow.addView(com.seuprojeto.copilot.ui.design.ClineStyleTerminalBackgroundAndBlocks.criarAlternadorPlanejarAgirCline(this) { isPlan ->
+            appendTerminalLog(if (isPlan) "📋 Modo PLANEJAR ativo: o agente detalhará o plano antes de agir." else "⚡ Modo AGIR ativo: execução direta habilitada.")
+            refreshOut()
+        })
+        ide.addView(planRow)
         val dock = com.seuprojeto.copilot.ui.design.TerminalBottomDockBuilder.criarRodapeProfissionalTerminal(
             context = this,
             campoInput = input,

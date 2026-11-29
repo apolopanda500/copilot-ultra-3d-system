@@ -91,4 +91,6 @@ object TerminalSessionVault {
             try { val j = JSONObject(f.readText(Charsets.UTF_8)); " ${j.getString("nome")} (${j.optJSONArray("abas")?.length() ?: 1} aba, ${j.optString("data_hora")})" } catch (_: Exception) { f.nameWithoutExtension }
         }
     }
+
+    fun listarSessoesSalvas(context: Context): Result<String> = runCatching { listarSessoesDisponiveis(context) }
 }
