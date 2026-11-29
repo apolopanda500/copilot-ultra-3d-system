@@ -169,7 +169,8 @@ object MasterProgressionSystem {
             val meta = NIVEIS_25.first { it.nivel == nivel }.xpNecessario
             if (xp >= meta) { xp -= meta; nivel++ } else break
         }
-        prefs.edit().putInt(KEY_NIVEL, nivel).putInt(KEY_XP, xp).putInt(KEY_XP_ACUMULADO, xpTotalVida).apply()
+        prefs.edit().putInt(KEY_NIVEL, nivel).putInt(KEY_XP, xp).putInt(KEY_XP_ACUMULADO, xpTotalVida)
+            .putString("ultimo_motivo_xp", motivo.take(120)).apply()
     }
 
     /**
