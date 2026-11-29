@@ -131,6 +131,7 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
             cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
             cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
+            cmd.lowercase() == "/skills" || cmd.lowercase() == "/skill" -> return@withContext "Skills: Voz, Visao, Canvas, Pesquisa, Backup, Hardware, Bots, Foto, Script, Mercado, Arena, Terminal, Hub, VPN."
             cmd.lowercase().startsWith("abrir novo terminal") || cmd.lowercase().startsWith("abrir nova aba") || cmd.lowercase().startsWith("novo terminal") -> return@withContext "Nova aba de terminal aberta e pronta."
             cmd.lowercase().startsWith("abrir pasta local") || cmd.lowercase().startsWith("abrir meus arquivos") || cmd.lowercase().startsWith("abrir workspace") -> return@withContext "Arquivos do workspace:\n" + (java.io.File(context.filesDir, "copilot_workspace").listFiles()?.joinToString("\n") { "[arquivo] " + it.name } ?: "(vazio)")
             cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
@@ -241,18 +242,30 @@ class CopilotProAgentCore(private val context: Context) {
                 onStreamPasso("VAULT", "Sessoes salvas", msg)
                 return@withContext msg
             }
+            cmd.startsWith("/skills") || cmd.startsWith("/skill") -> {
+                val msg = buildString {
+                    appendLine("=== HABILIDADES DO COPILOT ===")
+                    appendLine("• Voz/Áudio: /voz, /ouvir, /falar")
+                    appendLine("• Visão/Imagem: /img <prompt>, anexar foto + pedir melhoria")
+                    appendLine("• Canvas/Script: /canvas <nome> <pedido>, criar script ...")
+                    appendLine("• Pesquisa: /search <tema>, /web")
+                    appendLine("• Backup/Vault: /backup, /restore, /session save|load")
+                    appendLine("• Hardware/Rede: /hw, /net, /turbo")
+                    appendLine("• Bots/Automação: /auto, /pilot, /skills")
+                }.trim()
+                onStreamPasso("SKILLS", "Habilidades", msg)
+                return@withContext msg
+            }
             cmd.startsWith("/session") -> {
-                val partes = cmd.removePrefix("/session").trim().split(Regex("\\s+"), limit = 2)
+                val resto = cmd.removePrefix("/session").trim()
+                val partes = resto.split(Regex("\\s+"), limit = 2)
                 val acao = partes.getOrNull(0).orEmpty().lowercase()
                 val nome = partes.getOrNull(1).orEmpty()
                 val msg = when (acao) {
-                    "save" -> try {
-                        TerminalSessionVault.salvarSessaoComEstadoAtual(context, nome).fold({ it }, { "Falha ao salvar: ${it.message}" })
-                    } catch (e: Exception) { "Falha ao salvar: ${e.message}" }
-                    "load" -> try {
-                        TerminalSessionVault.restaurarSessaoComUi(context, nome).fold({ it }, { "Falha ao restaurar: ${it.message}" })
-                    } catch (e: Exception) { "Falha ao restaurar: ${e.message}" }
-                    else -> "Uso: /session save <nome> · /session load [nome] · /sessions"
+                    "save" -> runCatching { TerminalSessionVault.salvarSessaoComEstadoAtual(context, nome).fold({ it }, { "Falha ao salvar: ${it.message}" }) }.getOrElse { "Falha ao salvar: ${it.message}" }
+                    "load" -> runCatching { TerminalSessionVault.restaurarSessaoComUi(context, nome).fold({ it }, { "Falha ao restaurar: ${it.message}" }) }.getOrElse { "Falha ao restaurar: ${it.message}" }
+                    "", "list", "ls" -> runCatching { TerminalSessionVault.listarSessoesSalvas(context).fold({ it }, { "Falha: ${it.message}" }) }.getOrElse { "Falha: ${it.message}" }
+                    else -> runCatching { TerminalSessionVault.salvarSessaoComEstadoAtual(context, resto).fold({ it }, { "Falha ao salvar: ${it.message}" }) }.getOrElse { "Falha ao salvar: ${it.message}" }
                 }
                 onStreamPasso("VAULT", "Cofre de sessoes", msg)
                 return@withContext msg

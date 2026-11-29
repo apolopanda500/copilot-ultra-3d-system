@@ -34,8 +34,15 @@ object CopilotCanvasAndDeployEngine {
         val promptLimpo = promptImagem.trim()
         if (promptLimpo.isEmpty()) return@withContext "Descreva a imagem que deseja criar."
         try {
-            val encoded = URLEncoder.encode(promptLimpo, "UTF-8")
-            val url = URL("https://image.pollinations.ai/prompt/$encoded?width=1024&height=1024&nologo=true")
+            val lowP = promptLimpo.lowercase()
+            val promptEnriquecido = when {
+                lowP.contains("avatar") || lowP.contains("copilot") || lowP.contains("robo") || lowP.contains("robô") || lowP.contains("mascote") ->
+                    "futuristic sleek 3D cyber robot mascot assistant, dark obsidian armor with glowing cyan neon visor and energy core, high detail 3D octane render, clean dark studio background, no human face, no watermark, " + promptLimpo
+                else -> "$promptLimpo, ultra detailed, clean composition, high resolution, no watermark"
+            }
+            val encoded = URLEncoder.encode(promptEnriquecido, "UTF-8")
+            val seed = System.currentTimeMillis() % 99999
+            val url = URL("https://image.pollinations.ai/prompt/$encoded?width=1024&height=1024&nologo=true&model=flux&enhance=true&seed=$seed")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 45_000
