@@ -350,10 +350,12 @@ class MascotAvatarView(context: Context) : View(context) {
     /** Le tipo/paleta/genero do armazenamento e redesenha. */
     fun aplicarAparenciaSalva() {        CopilotSettings.init(context)
         val nivel = MascotGamerProgression.getStats(context).level.coerceIn(1, 10)
-        // Modo automatico (tipoIndex < 0): a aparencia evolui com o nivel 01->10.
+        // Modo automatico (tipoIndex < 0): trava no visual atual.
+        // Antes a aparencia "pulava" sozinha a cada XP ganho (nivel 01->10).
         if (CopilotSettings.tipoIndex < 0) {
             val tipos = TiposMascote.values()
             val idx = ((nivel - 1) * (tipos.size - 1) / 9).coerceIn(0, tipos.size - 1)
+            CopilotSettings.tipoIndex = idx // congela: so muda se o usuario trocar
             tipo = tipos[idx]
         } else {
             val tipos = TiposMascote.values()
@@ -368,6 +370,7 @@ class MascotAvatarView(context: Context) : View(context) {
             else -> {
                 val paletas = MascoteArte.PALETAS
                 val idx = ((nivel - 1) * (paletas.size - 1) / 9).coerceIn(0, paletas.size - 1)
+                CopilotSettings.paletaIndex = idx // congela: so muda se o usuario trocar
                 paletas.getOrElse(idx) { MascoteArte.PALETAS[0] }
             }
         }

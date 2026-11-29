@@ -108,6 +108,9 @@ object MascotRpgEngine {
         val level = MascotGamerProgression.getStats(context).level.coerceIn(MIN_LEVEL, MAX_LEVEL)
         val idxConfidence = ((level - 1).toFloat() / (MAX_LEVEL - 1).toFloat())
         val idx = (idxConfidence * (pool.size - 1)).toInt().coerceIn(0, pool.size - 1)
+        // Congela a aparencia atual: antes a skin 3D trocava sozinha quando o XP subia.
+        // Troca manual (botao/cycle) continua funcionando porque grava skin_override.
+        try { prefs.edit().putInt("skin_override", idx).apply() } catch (_: Exception) {}
         return pool[idx]
     }
 

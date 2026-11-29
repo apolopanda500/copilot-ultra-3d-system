@@ -1081,21 +1081,76 @@ class MascotOverlayService : Service() {
         miniInputParams = null
     }
 
+    /**
+     * Comando escrito no mini teclado do mascote.
+     *
+     * Regra: NUNCA executa "no vazio". O comando e a resposta aparecem:
+     *  1) no Terminal real (aba ativa) via ponte do MainActivity, que e o mesmo
+     *     motor do botao Run;
+     *  2) no log persistente (PersistentTerminalDaemon), sobrevive a fechar o app;
+     *  3) no logcat (tag MascotCmd) para diagnostico.
+     * Se a tela principal nao estiver viva, o servico executa direto e grava a
+     * saida no terminal persistente mesmo assim.
+     */
     private fun executarComandoPorTexto(cmd: String) {
-        try { showBubble("Comando: ${cmd.take(60)}") } catch (_: Exception) {}
+        val comando = cmd.trim()
+        if (comando.isBlank()) return
+        val abaId = try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.abaAtivaVinculada() } catch (_: Exception) { 1 }
+
+        android.util.Log.i("MascotCmd", "COMANDO ESCRITO (aba $abaId): $comando")
+        try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this, abaId, "$ $comando") } catch (_: Exception) {}
+        try { showBubble("$ $comando") } catch (_: Exception) {}
+
+        // Traz o app/Terminal para frente para o usuario VER a execucao.
+        try {
+            val i = android.content.Intent(this, com.seuprojeto.copilot.MainActivity::class.java).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            startActivity(i)
+        } catch (e: Exception) { android.util.Log.w("MascotCmd", "Nao abriu MainActivity: ${e.message}") }
+        try { com.seuprojeto.copilot.MainActivity.bridgeSelecionarTerminal() } catch (_: Exception) {}
+
+        // Ponte do Terminal (mesmo motor do botao Run), com pequenas tentativas
+        // porque a Activity pode estar terminando de subir.
+        tentarExecutarPelaPonte(comando, abaId, tentativa = 0)
+    }
+
+    private fun tentarExecutarPelaPonte(comando: String, abaId: Int, tentativa: Int) {
+        val ok = try { com.seuprojeto.copilot.MainActivity.bridgeExecutarComando(comando) } catch (_: Exception) { false }
+        if (ok) {
+            android.util.Log.i("MascotCmd", "Enviado ao Terminal da Activity (tentativa $tentativa)")
+            return
+        }
+        if (tentativa < 4) {
+            try { mainHandler.postDelayed({ tentarExecutarPelaPonte(comando, abaId, tentativa + 1) }, 450L) } catch (_: Exception) {}
+            return
+        }
+        android.util.Log.w("MascotCmd", "Activity indisponivel; executando no servico e gravando no terminal persistente")
+        executarComandoNoServico(comando, abaId)
+    }
+
+    /** Fallback: executa no proprio servico e grava cada passo no terminal persistente. */
+    private fun executarComandoNoServico(comando: String, abaId: Int) {
         Thread {
             try {
                 val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
                 val resp = kotlinx.coroutines.runBlocking {
-                    agente.processarEntradaUnificada(cmd) { badge, titulo, detalhe ->
+                    agente.processarEntradaUnificada(comando) { badge, titulo, detalhe ->
+                        val linha = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
+                        try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, linha) } catch (_: Exception) {}
                         try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
                     }
                 }
-                val fala = resp.take(280).ifBlank { "Concluido." }
-                try { mainHandler.post { showBubble(fala.take(140)) } } catch (_: Exception) {}
-                try { audioEngine.speak(fala) } catch (_: Exception) {}
+                val texto = resp.trim().ifBlank { "Concluido." }
+                try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, texto) } catch (_: Exception) {}
+                android.util.Log.i("MascotCmd", "SAIDA: ${texto.take(500)}")
+                try { mainHandler.post { showBubble(texto.take(160)) } } catch (_: Exception) {}
+                try { audioEngine.speak(texto.take(280)) } catch (_: Exception) {}
             } catch (e: Exception) {
-                try { mainHandler.post { showBubble("Erro: ${e.message.orEmpty().take(80)}") } } catch (_: Exception) {}
+                val erro = "ERRO: ${e.message.orEmpty().take(200)}"
+                android.util.Log.e("MascotCmd", erro, e)
+                try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, erro) } catch (_: Exception) {}
+                try { mainHandler.post { showBubble(erro.take(120)) } } catch (_: Exception) {}
             }
         }.start()
     }
