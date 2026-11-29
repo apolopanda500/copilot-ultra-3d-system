@@ -697,7 +697,7 @@ class MainActivity : AppCompatActivity() {
 
         // ========== MT5 (Hub → EA → Terminal) — operação limpa na aba Mercado ==========
         val ponteCard = CopilotDesignSystem.createCard(this)
-        ponteCard.addView(CopilotDesignSystem.createSectionTitle(this, "OPERAÇÃO MT5"))
+        ponteCard.addView(CopilotDesignSystem.createSectionTitle(this, "TERMINAL DE EXECUÇÃO EXTERNA"))
         val ponteTxt = TextView(this).apply {
             text = "⏳ Conectando…"
             textSize = 12f
@@ -718,7 +718,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
         }
-        ponteRow.addView(CopilotDesignSystem.createButton(this, "Abrir Plataforma de Negociação", CopilotDesignSystem.Tone.PRIMARY, true, true) {
+        ponteRow.addView(CopilotDesignSystem.createButton(this, "Abrir terminal externo", CopilotDesignSystem.Tone.PRIMARY, true, true) {
             abrirMetaTrader()
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 2, 4, 2) })
         ponteRow.addView(CopilotDesignSystem.createButton(this, "Atualizar status", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
@@ -730,7 +730,7 @@ class MainActivity : AppCompatActivity() {
             consultarPonteMt5Simples(ponteTxt)
             consultarMt5(filaInfo)
         }
-        v.addView(ponteCard)
+        // ponteCard movido para abaixo da Robo-Grid
 
         // ---------- COTAÇÕES UNIVERSAIS (ao vivo, reais) ----------
         val cotacoesCard = CopilotDesignSystem.createCard(this)
@@ -986,6 +986,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         })
         v.addView(chartCard)
         v.addView(cotacoesCard)
+        v.addView(ponteCard)
 
         // ---------- INDICADORES PRINCIPAIS ----------
         val indCard = CopilotDesignSystem.createCard(this)
@@ -2025,7 +2026,32 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 out.text = "=== LOGS UNIFICADOS ===\n-- CentralEventHub --\n${ev.ifBlank { "(vazio)" }}\n\n-- ScreenEventLog --\n${scr.ifBlank { "(vazio)" }}"
             } catch (e: Exception) { out.text = "ERRO logs: ${e.message}" }
         }
-        fun setMode(m: String) { currentMode = m; if (m == "LOGS") renderLogs() else if (m == "ARQUIVOS") out.text = "Use /search, listar arquivos, git status, ou comandos do agente." else refreshOut() }
+        fun renderArquivosReais() {
+            try {
+                val dirs = mutableListOf<java.io.File>()
+                dirs.add(java.io.File(filesDir, "copilot_workspace"))
+                dirs.add(java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "CopilotStudio"))
+                val sb = StringBuilder("=== ARQUIVOS REAIS ===\n")
+                var total = 0
+                for (dir in dirs) {
+                    sb.append("\n[").append(dir.absolutePath).append("]\n")
+                    val files = dir.walkTopDown().filter { it.isFile }.sortedByDescending { it.lastModified() }.take(40).toList()
+                    if (files.isEmpty()) { sb.append("  (vazio)\n"); continue }
+                    for (f in files) {
+                        total++
+                        val kb = (f.length() / 1024.0)
+                        val dt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(f.lastModified()))
+                        sb.append("  - ").append(f.name).append("  (").append(String.format(java.util.Locale.US, "%.1f", kb)).append(" KB, ").append(dt).append(")\n")
+                        sb.append("    ").append(f.absolutePath).append("\n")
+                    }
+                }
+                if (total == 0) sb.append("\nNenhum arquivo encontrado ainda. Use /img ou /canvas para gerar.")
+                out.text = sb.toString().take(12000)
+            } catch (e: Exception) {
+                out.text = "ERRO ao listar arquivos: ${e.message}"
+            }
+        }
+        fun setMode(m: String) { currentMode = m; if (m == "LOGS") renderLogs() else if (m == "ARQUIVOS") renderArquivosReais() else refreshOut() }
         fun modeBtn(t:String): Button = Button(this).apply {
             text=t; isAllCaps=false; textSize=11f; setTypeface(typeface, android.graphics.Typeface.BOLD)
             background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.parseColor("#111B2A")); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,10).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#24364D")) }

@@ -63,9 +63,26 @@ class CopilotProAgentCore(private val context: Context) {
 
         val lowCmd = cmd.lowercase().trim()
         when {
-            lowCmd == "/help" || lowCmd == "ajuda" || lowCmd == "?" -> {
+            lowCmd == "/help" || lowCmd == "/ajuda" || lowCmd == "ajuda" || lowCmd == "?" -> {
                 val msg = com.seuprojeto.copilot.ui.design.TerminalUserHelper.gerarGuiaComandosRapido()
                 onStreamPasso("HELP", "Guia rápido", msg)
+                return@withContext msg
+            }
+            lowCmd == "/repositorio" || lowCmd.startsWith("/repositorio ") || lowCmd == "/repo" || lowCmd.startsWith("/repo ") -> {
+                val sp = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
+                val repo = sp.getString("github_repo", "")?.ifBlank { sp.getString("repo_url", "") ?: "" } ?: ""
+                val tokenOk = sp.getString("key_github", "")?.isNotBlank() == true
+                val msg = buildString {
+                    appendLine("=== REPOSITÓRIO CONFIGURADO ===")
+                    appendLine("Repo: ${if (repo.isBlank()) "(não configurado)" else repo}")
+                    appendLine("Token GitHub: ${if (tokenOk) "configurado (mascarado)" else "não configurado"}")
+                    appendLine()
+                    appendLine("Comandos:")
+                    appendLine("  /git status | /git clone <url> | /git pull | /git push")
+                    appendLine("  /key github <token>  (salvar token)")
+                    appendLine("  /canvas <nome> <pedido>  (gerar artefato)")
+                }.trim()
+                onStreamPasso("REPO", "Repositório", msg)
                 return@withContext msg
             }
             cmd.startsWith("/img ") || cmd.startsWith("/imagem ") -> {
