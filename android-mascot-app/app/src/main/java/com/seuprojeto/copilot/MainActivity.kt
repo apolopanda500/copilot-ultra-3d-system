@@ -2050,7 +2050,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             try {
                 val nativo = com.seuprojeto.copilot.automation.engine.CopilotCliShellEngine.tentarExecutarComandoNativoCli(this@MainActivity, c)
                 if (nativo != null) {
-                    appendTerminalLog("$ " + c); appendTerminalLog(nativo); setMode("OUTPUT"); refreshOut(); return
+                    val logCmd = if (c.trim().lowercase().startsWith("/key ")) { val ps = c.trim().split("\\s+".toRegex(), 3); if (ps.size >= 3) "${ps[0]} ${ps[1]} ********" else c } else c
+                    appendTerminalLog("$ " + logCmd); appendTerminalLog(nativo); setMode("OUTPUT"); refreshOut(); return
                 }
             } catch (_: Exception) {}
             val cLow = c.lowercase()

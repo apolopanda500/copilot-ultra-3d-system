@@ -114,6 +114,9 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
             cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
             cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
+            cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
+            cmd.lowercase().startsWith("/canvas") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "canvas", cmd.substringAfter(" ").trim())
+            cmd.lowercase().startsWith("criar script") || cmd.lowercase().startsWith("gerar script") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd.substringAfter(" ").trim())
             cmd.lowercase() == "/backup" -> return@withContext FullAccountVaultBackupEngine.exportarBackupCompletoConta(context)
             cmd.lowercase().startsWith("/restore") -> return@withContext FullAccountVaultBackupEngine.restaurarBackupCompletoConta(context, cmd.substringAfter(" ").trim().ifBlank { "Copilot_Conta_Completa" })
             cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
@@ -487,17 +490,34 @@ class CopilotProAgentCore(private val context: Context) {
             onStreamPasso("CHRONOS", "Horario RJ", rel)
             return@withContext rel
         }
-        if (low.contains("script") || low.contains("tendência") || low.contains("tendencia") || low.contains("simular compra") || low.contains("simular venda") || low.contains("setup no gráfico") || low.contains("setup no grafico")) {
+        val pedeImagem = low.contains("criar foto") || low.contains("criar fotos") || low.contains("gere uma foto") || low.contains("gerar foto") || low.contains("gerar fotos") ||
+            low.contains("criar imagem") || low.contains("gerar imagem") || low.contains("gere uma imagem") || low.contains("crie uma imagem") ||
+            low.contains("/img ")
+        if (pedeImagem) {
+            onStreamPasso("IMG", "Gerando imagem real", cmd.take(160))
+            return@withContext try {
+                CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd)
+            } catch (e: Exception) { "Erro ao gerar imagem: ${e.message}" }
+        }
+        val pedeCriarScript = low.contains("criar script") || low.contains("gerar script") || low.contains("crie um script") || low.contains("gere um script") || low.contains("criar scripts")
+        if (pedeCriarScript) {
+            onStreamPasso("SCRIPT", "Gerando script real", cmd.take(160))
+            return@withContext try {
+                val resCanvas = CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd)
+                val resPlot = runCatching { com.seuprojeto.copilot.ui.design.IndicatorScriptEngine.compilarEPlotarScript(context, cmd) }.getOrNull()
+                if (!resPlot.isNullOrBlank()) "$resCanvas\n\n$resPlot" else resCanvas
+            } catch (e: Exception) { "Erro ao gerar script: ${e.message}" }
+        }
+        if (low.contains("script") || low.contains("tend\u00eancia") || low.contains("tendencia") || low.contains("simular compra") || low.contains("simular venda") || low.contains("setup no gr\u00e1fico") || low.contains("setup no grafico")) {
             return@withContext executarComandoGrafico(cmd, onStreamPasso)
         }
-        if (low.contains("crie uma foto") || low.contains("gere uma foto") || low.contains("gerar imagem") || low.contains("criar imagem") ||
-            low.contains("crie um video") || low.contains("crie um vídeo") || low.contains("gerar video") || low.contains("gerar vídeo") ||
+        if (low.contains("crie um video") || low.contains("crie um v\u00eddeo") || low.contains("gerar video") || low.contains("gerar v\u00eddeo") ||
             low.contains("documento pdf") || low.contains("gerar pdf") || low.contains("crie um pdf") ||
             low.contains("planilha csv") || low.contains("gerar csv") || low.contains("documento markdown") || low.contains("gerar markdown") ||
             low.contains("projeto completo") || low.contains("multi-arquivo") || low.contains("multi arquivo")) {
             return@withContext try {
                 ApexMultiAgentOrchestrator.executarTarefaUnificada(context, cmd) { etapa, detalhe -> onStreamPasso(etapa, "Apex", detalhe) }
-            } catch (e: Exception) { "Falha Apex: ${e.message}" }
+            } catch (e: Exception) { "Erro Apex: ${e.message}" }
         }
 
         val regrasAtivas = if (rulesFile.exists()) rulesFile.readText(Charsets.UTF_8) else "Código limpo, seguro e funcional."
