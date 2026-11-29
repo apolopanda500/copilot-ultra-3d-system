@@ -453,7 +453,12 @@ class MascotOverlayService : Service() {
                 try { presenceController.currentState == PresenceState.DOCKED_SENTINEL } catch (_: Exception) { false }
             }
             onAnchorRequested = {
-                try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
+                try {
+                    MascotCornerAnchorController.ancorarNoCanto(
+                        this@MascotOverlayService, wm, rootContainer, params,
+                        larguraBase = baseWinW, alturaBase = baseWinH
+                    )
+                } catch (_: Exception) {}
             }
             onChegou = {
                 onChegadaAoDestino()
@@ -504,7 +509,10 @@ class MascotOverlayService : Service() {
             },
             onSnapToCorner = {
                 try {
-                    MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params)
+                    MascotCornerAnchorController.ancorarNoCantoMaisProximo(
+                        this@MascotOverlayService, wm, rootContainer, params,
+                        larguraBase = baseWinW, alturaBase = baseWinH
+                    )
                     motionController?.sincronizarPosicaoAposArraste(params.x, params.y)
                 } catch (_: Exception) {}
             }
@@ -531,7 +539,10 @@ class MascotOverlayService : Service() {
         // Mascote parado/discreto no canto; desperta ao ser acionado. Nunca esconde acoes nem sai da tela.
         try {
             val sw = realScreenWidth(); val sh = realScreenHeight()
-            com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params)
+            com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.ancorarNoCanto(
+                this@MascotOverlayService, wm, rootContainer, params,
+                larguraBase = baseWinW, alturaBase = baseWinH
+            )
             rootContainer.visibility = android.view.View.VISIBLE
             motionController?.sincronizarLimites(sw, sh)
         } catch (_: Exception) {}
@@ -569,7 +580,14 @@ class MascotOverlayService : Service() {
         // DESATIVADO autonomous roaming: mascote parado/discreto no canto; so reancora. Nunca cruza a tela sozinho.
         pararPasseioOcioso()
         if (minimized) return
-        try { if (!CopilotCoreState.isSystemPaused && !minimized) MascotCornerAnchorController.ancorarNoCanto(this, wm, rootContainer, params) } catch (_: Exception) {}
+        try {
+            if (!CopilotCoreState.isSystemPaused && !minimized) {
+                MascotCornerAnchorController.ancorarNoCanto(
+                    this, wm, rootContainer, params,
+                    larguraBase = baseWinW, alturaBase = baseWinH
+                )
+            }
+        } catch (_: Exception) {}
     }
 
     private fun pararPasseioOcioso() {
@@ -770,7 +788,12 @@ class MascotOverlayService : Service() {
     fun reancorarMascoteNoCanto() {
         // Nunca reancora com a janela expandida pelo balão: era o salto ao trocar de canto.
         try { removerBolha() } catch (_: Exception) {}
-        try { MascotCornerAnchorController.ancorarNoCanto(this@MascotOverlayService, wm, rootContainer, params) } catch (_: Exception) {}
+        try {
+            MascotCornerAnchorController.ancorarNoCanto(
+                this@MascotOverlayService, wm, rootContainer, params,
+                larguraBase = baseWinW, alturaBase = baseWinH
+            )
+        } catch (_: Exception) {}
         android.util.Log.i("MascotGeom", "CANTO final=${params.width}x${params.height} @(${params.x},${params.y})")
     }
 
@@ -1251,7 +1274,8 @@ class MascotOverlayService : Service() {
             try {
                 MascotCornerAnchorController.ancorarNoCanto(
                     this@MascotOverlayService, wm, rootContainer, params,
-                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService)
+                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService),
+                    larguraBase = baseWinW, alturaBase = baseWinH
                 )
             } catch (_: Exception) {}
             showBubble("Descansando. Toque 1x para voltar.")
@@ -1273,7 +1297,8 @@ class MascotOverlayService : Service() {
             try {
                 MascotCornerAnchorController.ancorarNoCanto(
                     this@MascotOverlayService, wm, rootContainer, params,
-                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService)
+                    MascotCornerAnchorController.obterCantoSalvo(this@MascotOverlayService),
+                    larguraBase = baseWinW, alturaBase = baseWinH
                 )
             } catch (_: Exception) {}
             motionController?.iniciar()
@@ -1301,10 +1326,19 @@ class MascotOverlayService : Service() {
 
         params.width = face
         params.height = face
-        val x = if (c == 1 || c == 3) sw - face else 0
-        val y = if (c == 2 || c == 3) sh - face else 0
-        params.x = x.coerceIn(0, (sw - face).coerceAtLeast(0))
-        params.y = y.coerceIn(0, (sh - face).coerceAtLeast(0))
+        // Canto seguro: respeita status bar / barra de navegacao em vez de
+        // encostar em (0,0) ou (0, sh) e ficar escondido atras do sistema.
+        val cantoMin = when (c) {
+            0 -> com.seuprojeto.copilot.ui.design.CantoTelaMascote.SUPERIOR_ESQUERDO
+            1 -> com.seuprojeto.copilot.ui.design.CantoTelaMascote.SUPERIOR_DIREITO
+            2 -> com.seuprojeto.copilot.ui.design.CantoTelaMascote.INFERIOR_ESQUERDO
+            else -> com.seuprojeto.copilot.ui.design.CantoTelaMascote.INFERIOR_DIREITO
+        }
+        val (mx, my) = com.seuprojeto.copilot.ui.design.MascotCornerAnchorController.calcularDestino(
+            this@MascotOverlayService, wm, params, cantoMin, face, face
+        )
+        params.x = mx.coerceIn(0, (sw - face).coerceAtLeast(0))
+        params.y = my.coerceIn(0, (sh - face).coerceAtLeast(0))
 
         avatarView.minimalCorner = c
         avatarView.minimalMode = true
