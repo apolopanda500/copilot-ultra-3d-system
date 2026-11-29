@@ -1213,20 +1213,12 @@ class MainActivity : AppCompatActivity() {
         modoDesenhoRow.addView(btnLimparDesenho)
         chartCard.addView(modoDesenhoRow)
         val chartView = MiniChartView(this, focoAtivo)
-        val tfFmtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun chipTv(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
             text = label; textSize = 9f; setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(CopilotDesignSystem.dp(this@MainActivity,8), CopilotDesignSystem.dp(this@MainActivity,5), CopilotDesignSystem.dp(this@MainActivity,8), CopilotDesignSystem.dp(this@MainActivity,5))
             setTextColor(Color.parseColor("#CBD5E1")); background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 12f; setColor(Color.parseColor("#101A2B")); setStroke(1, Color.parseColor("#24364D")) }
             setOnClickListener { onClick() }; layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,4) }
         }
-        listOf("1m","5m","15m","1H","4H","1D").forEach { lb ->
-            tfFmtRow.addView(chipTv(lb) {
-                com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.timeframeAtual = when(lb){ "1m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M1; "5m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M5; "15m"->com.seuprojeto.copilot.ui.design.TimeframeTv.M15; "1H"->com.seuprojeto.copilot.ui.design.TimeframeTv.H1; "4H"->com.seuprojeto.copilot.ui.design.TimeframeTv.H4; else->com.seuprojeto.copilot.ui.design.TimeframeTv.D1 }
-                chartView.invalidate(); aviso("TF $lb")
-            })
-        }
-        chartCard.addView(tfFmtRow)
         val fmtRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,4) } }
         listOf("Candles","Heikin","Área","Barras").forEach { lb ->
             fmtRow.addView(chipTv(lb) {
@@ -2142,9 +2134,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
     /** Sugestão contextual chamada ao abrir a aba Terminal (preenchida em buildTabTerminalContent). */
     private var atualizarSugestaoTerminal: (() -> Unit)? = null
     /** Próximos passos em 1 toque, atualizados após cada comando do Terminal. */
-    private var atualizarSugestoesTerminal: ((String) -> Unit)? = null
     private var terminalAjudaAberta = false
-    private var onAjudaTerminalAberta: (() -> Unit)? = null
     private fun appendTerminalLog(line: String) {
         val ts = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         val txt = "[" + ts + "] " + line + "\n"
@@ -2195,7 +2185,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             val st = com.seuprojeto.copilot.automation.engine.FreeModels2026Router.statusAtual
             telemetry.text = "● ${st.modeloAtivo} · Contexto: ${st.percentualUso}% (${st.tokensUsados}/${st.limiteContexto}) · main"
         }
-        val status = label("● Pronto • Auditoria ativa • Guardas ativas", 12f, Color.parseColor("#34D399"), true)
+        val status = label("● Pronto • Auditoria ativa", 12f, Color.parseColor("#34D399"), true)
         status.setPadding(0, CopilotDesignSystem.dp(this,8), 0, 0)
         head.addView(status)
         val modelSelectorBar = com.seuprojeto.copilot.ui.design.TerminalModelsShowcasePanel.criarBarraSeletorModelosTerminal(this) {
@@ -2343,8 +2333,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             if (cLow == "/help" || cLow == "/ajuda" || cLow == "ajuda" || cLow == "?") {
                 runOnUiThread {
                     terminalAjudaAberta = true
-                    try { onAjudaTerminalAberta?.invoke() } catch (_: Exception) {}
-                }
+                    }
             }
             if (cLow == "/new" || cLow.startsWith("/new ")) {
                 val nome = c.removePrefix("/new").removePrefix("/NEW").trim().ifBlank { null }
@@ -2403,11 +2392,10 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 }
                 runOnUiThread {
                     tabMgr.marcarStatusOcupada(abaExecId, false)
-                    status.text = "● Pronto • Auditoria ativa • Guardas ativas"; status.setTextColor(Color.parseColor("#34D399"))
+                    status.text = "● Pronto • Auditoria ativa"; status.setTextColor(Color.parseColor("#34D399"))
                     if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); outScroll.post { outScroll.fullScroll(android.view.View.FOCUS_DOWN) } }
                     refreshTelemetry()
                     registrarEstadoTerminal()
-                    atualizarSugestoesTerminal?.invoke(c)
                 }
             }.start()
         }
@@ -2440,90 +2428,7 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         btnRow.addView(actionBtn("Copiar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager; cm.setPrimaryClip(android.content.ClipData.newPlainText("terminal", out.text.toString())); status.text="● Saída copiada"; status.setTextColor(Color.parseColor("#7DD3FC")) })
         btnRow.addView(actionBtn("Limpar", CopilotDesignSystem.Tone.NEUTRAL, 0.8f) { clearTerminalLog(); refreshOut() }.apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = 0 })
 
-        // Faixa compacta de 1 toque ACIMA do campo — sem digitar para ações comuns.
-        val stripScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            visibility = android.view.View.GONE
-            contentDescription = "terminal_chips_acao"
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
-        }
-        val stripRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun chipAcao(rotulo: String, desc: String, comando: String, limpar: Boolean = false): TextView = TextView(this).apply {
-            text = rotulo
-            contentDescription = desc
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            textSize = 11f
-            maxLines = 1
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor("#E2E8F0"))
-            setPadding(CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7),
-                CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 7))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 16).toFloat()
-                setColor(Color.parseColor("#132339"))
-                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#2B4B70"))
-            }
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 6) }
-            setOnClickListener {
-                if (limpar) { clearTerminalLog(); refreshOut(); status.text = "● Terminal limpo"; status.setTextColor(Color.parseColor("#7DD3FC")) }
-                else runCmd(comando)
-                if (!input.requestFocus()) registrarFalhaTerminal("Terminal: falha de foco", desc)
-            }
-        }
-        stripRow.addView(chipAcao("Analisar", "terminal_chip_analisar", "analise mercado"))
-        stripRow.addView(chipAcao("Tendência", "terminal_chip_tendencia", "desenhe tendência"))
-        stripRow.addView(chipAcao("SL/TP", "terminal_chip_sltp", "simule sl tp"))
-        stripRow.addView(chipAcao("/sys", "terminal_chip_sys", "/sys"))
-        stripRow.addView(chipAcao("/models", "terminal_chip_models", "/models"))
-        stripRow.addView(chipAcao("Ajuda", "terminal_chip_ajuda", "/help"))
-        stripRow.addView(chipAcao("Clima", "terminal_chip_clima", "Olhe o tempo e clima da região"))
-        stripRow.addView(chipAcao("Limpar", "terminal_chip_limpar", "", true))
-        stripScroll.addView(stripRow)
-        ide.addView(stripScroll)
-
-        // Próximos passos contextuais (1 toque): surgem após cada ação real do agente.
-        val sugestoesScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            visibility = android.view.View.GONE
-            contentDescription = "terminal_sugestoes_proximos_passos"
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
-        }
-        val sugestoesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        sugestoesScroll.addView(sugestoesRow)
-        ide.addView(sugestoesScroll)
-        atualizarSugestoesTerminal = { acao ->
-            try {
-                sugestoesRow.removeAllViews()
-                com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant
-                    .sugerirProximosPassosContextuais(acao).take(3).forEach { sug ->
-                        sugestoesRow.addView(TextView(this).apply {
-                            text = "→ " + sug.tituloBotao
-                            contentDescription = "sugestao_" + sug.tituloBotao
-                            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                            textSize = 11f
-                            setTypeface(typeface, android.graphics.Typeface.BOLD)
-                            setTextColor(Color.parseColor("#93C5FD"))
-                            setPadding(CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 6),
-                                CopilotDesignSystem.dp(this@MainActivity, 12), CopilotDesignSystem.dp(this@MainActivity, 6))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 14).toFloat()
-                                setColor(Color.parseColor("#0E2036"))
-                                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#244E7A"))
-                            }
-                            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 6) }
-                            setOnClickListener { input.setText(sug.comandoExecutar); runCmd(sug.comandoExecutar) }
-                        })
-                    }
-                sugestoesScroll.visibility = if (sugestoesRow.childCount > 0) android.view.View.VISIBLE else android.view.View.GONE
-            } catch (_: Exception) {}
-        }
-        onAjudaTerminalAberta = {
-            try { stripScroll.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
-            try { sugestoesScroll.visibility = android.view.View.VISIBLE } catch (_: Exception) {}
-            try { atualizarSugestaoTerminal?.invoke() } catch (_: Exception) {}
-            try { atualizarSugestoesTerminal?.invoke("ajuda") } catch (_: Exception) {}
-        }
-        // Sugestoes ocultas na abertura inicial - mostrar apenas em /ajuda
+        // Sugestoes/chips removidos por solicitacao do usuario.
         badgeAnexoView = TextView(this).apply {
             text = ""
             textSize = 12f
@@ -2593,10 +2498,6 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         // AGENTE / IDE removido: comandos /models /mcp /rules /undo /compact ficam na faixa de chips acima + agente real no Terminal
         // MT5/mercado removido do Terminal - pertence à aba Mercado.
 
-        val guard = card()
-        guard.addView(label("GUARDAS", 13f, Color.parseColor("#F59E0B"), true))
-        guard.addView(label("Comando explícito para ações sensíveis. Ordens só no fluxo autorizado/auditável. Sem remoção de guardas de risco. Sem ocultar atividade. Sem falsificar histórico.", 12f, Color.parseColor("#FCD34D")))
-        v.addView(guard)
         return v
     }
 
