@@ -114,6 +114,8 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
             cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
             cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
+            cmd.lowercase() == "/backup" -> return@withContext FullAccountVaultBackupEngine.exportarBackupCompletoConta(context)
+            cmd.lowercase().startsWith("/restore") -> return@withContext FullAccountVaultBackupEngine.restaurarBackupCompletoConta(context, cmd.substringAfter(" ").trim().ifBlank { "Copilot_Conta_Completa" })
             cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
             cmd.startsWith("/undo") || cmd.startsWith("/checkpoint") -> return@withContext restaurarUltimoCheckpoint(onStreamPasso)
             cmd.startsWith("/rules") -> return@withContext atualizarRegrasProjeto(cmd.removePrefix("/rules").trim(), onStreamPasso)
