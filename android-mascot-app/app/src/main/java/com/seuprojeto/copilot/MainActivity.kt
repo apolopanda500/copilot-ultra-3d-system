@@ -940,7 +940,7 @@ class MainActivity : AppCompatActivity() {
         }
         modoDesenhoRow.addView(btnLimparDesenho)
         chartCard.addView(modoDesenhoRow)
-        val chartView = MiniChartView(this, focoAtivo)
+        val chartView = MiniChartView(this, focoAtivo).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, CopilotDesignSystem.dp(this@MainActivity, 310)) }
         val rowFx = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,4); bottomMargin = CopilotDesignSystem.dp(this@MainActivity,4) } }
         fun chipFx(txt: String, cor: Int, onClick: () -> Unit) = TextView(this).apply {
             text = txt; textSize = 10.5f; gravity = Gravity.CENTER; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
@@ -2093,7 +2093,8 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         fun runCmd(cmd: String) {
             // Estagio 0: facilitacao + comando nativo CLI instantaneo (<5ms, sem IA)
             val bruta = cmd.trim()
-            val c = com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(bruta)
+            val c0 = com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(bruta)
+            val c = com.seuprojeto.copilot.automation.engine.SmartCommandIntentParser.normalizarComandoNatural(c0)
             if (c.isEmpty()) return
             try {
                 val nativo = com.seuprojeto.copilot.automation.engine.CopilotCliShellEngine.tentarExecutarComandoNativoCli(this@MainActivity, c)

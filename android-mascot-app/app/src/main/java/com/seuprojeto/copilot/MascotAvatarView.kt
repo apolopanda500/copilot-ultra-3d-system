@@ -485,9 +485,8 @@ class MascotAvatarView(context: Context) : View(context) {
         val corpoCompletoAtivo = com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer
             .deveDesenharCorpoCompleto(context)
         if (corpoCompletoAtivo) {
-            // 5 arquetipos completos (bracos/pernas articuladas, drone, raposa, crystal).
-            // Desenha no lugar da silhueta atual para nao duplicar o corpo.
             val escalaCorpo = (r / 42f).coerceIn(0.35f, 2.2f)
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaTraseira(context, canvas, cx, cy, r, expressao.tempo) }
             com.seuprojeto.copilot.ui.design.MultiBodyMascotRenderer.desenharCorpoCompleto(
                 canvas = canvas,
                 cx = cx,
@@ -499,7 +498,9 @@ class MascotAvatarView(context: Context) : View(context) {
                 corPrimaria = paleta.olho,
                 corSecundaria = paleta.corpoTopo
             )
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r) }
         } else {
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaTraseira(context, canvas, cx, cy, r, expressao.tempo) }
             // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
             desenharBracos(canvas, cx, cy, r)
 
@@ -531,6 +532,7 @@ class MascotAvatarView(context: Context) : View(context) {
                 corPaletaSecundaria = paleta.corpoTopo,
                 faseRespiracao = phase
             )
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r) }
 
             // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
             com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(

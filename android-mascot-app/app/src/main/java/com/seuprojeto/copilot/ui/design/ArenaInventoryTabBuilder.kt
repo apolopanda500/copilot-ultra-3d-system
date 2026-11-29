@@ -292,6 +292,36 @@ object ArenaInventoryTabBuilder {
         cardCantos.addView(rowCantos)
         root.addView(cardCantos)
 
+        val cardArsenal = criarCardArena(context, destaqueCiano = false)
+        cardArsenal.addView(TextView(context).apply { text = "Arsenal: Roupas, Visores & Asas 3D"; textSize = 12.5f; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD); setTextColor(android.graphics.Color.WHITE); setPadding(0,0,0,dp(context,8)) })
+        fun rowSel(titulo: String, opcoes: List<Pair<String,String>>, key: String, def: String) {
+            cardArsenal.addView(TextView(context).apply { text = titulo; textSize = 11f; setTextColor(android.graphics.Color.parseColor("#94A3B8")); setPadding(0,dp(context,4),0,dp(context,4)) })
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val btns = mutableListOf<Pair<String, TextView>>()
+            fun refresh(sel: String) {
+                btns.forEach { (id, tv) ->
+                    val s = id == sel
+                    tv.setTextColor(if (s) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#CBD5E1"))
+                    tv.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(if (s) android.graphics.Color.parseColor("#112A46") else android.graphics.Color.parseColor("#0A101D")); setStroke(1, if (s) android.graphics.Color.parseColor("#00E5FF") else android.graphics.Color.parseColor("#1E3254")) }
+                }
+            }
+            opcoes.forEach { (id, nome) ->
+                val b = TextView(context).apply {
+                    text = nome; textSize = 10f; gravity = android.view.Gravity.CENTER; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    setPadding(dp(context,4), dp(context,6), dp(context,4), dp(context,6))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2,0,2,0) }
+                    setOnClickListener { sp.edit().putString(key, id).apply(); refresh(id); previewAvatarView.invalidate(); onAtualizarOverlayFlutuante() }
+                }
+                btns.add(id to b); r.addView(b)
+            }
+            refresh(sp.getString(key, def) ?: def)
+            cardArsenal.addView(r)
+        }
+        rowSel("Traje / Armadura", listOf("CYBER_ARMOR" to "Cyber Titan", "ARCANO_CLOAK" to "Manto Quântico", "EXO_GOLD" to "Exo Solar", "STEALTH" to "Sombra Neon"), "gear_roupa_id", "CYBER_ARMOR")
+        rowSel("Cabeça / Visor", listOf("VISOR" to "Visor Holo", "COROA" to "Coroa Energia", "ANTENAS" to "Antenas", "NONE" to "Sem Visor"), "gear_cabeca_id", "VISOR")
+        rowSel("Costas / Propulsão", listOf("ASAS" to "Asas 3D", "JETPACK" to "Jetpack", "CAPA" to "Capa", "NONE" to "Limpo"), "gear_costas_id", "ASAS")
+        root.addView(cardArsenal)
+
         return root
     }
 
