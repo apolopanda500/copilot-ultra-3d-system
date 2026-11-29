@@ -31,6 +31,7 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
@@ -47,6 +48,29 @@ import org.json.JSONObject
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
+
+    private var badgeAnexoView: TextView? = null
+
+    private val seletorArquivoUniversalLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val anexo = com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.importarUriSelecionada(this, uri)
+            runOnUiThread {
+                if (anexo != null) {
+                    badgeAnexoView?.apply {
+                        text = "📎 ${anexo.nomeArquivo}  ✕"
+                        visibility = android.view.View.VISIBLE
+                    }
+                } else {
+                    badgeAnexoView?.apply {
+                        text = "⚠️ Falha ao importar anexo"
+                        visibility = android.view.View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
 
     companion object {
         @Volatile
@@ -154,6 +178,7 @@ class MainActivity : AppCompatActivity() {
         try { com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
             .marcarComoAtivoNovamente(this) } catch (_: Exception) {}
         try { com.seuprojeto.copilot.configuracoes.AutoBootstrapConfig.aplicarTudoAutomaticamente(this) } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.automation.engine.ZeroConfigAutoBootstrap.inicializarDeFabrica(this) } catch (_: Exception) {}
         HumanIdleWatcher.configure(packageName)
 
         // (xp_debug removida: sem atalhos de XP para terceiros — evolução é sempre por ações reais)
@@ -516,35 +541,22 @@ class MainActivity : AppCompatActivity() {
             }
         val row1 = CopilotDesignSystem.createGridRow(this, 3)
         val row2 = CopilotDesignSystem.createGridRow(this, 3)
-        row1.addView(botaoCtrl("🎭 Mascote", CopilotDesignSystem.Tone.PRIMARY) {
-            if (MascotOverlayService.instance != null) {
-                AutoRevive.marcarDesejado(this, false)
-                stopService(Intent(this, MascotOverlayService::class.java))
-            } else if (Settings.canDrawOverlays(this)) {
-                com.seuprojeto.copilot.automation.engine.CopilotMasterStopController.marcarComoAtivoNovamente(this)
-                val i = Intent(this, MascotOverlayService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
-            } else {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            }
-            atualizarStatusPainel()
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, 4, 0) })
-        row1.addView(botaoCtrl("🎙️ Falar Agora", CopilotDesignSystem.Tone.PRIMARY) {
+        row1.addView(botaoCtrl("Falar Agora", CopilotDesignSystem.Tone.PRIMARY) {
             MascotOverlayService.instance?.falarAgora()
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) })
-        row1.addView(botaoCtrl("🔋 Economia", CopilotDesignSystem.Tone.NEUTRAL) {
+        row1.addView(botaoCtrl("Economia", CopilotDesignSystem.Tone.NEUTRAL) {
             com.seuprojeto.copilot.automation.engine.NotificationAndBatteryOptimizer.alternarModoEconomiaBateria(this)
             atualizarStatusPainel()
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 0, 0) })
-        row2.addView(botaoCtrl("📈 Setup Gráfico", CopilotDesignSystem.Tone.SUCCESS) {
+        row2.addView(botaoCtrl("Setup Gráfico", CopilotDesignSystem.Tone.SUCCESS) {
             selectTab(2)
             aviso("Use o Terminal ou voz: 'analisar gráfico e traçar setup'.")
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 6, 4, 0) })
-        row2.addView(botaoCtrl("📜 Script Gráfico", CopilotDesignSystem.Tone.SUCCESS) {
+        row2.addView(botaoCtrl("Script Gráfico", CopilotDesignSystem.Tone.SUCCESS) {
             selectTab(2)
             aviso("Use: /script ema 21 ou importe script no gráfico.")
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 6, 2, 0) })
-        row2.addView(botaoCtrl("🧹 Limpar Tela", CopilotDesignSystem.Tone.NEUTRAL) {
+        row2.addView(botaoCtrl("Limpar Tela", CopilotDesignSystem.Tone.NEUTRAL) {
             try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.limparTodosDesenhosESimulacoes() } catch (_: Exception) {}
             try { MascotOverlayService.instance?.showBubble("") } catch (_: Exception) {}
             aviso("Gráfico e bolhas limpos.")
@@ -2179,15 +2191,19 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
         head.addView(label("COPILOT IDE", 18f, Color.parseColor("#E6EDF7"), true))
         val telemetry = label("● modelo: ... · contexto: 0% · workspace: MQL5", 11f, Color.parseColor("#7DD3FC"), true)
         head.addView(telemetry)
-        val status = label("● Pronto • Auditoria ativa • Guardas ativas", 12f, Color.parseColor("#34D399"), true)
-        status.setPadding(0, CopilotDesignSystem.dp(this,8), 0, 0)
-        head.addView(status)
-        v.addView(head)
-
         fun refreshTelemetry() {
             val st = com.seuprojeto.copilot.automation.engine.FreeModels2026Router.statusAtual
             telemetry.text = "● ${st.modeloAtivo} · Contexto: ${st.percentualUso}% (${st.tokensUsados}/${st.limiteContexto}) · main"
         }
+        val status = label("● Pronto • Auditoria ativa • Guardas ativas", 12f, Color.parseColor("#34D399"), true)
+        status.setPadding(0, CopilotDesignSystem.dp(this,8), 0, 0)
+        head.addView(status)
+        val modelSelectorBar = com.seuprojeto.copilot.ui.design.TerminalModelsShowcasePanel.criarBarraSeletorModelosTerminal(this) {
+            try { refreshTelemetry() } catch (_: Exception) {}
+        }
+        modelSelectorBar.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 8) }
+        head.addView(modelSelectorBar)
+        v.addView(head)
         refreshTelemetry()
 
         val ide = card()
@@ -2344,16 +2360,31 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
                 refreshOut(); return
             }
             terminalHistory.add(0, c); while (terminalHistory.size > 20) terminalHistory.removeAt(terminalHistory.lastIndex)
+            val anexoPendente = com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.obterAnexoPendente()
+            val cmdParaAgente = if (anexoPendente != null) {
+                com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.limparAnexoPendente()
+                runOnUiThread { badgeAnexoView?.visibility = android.view.View.GONE; badgeAnexoView?.text = "" }
+                buildString {
+                    appendLine("[ANEXO IMPORTADO PELO USUÁRIO]")
+                    appendLine("Nome: ${anexoPendente.nomeArquivo}")
+                    appendLine("MIME: ${anexoPendente.mimeType}")
+                    appendLine("Caminho local: ${anexoPendente.arquivoLocal.absolutePath}")
+                    appendLine(anexoPendente.resumoContextoIa)
+                    appendLine()
+                    appendLine("[PEDIDO DO USUÁRIO]")
+                    append(c.ifBlank { "Analise este anexo e sugira a próxima ação." })
+                }
+            } else c
             val abaExecId = tabMgr.abaAtivaId
-            appendTerminalLog("$ $c")
+            appendTerminalLog("$ " + if (anexoPendente != null) "${c.ifBlank { "(anexo)" }} [📎 ${anexoPendente.nomeArquivo}]" else c)
             registrarEstadoTerminal()
             setMode("OUTPUT"); refreshOut()
-            status.text = "● Executando agente..."; status.setTextColor(Color.parseColor("#FBBF24"))
+            status.text = "⏳ Processando..."; status.setTextColor(Color.parseColor("#FBBF24"))
             tabMgr.marcarStatusOcupada(abaExecId, true)
             Thread {
                 try {
                     kotlinx.coroutines.runBlocking {
-                        agent.processarEntradaUnificada(c) { badge, titulo, detalhe ->
+                        agent.processarEntradaUnificada(cmdParaAgente) { badge, titulo, detalhe ->
                             val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
                             runOnUiThread {
                                 tabMgr.adicionarLinhaNaAba(abaExecId, line)
@@ -2513,7 +2544,54 @@ chartCard.addView(CopilotDesignSystem.createPrimaryButton(
             try { atualizarSugestoesTerminal?.invoke("ajuda") } catch (_: Exception) {}
         }
         // Sugestoes ocultas na abertura inicial - mostrar apenas em /ajuda
-        ide.addView(input)
+        badgeAnexoView = TextView(this).apply {
+            text = ""
+            textSize = 12f
+            setTextColor(Color.parseColor("#00E5FF"))
+            visibility = android.view.View.GONE
+            setPadding(8, 6, 8, 6)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#102235"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 8).toFloat()
+                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#1E88E5"))
+            }
+            setOnClickListener {
+                com.seuprojeto.copilot.automation.engine.UniversalAttachmentAndAiBridge.limparAnexoPendente()
+                visibility = android.view.View.GONE
+                text = ""
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 4) }
+        }
+        ide.addView(badgeAnexoView)
+
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity, 6) }
+        }
+        val btnAnexar = TextView(this).apply {
+            text = "📎"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#00E5FF"))
+            setPadding(CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10), CopilotDesignSystem.dp(this@MainActivity, 10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#0B1624"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity, 12).toFloat()
+                setStroke(CopilotDesignSystem.dp(this@MainActivity, 1), Color.parseColor("#24415F"))
+            }
+            contentDescription = "Anexar arquivo"
+            setOnClickListener {
+                try { seletorArquivoUniversalLauncher.launch(arrayOf("*/*")) } catch (_: Exception) {}
+            }
+            layoutParams = LinearLayout.LayoutParams(CopilotDesignSystem.dp(this@MainActivity, 44), CopilotDesignSystem.dp(this@MainActivity, 44)).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity, 8) }
+        }
+        (input.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = 0; it.weight = 1f; it.topMargin = 0 } ?: run {
+            input.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        inputRow.addView(btnAnexar)
+        inputRow.addView(input)
+        ide.addView(inputRow)
         // Segunda fileira de atalhos removida: os atalhos vivos estao unificados
         // na unica faixa rolavel acima do campo (Analisar ... Ajuda | Clima | Limpar).
         ide.addView(btnRow)
