@@ -91,9 +91,29 @@ class CopilotProAgentCore(private val context: Context) {
                 onStreamPasso("SHARE", "Compartilhar", msg.take(800))
                 return@withContext msg
             }
+            lowCmd == "/fibo" || lowCmd.contains("fibonacci") -> {
+                com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarFibonacciAuto = !com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarFibonacciAuto
+                val st = if (com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ativada" else "desativada"
+                val msg = "Fibonacci automática $st no gráfico."
+                onStreamPasso("CHART", "Fibonacci", msg)
+                return@withContext msg
+            }
+            lowCmd == "/ema" || lowCmd.contains("médias móveis") || lowCmd.contains("medias moveis") -> {
+                com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarEma9e21 = !com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarEma9e21
+                val st = if (com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarEma9e21) "ativadas" else "desativadas"
+                val msg = "Médias móveis EMA 9/21 $st no gráfico."
+                onStreamPasso("CHART", "EMA", msg)
+                return@withContext msg
+            }
             cmd.startsWith("/models sync") -> return@withContext sincronizarModelos(onStreamPasso)
             cmd.startsWith("/models") -> return@withContext gerenciarModelosGratuitos(onStreamPasso)
             cmd.startsWith("/key") -> return@withContext configurarChaveIaGratuita(cmd, onStreamPasso)
+            cmd.startsWith("/search", ignoreCase = true) -> return@withContext GoogleUniversalAssistantTools.pesquisarNaWebAoVivo(context, cmd.substringAfter(" ").trim())
+            cmd.startsWith("pesquisar", ignoreCase = true) || cmd.startsWith("busque", ignoreCase = true) -> return@withContext GoogleUniversalAssistantTools.pesquisarNaWebAoVivo(context, cmd.substringAfter(" ").trim())
+            cmd.startsWith("/calc", ignoreCase = true) -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").trim())
+            cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
+            cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
+            cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
             cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
             cmd.startsWith("/undo") || cmd.startsWith("/checkpoint") -> return@withContext restaurarUltimoCheckpoint(onStreamPasso)
             cmd.startsWith("/rules") -> return@withContext atualizarRegrasProjeto(cmd.removePrefix("/rules").trim(), onStreamPasso)

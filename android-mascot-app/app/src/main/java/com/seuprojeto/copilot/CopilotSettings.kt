@@ -306,4 +306,11 @@ private object InMemoryPrefs : SharedPreferences {
             map.putAll(data)
         }
     }
+
+    fun obterTipoIndex(context: android.content.Context): Int =
+        context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).getInt("tipo_index", 0)
+
+    fun salvarTipoIndex(context: android.content.Context, index: Int) {
+        context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).edit().putInt("tipo_index", index).apply()
+    }
 }
