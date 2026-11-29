@@ -27,9 +27,9 @@ object OmniQuantum3DAndCouncilEngine {
         val promptAuditor = "Voce e o Auditor Critico de Seguranca e Qualidade do Copilot. Aponte riscos ocultos, falhas potenciais e melhorias essenciais em 3 topicos curtos."
         val promptExecutor = "Voce e o Engenheiro Executor do Copilot. Transforme a ideia em passos concretos de implementacao, verificacoes e criterios de pronto."
 
-        val jobEstrategia = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptEstrategista, pergunta) }.getOrDefault("") }
-        val jobAuditoria = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptAuditor, pergunta) }.getOrDefault("") }
-        val jobExecutor = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptExecutor, pergunta) }.getOrDefault("") }
+        val jobEstrategia = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptEstrategista, pergunta, variante = 0) }.getOrDefault("") }
+        val jobAuditoria = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptAuditor, pergunta, variante = 1) }.getOrDefault("") }
+        val jobExecutor = async { runCatching { FreeModels2026Router.gerarCodigoOuResposta(context, promptExecutor, pergunta, variante = 2) }.getOrDefault("") }
 
         val solucao = jobEstrategia.await().trim().ifBlank { "Sem resposta do estrategista no momento." }
         val critica = jobAuditoria.await().trim().ifBlank { "Sem resposta do auditor no momento." }

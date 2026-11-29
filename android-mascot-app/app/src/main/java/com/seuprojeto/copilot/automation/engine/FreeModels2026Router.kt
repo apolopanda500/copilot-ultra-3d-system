@@ -21,6 +21,28 @@ object FreeModels2026Router {
     private const val PREFS = "copilot_free_models_2026"
     private const val LIMITE_TOKENS_PADRAO = 128_000
 
+    /** Cadeias de modelos gratuitos por provedor. A variante escolhe qual modelo usar. */
+    private val MODELOS_OPENROUTER = listOf(
+        "qwen/qwen-2.5-coder-32b-instruct:free" to "OpenRouter · Qwen-Coder-32B (Free)",
+        "deepseek/deepseek-chat-v3-0324:free" to "OpenRouter · DeepSeek-V3 (Free)",
+        "meta-llama/llama-3.3-70b-instruct:free" to "OpenRouter · Llama-3.3-70B (Free)",
+        "google/gemma-3-27b-it:free" to "OpenRouter · Gemma-3-27B (Free)",
+        "mistralai/mistral-small-3.2-24b-instruct:free" to "OpenRouter · Mistral-Small-3.2 (Free)"
+    )
+    private val MODELOS_GROQ = listOf(
+        "llama-3.3-70b-versatile" to "Groq · Llama-3.3-70B (Free)",
+        "llama-3.1-8b-instant" to "Groq · Llama-3.1-8B (Free)",
+        "qwen/qwen3-32b" to "Groq · Qwen3-32B (Free)",
+        "deepseek-r1-distill-llama-70b" to "Groq · DeepSeek-R1-70B (Free)"
+    )
+    private val MODELOS_CEREBRAS = listOf(
+        "llama3.1-70b" to "Cerebras · Llama-3.1-70B (Free)",
+        "llama3.1-8b" to "Cerebras · Llama-3.1-8B (Free)"
+    )
+
+    private fun escolher(lista: List<Pair<String, String>>, variante: Int): Pair<String, String> =
+        lista[Math.floorMod(variante, lista.size)]
+
     @Volatile
     var statusAtual = StatusContextoAgente("Pollinations-Coder (Grátis)", 0, LIMITE_TOKENS_PADRAO, 0)
         private set
@@ -31,7 +53,8 @@ object FreeModels2026Router {
         groqKey: String = "",
         geminiKey: String = "",
         cerebrasKey: String = "",
-        githubToken: String = ""
+        githubToken: String = "",
+        mistralKey: String = ""
     ) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             if (openRouterKey.isNotBlank()) putString("key_openrouter", openRouterKey.trim())
@@ -39,6 +62,7 @@ object FreeModels2026Router {
             if (geminiKey.isNotBlank()) putString("key_gemini", geminiKey.trim())
             if (cerebrasKey.isNotBlank()) putString("key_cerebras", cerebrasKey.trim())
             if (githubToken.isNotBlank()) putString("key_github", githubToken.trim())
+            if (mistralKey.isNotBlank()) putString("key_mistral", mistralKey.trim())
             apply()
         }
     }
@@ -46,19 +70,21 @@ object FreeModels2026Router {
     suspend fun gerarCodigoOuResposta(
         context: Context,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        variante: Int = 0
     ): String = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val tokensEstimadosEntrada = ((systemPrompt.length + userPrompt.length) / 4).coerceAtLeast(1)
 
         val orKey = prefs.getString("key_openrouter", "") ?: ""
         if (orKey.isNotBlank()) {
+            val (modeloOr, nomeOr) = escolher(MODELOS_OPENROUTER, variante)
             comRetry {
                 chamarOpenAiCompatible(
                     endpoint = "https://openrouter.ai/api/v1/chat/completions",
                     apiKey = orKey,
-                    model = "qwen/qwen-2.5-coder-32b-instruct:free",
-                    nomeExibicao = "OpenRouter · Qwen-Coder-32B (Free)",
+                    model = modeloOr,
+                    nomeExibicao = nomeOr,
                     system = systemPrompt,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -68,12 +94,13 @@ object FreeModels2026Router {
 
         val groqKey = prefs.getString("key_groq", "") ?: ""
         if (groqKey.isNotBlank()) {
+            val (modeloGroq, nomeGroq) = escolher(MODELOS_GROQ, variante)
             comRetry {
                 chamarOpenAiCompatible(
                     endpoint = "https://api.groq.com/openai/v1/chat/completions",
                     apiKey = groqKey,
-                    model = "llama-3.3-70b-versatile",
-                    nomeExibicao = "Groq · Llama-3.3-70B (Free)",
+                    model = modeloGroq,
+                    nomeExibicao = nomeGroq,
                     system = systemPrompt,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -81,14 +108,30 @@ object FreeModels2026Router {
             }?.let { return@withContext it }
         }
 
-                val cerebrasKey = prefs.getString("key_cerebras", "") ?: ""
+        val cerebrasKey = prefs.getString("key_cerebras", "") ?: ""
         if (cerebrasKey.isNotBlank()) {
+            val (modeloCer, nomeCer) = escolher(MODELOS_CEREBRAS, variante)
             comRetry {
                 chamarOpenAiCompatible(
                     endpoint = "https://api.cerebras.ai/v1/chat/completions",
                     apiKey = cerebrasKey,
-                    model = "llama3.1-70b",
-                    nomeExibicao = "Cerebras - Llama-3.1-70B (Free)",
+                    model = modeloCer,
+                    nomeExibicao = nomeCer,
+                    system = systemPrompt,
+                    user = userPrompt,
+                    tokensEntrada = tokensEstimadosEntrada
+                )
+            }?.let { return@withContext it }
+        }
+
+        val mistralKey = prefs.getString("key_mistral", "") ?: ""
+        if (mistralKey.isNotBlank()) {
+            comRetry {
+                chamarOpenAiCompatible(
+                    endpoint = "https://api.mistral.ai/v1/chat/completions",
+                    apiKey = mistralKey,
+                    model = "mistral-small-latest",
+                    nomeExibicao = "Mistral · Small (Free Tier)",
                     system = systemPrompt,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -126,8 +169,10 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             appendLine("- OpenRouter (:free): ${estado("key_openrouter")}")
             appendLine("- Groq (Llama 3.3 70B): ${estado("key_groq")}")
             appendLine("- Cerebras (Llama 3.1 70B): ${estado("key_cerebras")}")
-appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
+            appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
+            appendLine("- Mistral Small: ${estado("key_mistral")}")
             appendLine("- Pollinations (zero-key): pronto (sem chave)")
+            appendLine("- Cadeias: ${MODELOS_OPENROUTER.size} OpenRouter · ${MODELOS_GROQ.size} Groq · ${MODELOS_CEREBRAS.size} Cerebras")
             append("Fallback: 1 retry automático por provedor")
         }
     }
