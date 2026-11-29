@@ -126,4 +126,6 @@ class NotificationCommandReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    fun garantirCanalNotificacao(context: android.content.Context) {}
 }

@@ -47,25 +47,47 @@ class AjustesTabBuilder(
         val v = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(
-                CopilotDesignSystem.dp(context, 16),
-                CopilotDesignSystem.dp(context, 18),
-                CopilotDesignSystem.dp(context, 16),
+                CopilotDesignSystem.dp(context, 12),
+                CopilotDesignSystem.dp(context, 12),
+                CopilotDesignSystem.dp(context, 12),
                 CopilotDesignSystem.dp(context, 18),
             )
         }
-        val info = CopilotDesignSystem.createCard(context)
-        info.addView(CopilotDesignSystem.createSectionTitle(context, "COPILOT SIMPLES"))
-        info.addView(android.widget.TextView(context).apply {
-            text = "Voz sempre ativa (2 toques no mascote). Terminal pronto para comandos. Mercado MT5 conectado. Configurações técnicas ocultas."
-            textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setLineSpacing(0f,1.25f)
-        })
-        v.addView(info)
-        v.addView(buildInteracaoCard())
-        v.addView(buildEnergiaCard())
-        v.addView(buildPermissoesCard())
-        v.addView(buildConfigCard())
-        v.addView(buildMascoteCard())
-        v.addView(buildVozCard())
+
+        val master = MestreUnificadoToggleCard.criarCartaoUnificadoAjustes(
+            context = context,
+            onExportarBackup = {
+                try {
+                    val res = com.seuprojeto.copilot.automation.engine.FullAccountVaultBackupEngine.exportarBackupCompletoConta(context)
+                    onNotify(res)
+                } catch (e: Exception) { onNotify("Falha backup: ${e.message}") }
+            },
+            onRestaurarBackup = {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    context.startActivity(intent)
+                    onNotify("Selecione o arquivo de backup para restaurar.")
+                } catch (e: Exception) { onNotify("Falha restaurar: ${e.message}") }
+            },
+            onAbrirPrivacidade = {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/apolopanda500/copilot-ultra-3d-system"))
+                    context.startActivity(intent)
+                } catch (_: Exception) { onNotify("Não foi possível abrir a política.") }
+            }
+        )
+        v.addView(master)
+
+        try {
+            val monClass = Class.forName("com.seuprojeto.copilot.ui.design.DeviceFullMonitorAndShareBar")
+            val mth = monClass.getDeclaredMethod("criarBarraMonitorCompleta", android.content.Context::class.java)
+            val view = mth.invoke(null, context) as? android.view.View
+            if (view != null) v.addView(view)
+        } catch (_: Exception) {}
+
         return v
     }
 

@@ -135,7 +135,15 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("quanto e ") || cmd.lowercase().startsWith("quanto é ") -> return@withContext GoogleUniversalAssistantTools.calcularExpressao(cmd.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim())
             cmd.lowercase() == "/copy" || cmd.lowercase() == "copiar resposta" -> return@withContext GoogleUniversalAssistantTools.copiarTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().lastOrNull { it.isNotBlank() } ?: "")
             cmd.lowercase() == "/share" || cmd.lowercase() == "compartilhar resposta" -> return@withContext GoogleUniversalAssistantTools.compartilharTexto(context, "Copilot", PersistentTerminalDaemon.obterLogAba(context, 1).lines().takeLast(6).joinToString("\n"))
-            cmd.lowercase() == "/skills" || cmd.lowercase() == "/skill" -> return@withContext "Skills: Voz, Visao, Canvas, Pesquisa, Backup, Hardware, Bots, Foto, Script, Mercado, Arena, Terminal, Hub, VPN."
+            cmd.lowercase() == "/skills" || cmd.lowercase() == "/skill" || cmd.lowercase() in setOf("skills","habilidades","poderes") -> return@withContext OmniSkillsMcpPluginRegistry.listarTodasSkillsReais(context)
+            cmd.lowercase() == "/motores" || cmd.lowercase() == "/engines" || cmd.lowercase() == "motores" -> return@withContext OmniSkillsMcpPluginRegistry.listarMotoresAtivos(context)
+            cmd.lowercase().startsWith("/plugins") || cmd.lowercase() == "plugins" -> return@withContext OmniSkillsMcpPluginRegistry.listarOuCriarExtensaoLocal(context, "plugins", cmd.removePrefix("/plugins").removePrefix("plugins").trim())
+            cmd.lowercase().startsWith("/mods") || cmd.lowercase() == "mods" -> return@withContext OmniSkillsMcpPluginRegistry.listarOuCriarExtensaoLocal(context, "mods", cmd.removePrefix("/mods").removePrefix("mods").trim())
+            cmd.lowercase().startsWith("/scripts") || cmd.lowercase() == "scripts" -> return@withContext OmniSkillsMcpPluginRegistry.listarOuCriarExtensaoLocal(context, "scripts", cmd.removePrefix("/scripts").removePrefix("scripts").trim())
+            cmd.lowercase() == "/esportes" || cmd.lowercase() == "/odds" || cmd.lowercase().startsWith("esportes") || cmd.lowercase().startsWith("jogos") || cmd.lowercase().startsWith("placares") || cmd.lowercase().contains("brasileirao") || cmd.lowercase().contains("brasileirão") || cmd.lowercase().startsWith("nba") || cmd.lowercase().startsWith("odds") -> return@withContext SportsAndOddsDataEngine.consultarEsportesAoVivo(context, cmd)
+            cmd.lowercase().startsWith("/browser") || cmd.lowercase().startsWith("navegar ") -> return@withContext AndroidExternalExecutionBridge.abrirNoNavegadorReal(context, cmd.removePrefix("/browser").removePrefix("navegar").trim())
+            cmd.lowercase().startsWith("/acesso") -> return@withContext AndroidExternalExecutionBridge.diagnosticarELiberarPermissoes(context, cmd.lowercase().contains("liberar"))
+            cmd.lowercase() == "/testes" || cmd.lowercase() == "rodar testes reais" -> return@withContext AndroidExternalExecutionBridge.executarBateriaTestesReais(context)
             cmd.lowercase().startsWith("abrir novo terminal") || cmd.lowercase().startsWith("abrir nova aba") || cmd.lowercase().startsWith("novo terminal") -> return@withContext "Nova aba de terminal aberta e pronta."
             cmd.lowercase().startsWith("abrir pasta local") || cmd.lowercase().startsWith("abrir meus arquivos") || cmd.lowercase().startsWith("abrir workspace") -> return@withContext "Arquivos do workspace:\n" + (java.io.File(context.filesDir, "copilot_workspace").listFiles()?.joinToString("\n") { "[arquivo] " + it.name } ?: "(vazio)")
             cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
@@ -143,7 +151,10 @@ class CopilotProAgentCore(private val context: Context) {
             cmd.lowercase().startsWith("criar script") || cmd.lowercase().startsWith("gerar script") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd.substringAfter(" ").trim())
             cmd.lowercase() == "/backup" -> return@withContext FullAccountVaultBackupEngine.exportarBackupCompletoConta(context)
             cmd.lowercase().startsWith("/restore") -> return@withContext FullAccountVaultBackupEngine.restaurarBackupCompletoConta(context, cmd.substringAfter(" ").trim().ifBlank { "Copilot_Conta_Completa" })
-            cmd.startsWith("/mcp") -> return@withContext inspecionarServidoresMcp(onStreamPasso)
+            cmd.lowercase().startsWith("/mcp") || cmd.lowercase() == "mcp" -> {
+                val args = cmd.removePrefix("/mcp").removePrefix("mcp").trim()
+                return@withContext if (args.startsWith("add ", true) || args.isBlank()) OmniSkillsMcpPluginRegistry.gerenciarMcp(context, args) else inspecionarServidoresMcp(onStreamPasso)
+            }
             cmd.startsWith("/undo") || cmd.startsWith("/checkpoint") -> return@withContext restaurarUltimoCheckpoint(onStreamPasso)
             cmd.startsWith("/rules") -> return@withContext atualizarRegrasProjeto(cmd.removePrefix("/rules").trim(), onStreamPasso)
             cmd.startsWith("/compact") -> return@withContext compactarContexto(onStreamPasso)

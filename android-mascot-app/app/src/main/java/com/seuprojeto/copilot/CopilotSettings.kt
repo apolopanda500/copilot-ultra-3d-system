@@ -313,4 +313,8 @@ private object InMemoryPrefs : SharedPreferences {
     fun salvarTipoIndex(context: android.content.Context, index: Int) {
         context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).edit().putInt("tipo_index", index).apply()
     }
+
+    fun salvarPreferenciasSegurasPadrao(context: android.content.Context) {
+        context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE).edit().putBoolean("acoes_automaticas_tela", false).apply()
+    }
 }
