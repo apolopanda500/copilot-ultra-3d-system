@@ -94,6 +94,14 @@ object GeminiBrainCloneEngine {
             )?.let { registrar("IA Mistral Free", it); return@withContext it }
         }
 
+        val hfKey = sp.getString("key_huggingface", "")?.trim() ?: ""
+        if (hfKey.isNotBlank()) {
+            chamarHuggingFaceFree(hfKey, systemPrompt, promptCompleto)?.let {
+                registrar("IA HuggingFace Free", it)
+                return@withContext it
+            }
+        }
+
         for (tentativa in 1..2) {
             chamarPollinationsZeroKey(systemPrompt, promptCompleto)?.let {
                 registrar("IA Pollinations Free", it)
@@ -102,7 +110,7 @@ object GeminiBrainCloneEngine {
             if (tentativa == 1) delay(600L)
         }
 
-        "Os provedores gratuitos de IA oscilaram agora. Verifique a conexão e tente novamente. Você também pode configurar uma chave gratuita com /key gemini|groq|openrouter|cerebras|mistral <chave>."
+        "Os provedores gratuitos de IA oscilaram agora. Verifique a conexão e tente novamente. Você também pode configurar uma chave gratuita com /key gemini|groq|openrouter|cerebras|mistral|huggingface <chave>."
     }
 
     private fun registrar(origem: String, resposta: String) {
@@ -113,7 +121,7 @@ object GeminiBrainCloneEngine {
 
     private fun chamarGemini(apiKey: String, systemPrompt: String, userPrompt: String): String? {
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true
                 connectTimeout = 15_000; readTimeout = 35_000
@@ -158,6 +166,36 @@ object GeminiBrainCloneEngine {
             json.getJSONArray("choices").getJSONObject(0)
                 .getJSONObject("message").getString("content").trim().takeIf { it.isNotBlank() }
         } catch (_: Exception) { null }
+    }
+
+    private fun chamarHuggingFaceFree(apiKey: String, systemPrompt: String, userPrompt: String): String? {
+        return try {
+            val url = URL("https://api-inference.huggingface.co/models/meta-llama/Llama-3.3-70B-Instruct")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15_000
+                readTimeout = 25_000
+                setRequestProperty("Authorization", "Bearer $apiKey")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            val payload = JSONObject().apply {
+                put("inputs", "$systemPrompt\n\n$userPrompt")
+                put("parameters", JSONObject().apply {
+                    put("max_new_tokens", 512)
+                    put("temperature", 0.2)
+                    put("return_full_text", false)
+                })
+            }.toString()
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode in 200..299) {
+                val resp = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = org.json.JSONArray(resp)
+                json.optJSONObject(0)?.optString("generated_text", "")?.trim() ?: ""
+            } else ""
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     private fun chamarPollinationsZeroKey(systemPrompt: String, userPrompt: String): String? {

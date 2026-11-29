@@ -53,6 +53,7 @@ object FreeModels2026Router {
         groqKey: String = "",
         geminiKey: String = "",
         cerebrasKey: String = "",
+        huggingfaceKey: String = "",
         githubToken: String = "",
         mistralKey: String = ""
     ) {
@@ -61,6 +62,7 @@ object FreeModels2026Router {
             if (groqKey.isNotBlank()) putString("key_groq", groqKey.trim())
             if (geminiKey.isNotBlank()) putString("key_gemini", geminiKey.trim())
             if (cerebrasKey.isNotBlank()) putString("key_cerebras", cerebrasKey.trim())
+            if (huggingfaceKey.isNotBlank()) putString("key_huggingface", huggingfaceKey.trim())
             if (githubToken.isNotBlank()) putString("key_github", githubToken.trim())
             if (mistralKey.isNotBlank()) putString("key_mistral", mistralKey.trim())
             apply()
@@ -178,6 +180,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             appendLine("- OpenRouter (:free): ${estado("key_openrouter")}")
             appendLine("- Groq (Llama 3.3 70B): ${estado("key_groq")}")
             appendLine("- Cerebras (Llama 3.1 70B): ${estado("key_cerebras")}")
+            appendLine("- HuggingFace: ${estado("key_huggingface")}")
             appendLine("- Gemini 2.5 Flash: ${estado("key_gemini")}")
             appendLine("- Mistral Small: ${estado("key_mistral")}")
             appendLine("- Pollinations (zero-key): pronto (sem chave)")
@@ -233,7 +236,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         tokensEntrada: Int
     ): String? {
         return try {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
