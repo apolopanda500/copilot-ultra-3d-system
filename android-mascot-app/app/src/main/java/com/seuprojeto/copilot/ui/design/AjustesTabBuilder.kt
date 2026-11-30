@@ -434,9 +434,7 @@ class AjustesTabBuilder(
             setPadding(CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 10),
                 CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
         }
-        body.addView(DeviceFullMonitorAndShareBar.criarPainelMonitoramentoECompartilhamento(context) { rel ->
-            onNotify(rel.take(120))
-        })
+        // Monitor técnico já exibido no cartão unificado mestre (evita triplicidade).
         body.addView(TextView(context).apply {
             text = "Comandos rapidos de configuracao"
             textSize = 12f; setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED); setPadding(0,2,0,8)

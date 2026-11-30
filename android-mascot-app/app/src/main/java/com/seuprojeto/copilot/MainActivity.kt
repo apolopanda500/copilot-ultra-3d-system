@@ -625,18 +625,61 @@ class MainActivity : AppCompatActivity() {
         else -> "%.4f".format(v)
     }
 
+    private fun carregarAtivosCustomMercado(prefs: android.content.SharedPreferences): List<Triple<String, String, String>> {
+        val raw = prefs.getString("mercado_custom_ativos_json", "[]").orEmpty()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val s = o.optString("s", "").trim().uppercase()
+                if (s.isBlank()) return@mapNotNull null
+                Triple(s, o.optString("c", "CUSTOM").trim().uppercase().ifBlank { "CUSTOM" }, o.optString("y", "").trim())
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    private fun salvarAtivosCustomMercado(prefs: android.content.SharedPreferences, itens: List<Triple<String, String, String>>) {
+        val arr = org.json.JSONArray()
+        itens.distinctBy { it.first.uppercase() }.forEach { (s, c, y) ->
+            arr.put(org.json.JSONObject().put("s", s).put("c", c).put("y", y))
+        }
+        prefs.edit().putString("mercado_custom_ativos_json", arr.toString()).apply()
+    }
+
+    private fun adicionarAtivoCustomMercado(prefs: android.content.SharedPreferences, simbolo: String, categoria: String, yahoo: String) {
+        val atual = carregarAtivosCustomMercado(prefs).toMutableList()
+        val s = simbolo.trim().uppercase()
+        if (s.isBlank()) return
+        atual.removeAll { it.first.equals(s, true) }
+        atual.add(Triple(s, categoria.trim().uppercase().ifBlank { "CUSTOM" }, yahoo.trim()))
+        salvarAtivosCustomMercado(prefs, atual)
+    }
+
+    private fun removerAtivoCustomMercado(prefs: android.content.SharedPreferences, simbolo: String) {
+        val atual = carregarAtivosCustomMercado(prefs).filterNot { it.first.equals(simbolo, true) }
+        salvarAtivosCustomMercado(prefs, atual)
+    }
+
     private fun buildTabMercadoSave(): ScrollView {
         val scroll = StableScrollView(this).apply { setBackgroundColor(CopilotDesignSystem.COLOR_BG) }
         val geracao = ++mercadoGeracao
         val quotes = runCatching { MarketData.fetchQuotes(false) }.getOrElse { emptyMap() }
         val prefs = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val customAtivos = carregarAtivosCustomMercado(prefs)
+        val customSimbolos = customAtivos.map { it.first.uppercase() }.toSet()
         val simboloFoco = prefs.getString("foco_ativo", null).orEmpty().ifBlank {
             MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty()
         }
         val tfAtual = prefs.getString("tf_ativo", "1d") ?: "1d"
-        val ativos = MarketData.UNIVERSO.entries.flatMap { (grupo, lista) ->
+        val quotesCustom = mutableMapOf<String, MarketData.Quote>()
+        customAtivos.forEach { (simbolo, _, yahoo) ->
+            if (yahoo.isNotBlank()) {
+                runCatching { MarketData.fetchQuoteCustom(simbolo, yahoo) }.getOrNull()?.let { quotesCustom[simbolo.uppercase()] = it }
+            }
+        }
+        val ativosBase = MarketData.UNIVERSO.entries.flatMap { (grupo, lista) ->
             lista.map { (nome, _) ->
-                val q = quotes[nome]
+                val q = quotes[nome] ?: quotesCustom[nome.uppercase()]
                 com.seuprojeto.copilot.ui.design.AtivoGridLinha(
                     simbolo = nome,
                     categoria = grupo,
@@ -645,7 +688,20 @@ class MainActivity : AppCompatActivity() {
                     momentumSinal = if ((q?.variacaoPct ?: 0.0) >= 0.0) "Momentum" else "Pressao"
                 )
             }
-        }.distinctBy { it.simbolo.trim().uppercase() }
+        }
+        val ativosCustom = customAtivos
+            .filter { c -> ativosBase.none { it.simbolo.equals(c.first, true) } }
+            .map { (nome, categoria, yahoo) ->
+                val q = quotes[nome] ?: quotesCustom[nome.uppercase()] ?: if (yahoo.isBlank()) null else runCatching { MarketData.fetchQuoteCustom(nome, yahoo) }.getOrNull()
+                com.seuprojeto.copilot.ui.design.AtivoGridLinha(
+                    simbolo = nome,
+                    categoria = categoria.ifBlank { "CUSTOM" },
+                    precoFormatado = q?.let { fmtPreco(it.preco) } ?: "--",
+                    variacaoPct = q?.let { "%.2f%%".format(it.variacaoPct) } ?: "--",
+                    momentumSinal = if (q == null) "Sem dado" else if (q.variacaoPct >= 0.0) "Momentum" else "Pressao"
+                )
+            }
+        val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
         val chartView = MiniChartView(this, simboloFoco)
         val mercado = com.seuprojeto.copilot.ui.design.MercadoPro10InstitutionalBuilder.construirAbaMercado10OutOf10(
             context = this,
@@ -663,17 +719,33 @@ class MainActivity : AppCompatActivity() {
                 recarregarAbaMercado()
             },
             onTrocarFormato = { fmt ->
-                com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual = when (fmt) { "Heikin" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.HEIKIN_ASHI; "Area" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA; "Barras" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.BARRAS_OHLC; else -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES }
+                com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual = when (fmt) {
+                    "Heikin" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.HEIKIN_ASHI
+                    "Area" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA
+                    "Barras" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.BARRAS_OHLC
+                    else -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES
+                }
                 chartView.invalidate(); aviso("Formato $fmt")
             },
             onAbrirPlataformaExterna = { abrirMetaTrader() },
-            onFeedbackStatus = { msg -> aviso(msg) }
+            onFeedbackStatus = { msg -> aviso(msg) },
+            onAtualizarMercado = { recarregarAbaMercado() },
+            ativosCustomSimbolos = customSimbolos,
+            onAdicionarAtivo = { simbolo, categoria, yahoo ->
+                adicionarAtivoCustomMercado(prefs, simbolo, categoria, yahoo)
+                recarregarAbaMercado()
+            },
+            onRemoverAtivo = { simbolo ->
+                removerAtivoCustomMercado(prefs, simbolo)
+                recarregarAbaMercado()
+            }
         )
         scroll.removeAllViews(); scroll.addView(mercado)
 
         // Velas e pivôs reais do ativo/timeframe em foco — carregamento fora da UI thread.
         Thread {
-            val candles = runCatching { MarketData.fetchCandles(simboloFoco, tfAtual, force = false) }.getOrNull()
+            val yahooOverride = customAtivos.firstOrNull { it.first.equals(simboloFoco, true) }?.third?.takeIf { it.isNotBlank() }
+            val candles = runCatching { MarketData.fetchCandles(simboloFoco, tfAtual, force = false, yahooSymbolOverride = yahooOverride) }.getOrNull()
                 ?: return@Thread
             if (!candles.valido) return@Thread
             val rotulo = runCatching { MarketData.timeframe(candles.timeframe).rotulo }.getOrDefault(tfAtual.uppercase())

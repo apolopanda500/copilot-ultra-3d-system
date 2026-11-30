@@ -507,8 +507,8 @@ class MascotAvatarView(context: Context) : View(context) {
             com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelFrontais(context, canvas, cx, cy, cy - r * 0.85f, r, expressao.tempo) }
         } else {
             runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaTraseira(context, canvas, cx, cy, r, expressao.tempo) }
-            // Braços desenhados atrás do corpo: balançam sozinhos e comemoram no toque.
-            desenharBracos(canvas, cx, cy, r)
+            // Braços genéricos removidos: evitam sobreposição por trás dos 12 corpos.
+            // (NextGen/FX desenham apêndices próprios por tipo)
 
             // Inicializa o renderer Next-Gen (12 silhuetas distintas)
             NextGenSilhouetteRenderer.desenharNextGen(
@@ -538,7 +538,13 @@ class MascotAvatarView(context: Context) : View(context) {
                 corPaletaSecundaria = paleta.corpoTopo,
                 faseRespiracao = phase
             )
-            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r)
+            val fatorEquip = when (runCatching { tipo.name.uppercase() }.getOrDefault("")) {
+                "FADA", "ALIEN" -> 0.82f
+                "GATA", "NINJA" -> 0.90f
+                "DRAGAO", "DEMONIO" -> 0.94f
+                else -> 1f
+            }
+            runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharCamadaFrontalEquipamentos(context, canvas, cx, cy, cy - r * 0.85f, r, fatorEquip)
             com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharEquipamentosNasMaosECorpo(context, canvas, cx, cy, r, expressao.tempo)
             com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelFrontais(context, canvas, cx, cy, cy - r * 0.85f, r, expressao.tempo) }
 
@@ -592,6 +598,14 @@ class MascotAvatarView(context: Context) : View(context) {
     // BRAÇOS VIVOS: balançam sozinhos e comemoram quando o humano toca
     // =====================================================================
     private fun desenharBracos(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        // Braços genéricos apenas para tipos humanoides compatíveis.
+        // Tipos com geometria própria usam silhueta exclusiva para evitar "corpo por trás".
+        val tipoNome = runCatching { tipo.name.uppercase() }.getOrDefault("")
+        val humanoideCompativel = tipoNome in setOf(
+            "ROBO", "ASTRONAUTA", "NINJA", "SAMURAI", "CIBORGUE", "MAGO"
+        )
+        if (!humanoideCompativel) return
+
         val ombroY = cy + r * 0.02f
         val ombroDX = r * 0.66f
         val comprimento = r * 0.86f

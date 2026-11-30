@@ -169,8 +169,9 @@ object NextGenSilhouetteRenderer {
         // --- 4. ORBITAIS DE CLASSE E EFEITOS ULTRA ---
         if (ultraSecret) desenharEfeitoUltraSecreto(canvas, r, fase)
 
-        // --- 5. CORPO COMPLETO FX: braços, pernas, núcleo de energia, crista, aura ---
-        desenharCorpoCompletoFX(canvas, r, corPrim, corSec, fase)
+        // --- 5. CORPO COMPLETO FX: somente para tipos humanoides compatíveis ---
+        // Evita "corpo por trás" ao trocar entre os 12 modelos (geometria exclusiva por tipo).
+        desenharCorpoCompletoFX(canvas, r, corPrim, corSec, fase, tipo)
 
         // --- 6. FRONTAL EXCLUSIVA (aureolas, scan, pétalas, anéis — sobre o corpo) ---
         ExclusiveBodyVariantsFX.desenharCamadaFrontalExclusiva(
@@ -808,8 +809,17 @@ object NextGenSilhouetteRenderer {
         r: Float,
         corPrim: Int,
         corSec: Int,
-        fase: Float
+        fase: Float,
+        tipo: TiposMascote
     ) {
+        // FX genérico compartilhado (pernas/crista/núcleo) só em tipos humanoides compatíveis.
+        // Para os demais, a silhueta do tipo já é a geometria exclusiva (sem corpo base por trás).
+        val tipoNome = tipo.name.uppercase()
+        val humanoideCompativel = tipoNome in setOf(
+            "ROBO", "ASTRONAUTA", "NINJA", "SAMURAI", "CIBORGUE", "MAGO"
+        )
+        if (!humanoideCompativel) return
+
         // Misturador de alpha local (cor + alfa 0-255)
         fun comAlfa(cor: Int, alfa: Int) =
             Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
@@ -818,31 +828,9 @@ object NextGenSilhouetteRenderer {
 
         // ---------- 2. BRAÇOS: único par, desenhado em MascotAvatarView.desenharBracos() ----------
         // (removido o par duplicado que existia aqui — braços/vashands apareciam em dobro)
-        // ---------- 3. PERNAS ANIMADAS (ciclo de caminhada) ----------
-        val legSwing = sin(fase * 2.9f) * 0.55f
-        val legSwingInv = sin(fase * 2.9f + Math.PI.toFloat()) * 0.55f
-        val legW = r * 0.22f
-        val legH = r * 0.78f
+        // ---------- 3. PERNAS: desativadas no FX genérico (evita sobreposição por trás nos 12 corpos) ----------
 
-        // Perna esquerda
-        canvas.save()
-        canvas.translate(-r * 0.30f, r * 0.62f)
-        canvas.rotate(Math.toDegrees(legSwing.toDouble()).toFloat())
-        paintSec.color = comAlfa(corSec, 230)
-        canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
-        // Botas / pés: sem oval de base (elimina a oval vermelha/laranja sob os pés)
-        paintFill.color = comAlfa(corPrim, 240)
-        canvas.restore()
-
-        // Perna direita (espelho, fase oposta)
-        canvas.save()
-        canvas.translate(r * 0.30f, r * 0.62f)
-        canvas.rotate(Math.toDegrees(legSwingInv.toDouble()).toFloat())
-        paintSec.color = comAlfa(corSec, 230)
-        canvas.drawRoundRect(RectF(-legW / 2f, 0f, legW / 2f, legH), legW / 2f, legW / 2f, paintSec)
-        canvas.restore()
-
-        // ---------- 4. NÚCLEO DE ENERGIA NO PEITO (pulsa forte) ----------
+        // ---------- 4. N        // ---------- 4. NÚCLEO DE ENERGIA NO PEITO (pulsa forte) ----------
         val pulso = 1f + sin(fase * 3.2f) * 0.22f
         val coreR = r * 0.20f * pulso
         // Núcleo em camadas (sem alocação de Shader por frame)
@@ -858,31 +846,9 @@ object NextGenSilhouetteRenderer {
         paintNeon.style = Paint.Style.STROKE
         canvas.drawCircle(0f, r * 0.33f, coreR * 1.25f, paintNeon)
 
-        // ---------- 5. CRISTA / MOICANO DE ENERGIA NO TOPO (balança orgânico) ----------
-        val crestSway = sin(fase * 1.1f) * r * 0.035f
-        crestPath.rewind()
-        crestPath.moveTo(-r * 0.16f + crestSway, -r * 0.70f)
-        crestPath.lineTo(crestSway, -r * 1.18f)
-        crestPath.lineTo(r * 0.16f + crestSway, -r * 0.70f)
-        crestPath.close()
-        // Gradiente cacheado por cor primária (não aloca por frame)
-        if (crestGradientKey != corPrim || crestGradient == null) {
-            crestGradient = LinearGradient(
-                0f, -1.2f * 1f, 0f, -0.65f,
-                intArrayOf(Color.argb(255, 255, 255, 255), comAlfa(corPrim, 235), comAlfa(corPrim, 60)),
-                floatArrayOf(0f, 0.35f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            crestGradientKey = corPrim
-        }
-        crestPaintCached.shader = crestGradient
-        // Escala do gradiente relativa a r (matriz de transformação)
-        val crestMatrix = android.graphics.Matrix()
-        crestMatrix.setScale(r, r)
-        crestGradient?.setLocalMatrix(crestMatrix)
-        canvas.drawPath(crestPath, crestPaintCached)
+        // ---------- 5. CRISTA: desativada no FX genérico (evita forma extra atrás/sobre cabeças dos 12 corpos) ----------
 
-        // ---------- 6. ESTRELAS DE FAÍSCA ORBITANDO removidas (sem elementos soltos em volta) ----------
+        // ---------- 6. ESTRELAS        // ---------- 6. ESTRELAS DE FAÍSCA ORBITANDO removidas (sem elementos soltos em volta) ----------
 
         // ---------- 7. REFLEXO VARRENDO A CABEÇA (brilho móvel) ----------
         val sweepX = sin(fase * 0.65f) * r * 0.4f

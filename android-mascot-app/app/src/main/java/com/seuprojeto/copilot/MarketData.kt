@@ -149,6 +149,10 @@ object MarketData {
 
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
 
+    /** Busca cotação real avulsa (Yahoo). Usado para ativos personalizados adicionados pelo usuário. */
+    fun fetchQuoteCustom(display: String, yahooSymbol: String): Quote? =
+        yahooQuote(yahooSymbol)?.copy(nome = display)
+
     /** Busca TODAS as cotações reais (FX/commodities/índices via Yahoo; cripto via Binance), em paralelo. */
     fun fetchQuotes(force: Boolean = false): Map<String, Quote> {
         val agora = System.currentTimeMillis()
@@ -231,9 +235,9 @@ object MarketData {
      * 1) Yahoo Finance  2) Binance klines (cripto)  3) Frankfurter/BCE (FX diário)
      * Assim a IA e o gráfico continuam operacionais mesmo se uma fonte bloquear o aparelho.
      */
-    fun fetchCandles(displaySymbol: String, timeframeId: String = "1d", force: Boolean = false): Candles {
+    fun fetchCandles(displaySymbol: String, timeframeId: String = "1d", force: Boolean = false, yahooSymbolOverride: String? = null): Candles {
         val tf = timeframe(timeframeId)
-        val key = "$displaySymbol|${tf.id}"
+        val key = "$displaySymbol|${tf.id}|${yahooSymbolOverride.orEmpty()}"
         val agora = System.currentTimeMillis()
         if (!force) {
             val cached = candlesCache[key]
@@ -241,7 +245,7 @@ object MarketData {
                 return cached.valor
             }
         }
-        val yahoo = yahooCandles(displaySymbol, tf)
+        val yahoo = yahooCandles(displaySymbol, tf, yahooSymbolOverride)
         val resultado = when {
             yahoo.valido -> yahoo
             else -> fallbackCandles(displaySymbol, tf).takeIf { it.valido } ?: yahoo
@@ -278,8 +282,9 @@ object MarketData {
         return Candles(o, h, l, c, v, t, base.fonte, timeframeId)
     }
 
-    private fun yahooCandles(displaySymbol: String, tf: Timeframe): Candles {
-        val yahooSymbol = UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
+    private fun yahooCandles(displaySymbol: String, tf: Timeframe, yahooSymbolOverride: String? = null): Candles {
+        val yahooSymbol = yahooSymbolOverride?.takeIf { it.isNotBlank() }
+            ?: UNIVERSO.values.flatten().firstOrNull { it.first == displaySymbol }?.second
             ?: return vazioCandles
         val json = yahooChart(yahooSymbol, tf.yahooRange, tf.yahooInterval) ?: return vazioCandles
         val direto = try {

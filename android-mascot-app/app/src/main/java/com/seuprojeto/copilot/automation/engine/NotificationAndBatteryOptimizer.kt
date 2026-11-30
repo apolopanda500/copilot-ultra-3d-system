@@ -42,7 +42,7 @@ object NotificationAndBatteryOptimizer {
             nivelBateriaInicioSessao = lerNivelBateriaPorcento(app)
             timestampInicioSessaoMs = System.currentTimeMillis()
         }
-        criarCanalNotificacao(app)
+        // Canal/notify próprios desativados: fonte única é RealtimeNotificationCommandCenter.
         registrarReceiverNotificacao(app)
     }
 
@@ -105,9 +105,9 @@ object NotificationAndBatteryOptimizer {
     }
 
     fun atualizarNotificacaoPersistente(context: Context) {
-        val app = context.applicationContext
-        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIFICATION_ID, construirNotificacaoBarra(app))
+        // Notificação única canônica: RealtimeNotificationCommandCenter (ID 1001).
+        // Evita triplicidade/competição de canais de notificação.
+        runCatching { RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context.applicationContext) }
     }
 
     fun gerarRelatorioRealBateriaDiaADia(context: Context): String {

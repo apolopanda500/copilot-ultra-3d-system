@@ -116,35 +116,15 @@ object V7HyperModules {
         }
     }
 
-    /** Notificacao estendida Wear OS (espelha no smartwatch quando pareado). */
+    /** Alerta Wear OS: roteado para a notificacao canonica unica (sem IDs aleatorios/spam). */
     fun enviarAlertaParaSmartwatch(context: Context, titulo: String, mensagem: String) {
-        val channelId = "copilot_wear_alerts"
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Alertas · Copilot Ultra 3D (Wear OS)",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Sinais e emergências espelhados no pulso."
-                setShowBadge(true)
-            }
-            nm.createNotificationChannel(channel)
+        runCatching {
+            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
+                titulo.take(80),
+                mensagem.take(240)
+            )
+            RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context.applicationContext)
         }
-
-        val wearableExtender = NotificationCompat.WearableExtender()
-            .setHintShowBackgroundOnly(false)
-
-        val notificacao = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(com.seuprojeto.copilot.R.drawable.ic_launcher_custom)
-            .setContentTitle(titulo)
-            .setContentText(mensagem)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(mensagem))
-            .extend(wearableExtender)
-            .setAutoCancel(true)
-            .build()
-
-        nm.notify((System.currentTimeMillis() % 10000).toInt(), notificacao)
     }
 }

@@ -81,10 +81,22 @@ jobs:
           path: android-mascot-app/app/build/outputs/apk/release/app-release*.apk
           retention-days: 1
 
+      - name: Preparar APK versionado para release
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: .
+        run: |
+          APK_SRC="android-mascot-app/app/build/outputs/apk/release/app-release.apk"
+          APK_DST="android-mascot-app/app/build/outputs/apk/release/Copilot-Ultra-3D-${{ github.ref_name }}.apk"
+          test -f "$APK_SRC"
+          cp "$APK_SRC" "$APK_DST"
+          echo "APK_RELEASE_PATH=$APK_DST" >> "$GITHUB_ENV"
+
       - name: Publicar APK no GitHub Releases (quando houver tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: android-mascot-app/app/build/outputs/apk/release/app-release.apk
+          files: ${{ env.APK_RELEASE_PATH }}
+          fail_on_unmatched_files: true
+          overwrite_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

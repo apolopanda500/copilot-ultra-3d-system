@@ -112,8 +112,10 @@ object MascotArmorAndGearRenderer {
         cx: Float,
         cyCorpo: Float,
         cyCabeca: Float,
-        raioCorpo: Float
+        raioCorpo: Float,
+        fatorEscala: Float = 1f
     ) {
+        val r = raioCorpo * fatorEscala.coerceIn(0.72f, 1.08f)
         val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         val cabecaId = sp.getString("gear_cabeca_id", "VISOR") ?: "VISOR"
         val roupa = obterRoupaAtiva(context)
@@ -124,23 +126,23 @@ object MascotArmorAndGearRenderer {
         paintBordaMetal.color = corEnergia
 
         val peitoral = Path().apply {
-            moveTo(cx - raioCorpo * 0.68f, cyCorpo - raioCorpo * 0.28f)
-            lineTo(cx + raioCorpo * 0.68f, cyCorpo - raioCorpo * 0.28f)
-            lineTo(cx + raioCorpo * 0.52f, cyCorpo + raioCorpo * 0.42f)
-            lineTo(cx, cyCorpo + raioCorpo * 0.56f)
-            lineTo(cx - raioCorpo * 0.52f, cyCorpo + raioCorpo * 0.42f)
+            moveTo(cx - r * 0.68f, cyCorpo - r * 0.28f)
+            lineTo(cx + r * 0.68f, cyCorpo - r * 0.28f)
+            lineTo(cx + r * 0.52f, cyCorpo + r * 0.42f)
+            lineTo(cx, cyCorpo + r * 0.56f)
+            lineTo(cx - r * 0.52f, cyCorpo + r * 0.42f)
             close()
         }
         canvas.drawPath(peitoral, paintArmadura)
         canvas.drawPath(peitoral, paintBordaMetal)
         paintArmadura.color = corEnergia
-        canvas.drawCircle(cx, cyCorpo + raioCorpo * 0.08f, raioCorpo * 0.16f, paintArmadura)
+        canvas.drawCircle(cx, cyCorpo + r * 0.08f, r * 0.16f, paintArmadura)
 
         for (lado in listOf(-1f, 1f)) {
-            val ox = cx + lado * raioCorpo * 0.78f
-            val oy = cyCorpo - raioCorpo * 0.22f
+            val ox = cx + lado * r * 0.78f
+            val oy = cyCorpo - r * 0.22f
             paintArmadura.color = corMetal
-            val ombreira = RectF(ox - raioCorpo * 0.26f, oy - raioCorpo * 0.18f, ox + raioCorpo * 0.26f, oy + raioCorpo * 0.22f)
+            val ombreira = RectF(ox - r * 0.26f, oy - r * 0.18f, ox + r * 0.26f, oy + r * 0.22f)
             canvas.drawRoundRect(ombreira, 10f, 10f, paintArmadura)
             canvas.drawRoundRect(ombreira, 10f, 10f, paintBordaMetal)
         }
@@ -148,18 +150,18 @@ object MascotArmorAndGearRenderer {
         when (cabecaId) {
             "VISOR" -> {
                 paintArmadura.color = Color.argb(110, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia))
-                val visorRect = RectF(cx - raioCorpo * 0.62f, cyCabeca - raioCorpo * 0.14f, cx + raioCorpo * 0.62f, cyCabeca + raioCorpo * 0.12f)
+                val visorRect = RectF(cx - r * 0.62f, cyCabeca - r * 0.14f, cx + r * 0.62f, cyCabeca + r * 0.12f)
                 canvas.drawRoundRect(visorRect, 10f, 10f, paintArmadura)
                 canvas.drawRoundRect(visorRect, 10f, 10f, paintBordaMetal)
             }
             "COROA" -> {
                 paintArmadura.color = corEnergia
                 val coroa = Path().apply {
-                    moveTo(cx - raioCorpo * 0.42f, cyCabeca - raioCorpo * 0.65f)
-                    lineTo(cx - raioCorpo * 0.22f, cyCabeca - raioCorpo * 0.92f)
-                    lineTo(cx, cyCabeca - raioCorpo * 0.75f)
-                    lineTo(cx + raioCorpo * 0.22f, cyCabeca - raioCorpo * 0.92f)
-                    lineTo(cx + raioCorpo * 0.42f, cyCabeca - raioCorpo * 0.65f)
+                    moveTo(cx - r * 0.42f, cyCabeca - r * 0.65f)
+                    lineTo(cx - r * 0.22f, cyCabeca - r * 0.92f)
+                    lineTo(cx, cyCabeca - r * 0.75f)
+                    lineTo(cx + r * 0.22f, cyCabeca - r * 0.92f)
+                    lineTo(cx + r * 0.42f, cyCabeca - r * 0.65f)
                     close()
                 }
                 canvas.drawPath(coroa, paintArmadura)
@@ -167,9 +169,9 @@ object MascotArmorAndGearRenderer {
             "ANTENAS" -> {
                 paintBrilhoEnergia.color = corEnergia
                 for (lado in listOf(-1f, 1f)) {
-                    val bx = cx + lado * raioCorpo * 0.55f
-                    canvas.drawLine(bx, cyCabeca - raioCorpo * 0.35f, bx + lado * 12f, cyCabeca - raioCorpo * 0.88f, paintBrilhoEnergia)
-                    canvas.drawCircle(bx + lado * 12f, cyCabeca - raioCorpo * 0.88f, 4.5f, paintArmadura)
+                    val bx = cx + lado * r * 0.55f
+                    canvas.drawLine(bx, cyCabeca - r * 0.35f, bx + lado * 12f, cyCabeca - r * 0.88f, paintBrilhoEnergia)
+                    canvas.drawCircle(bx + lado * 12f, cyCabeca - r * 0.88f, 4.5f, paintArmadura)
                 }
             }
         }

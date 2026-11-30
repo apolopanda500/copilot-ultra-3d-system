@@ -49,16 +49,79 @@ object TraderInstitutionalToolsAddon {
     }
 
     fun criarCalendarioEconomicoCompacto(context: Context, scope: CoroutineScope): LinearLayout {
-        val card = card(context, "#1E3254"); card.addView(TextView(context).apply { text = "Calendario Economico Compacto"; textSize = 12f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(0,0,0,dp(context,6)) })
-        val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }; val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }; var filtro = "Todos"
+        val card = card(context, "#1E3254")
+        val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0,0,0,dp(context,6)) }
+        header.addView(TextView(context).apply { text = "Calendário Econômico"; textSize = 12f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+        val btnAtualizar = TextView(context).apply { text = "Atualizar"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#38BDF8")); setPadding(dp(context,8), dp(context,5), dp(context,8), dp(context,5)); background = GradientDrawable().apply { cornerRadius = dp(context,6).toFloat(); setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) } }
+        header.addView(btnAtualizar)
+        card.addView(header)
+        val status = TextView(context).apply { text = "Carregando eventos reais..."; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")); setPadding(0,0,0,dp(context,6)) }
+        card.addView(status)
+        val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        var filtro = "Todos"
+        var cacheEventos: List<MarketData.CalendarioEvento> = emptyList()
         val chipsViews = mutableListOf<TextView>()
-        fun render(listaEventos: List<MarketData.CalendarioEvento>) { lista.removeAllViews(); val filtrados = if (filtro == "Todos") listaEventos else listaEventos.filter { it.impacto.equals(if (filtro == "Alto") "ALTO" else "MEDIO", true) || (filtro == "Medio" && it.impacto.equals("MEDIO", true)) }
-            if (filtrados.isEmpty()) { lista.addView(TextView(context).apply { text = "Sem eventos reais no filtro."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")) }); return }
+
+        fun render() {
+            lista.removeAllViews()
+            val filtrados = when (filtro) {
+                "Alto" -> cacheEventos.filter { it.impacto.equals("ALTO", true) }
+                "Medio" -> cacheEventos.filter { it.impacto.equals("MEDIO", true) }
+                "Baixo" -> cacheEventos.filter { it.impacto.equals("BAIXO", true) }
+                else -> cacheEventos
+            }
+            status.text = "${filtrados.size} evento(s) · filtro: $filtro · fonte real"
+            if (filtrados.isEmpty()) {
+                lista.addView(TextView(context).apply { text = "Sem eventos reais no filtro."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context,6), dp(context,8), dp(context,6), dp(context,8)) })
+                return
+            }
             addHeader(context, lista)
-            filtrados.take(12).forEach { ev -> val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context,30); setPadding(dp(context,6),dp(context,3),dp(context,6),dp(context,3)); background = GradientDrawable().apply { setColor(Color.parseColor("#0B1220")); setStroke(1, Color.parseColor("#1E3254")) } }
-                row.addView(celula(context, converterMsParaRj(ev.dataHoraMs), 0.7f, Color.WHITE, true)); row.addView(celula(context, ev.moeda, 0.6f, Color.parseColor("#38BDF8"), false)); row.addView(celula(context, ev.titulo, 1.6f, Color.parseColor("#E2E8F0"), false)); row.addView(celula(context, ev.impacto, 0.7f, if (ev.impacto == "ALTO") Color.parseColor("#FF5252") else Color.parseColor("#FF9100"), true)); lista.addView(row) } }
-        for (f in listOf("Todos", "Alto", "Medio")) { val tv = TextView(context).apply { text = f; textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,6),dp(context,5),dp(context,6),dp(context,5)); background = GradientDrawable().apply { cornerRadius=dp(context,6).toFloat(); setColor(Color.parseColor("#131A2A")) }; layoutParams=LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply{setMargins(2,0,2,0)}; setOnClickListener { filtro = f; chipsViews.forEach { v -> v.setTextColor(Color.parseColor("#94A3B8")) }; setTextColor(Color.WHITE); scope.launch { val evs = withContext(Dispatchers.IO) { runCatching { MarketData.fetchCalendario(false) }.getOrElse { emptyList() } }; render(evs) } } }; chipsViews.add(tv); chips.addView(tv) }
-        val scrollChips = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled=false; addView(chips); setPadding(0,0,0,dp(context,6)) }; card.addView(scrollChips); card.addView(lista); chipsViews.firstOrNull()?.performClick(); return card
+            filtrados.take(15).forEach { ev ->
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context,34); setPadding(dp(context,6),dp(context,4),dp(context,6),dp(context,4)); background = GradientDrawable().apply { setColor(Color.parseColor("#0B1220")); setStroke(1, Color.parseColor("#1E3254")) } }
+                val detalhe = buildString {
+                    append(ev.titulo)
+                    val extras = listOfNotNull(
+                        ev.atual.takeIf { it.isNotBlank() && it != "-" }?.let { "At:$it" },
+                        ev.previsao.takeIf { it.isNotBlank() && it != "-" }?.let { "Pr:$it" },
+                        ev.anterior.takeIf { it.isNotBlank() && it != "-" }?.let { "An:$it" }
+                    )
+                    if (extras.isNotEmpty()) append(" · ").append(extras.joinToString(" "))
+                }
+                val corImp = when { ev.impacto.equals("ALTO", true) -> Color.parseColor("#FF5252"); ev.impacto.equals("MEDIO", true) -> Color.parseColor("#FF9100"); else -> Color.parseColor("#94A3B8") }
+                row.addView(celula(context, converterMsParaRj(ev.dataHoraMs), 0.7f, Color.WHITE, true))
+                row.addView(celula(context, ev.moeda, 0.6f, Color.parseColor("#38BDF8"), false))
+                row.addView(celula(context, detalhe, 1.8f, Color.parseColor("#E2E8F0"), false))
+                row.addView(celula(context, ev.impacto, 0.6f, corImp, true))
+                lista.addView(row)
+            }
+        }
+
+        fun carregar(force: Boolean) {
+            status.text = if (force) "Atualizando calendário..." else "Carregando eventos reais..."
+            scope.launch {
+                val evs = withContext(Dispatchers.IO) { runCatching { MarketData.fetchCalendario(force) }.getOrElse { emptyList() } }
+                cacheEventos = evs
+                render()
+            }
+        }
+
+        for (f in listOf("Todos", "Alto", "Medio", "Baixo")) {
+            val tv = TextView(context).apply {
+                text = f; textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(context,6), dp(context,5), dp(context,6), dp(context,5))
+                background = GradientDrawable().apply { cornerRadius = dp(context,6).toFloat(); setColor(Color.parseColor("#131A2A")) }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2,0,2,0) }
+                setOnClickListener { filtro = f; chipsViews.forEach { v -> v.setTextColor(Color.parseColor("#94A3B8")) }; setTextColor(Color.WHITE); render() }
+            }
+            chipsViews.add(tv); chips.addView(tv)
+        }
+        btnAtualizar.setOnClickListener { carregar(true) }
+        val scrollChips = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(chips); setPadding(0,0,0,dp(context,6)) }
+        card.addView(scrollChips); card.addView(lista)
+        chipsViews.firstOrNull()?.setTextColor(Color.WHITE)
+        carregar(false)
+        return card
     }
 
     fun criarPivoPanel(context: Context, highAnterior: Float, lowAnterior: Float, closeAnterior: Float): LinearLayout {
@@ -96,7 +159,7 @@ object TraderInstitutionalToolsAddon {
         card.addView(TextView(context).apply{text="Calcular";textSize=11f;gravity=Gravity.CENTER;typeface=Typeface.create("sans-serif-medium",Typeface.BOLD);setTextColor(Color.WHITE);setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7));background=GradientDrawable().apply{cornerRadius=dp(context,7).toFloat();setColor(Color.parseColor("#2962FF"))};setOnClickListener { val s=num(saldo.text.toString());val r=num(risco.text.toString());val e=num(entrada.text.toString());val st=num(stop.text.toString());if(s!=null&&r!=null&&e!=null&&st!=null&&kotlin.math.abs(e-st)>1e-9){val riscoValor=s*(r/100.0);val qty=riscoValor/kotlin.math.abs(e-st);out.text="Risco %.2f · Qtd %.4f · sem ordem real".format(riscoValor,qty);out.setTextColor(Color.parseColor("#00E676"))}else{out.text="Preencha saldo, risco %, entrada e stop.";out.setTextColor(Color.parseColor("#FF9100"))}}});return card
     }
 
-    private fun addHeader(context: Context, lista: LinearLayout) { val row=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(context,6),dp(context,5),dp(context,6),dp(context,5));background=GradientDrawable().apply{setColor(Color.parseColor("#132038"));setStroke(1,Color.parseColor("#1E3254"))}};row.addView(celula(context,"HORA RJ",0.7f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"MOEDA",0.6f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"EVENTO",1.6f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"IMP.",0.7f,Color.parseColor("#38BDF8"),true));lista.addView(row) }
+    private fun addHeader(context: Context, lista: LinearLayout) { val row=LinearLayout(context).apply{orientation=LinearLayout.HORIZONTAL;setPadding(dp(context,6),dp(context,5),dp(context,6),dp(context,5));background=GradientDrawable().apply{setColor(Color.parseColor("#132038"));setStroke(1,Color.parseColor("#1E3254"))}};row.addView(celula(context,"HORA RJ",0.7f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"MOEDA",0.6f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"EVENTO",1.8f,Color.parseColor("#38BDF8"),true));row.addView(celula(context,"IMP.",0.6f,Color.parseColor("#38BDF8"),true));lista.addView(row) }
     private fun celula(context: Context, texto: String, peso: Float, cor:Int, bold:Boolean)=TextView(context).apply{text=texto;textSize=10.5f;setTextColor(cor);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;if(bold)typeface=Typeface.create(Typeface.DEFAULT,Typeface.BOLD);layoutParams=LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,peso)}
     private fun box(context: Context,k:String,v:String,cor:String,tag:String?=null)=LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(context,8),dp(context,6),dp(context,8),dp(context,6));background=GradientDrawable().apply{cornerRadius=dp(context,7).toFloat();setColor(Color.parseColor("#0A101D"));setStroke(1,Color.parseColor("#1E3254"))};layoutParams=LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply{setMargins(2,0,2,0)};addView(TextView(context).apply{text=k;textSize=10f;setTextColor(Color.parseColor(cor))});addView(TextView(context).apply{text=v;textSize=11.5f;typeface=Typeface.MONOSPACE;setTextColor(Color.WHITE);if(tag!=null)this.tag=tag})}
     private fun input(context: Context,hintTxt:String)=EditText(context).apply{hint=hintTxt;textSize=10.5f;setTextColor(Color.WHITE);setHintTextColor(Color.parseColor("#64748B"));setPadding(dp(context,6),dp(context,5),dp(context,6),dp(context,5));background=GradientDrawable().apply{cornerRadius=dp(context,6).toFloat();setColor(Color.parseColor("#0A101D"));setStroke(1,Color.parseColor("#1E3254"))};layoutParams=LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1f).apply{setMargins(2,0,2,0)}}
