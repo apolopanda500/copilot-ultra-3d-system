@@ -43,8 +43,8 @@ android {
         applicationId = "com.seuprojeto.copilot" // app real do usuário (o antigo .dev era teste local)
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "12.3.0"
+        versionCode = 14
+        versionName = "12.3.1"
         resValue("string", "developer_name", "Henrique De Carvalho")
         resValue("string", "developer_contact", "+55 (21) 98315-8911 | rickjax123@gmail.com")
         buildConfigField("String", "CLOUD_HUB_URL", "\"$hubUrl\"")

@@ -591,19 +591,24 @@ class MainActivity : AppCompatActivity() {
         return scroll
     }
 
-    private fun buildTabArenaRpgContent(): LinearLayout {
+    private fun buildTabArenaRpgContent(): android.view.View {
         val previewAvatar = MascotAvatarView(this).apply {
             runCatching { aplicarAparenciaSalva() }
             isClickable = false
             isFocusable = false
         }
-        return com.seuprojeto.copilot.ui.design.Arena10OutOf10MasterBuilder.construirAbaArena10OutOf10(
+        val content = com.seuprojeto.copilot.ui.design.Arena10OutOf10MasterBuilder.construirAbaArena10OutOf10(
             context = this,
             previewAvatarView = previewAvatar,
             onSincronizarOverlay = {
                 try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
             }
         )
+        return StableScrollView(this).apply {
+            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
+            isFillViewport = true
+            addView(content)
+        }
     }
 
 
