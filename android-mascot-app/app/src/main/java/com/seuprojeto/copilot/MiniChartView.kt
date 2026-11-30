@@ -698,11 +698,17 @@ class MiniChartView(
         canvas.drawLine(right, topo, right, baseTotal, separadorPaint)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
+        // Y da etiqueta viva do último preço: os rótulos do eixo que ficarem a
+        // menos de 14dp dela são omitidos para nunca haver texto sobreposto.
+        val yPrecoAtualTag = yOf(closes[fimDados - 1]).toFloat()
+            .coerceIn(topo + dp(10f), precoBottom - dp(10f))
         for (i in 0..4) {
             val y = topo + precoH * i / 4f
             canvas.drawLine(padLeft, y, right, y, gridPaint)
             val preco = maxVal - range * i / 4.0
-            canvas.drawText(fmtPrice(preco), w - dp(4f), y + dp(3f), axisPaint)
+            if (kotlin.math.abs(y - yPrecoAtualTag) >= dp(14f)) {
+                canvas.drawText(fmtPrice(preco), w - dp(4f), y + dp(3f), axisPaint)
+            }
         }
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
@@ -825,11 +831,13 @@ class MiniChartView(
         val ultPreco = closes[fimDados - 1]
         val ultAlta = ultPreco >= opens[fimDados - 1]
         val yUlt = yOf(ultPreco).toFloat()
+        // Etiqueta viva nunca encosta na borda/timeframe: mantém 10dp de respiro.
+        val yTag = yUlt.coerceIn(topo + dp(10f), precoBottom - dp(10f))
         linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
         tagBgPaint.color = if (ultAlta) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
-        canvas.drawRoundRect(RectF(w - axisW + dp(1f), yUlt - dp(9f), w - dp(2f), yUlt + dp(9f)), dp(4f), dp(4f), tagBgPaint)
-        canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yUlt + dp(3.2f), tagTextPaint)
+        canvas.drawRoundRect(RectF(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f)), dp(4f), dp(4f), tagBgPaint)
+        canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
 
                 // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
         // Overlay analítico Pro (EMA/Fibo/MaxMin/HUD)
@@ -976,10 +984,18 @@ class MiniChartView(
 
         smallPaint.color = Color.parseColor("#9FB0C7")
 
-        // ---------------- Chip AUTO da escala de preço (canto superior da coluna) ----------------
+        // ---------------- Chip AUTO da escala de preço (barra superior, longe do eixo) ----------------
+        // Fica no cabeçalho à direita, antes da coluna de preço, para nunca
+        // colidir com a etiqueta viva nem com os níveis do eixo direito.
         val rotuloAuto = "AUTO"
-        val autoW = axisW - dp(8f)
-        autoRect.set(right + dp(4f), baseTotal - timeAxisH - dp(22f), right + dp(4f) + autoW, baseTotal - timeAxisH - dp(6f))
+        val autoW = dp(40f)
+        val autoH = dp(18f)
+        autoRect.set(
+            (right - autoW - dp(2f)).coerceAtLeast(padLeft),
+            dp(24f),
+            right - dp(2f),
+            dp(24f) + autoH
+        )
         tagBgPaint.color = Color.parseColor(if (precoAuto) "#0EA5E9" else "#1E293B")
         canvas.drawRoundRect(autoRect, dp(4f), dp(4f), tagBgPaint)
         canvas.drawText(
@@ -994,14 +1010,14 @@ class MiniChartView(
             }
         )
 
-        // Indicação discreta de que a escala está em modo livre
+        // Indicação discreta de que a escala está em modo livre (à esquerda do chip)
         if (!precoAuto) {
             canvas.drawText(
                 "↕",
-                autoRect.centerX(),
-                autoRect.top - dp(4f),
+                autoRect.left - dp(3f),
+                autoRect.centerY() + dp(3f),
                 Paint(smallPaint).apply {
-                    color = Color.parseColor("#38BDF8"); textAlign = Paint.Align.CENTER; textSize = sp(9f)
+                    color = Color.parseColor("#38BDF8"); textAlign = Paint.Align.RIGHT; textSize = sp(9f)
                 }
             )
         }

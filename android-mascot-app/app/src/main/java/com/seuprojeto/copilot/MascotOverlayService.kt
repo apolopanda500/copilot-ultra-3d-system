@@ -544,7 +544,10 @@ class MascotOverlayService : Service() {
                 this@MascotOverlayService, wm, rootContainer, params,
                 larguraBase = baseWinW, alturaBase = baseWinH
             )
-            rootContainer.visibility = android.view.View.VISIBLE
+            // A vitrine 3D da Arena já exibe o corpo: não duplica o mascote flutuante.
+            val naArenaInicial = try { com.seuprojeto.copilot.MainActivity.estaNaAbaArena() } catch (_: Exception) { false }
+            rootContainer.visibility = if (naArenaInicial) android.view.View.GONE else android.view.View.VISIBLE
+            android.util.Log.i("MascotAba", "inicial visivel=${!naArenaInicial}")
             motionController?.sincronizarLimites(sw, sh)
         } catch (_: Exception) {}
 
@@ -783,6 +786,18 @@ class MascotOverlayService : Service() {
     fun atualizarModoLivre() {
         aplicarPoliticaToques()
         try { rootContainer.alpha = if (resting || !CopilotInteractionGuard.podeCapturarToques(this)) 0.85f else 1.0f } catch (_: Exception) {}
+    }
+
+    /**
+     * Aba Arena: esconde o overlay para a vitrine 3D não duplicar o mascote.
+     * Qualquer outra aba restaura a presença flutuante.
+     */
+    fun atualizarVisibilidadePorAba(visivel: Boolean) {
+        try {
+            if (!::rootContainer.isInitialized) return
+            rootContainer.visibility = if (visivel) android.view.View.VISIBLE else android.view.View.GONE
+            android.util.Log.i("MascotAba", "overlay visivel=$visivel")
+        } catch (_: Exception) {}
     }
 
     /** Reancora imediatamente no canto escolhido na Arena (sem passear). */

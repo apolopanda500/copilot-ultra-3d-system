@@ -2,6 +2,7 @@ package com.seuprojeto.copilot.ui.design
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -75,7 +76,7 @@ object MestreUnificadoToggleCard {
         })
 
         fun resumo(ativo: Boolean): String = if (ativo) {
-            "Ativo: IA, Voz, Auto-Resume, Skills, Esportes, Web e Notificacao Viva.\nSobreposicao: ${if (overlayOk) "Liberada" else "Pendente"} · Acessibilidade: ${if (accOk) "Conectada" else "Opcional"}"
+            "Ativo: IA, Voz, Auto-Resume, Skills, Esportes, Web e Notificação Viva.\nSobreposição: ${if (overlayOk) "Liberada" else "Pendente"} · Acessibilidade: ${if (accOk) "Conectada" else "Opcional"}"
         } else "Sistema pausado. Ative o interruptor acima para ligar todos os modos."
 
         val txtSubStatus = TextView(context).apply {
@@ -83,10 +84,22 @@ object MestreUnificadoToggleCard {
         }
         colTextos.addView(txtSubStatus)
 
+        fun aplicarTintSwitch(sw: Switch, ligado: Boolean) {
+            if (ligado) {
+                sw.thumbTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
+                sw.trackTintList = ColorStateList.valueOf(Color.parseColor("#5900E5FF"))
+            } else {
+                sw.thumbTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
+                sw.trackTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            }
+        }
+
         val switchMestre = Switch(context).apply {
             isChecked = tudoAtivo
+            aplicarTintSwitch(this, tudoAtivo)
             setOnCheckedChangeListener { _, isChecked ->
                 aplicarModoCompletoUnificado(context, isChecked)
+                aplicarTintSwitch(this, isChecked)
                 txtSubStatus.text = resumo(isChecked)
                 txtSubStatus.setTextColor(if (isChecked) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"))
             }
@@ -95,7 +108,7 @@ object MestreUnificadoToggleCard {
 
         if (!overlayOk || !accOk) {
             cardMestre.addView(TextView(context).apply {
-                text = if (!overlayOk) "Liberar Sobreposicao de Tela no Android" else "Ativar Acessibilidade para Controle Total"
+                text = if (!overlayOk) "Liberar Sobreposição de Tela no Android" else "Ativar Acessibilidade para Controle Total"
                 textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#04101C")); setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
                 background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#00E5FF")) }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 10), 0, 0) }
@@ -110,7 +123,7 @@ object MestreUnificadoToggleCard {
         root.addView(DeviceFullMonitorAndShareBar.criarPainelMonitoramentoECompartilhamento(context) { relatorio -> onExibirMensagem(relatorio) })
 
         val cardInfra = criarCardBase(context, false)
-        cardInfra.addView(TextView(context).apply { text = "Provedores, Workspace & Manutencao"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(context, 8)) })
+        cardInfra.addView(TextView(context).apply { text = "Provedores, Workspace & Manutenção"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(context, 8)) })
 
         val spModels = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         val modeloAtivo = spModels.getString("modelo_ativo_nome", "Pollinations Coder (Zero-Key)") ?: "Zero-Key"
@@ -124,7 +137,7 @@ object MestreUnificadoToggleCard {
             Triple("Motor IA Ativo", modeloAtivo, Color.parseColor("#00E676")),
             Triple("Chaves BYOK", if (chavesSalvasCount > 0) "$chavesSalvasCount provedor(es) conectado(s)" else "Modo Zero-Key (Sem chave)", Color.parseColor("#38BDF8")),
             Triple("Workspace Real", "$qtdArquivos arquivo(s) · $livreGb GB livres", Color.parseColor("#E2E8F0")),
-            Triple("Auto-Resume", "Ativo (Sessoes salvas automaticamente)", Color.parseColor("#00E5FF"))
+            Triple("Auto-Resume", "Ativo (Sessões salvas automaticamente)", Color.parseColor("#00E5FF"))
         )
         linhasInfo.forEachIndexed { idx, (k, v, cor) ->
             cardInfra.addView(LinearLayout(context).apply {
@@ -136,7 +149,7 @@ object MestreUnificadoToggleCard {
         }
 
         cardInfra.addView(TextView(context).apply {
-            text = "Limpar Cache, Temporarios e Liberar RAM"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+            text = "Limpar Cache, Temporários e Liberar RAM"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
             background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#161926")); setStroke(1, Color.parseColor("#3B2E1E")) }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 8), 0, 0) }
             setOnClickListener { onExibirMensagem(TerminalLinksAndProjectRunner.limparSistemaReal(context)) }

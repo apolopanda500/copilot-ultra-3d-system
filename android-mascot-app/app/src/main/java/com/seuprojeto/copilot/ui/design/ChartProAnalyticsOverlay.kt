@@ -110,17 +110,27 @@ object ChartProAnalyticsOverlay {
                 if (c.high > candles[idxMax].high) idxMax = i
                 if (c.low < candles[idxMin].low) idxMin = i
             }
+            // Respiro de ~14dp entre o rótulo MAX/MIN e a coluna de preço à direita.
+            val respiroEixo = 38f
             val xMax = offsetX + idxMax * passoX
             val yMax = precoParaY(candles[idxMax].high)
+            val txtMax = "▼ MAX ${"%.2f".format(candles[idxMax].high)}"
             if (xMax in 10f..(larguraCandles - 10f)) {
                 paintMaxMin.color = Color.parseColor("#00E676")
-                canvas.drawText("▼ MAX ${"%.2f".format(candles[idxMax].high)}", xMax.coerceAtMost(larguraCandles - 150f), (yMax - 8f).coerceAtLeast(24f), paintMaxMin)
+                val xTxtMax = xMax.coerceIn(10f, (larguraCandles - paintMaxMin.measureText(txtMax) - respiroEixo).coerceAtLeast(10f))
+                canvas.drawText(txtMax, xTxtMax, (yMax - 8f).coerceAtLeast(24f), paintMaxMin)
             }
             val xMin = offsetX + idxMin * passoX
             val yMin = precoParaY(candles[idxMin].low)
+            val txtMin = "▲ MIN ${"%.2f".format(candles[idxMin].low)}"
             if (xMin in 10f..(larguraCandles - 10f)) {
                 paintMaxMin.color = Color.parseColor("#FF2E54")
-                canvas.drawText("▲ MIN ${"%.2f".format(candles[idxMin].low)}", xMin.coerceAtMost(larguraCandles - 150f), (yMin + 22f).coerceAtMost(alturaGrafico - 10f), paintMaxMin)
+                val xTxtMin = xMin.coerceIn(10f, (larguraCandles - paintMaxMin.measureText(txtMin) - respiroEixo).coerceAtLeast(10f))
+                // Quando a mínima está no fundo, o rótulo vai ACIMA da linha para não
+                // dividir a faixa da etiqueta viva do preço no eixo direito.
+                val yTxtMin = (yMin + 22f).takeIf { it <= alturaGrafico - 34f }
+                    ?: (yMin - 10f).coerceAtLeast(24f)
+                canvas.drawText(txtMin, xTxtMin, yTxtMin, paintMaxMin)
             }
         }
 

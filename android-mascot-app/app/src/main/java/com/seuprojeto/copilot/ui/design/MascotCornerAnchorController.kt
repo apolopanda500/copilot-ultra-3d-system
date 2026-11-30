@@ -32,11 +32,17 @@ enum class CantoTelaMascote(val id: String, val nome: String) {
  */
 object MascotCornerAnchorController {
 
-    private const val PREFS = "copilot_corner_anchor_v12"
+    private const val PREFS = "copilot_corner_anchor_v13"
     private const val ALPHA_REPOUSO = 0.85f
 
     /** Respiro visual entre o mascote e a borda util da tela. */
     private const val MARGEM_DP = 10f
+
+    /**
+     * Faixa reservada acima da barra de navegacao inferior para o mascote nao
+     * cobrir a barra de abas do app (Nucleo/Arena/Terminal/Mercado/Ajustes).
+     */
+    private const val MARGEM_INFERIOR_EXTRA_DP = 96f
 
     fun obterCantoSalvo(context: Context): CantoTelaMascote {
         val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -95,9 +101,10 @@ object MascotCornerAnchorController {
         val density = context.resources.displayMetrics.density
         val respiro = (MARGEM_DP * density).toInt().coerceAtLeast(6)
         val (insetTopo, insetBase) = insetsVerticais(context, windowManager)
+        val extraBase = (MARGEM_INFERIOR_EXTRA_DP * density).toInt()
         val lateral = respiro
         val topo = (insetTopo + respiro).coerceAtLeast(respiro)
-        val base = (insetBase + respiro).coerceAtLeast(respiro)
+        val base = (insetBase + extraBase + respiro).coerceAtLeast(respiro)
         return Triple(lateral, topo, base)
     }
 

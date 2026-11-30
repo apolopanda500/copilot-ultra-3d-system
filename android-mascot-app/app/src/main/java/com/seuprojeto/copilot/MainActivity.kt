@@ -76,6 +76,13 @@ class MainActivity : AppCompatActivity() {
         @Volatile
         private var instancia: MainActivity? = null
 
+        /** Aba visivel agora (0=Nucleo 1=Arena 2=Mercado 3=Terminal 4=Ajustes). */
+        @Volatile
+        var abaAtual: Int = 0
+
+        /** O mascote flutuante fica oculto enquanto a vitrine 3D da Arena esta aberta. */
+        fun estaNaAbaArena(): Boolean = abaAtual == 1
+
         /** A tela principal esta viva e pode executar comandos no Terminal real. */
         fun bridgeAtiva(): Boolean = instancia != null
 
@@ -304,6 +311,8 @@ class MainActivity : AppCompatActivity() {
             executorTerminalBridge = null
             leitorOutputTerminal = null
             campoTerminalBridge = null
+            abaAtual = 0
+            try { com.seuprojeto.copilot.MascotOverlayService.instance?.atualizarVisibilidadePorAba(true) } catch (_: Exception) {}
         }
         telaRefresher?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         telaRefresher = null
@@ -468,6 +477,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectTab(index: Int) {
         currentTab = index
+        abaAtual = index
         tabInicio.visibility = if (index == 0) android.view.View.VISIBLE else android.view.View.GONE
         tabArena.visibility = if (index == 1) android.view.View.VISIBLE else android.view.View.GONE
         tabMercado.visibility = if (index == 2) android.view.View.VISIBLE else android.view.View.GONE
@@ -480,7 +490,13 @@ class MainActivity : AppCompatActivity() {
         polish.aplicarEstadoAba(this, tabBtnMercado, index == 2)
         polish.aplicarEstadoAba(this, tabBtnTerminal, index == 3)
         polish.aplicarEstadoAba(this, tabBtnAjustes, index == 4)
-            }
+
+        // Arena tem vitrine 3D própria: esconde o overlay flutuante para não duplicar o mascote.
+        try {
+            com.seuprojeto.copilot.MascotOverlayService.instance
+                ?.atualizarVisibilidadePorAba(index != 1)
+        } catch (_: Exception) {}
+    }
 
     // =====================================================================
     // ABA 1: NÚCLEO
