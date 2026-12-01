@@ -52,32 +52,33 @@ object MasterProgressionSystem {
     private const val KEY_CONQUISTAS_DESBLOQUEADAS = "conquistas_ok"
     private const val KEY_HABILIDADES_EQUIPADAS = "skills_equipadas"
 
+    // Curva exponencial por uso real: XP_Necessário(Nível) = 250 + (Nível-1)² × 150
     val NIVEIS_25 = listOf(
-        PatenteNivel(1, "Recruta Neural", 250, "Iniciar o primeiro turno e sincronizar o núcleo.", "Pulso Base 24/7"),
-        PatenteNivel(2, "Operador Iniciante", 600, "Completar 3 turnos reais de 60 minutos.", "Radar de Proximidade"),
-        PatenteNivel(3, "Explorador de Dados", 1100, "Executar 15 consultas reais de IA ou voz.", "Filtro Rápido Global"),
-        PatenteNivel(4, "Vigia Cibernético", 1800, "Acumular 1.800 XP em tarefas e monitoramento.", "Escudo Anti-Doze"),
-        PatenteNivel(5, "Analista de Sinais", 2700, "Operar 5 ciclos no modo TRADERS ou ESTUDO.", "Leitura Óptica ML Kit"),
-        PatenteNivel(6, "Tático de Campo", 3800, "Desbloquear 3 conquistas oficiais.", "Aceleração de Voz TTS"),
-        PatenteNivel(7, "Especialista em Rede", 5200, "Interagir 10 vezes com outros pilotos online.", "Radar Social Estendido"),
-        PatenteNivel(8, "Engenheiro de Fluxo", 6900, "Concluir 15 missões diárias verificadas.", "Automação Multi-App"),
-        PatenteNivel(9, "Caçador de Padrões", 8900, "Executar 30 varreduras reais de tela/radar.", "Análise Técnica Pro"),
-        PatenteNivel(10, "Veterano Ultra", 11500, "Atingir a marca de Veterano de Elite.", "Aura Orbital Dourada"),
-        PatenteNivel(11, "Mestre de Memória", 14500, "Armazenar 50 fatos na memória vetorial.", "Busca Semântica Profunda"),
-        PatenteNivel(12, "Sentinela Implacável", 18000, "Completar 25 turnos reais de operação.", "Auto-Revive Instantâneo"),
-        PatenteNivel(13, "Estrategista Quântico", 22000, "Utilizar superposição quântica 25 vezes.", "3 Ramos Paralelos Ativos"),
-        PatenteNivel(14, "Comandante de Esquadrão", 26500, "Enviar 25 mensagens/presentes na rede.", "Bônus Social +15% XP"),
-        PatenteNivel(15, "Guardião Criptográfico", 31500, "Exportar backup pós-quântico verificado.", "Cofre SHA-512 Blindado"),
-        PatenteNivel(16, "Arquiteto de Sistemas", 37000, "Dominar todos os 9 modos de trabalho.", "Troca Dinâmica de Modo"),
-        PatenteNivel(17, "Oráculo de Mercado", 43500, "Completar 30 ciclos no modo TRADERS.", "Alerta MT5 Prioritário"),
-        PatenteNivel(18, "Soberano Neural", 51000, "Acumular mais de 50.000 XP totais.", "Física Spring Máxima"),
-        PatenteNivel(19, "Titã Cibernético", 60000, "Desbloquear 8 conquistas lendárias.", "Esfera de Bloch 3D"),
-        PatenteNivel(20, "Grão-Mestre Ultra", 70000, "Atingir o patamar de Grão-Mestre.", "Asas / Propulsores Apex"),
-        PatenteNivel(21, "Entidade Transcendente", 82000, "Completar 60 turnos reais de 60 minutos.", "Sincronia Nuvem Instantânea"),
-        PatenteNivel(22, "Avatar Supremo", 96000, "Manter sequência de 14 dias ativos.", "Núcleo Branco-Quente"),
-        PatenteNivel(23, "Lenda Viva 24/7", 112000, "Superar 100.000 XP comprovados.", "Presença Dimensional"),
-        PatenteNivel(24, "Divindade Digital", 130000, "Conquistar todas as medalhas do sistema.", "Coroa Soberana Ultra"),
-        PatenteNivel(25, "Ômega Absoluto", 150000, "Nível máximo global do Copilot Ultra 3D.", "Maestria Total Irrestrita")
+        PatenteNivel(1, "Recruta Neural", 250, "Use o Copilot diariamente para iniciar sua evolução.", "Pulso Base 24/7"),
+        PatenteNivel(2, "Operador Iniciante", 400, "Mantenha uso real no Terminal e Mercado.", "Radar de Proximidade"),
+        PatenteNivel(3, "Explorador de Dados", 850, "Acumule XP com análises e comandos reais.", "Filtro Rápido Global"),
+        PatenteNivel(4, "Vigia Cibernético", 1600, "Mantenha streak e uso contínuo.", "Escudo Anti-Doze"),
+        PatenteNivel(5, "Analista de Sinais", 2650, "Estude mercado e execute comandos reais.", "Leitura Óptica ML Kit"),
+        PatenteNivel(6, "Tático de Campo", 4000, "Crie arquivos e use IA com consistência.", "Aceleração de Voz TTS"),
+        PatenteNivel(7, "Especialista em Rede", 5650, "Uso diário contínuo e produtivo.", "Radar Social Estendido"),
+        PatenteNivel(8, "Engenheiro de Fluxo", 7600, "Automatize tarefas reais no Copilot.", "Automação Multi-App"),
+        PatenteNivel(9, "Caçador de Padrões", 9850, "Analise mercado e dados com frequência.", "Análise Técnica Pro"),
+        PatenteNivel(10, "Veterano Ultra", 12400, "Veterano de uso real de longo prazo.", "Aura Orbital Dourada"),
+        PatenteNivel(11, "Mestre de Memória", 15250, "Uso avançado contínuo do Copilot.", "Busca Semântica Profunda"),
+        PatenteNivel(12, "Sentinela Implacável", 18400, "Presença diária e produtiva.", "Auto-Revive Instantâneo"),
+        PatenteNivel(13, "Estrategista Quântico", 21850, "Domínio de ferramentas avançadas.", "3 Ramos Paralelos Ativos"),
+        PatenteNivel(14, "Comandante de Esquadrão", 25600, "Consistência de alto nível.", "Bônus Social +15% XP"),
+        PatenteNivel(15, "Guardião Criptográfico", 29650, "Uso disciplinado e seguro.", "Cofre SHA-512 Blindado"),
+        PatenteNivel(16, "Arquiteto de Sistemas", 34000, "Domina fluxos reais do Copilot.", "Troca Dinâmica de Modo"),
+        PatenteNivel(17, "Oráculo de Mercado", 38650, "Análise de mercado recorrente.", "Alerta MT5 Prioritário"),
+        PatenteNivel(18, "Soberano Neural", 43600, "Uso real de elite.", "Física Spring Máxima"),
+        PatenteNivel(19, "Titã Cibernético", 48850, "Retenção e disciplina de longo prazo.", "Esfera de Bloch 3D"),
+        PatenteNivel(20, "Grão-Mestre Ultra", 54400, "Mestre do uso diário.", "Asas / Propulsores Apex"),
+        PatenteNivel(21, "Entidade Transcendente", 60250, "Consistência excepcional.", "Sincronia Nuvem Instantânea"),
+        PatenteNivel(22, "Avatar Supremo", 66400, "Uso contínuo de alto valor.", "Núcleo Branco-Quente"),
+        PatenteNivel(23, "Lenda Viva 24/7", 72850, "Presença lendária.", "Presença Dimensional"),
+        PatenteNivel(24, "Divindade Digital", 79600, "Quase no topo da evolução.", "Coroa Soberana Ultra"),
+        PatenteNivel(25, "Ômega Absoluto", 86650, "Nível máximo por uso real contínuo.", "Maestria Total Irrestrita")
     )
 
     val CONQUISTAS = listOf(

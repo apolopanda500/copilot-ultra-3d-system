@@ -280,7 +280,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val rc = com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
             rc.garantirEstadoInicial(this)
-            rc.registrarTempoDeUsoAtivo(this)
+            rc.registrarTempoUsoAtivo(this)
         } catch (_: Exception) {}
 
         selectTab(0)
@@ -331,12 +331,17 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         enableImmersiveFullscreen()
         atualizarStatusPainel()
-        try {
-            com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoDeUsoAtivo(this)
-        } catch (_: Exception) {}
+        runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
+        runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackAtualizacaoMercado {
+                runCatching { recarregarAbaMercado() }
+            }
+            com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.iniciarPulsoTempoReal(this)
+        }
     }
 
     override fun onPause() {
+        runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.pausarPulsoTempoReal() }
         try {
             val tm = terminalTabManager
             if (tm != null) {
@@ -690,6 +695,7 @@ class MainActivity : AppCompatActivity() {
             timeframeInicial = tfAtual,
             onSelecionarAtivo = { simbolo ->
                 prefs.edit().putString("foco_ativo", simbolo).apply()
+                runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(this, "Análise de Mercado", 60, 6, 5) }
                 recarregarAbaMercado()
             },
             onAdicionarAtivo = { simbolo, categoria, yahoo ->
@@ -702,6 +708,7 @@ class MainActivity : AppCompatActivity() {
             },
             onTrocarTimeframe = { tf ->
                 prefs.edit().putString("tf_ativo", tf).apply()
+                runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(this, "Análise de Mercado", 60, 6, 5) }
                 recarregarAbaMercado()
             },
             onTrocarFormato = { fmt ->
@@ -910,7 +917,7 @@ class MainActivity : AppCompatActivity() {
                     tabMgr.restaurarAba(id, nome, log, id == estadoSalvo.abaAtivaId)
                 }
                 registrarEstadoTerminal()
-                appendTerminalLog("Sessao restaurada automaticamente. Continue de onde parou.")
+                
                 appendTerminalLog("🔄 Sessão restaurada automaticamente (última atividade: ${estadoSalvo.ultimaAtividadeRj} · RJ). Continue de onde parou.")
                 refreshOut()
             }

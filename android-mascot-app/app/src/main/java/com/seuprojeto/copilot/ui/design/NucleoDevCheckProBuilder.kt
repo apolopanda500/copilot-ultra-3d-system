@@ -173,19 +173,24 @@ object NucleoDevCheckProBuilder {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         setMargins(2, 0, 2, 0)
                     }
-                    addView(TextView(context).apply {
+                    val tvCore = TextView(context).apply {
                         text = if (curMhz > 0) "Core $coreId: $curMhz MHz" else "Core $coreId: Idle"
                         textSize = 10.5f
                         typeface = Typeface.MONOSPACE
                         setTextColor(if (curMhz > 0) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"))
-                    })
-                    addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    }
+                    val pbCore = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                         max = 100
                         progress = pct
                         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 5)).apply {
                             setMargins(0, dp(context, 4), 0, 0)
                         }
-                    })
+                    }
+                    addView(tvCore)
+                    addView(pbCore)
+                    runCatching {
+                        com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.registrarCoreCpuAoVivo(coreId, tvCore, pbCore)
+                    }
                 }
                 rowCores.addView(boxCore)
             }
@@ -207,43 +212,44 @@ object NucleoDevCheckProBuilder {
         val diskUsadoGb = (diskTotalGb - diskLivreGb).coerceAtLeast(0.0)
         val diskPct = if (diskTotalGb > 0) ((diskUsadoGb * 100.0) / diskTotalGb).toInt() else 0
 
-        cardMem.addView(TextView(context).apply {
-            text = "MEMÓRIA RAM: $ramUsadaMb MB / $ramTotalMb MB ($ramPct%)"
+        val tvRam = TextView(context).apply {
+            text = "MEMÃ“RIA RAM: $ramUsadaMb MB / $ramTotalMb MB ($ramPct%)"
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.WHITE)
-        })
-        cardMem.addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        }
+        val pbRam = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = ramPct
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 7)).apply {
                 setMargins(0, dp(context, 4), 0, dp(context, 10))
             }
-        })
-        cardMem.addView(TextView(context).apply {
+        }
+        val tvDisk = TextView(context).apply {
             text = "ARMAZENAMENTO: ${"%.1f".format(diskUsadoGb)} GB / ${"%.1f".format(diskTotalGb)} GB ($diskPct%)"
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#38BDF8"))
-        })
-        cardMem.addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        }
+        val pbDisk = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = diskPct
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 7)).apply {
                 setMargins(0, dp(context, 4), 0, 0)
             }
-        })
+        }
+        cardMem.addView(tvRam); cardMem.addView(pbRam); cardMem.addView(tvDisk); cardMem.addView(pbDisk)
+        runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.registrarRamEDiscoAoVivo(tvRam, pbRam, tvDisk, pbDisk) }
         host.addView(cardMem)
 
         val uptimeSec = SystemClock.elapsedRealtime() / 1000L
         val horas = uptimeSec / 3600L
         val mins = (uptimeSec % 3600L) / 60L
         val cardUptime = criarCardDc(context, "#1E3254")
-        cardUptime.addView(criarLinhaSpec(context, "Tempo de Atividade (Uptime)", "${horas}h ${mins}m"))
-        val ultimoEvento = CentralEventHub.listarEventosRecentes(1).firstOrNull()
-        if (ultimoEvento != null) {
-            cardUptime.addView(criarLinhaSpec(context, "Último Evento Real", "${ultimoEvento.titulo} (${ultimoEvento.horaBr})"))
-        }
+        val rowUptime = criarLinhaSpec(context, "Tempo de Atividade (Uptime)", "${horas}h ${mins}m")
+        val tvUptimeVal = rowUptime.findViewWithTag<TextView>("spec_value")
+        cardUptime.addView(rowUptime)
+        runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.registrarBateriaCompletaAoVivo(null, null, null, tvUptimeVal) }
         host.addView(cardUptime)
     }
 
@@ -319,16 +325,6 @@ object NucleoDevCheckProBuilder {
             setPadding(0, 0, 0, dp(context, 6))
         })
 
-        val specs = listOf(
-            "Nível Atual" to "$level%",
-            "Status" to statusStr,
-            "Temperatura" to "${tempDec / 10.0} °C",
-            "Voltagem" to "$voltage mV",
-            "Corrente Instantânea" to "$correnteMa mA",
-            "Tecnologia" to tech
-        )
-        specs.forEach { (k, v) -> card.addView(criarLinhaSpec(context, k, v)) }
-        host.addView(card)
     }
 
     private fun montarSubAbaRede(context: Context, host: LinearLayout) {
@@ -490,6 +486,7 @@ object NucleoDevCheckProBuilder {
                 gravity = Gravity.END
                 typeface = Typeface.MONOSPACE
                 setTextColor(Color.WHITE)
+                tag = "spec_value"
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
             })
         }

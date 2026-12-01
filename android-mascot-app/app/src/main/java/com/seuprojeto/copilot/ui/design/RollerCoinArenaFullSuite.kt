@@ -91,6 +91,11 @@ object RollerCoinArenaFullSuite {
         }
         cardPower.addView(barraNivel)
         cardPower.addView(txtNivelRc)
+        runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.registrarArenaAoVivo(
+                txtPoderTotal, txtDetalhePower, txtNivelRc
+            )
+        }
 
         val rowDist = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -187,52 +192,32 @@ object RollerCoinArenaFullSuite {
 
         // ---------------- 4. MINI-DESAFIOS ----------------
         val cardGames = criarCardRc(context, "#1E3254")
-        cardGames.addView(titulo(context, "🎮 Mini-Desafios de Poder 24h (Nível 1 a 10)"))
-        val rowGames = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val jogos = listOf(
-            Triple("🧠 Memória Neural", "mem_neural", 160),
-            Triple("🔢 Código Binário", "cod_bin", 200),
-            Triple("⚡ Pulso Quântico", "pulso_q", 240)
-        )
-        val botoesJogos = mutableMapOf<String, TextView>()
-        for ((tituloJogo, gameKey, ghzBase) in jogos) {
-            val nivelJogo = spUi.getInt("lvl_$gameKey", 1).coerceIn(1, 10)
-            val btn = TextView(context).apply {
-                text = "$tituloJogo\nNível $nivelJogo/10"
-                textSize = 10f
-                gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                setPadding(dp(context, 4), dp(context, 10), dp(context, 4), dp(context, 10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 8).toFloat()
-                    setColor(Color.parseColor("#132238"))
-                    setStroke(1, Color.parseColor("#2962FF"))
-                }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { setMargins(3, 0, 3, 0) }
-                setOnClickListener {
-                    abrirDesafioRapido(context, tituloJogo, gameKey, ghzBase) { msg, novoNivel ->
-                        text = "$tituloJogo\nNível $novoNivel/10"
-                        txtFeedback.text = msg
-                        sincronizarHudSala()
-                        onAtualizarVitrine3D()
-                    }
-                }
-            }
-            botoesJogos[gameKey] = btn
-            rowGames.addView(btn)
+        // ---------------- 4. PROGRESSÃO POR USO REAL (SEM MISSÕES ARTIFICIAIS) ----------------
+        val cardUsoReal = criarCardRc(context, "#1E3254")
+        cardUsoReal.addView(titulo(context, "EVOLUÇÃO POR USO REAL DO COPILOT"))
+        listOf(
+            "Comandos & Conversas com IA no Terminal" to "+8 XP · +6 CP",
+            "Criação Real (Canvas, Áudio, Foto, Script, SSH)" to "+18 XP · +15 CP",
+            "Estudo de Ativos & Calendário no Mercado" to "+6 XP · +5 CP",
+            "Tempo Ativo Usando o Copilot (a cada 5 min)" to "+5 XP · +5 CP",
+            "Recarga Diária de Energia (Streak)" to "+15 XP · +15 CP"
+        ).forEachIndexed { idx, (acao, recompensa) ->
+            cardUsoReal.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0A101D") else Color.parseColor("#0E1628")); setStroke(1, Color.parseColor("#1E3254")) }
+                addView(TextView(context).apply { text = acao; textSize = 10f; setTextColor(Color.parseColor("#CBD5E1")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f) })
+                addView(TextView(context).apply { text = recompensa; textSize = 10f; gravity = Gravity.END; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#00E676")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f) })
+            })
         }
-        cardGames.addView(rowGames)
-        container.addView(cardGames)
-        container.addView(txtFeedback)
+        container.addView(cardUsoReal)
 
-        // ---------------- SINCRONIZAÇÃO AO VIVO ----------------
+// ---------------- SINCRONIZAÇÃO AO VIVO ----------------
         sincronizarHudSala = {
             val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
             txtPoderTotal.text = hud.poderTotalFormatado
             txtDetalhePower.text = "Base: ${hud.poderPermanenteGhz} GH/s · Boost 24h: +${hud.poderTemporarioGhz} GH/s\n" +
-                "💎 CP: ${hud.computePoints} · 🔥 Streak: ${hud.streakDias}d · Usado: ${hud.minutosUsoAcumulados}/10 min"
+                "💎 CP: ${hud.computePoints} · 🔥 Streak: ${hud.streakDias}d · Usado: ${hud.minutosUsoHoje}/10 min"
             txtNivelRc.text = "Nível ${hud.nivel} (${hud.estagioVisualNome}) · ${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP"
             barraNivel.progress = hud.pctNivel
 

@@ -18,6 +18,7 @@
 package com.seuprojeto.copilot
 
 import android.content.Context
+import com.seuprojeto.copilot.BuildConfig
 import android.provider.Settings
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody

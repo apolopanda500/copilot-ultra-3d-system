@@ -1,0 +1,223 @@
+package com.seuprojeto.copilot.automation.engine
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.*
+import android.widget.ProgressBar
+import android.widget.TextView
+import com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
+import com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay
+import java.io.File
+import java.lang.ref.WeakReference
+
+object RealtimeLivePulseClockEngine {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var rodando = false
+    private var contadorSegundos = 0
+
+    // Views registradas por aba (WeakReference evita qualquer vazamento de memória)
+    private val viewsRelogio = mutableListOf<WeakReference<TextView>>()
+
+    // Aba Núcleo (DevCheck)
+    private val viewsCpuCore = mutableMapOf<Int, WeakReference<TextView>>()
+    private val barsCpuCore = mutableMapOf<Int, WeakReference<ProgressBar>>()
+    private var viewRamTexto: WeakReference<TextView>? = null
+    private var barRam: WeakReference<ProgressBar>? = null
+    private var viewDiscoTexto: WeakReference<TextView>? = null
+    private var barDisco: WeakReference<ProgressBar>? = null
+    private var viewBateriaLive: WeakReference<TextView>? = null
+    private var viewVoltagemLive: WeakReference<TextView>? = null
+    private var viewCorrenteLive: WeakReference<TextView>? = null
+    private var viewUptimeLive: WeakReference<TextView>? = null
+
+    // Aba Arena (RollerCoin)
+    private var viewArenaPowerLive: WeakReference<TextView>? = null
+    private var viewArenaDetalheLive: WeakReference<TextView>? = null
+    private var viewArenaXpLive: WeakReference<TextView>? = null
+
+    // Aba Terminal (Buffer, Tokens, Disco)
+    private var viewTerminalStatusLive: WeakReference<TextView>? = null
+
+    // Aba Ajustes (Workspace & Disco)
+    private var viewAjustesWorkspaceLive: WeakReference<TextView>? = null
+
+    // Callback para atualização silenciosa de cotações/gráfico na Aba Mercado
+    private var onPulsoMercadoOnline: (() -> Unit)? = null
+
+    fun registrarRelogioAoVivo(tv: TextView) {
+        viewsRelogio.removeAll { it.get() == null }
+        viewsRelogio.add(WeakReference(tv))
+    }
+
+    fun registrarCoreCpuAoVivo(coreId: Int, tv: TextView, pb: ProgressBar) {
+        viewsCpuCore[coreId] = WeakReference(tv)
+        barsCpuCore[coreId] = WeakReference(pb)
+    }
+
+    fun registrarRamEDiscoAoVivo(tvRam: TextView?, pbRam: ProgressBar?, tvDisco: TextView?, pbDisco: ProgressBar?) {
+        if (tvRam != null) viewRamTexto = WeakReference(tvRam)
+        if (pbRam != null) barRam = WeakReference(pbRam)
+        if (tvDisco != null) viewDiscoTexto = WeakReference(tvDisco)
+        if (pbDisco != null) barDisco = WeakReference(pbDisco)
+    }
+
+    fun registrarBateriaCompletaAoVivo(
+        tvBat: TextView?,
+        tvVolt: TextView?,
+        tvCurr: TextView?,
+        tvUptime: TextView?
+    ) {
+        if (tvBat != null) viewBateriaLive = WeakReference(tvBat)
+        if (tvVolt != null) viewVoltagemLive = WeakReference(tvVolt)
+        if (tvCurr != null) viewCorrenteLive = WeakReference(tvCurr)
+        if (tvUptime != null) viewUptimeLive = WeakReference(tvUptime)
+    }
+
+    fun registrarArenaAoVivo(tvPower: TextView?, tvDetalhe: TextView?, tvXp: TextView?) {
+        if (tvPower != null) viewArenaPowerLive = WeakReference(tvPower)
+        if (tvDetalhe != null) viewArenaDetalheLive = WeakReference(tvDetalhe)
+        if (tvXp != null) viewArenaXpLive = WeakReference(tvXp)
+    }
+
+    fun registrarTerminalStatusAoVivo(tvStatus: TextView) {
+        viewTerminalStatusLive = WeakReference(tvStatus)
+    }
+
+    fun registrarAjustesWorkspaceAoVivo(tvWs: TextView) {
+        viewAjustesWorkspaceLive = WeakReference(tvWs)
+    }
+
+    fun definirCallbackAtualizacaoMercado(callback: (() -> Unit)?) {
+        onPulsoMercadoOnline = callback
+    }
+
+    fun iniciarPulsoTempoReal(context: Context) {
+        if (rodando) return
+        rodando = true
+        val appCtx = context.applicationContext
+
+        val tickRunnable = object : Runnable {
+            override fun run() {
+                if (!rodando) return
+                contadorSegundos++
+
+                atualizarTodasAsAbas1Segundo(appCtx)
+
+                if (contadorSegundos % 15 == 0) {
+                    if (OfflineResilienceAndLocalEngine.temInternetAtiva(appCtx)) {
+                        onPulsoMercadoOnline?.invoke()
+                    }
+                    RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(appCtx)
+                }
+
+                if (contadorSegundos % 5 == 0) {
+                    RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(appCtx)
+                }
+
+                handler.postDelayed(this, 1_000L)
+            }
+        }
+        handler.post(tickRunnable)
+    }
+
+    fun pausarPulsoTempoReal() {
+        rodando = false
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    private fun atualizarTodasAsAbas1Segundo(context: Context) {
+        val online = OfflineResilienceAndLocalEngine.temInternetAtiva(context)
+        val snapTempo = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual()
+        val horaSegundos = snapTempo.dataHoraFormatada.substringAfter(" ")
+        val statusNet = if (online) "ONLINE" else "OFFLINE"
+
+        viewsRelogio.removeAll { it.get() == null }
+        viewsRelogio.forEach { it.get()?.text = "$horaSegundos · $statusNet" }
+        DynamicIslandPillHudOverlay.atualizarConteudoPill(context)
+
+        if (viewsCpuCore.isNotEmpty()) {
+            val numCores = Runtime.getRuntime().availableProcessors()
+            for (c in 0 until numCores) {
+                val tv = viewsCpuCore[c]?.get() ?: continue
+                val pb = barsCpuCore[c]?.get()
+                val curMhz = lerFreqMhz(c, "scaling_cur_freq")
+                val maxMhz = lerFreqMhz(c, "cpuinfo_max_freq").coerceAtLeast(1)
+                val pct = if (curMhz > 0) ((curMhz * 100) / maxMhz).coerceIn(5, 100) else 0
+                tv.text = if (curMhz > 0) "Core $c: $curMhz MHz" else "Core $c: Idle"
+                pb?.progress = pct
+            }
+        }
+
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val diskTotalGb = (stat.blockCountLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        val diskLivreGb = (stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0)
+        val diskUsadoGb = (diskTotalGb - diskLivreGb).coerceAtLeast(0.0)
+        val diskPct = if (diskTotalGb > 0) ((diskUsadoGb * 100.0) / diskTotalGb).toInt() else 0
+
+        viewRamTexto?.get()?.let { tvRam ->
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            val totalMb = mi.totalMem / (1024L * 1024L)
+            val livreMb = mi.availMem / (1024L * 1024L)
+            val usadaMb = (totalMb - livreMb).coerceAtLeast(0L)
+            val pct = if (totalMb > 0) ((usadaMb * 100) / totalMb).toInt() else 0
+            tvRam.text = "MEMÓRIA RAM: $usadaMb MB / $totalMb MB ($pct%)"
+            barRam?.get()?.progress = pct
+        }
+
+        viewDiscoTexto?.get()?.let { tvDisk ->
+            tvDisk.text = "ARMAZENAMENTO: ${"%.1f".format(diskUsadoGb)} GB / ${"%.1f".format(diskTotalGb)} GB ($diskPct%)"
+            barDisco?.get()?.progress = diskPct
+        }
+
+        viewUptimeLive?.get()?.let { tvUp ->
+            val sec = SystemClock.elapsedRealtime() / 1000L
+            tvUp.text = "%02dh %02dm %02ds".format(sec / 3600L, (sec % 3600L) / 60L, sec % 60L)
+        }
+
+        if (viewBateriaLive?.get() != null || viewVoltagemLive?.get() != null || viewCorrenteLive?.get() != null) {
+            val intentBat = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lvl = intentBat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val tempC = (intentBat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+            val volt = intentBat?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val currMa = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) / 1000
+
+            viewBateriaLive?.get()?.text = "$lvl% (${tempC} °C)"
+            viewVoltagemLive?.get()?.text = "$volt mV"
+            viewCorrenteLive?.get()?.text = "$currMa mA"
+        }
+
+        if (viewArenaPowerLive?.get() != null || viewArenaDetalheLive?.get() != null || viewArenaXpLive?.get() != null) {
+            val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
+            viewArenaPowerLive?.get()?.text = hud.poderTotalFormatado
+            viewArenaDetalheLive?.get()?.text =
+                "Base: ${hud.poderPermanenteGhz} GH/s · Boost 24h: +${hud.poderTemporarioGhz} GH/s · CP: ${hud.computePoints} · 🔥 ${hud.streakDias}d"
+            viewArenaXpLive?.get()?.text =
+                "Nível ${hud.nivel} · ${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP (${hud.pctNivel}%) · Uso hoje: ${hud.minutosUsoHoje}m"
+        }
+
+        val wsDir = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+        val qtdArqs = wsDir.walkTopDown().count { it.isFile && !it.path.contains(".lixeira") }
+        val snapWork = LiveWorkAndTokenTelemetryTracker.obterSnapshot(context)
+        val totalTok = snapWork.tokensEntradaSessao + snapWork.tokensSaidaSessao
+        viewTerminalStatusLive?.get()?.text =
+            "Arqs: $qtdArqs · Tokens: $totalTok · Livre: ${"%.1f".format(diskLivreGb)}GB · $statusNet"
+        viewAjustesWorkspaceLive?.get()?.text =
+            "$qtdArqs arquivo(s) · ${"%.1f".format(diskLivreGb)} GB livres ($statusNet)"
+    }
+
+    private fun lerFreqMhz(coreId: Int, arq: String): Int {
+        return try {
+            val f = File("/sys/devices/system/cpu/cpu$coreId/cpufreq/$arq")
+            if (f.exists() && f.canRead()) (f.readText().trim().toLong() / 1000L).toInt() else -1
+        } catch (_: Exception) {
+            -1
+        }
+    }
+}

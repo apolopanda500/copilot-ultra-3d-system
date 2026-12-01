@@ -56,7 +56,7 @@ object MascotCatalogAndValidationPanel {
         CopilotSettings.init(context)
         val prefs = context.getSharedPreferences("copilot_arena_catalogo_v1", Context.MODE_PRIVATE)
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        var ultimaAssinaturaMissoes = ""
+
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -238,53 +238,9 @@ object MascotCatalogAndValidationPanel {
             }
         })
 
-        // ---------------- MISSÕES DIÁRIAS ----------------
-        card.addView(linhaTitulo(context, "Missões diárias (XP só por tarefa real)"))
-        val missaoBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        card.addView(missaoBox)
+                // Progressão por uso real do Copilot (missões artificiais removidas)
 
-        fun renderizarMissoes() {
-            val concluidas = MascotInventory.missoesConcluidasHoje(context)
-            val lista = MascotInventory.missoes(context)
-            val assinatura = lista.joinToString("|") { m ->
-                "${m.id}:${runCatching { m.progresso() }.getOrDefault(0)}:${concluidas.contains(m.id)}"
-            }
-            if (assinatura == ultimaAssinaturaMissoes) return
-            ultimaAssinaturaMissoes = assinatura
-            missaoBox.removeAllViews()
-            for (missao in lista) {
-                val progresso = runCatching { missao.progresso() }.getOrDefault(0).coerceAtMost(missao.alvo)
-                val pronta = progresso >= missao.alvo
-                val resgatada = concluidas.contains(missao.id)
-                val linha = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(context, 4), 0, dp(context, 4))
-                }
-                linha.addView(TextView(context).apply {
-                    text = "${if (resgatada) "✅" else if (pronta) "🎁" else "🎯"} ${missao.titulo}\n$progresso/${missao.alvo} · +${missao.recompensaXp} XP"
-                    textSize = 10.5f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(Color.parseColor(if (resgatada) VERDE else "#E2E8F0"))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                linha.addView(chip(
-                    context,
-                    if (resgatada) "RESGATADO" else if (pronta) "COLETAR" else "EM CURSO",
-                    pronta && !resgatada,
-                    pronta && !resgatada
-                ) {
-                    val res = MascotInventory.reclamarMissao(context, missao)
-                    prefs.edit().putString("feedback", res).apply()
-                    renderizarMissoes()
-                    atualizarTudo()
-                })
-                missaoBox.addView(linha)
-            }
-        }
-        renderizarMissoes()
-
-        // ---------------- FEEDBACK + CHECKLIST ----------------
+// ---------------- FEEDBACK + CHECKLIST ----------------
         val txtFeedback = TextView(context).apply {
             textSize = 10.5f
             setTextColor(Color.parseColor(VERDE))
@@ -318,7 +274,6 @@ object MascotCatalogAndValidationPanel {
         val tick = object : Runnable {
             override fun run() {
                 if (!root.isAttachedToWindow) return
-                renderizarMissoes()
                 txtChecklist.text = checklistTexto(context)
                 txtFeedback.text = prefs.getString("feedback", "") ?: ""
                 pintarGeneros()

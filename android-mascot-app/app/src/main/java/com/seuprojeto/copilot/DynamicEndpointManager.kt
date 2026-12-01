@@ -11,6 +11,7 @@
 package com.seuprojeto.copilot
 
 import android.content.Context
+import com.seuprojeto.copilot.BuildConfig
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient

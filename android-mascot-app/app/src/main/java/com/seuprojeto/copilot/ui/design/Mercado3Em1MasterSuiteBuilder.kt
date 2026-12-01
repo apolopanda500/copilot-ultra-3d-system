@@ -1,5 +1,6 @@
 package com.seuprojeto.copilot.ui.design
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -12,7 +13,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.seuprojeto.copilot.MiniChartView
-import com.seuprojeto.copilot.automation.engine.BrazilianTemporalChronosEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,16 +39,33 @@ data class EventoMacro3Em1(
 
 object Mercado3Em1MasterSuiteBuilder {
 
-    private var visaoAtiva3Em1 = "TUDO"
+    private const val PREFS_MERCADO = "copilot_prefs"
+    private const val KEY_ATIVO_SELECIONADO = "mercado_ativo_selecionado"
+
     private var timeframeAtual = "15m"
     private var formatoAtual = "Candles"
     private var categoriaAtivoAtual = "Todos"
     private var termoBuscaAtivo = ""
+
     private val moedasSelecionadas = mutableSetOf("USD", "EUR", "GBP", "JPY", "BRL")
     private var impactoSelecionado = "TODOS"
     private var apenasHojeCalendario = false
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    fun obterAtivoSelecionado(context: Context, fallback: String = ""): String {
+        val salvo = context.getSharedPreferences(PREFS_MERCADO, Context.MODE_PRIVATE)
+            .getString(KEY_ATIVO_SELECIONADO, "")?.trim().orEmpty()
+        return if (salvo.isNotEmpty()) salvo else fallback
+    }
+
+    fun salvarAtivoSelecionado(context: Context, simbolo: String) {
+        val limpo = simbolo.trim().uppercase()
+        if (limpo.isNotEmpty()) {
+            context.getSharedPreferences(PREFS_MERCADO, Context.MODE_PRIVATE)
+                .edit().putString(KEY_ATIVO_SELECIONADO, limpo).apply()
+        }
+    }
 
     fun construirAbaMercado3Em1(
         context: Context,
@@ -66,320 +83,362 @@ object Mercado3Em1MasterSuiteBuilder {
         onAtualizarMercado: () -> Unit,
         onFeedbackStatus: (String) -> Unit
     ): LinearLayout {
+        if (timeframeInicial.isNotBlank()) timeframeAtual = timeframeInicial
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 18))
+            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 16))
         }
 
-        if (timeframeInicial.isNotBlank()) timeframeAtual = timeframeInicial
         val listaUnica = ativosDinamicos.distinctBy { it.simbolo.trim().uppercase() }
-        val ativoFoco = listaUnica.firstOrNull { it.simbolo.equals(simboloFocado, true) } ?: listaUnica.firstOrNull()
-        val snapRj = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual()
-        val horaStr = snapRj.dataHoraFormatada.substringAfter(" ", snapRj.dataHoraFormatada)
+        val simboloInicial = obterAtivoSelecionado(context, simboloFocado.ifBlank { listaUnica.firstOrNull()?.simbolo.orEmpty() })
+        val ativoAtual = listaUnica.firstOrNull { it.simbolo.equals(simboloInicial, true) } ?: listaUnica.firstOrNull()
+        if (ativoAtual != null) salvarAtivoSelecionado(context, ativoAtual.simbolo)
 
-        val rowTopNav = LinearLayout(context).apply {
+        // ===== 1) SUPERGRÁFICO (HUB ÚNICO DE INDICADORES) =====
+        val cardGrafico = criarCard(context, "#2962FF")
+        val rowHead = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(context, 8))
+            setPadding(0, 0, 0, dp(context, 6))
         }
-        val modos3Em1 = listOf("TUDO" to "3 em 1", "GRAFICO" to "Gráfico", "ATIVOS" to "Ativos & Conv.", "CALENDARIO" to "Calendário")
-        val navViews = mutableListOf<Pair<String, TextView>>()
-        val secGrafico = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val secAtivos = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val secCalendario = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-
-        fun aplicarVisibilidadeSecoes() {
-            secGrafico.visibility = if (visaoAtiva3Em1 == "TUDO" || visaoAtiva3Em1 == "GRAFICO") LinearLayout.VISIBLE else LinearLayout.GONE
-            secAtivos.visibility = if (visaoAtiva3Em1 == "TUDO" || visaoAtiva3Em1 == "ATIVOS") LinearLayout.VISIBLE else LinearLayout.GONE
-            secCalendario.visibility = if (visaoAtiva3Em1 == "TUDO" || visaoAtiva3Em1 == "CALENDARIO") LinearLayout.VISIBLE else LinearLayout.GONE
-            navViews.forEach { (id, tv) ->
-                val sel = id == visaoAtiva3Em1
-                tv.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 7).toFloat()
-                    setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#0C1324"))
-                    setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
-                }
-            }
-        }
-
-        for ((id, rotulo) in modos3Em1) {
-            val tv = TextView(context).apply {
-                text = rotulo; textSize = 9.5f; gravity = Gravity.CENTER; maxLines = 1
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
-                setOnClickListener { visaoAtiva3Em1 = id; aplicarVisibilidadeSecoes() }
-            }
-            navViews.add(id to tv); rowTopNav.addView(tv)
-        }
-        root.addView(rowTopNav)
-
-        // ===== MÓDULO 1: GRÁFICO =====
-        val cardGrafico = criarCard3Em1(context, "#2962FF")
         val txtTituloAtivo = TextView(context).apply {
-            val s0 = ativoFoco?.simbolo ?: "ATIVO"
-            val p0 = ativoFoco?.precoFormatado ?: ""
-            text = "$s0 · $timeframeAtual  $p0"
-            textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
+            val s0 = ativoAtual?.simbolo ?: "ATIVO"
+            val p0 = ativoAtual?.precoFormatado.orEmpty()
+            text = "$s0 · $timeframeAtual  $p0".trim()
+            textSize = 12.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        fun criarPillGraf(rotulo: String, cor: Int, onClick: () -> Unit): TextView = TextView(context).apply {
-            text = rotulo; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor)
-            setPadding(dp(context, 7), dp(context, 5), dp(context, 7), dp(context, 5))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")); setStroke(1, Color.parseColor("#2A3958")) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) }
+        fun pill(rotulo: String, cor: Int, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = rotulo; textSize = 10f; maxLines = 1
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(cor)
+            setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#182032"))
+                setStroke(1, Color.parseColor("#2A3958"))
+            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(context, 4), 0, 0, 0) }
             setOnClickListener { onClick() }
         }
-        val rowHeadGraf = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
-        rowHeadGraf.addView(txtTituloAtivo)
-        rowHeadGraf.addView(criarPillGraf("fx", Color.parseColor("#38BDF8")) { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate() } })
-        rowHeadGraf.addView(criarPillGraf("Script", Color.parseColor("#00E5FF")) { IndicatorScriptEngine.abrirEditorScript(context) { msg -> chartView.postInvalidate(); onFeedbackStatus(msg) } })
-        rowHeadGraf.addView(criarPillGraf("Tema", Color.parseColor("#CBD5E1")) { val temas = TemaGraficoTv.values(); TradingViewProWorkspaceEngine.temaAtual = temas[(temas.indexOf(TradingViewProWorkspaceEngine.temaAtual) + 1) % temas.size]; chartView.postInvalidate() })
-        rowHeadGraf.addView(criarPillGraf("⛶", Color.parseColor("#00E676")) { ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(context, chartView, txtTituloAtivo.text.toString().substringBefore(" ·"), onTrocarTimeframe) })
-        cardGrafico.addView(rowHeadGraf)
+        rowHead.addView(txtTituloAtivo)
+        rowHead.addView(pill("Indicadores", Color.parseColor("#38BDF8")) {
+            abrirHubIndicadores(context, chartView, onTrocarFormato)
+        })
+        rowHead.addView(pill("Script", Color.parseColor("#00E5FF")) {
+            IndicatorScriptEngine.abrirEditorScript(context) { msg -> chartView.postInvalidate(); onFeedbackStatus(msg) }
+        })
+        rowHead.addView(pill("Tema", Color.parseColor("#CBD5E1")) {
+            val temas = TemaGraficoTv.values()
+            TradingViewProWorkspaceEngine.temaAtual = temas[(temas.indexOf(TradingViewProWorkspaceEngine.temaAtual) + 1) % temas.size]
+            chartView.postInvalidate()
+        })
+        rowHead.addView(pill("⛶", Color.parseColor("#00E676")) {
+            val simb = obterAtivoSelecionado(context, txtTituloAtivo.text.toString().substringBefore(" ·").trim())
+            ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(context, chartView, simb, onTrocarTimeframe)
+        })
+        cardGrafico.addView(rowHead)
 
         val rowTfs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 6)) }
         val tfBtns = mutableListOf<TextView>()
-        fun pintarTfs() { tfBtns.forEach { tv -> val sel = tv.text.toString() == timeframeAtual; tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#787B86")); tv.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (sel) Color.parseColor("#2962FF") else Color.parseColor("#131A2A")) } } }
+        fun pintarTfs() {
+            tfBtns.forEach { tv ->
+                val sel = tv.text.toString() == timeframeAtual
+                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#787B86"))
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 6).toFloat()
+                    setColor(if (sel) Color.parseColor("#2962FF") else Color.parseColor("#131A2A"))
+                }
+            }
+        }
         for (tf in listOf("1m", "5m", "15m", "1H", "4H", "1D", "1S")) {
             val tv = TextView(context).apply {
-                text = tf; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                text = tf; textSize = 10.5f; gravity = Gravity.CENTER; maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
                 setOnClickListener { timeframeAtual = tf; pintarTfs(); onTrocarTimeframe(tf); chartView.postInvalidate() }
             }
             tfBtns.add(tv); rowTfs.addView(tv)
         }
-        pintarTfs(); cardGrafico.addView(rowTfs)
-
-        chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 290)).apply { setMargins(0, 0, 0, dp(context, 6)) }
+        pintarTfs()
+        cardGrafico.addView(rowTfs)
+        chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 300))
         cardGrafico.addView(chartView)
+        root.addView(cardGrafico)
 
-        val rowFerramentas = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val toolsList = listOf(
-            "Fibo" to { ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto; chartView.postInvalidate() },
-            "EMA 9/21" to {
-                val novo = !ChartProAnalyticsOverlay.mostrarEma9e21
-                ChartProAnalyticsOverlay.mostrarEma9e21 = novo
-                runCatching {
-                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = novo
-                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = novo
-                }
-                chartView.postInvalidate()
-            },
-            "Volume" to {
-                runCatching {
-                    val ind = com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "VOL" }
-                    ind?.ativo = !(ind?.ativo ?: true)
-                }
-                chartView.postInvalidate()
-            },
-            "Estilo: $formatoAtual" to {
-                val fmts = listOf("Candles", "Heikin", "Área", "Barras")
-                formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
-                onTrocarFormato(formatoAtual); chartView.postInvalidate()
-            },
-            "Limpar" to {
-                ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
-                ChartProAnalyticsOverlay.mostrarEma9e21 = false
-                runCatching {
-                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = false
-                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = false
-                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "VOL" }?.ativo = false
-                }
-                IndicatorScriptEngine.limparTodosScripts(); chartView.postInvalidate()
-            }
-        )
-        for ((lbl, fn) in toolsList) {
-            rowFerramentas.addView(TextView(context).apply {
-                text = lbl; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.parseColor("#CBD5E1")); setPadding(dp(context, 4), dp(context, 6), dp(context, 4), dp(context, 6))
-                background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#131A2A")); setStroke(1, Color.parseColor("#233862")) }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
-                setOnClickListener { fn(); if (lbl.startsWith("Estilo:")) text = "Estilo: $formatoAtual" }
-            })
-        }
-        cardGrafico.addView(rowFerramentas)
-        secGrafico.addView(cardGrafico); root.addView(secGrafico)
-
-        // ===== MÓDULO 2: WATCHLIST + CONVERSOR =====
-        val cardAtivos = criarCard3Em1(context, "#233862")
-        val txtContagemAtivos = TextView(context).apply {
-            text = "COTACOES AO VIVO (${listaUnica.size})"; textSize = 11.5f
+        // ===== 2) WATCHLIST DINÂMICA =====
+        val cardAtivos = criarCard(context, "#233862")
+        val rowHeadAtivos = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
+        val txtContagem = TextView(context).apply {
+            text = "ATIVOS (${listaUnica.size})"; textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val rowHeadAtivos = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
-        rowHeadAtivos.addView(txtContagemAtivos)
-        rowHeadAtivos.addView(TextView(context).apply { text = "Atualizar"; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")); setStroke(1, Color.parseColor("#254E7A")) }; setOnClickListener { onAtualizarMercado() } })
+        val btnAdd = TextView(context).apply {
+            text = "+ Ativo"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#04101C"))
+            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E676")) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, 0, dp(context, 6), 0) }
+            setOnClickListener { abrirModalAdicionarAtivo(context, onAdicionarAtivo) }
+        }
+        val btnSync = TextView(context).apply {
+            text = "Atualizar"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#00E5FF"))
+            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")); setStroke(1, Color.parseColor("#254E7A")) }
+            setOnClickListener { onAtualizarMercado() }
+        }
+        rowHeadAtivos.addView(txtContagem); rowHeadAtivos.addView(btnAdd); rowHeadAtivos.addView(btnSync)
         cardAtivos.addView(rowHeadAtivos)
 
         val edtBusca = EditText(context).apply {
-            hint = "Pesquisar símbolo ou categoria..."; textSize = 11.5f; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
+            hint = "Pesquisar símbolo ou categoria..."; textSize = 11f
+            setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
             setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
             background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(Color.parseColor("#0A101D")); setStroke(1, Color.parseColor("#1E3254")) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 6)) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(0, 0, 0, dp(context, 6)) }
         }
         cardAtivos.addView(edtBusca)
 
-        val categorias = listOf("Todos") + listaUnica.map { it.categoria }.distinct()
-        val rowCats = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 6)) }
+        val categorias = (listOf("Todos") + listaUnica.map { it.categoria.uppercase() }.distinct())
+        val scrollCats = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, 0, 0, dp(context, 6)) }
+        val rowCats = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val catBtns = mutableListOf<TextView>()
-        val gradeAtivosContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val grade = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-        fun renderizarPlanilhaAtivos() {
-            gradeAtivosContainer.removeAllViews()
-            val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5)); background = GradientDrawable().apply { setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) } }
-            header.addView(celula3Em1(context, "ATIVO", 1.15f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "ÚLTIMO", 1.05f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "VAR 24H", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "SINAL", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
-            gradeAtivosContainer.addView(header)
+        fun renderizarPlanilha() {
+            grade.removeAllViews()
+            grade.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                background = GradientDrawable().apply { setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) }
+                addView(celula(context, "ATIVO", 1.15f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "ÚLTIMO", 1.05f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "VAR %", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "SINAL", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+            })
+            val ativoSel = obterAtivoSelecionado(context, simboloInicial)
             val filtrados = listaUnica.filter { item ->
-                val matchCat = categoriaAtivoAtual == "Todos" || item.categoria.equals(categoriaAtivoAtual, true)
-                val matchBusca = termoBuscaAtivo.isBlank() || item.simbolo.contains(termoBuscaAtivo, true) || item.categoria.contains(termoBuscaAtivo, true)
-                matchCat && matchBusca
-            }.distinctBy { it.simbolo.uppercase() }
-            txtContagemAtivos.text = "COTACOES (${filtrados.size}/${listaUnica.size})"
+                val okCat = categoriaAtivoAtual.equals("Todos", true) || item.categoria.equals(categoriaAtivoAtual, true)
+                val okBusca = termoBuscaAtivo.isBlank() || item.simbolo.contains(termoBuscaAtivo, true) || item.categoria.contains(termoBuscaAtivo, true)
+                okCat && okBusca
+            }
+            txtContagem.text = "ATIVOS (${filtrados.size}/${listaUnica.size})"
             if (filtrados.isEmpty()) {
-                gradeAtivosContainer.addView(TextView(context).apply { text = "Nenhum ativo encontrado para '$termoBuscaAtivo'."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)) })
+                grade.addView(TextView(context).apply {
+                    text = "Nenhum ativo encontrado."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8"))
+                    setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
+                })
                 return
             }
             filtrados.forEachIndexed { idx, item ->
+                val sel = item.simbolo.equals(ativoSel, true)
                 val v = item.variacaoPct.replace("%", "").replace(",", ".").trim().toDoubleOrNull() ?: 0.0
                 val corVar = when { item.variacaoPct == "--" -> Color.parseColor("#94A3B8"); v > 0 -> Color.parseColor("#00E676"); v < 0 -> Color.parseColor("#FF5252"); else -> Color.parseColor("#94A3B8") }
                 val ehCustom = ativosCustomSimbolos.contains(item.simbolo.uppercase())
-                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context, 34); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) } }
-                row.addView(celula3Em1(context, item.simbolo, 1.15f, Gravity.START, Color.WHITE, bold = true))
-                row.addView(celula3Em1(context, item.precoFormatado, 1.05f, Gravity.END, Color.parseColor("#E2E8F0"), mono = true))
-                row.addView(celula3Em1(context, item.variacaoPct, 0.90f, Gravity.END, corVar, mono = true, bold = true))
-                if (ehCustom) {
-                    row.addView(TextView(context).apply { text = "✕"; textSize = 11f; gravity = Gravity.END; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF5252")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.90f); setOnClickListener { onRemoverAtivo(item.simbolo) } })
-                } else {
-                    row.addView(celula3Em1(context, item.momentumSinal, 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context, 34)
+                    setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                    background = GradientDrawable().apply {
+                        setColor(when { sel -> Color.parseColor("#13284A"); idx % 2 == 0 -> Color.parseColor("#0B1220"); else -> Color.parseColor("#0F182B") })
+                        setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
+                    }
+                    addView(celula(context, item.simbolo, 1.15f, Gravity.START, if (sel) Color.parseColor("#00E5FF") else Color.WHITE, bold = true))
+                    addView(celula(context, item.precoFormatado, 1.05f, Gravity.END, Color.parseColor("#E2E8F0"), mono = true))
+                    addView(celula(context, item.variacaoPct, 0.90f, Gravity.END, corVar, mono = true, bold = true))
+                    if (ehCustom) {
+                        addView(TextView(context).apply {
+                            text = "✕"; textSize = 11f; gravity = Gravity.END
+                            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                            setTextColor(Color.parseColor("#FF5252"))
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.90f)
+                            setOnClickListener { onRemoverAtivo(item.simbolo) }
+                        })
+                    } else {
+                        addView(celula(context, item.momentumSinal, 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+                    }
+                    setOnClickListener {
+                        salvarAtivoSelecionado(context, item.simbolo)
+                        txtTituloAtivo.text = "${item.simbolo} · $timeframeAtual  ${item.precoFormatado}".trim()
+                        renderizarPlanilha()
+                        onSelecionarAtivo(item.simbolo)
+                    }
                 }
-                row.setOnClickListener { txtTituloAtivo.text = "${item.simbolo} · $timeframeAtual  ${item.precoFormatado}"; onSelecionarAtivo(item.simbolo) }
-                gradeAtivosContainer.addView(row)
+                grade.addView(row)
             }
         }
 
         for (cat in categorias) {
             val tv = TextView(context).apply {
-                text = cat; textSize = 9.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 3), dp(context, 5), dp(context, 3), dp(context, 5))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
-                setOnClickListener { categoriaAtivoAtual = cat; catBtns.forEach { b -> val sel = b.text.toString().equals(categoriaAtivoAtual, true); b.setTextColor(if (sel) Color.WHITE else Color.parseColor("#94A3B8")); b.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (sel) Color.parseColor("#2962FF") else Color.parseColor("#0A101D")) } }; renderizarPlanilhaAtivos() }
+                text = cat; textSize = 9.5f; gravity = Gravity.CENTER; maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { setMargins(0, 0, dp(context, 4), 0) }
+                setOnClickListener {
+                    categoriaAtivoAtual = cat
+                    catBtns.forEach { b ->
+                        val s = b.text.toString().equals(categoriaAtivoAtual, true)
+                        b.setTextColor(if (s) Color.WHITE else Color.parseColor("#94A3B8"))
+                        b.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (s) Color.parseColor("#2962FF") else Color.parseColor("#0A101D")) }
+                    }
+                    renderizarPlanilha()
+                }
             }
             catBtns.add(tv); rowCats.addView(tv)
         }
-        catBtns.firstOrNull()?.performClick()
+        scrollCats.addView(rowCats)
+        catBtns.firstOrNull { it.text.toString().equals(categoriaAtivoAtual, true) }?.performClick() ?: catBtns.firstOrNull()?.performClick()
         edtBusca.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { termoBuscaAtivo = s?.toString()?.trim().orEmpty(); renderizarPlanilhaAtivos() }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { termoBuscaAtivo = s?.toString()?.trim().orEmpty(); renderizarPlanilha() }
             override fun afterTextChanged(s: Editable?) {}
         })
-        cardAtivos.addView(rowCats); cardAtivos.addView(gradeAtivosContainer)
+        cardAtivos.addView(scrollCats); cardAtivos.addView(grade)
+        root.addView(cardAtivos)
 
-        val rowAdd = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(context, 8), 0, 0) }
-        val edtNovoSimb = miniInput3Em1(context, "Símbolo (ex: SOLUSD)")
-        val edtYahooOpt = miniInput3Em1(context, "Yahoo (opcional)")
-        val btnAdd = TextView(context).apply { text = "+ Add"; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#04101C")); setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E676")) }; setOnClickListener { val s = edtNovoSimb.text.toString().trim().uppercase(); val y = edtYahooOpt.text.toString().trim(); if (s.isNotEmpty()) { edtNovoSimb.setText(""); edtYahooOpt.setText(""); onAdicionarAtivo(s, "CRIPTO", y) } } }
-        rowAdd.addView(edtNovoSimb); rowAdd.addView(edtYahooOpt); rowAdd.addView(btnAdd)
-        cardAtivos.addView(rowAdd)
-        secAtivos.addView(cardAtivos)
-        secAtivos.addView(criarConversorMoedasCard(context))
-        root.addView(secAtivos)
+        // ===== 3) CALENDÁRIO ECONÔMICO (RJ EXATO) + NOTÍCIAS =====
+        root.addView(criarCalendarioCard(context, scope))
+        root.addView(ChartFullscreenAndLiveNewsAddon.criarCardNoticiasTempoReal(context, scope))
 
-        // ===== MÓDULO 3: CALENDÁRIO + NOTÍCIAS =====
-        secCalendario.addView(criarCalendarioForexStyleCard(context, scope))
-        secCalendario.addView(ChartFullscreenAndLiveNewsAddon.criarCardNoticiasTempoReal(context, scope))
-        root.addView(secCalendario)
-
-        val cardLegal = criarCard3Em1(context, "#1E3254")
-        cardLegal.addView(TextView(context).apply { text = "Aviso Informativo: dados de mercado, gráficos e calendário econômico são para fins informativos/educacionais. Sem recomendação de investimento e sem execução automática de ordens reais."; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")) })
-        root.addView(cardLegal)
-
-        aplicarVisibilidadeSecoes()
+        // Rodapé discreto, sem texto técnico verboso
+        root.addView(TextView(context).apply {
+            text = "Dados informativos · Sem ordens reais"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#64748B"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(context, 4), 0, 0)
+        })
         return root
     }
 
-    private fun criarConversorMoedasCard(context: Context): LinearLayout {
-        val card = criarCard3Em1(context, "#1E3254")
-        card.addView(TextView(context).apply { text = "CONVERSOR INSTANTÂNEO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(0, 0, 0, dp(context, 6)) })
-        val rowConv = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val edtValor = miniInput3Em1(context, "Valor (ex: 100)")
-        val edtTaxa = miniInput3Em1(context, "Cotação (ex: 5.75)")
-        val txtResultado = TextView(context).apply { text = "Informe valor e cotação para conversão direta."; textSize = 10.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#94A3B8")); setPadding(0, dp(context, 6), 0, 0) }
-        val btnCalc = TextView(context).apply { text = "Converter"; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#2962FF")) }; setOnClickListener { val v = edtValor.text.toString().replace(",", ".").toDoubleOrNull(); val t = edtTaxa.text.toString().replace(",", ".").toDoubleOrNull(); if (v != null && t != null && t > 0.0) { txtResultado.text = "✓ ${"%.2f".format(v)} × ${"%.4f".format(t)} = ${"%.2f".format(v * t)}  |  Inverso: ${"%.6f".format(v / t)}"; txtResultado.setTextColor(Color.parseColor("#00E676")) } else { txtResultado.text = "Informe valores numéricos válidos."; txtResultado.setTextColor(Color.parseColor("#FF5252")) } } }
-        rowConv.addView(edtValor); rowConv.addView(edtTaxa); rowConv.addView(btnCalc)
-        card.addView(rowConv); card.addView(txtResultado)
-        return card
+    private fun abrirHubIndicadores(context: Context, chartView: MiniChartView, onTrocarFormato: (String) -> Unit) {
+        fun ativo(id: String) = TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == id }?.ativo == true
+        val opcoes = arrayOf(
+            "EMA 9/21: ${if (ativo("EMA_9") || ativo("EMA_21")) "ATIVO" else "OFF"}",
+            "EMA 200: ${if (ativo("EMA_200")) "ATIVO" else "OFF"}",
+            "Bollinger BB 20: ${if (ativo("BB_20")) "ATIVO" else "OFF"}",
+            "VWAP: ${if (ativo("VWAP")) "ATIVO" else "OFF"}",
+            "Volume: ${if (ativo("VOL")) "ATIVO" else "OFF"}",
+            "Fibonacci Auto: ${if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ATIVO" else "OFF"}",
+            "Estilo: $formatoAtual (próximo)",
+            "Limpar estudos"
+        )
+        AlertDialog.Builder(context).setTitle("Indicadores & Ferramentas").setItems(opcoes) { _, which ->
+            when (which) {
+                0 -> { val novo = !(ativo("EMA_9") || ativo("EMA_21")); setInd("EMA_9", novo); setInd("EMA_21", novo); ChartProAnalyticsOverlay.mostrarEma9e21 = novo }
+                1 -> setInd("EMA_200", !ativo("EMA_200"))
+                2 -> setInd("BB_20", !ativo("BB_20"))
+                3 -> setInd("VWAP", !ativo("VWAP"))
+                4 -> setInd("VOL", !ativo("VOL"))
+                5 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
+                6 -> { val fmts = listOf("Candles", "Heikin", "Área", "Barras"); formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]; onTrocarFormato(formatoAtual) }
+                7 -> { listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","VOL").forEach { setInd(it, false) }; ChartProAnalyticsOverlay.mostrarEma9e21 = false; ChartProAnalyticsOverlay.mostrarFibonacciAuto = false; runCatching { IndicatorScriptEngine.limparTodosScripts() } }
+            }
+            chartView.postInvalidate()
+        }.setNegativeButton("Fechar", null).show()
     }
 
-    private fun criarCalendarioForexStyleCard(context: Context, scope: CoroutineScope): LinearLayout {
-        val card = criarCard3Em1(context, "#1E3254")
+    private fun setInd(id: String, on: Boolean) {
+        TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == id }?.ativo = on
+    }
+
+    private fun abrirModalAdicionarAtivo(context: Context, onAdicionarAtivo: (String, String, String) -> Unit) {
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 6)) }
+        val edtS = EditText(context).apply { hint = "Símbolo (ex: SOLUSD, PETR4)"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")) }
+        val edtC = EditText(context).apply { hint = "Categoria (ex: CRIPTO, AÇÕES, FOREX)"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")) }
+        val edtY = EditText(context).apply { hint = "Ticker Yahoo opcional (ex: SOL-USD)"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#94A3B8")) }
+        box.addView(edtS); box.addView(edtC); box.addView(edtY)
+        AlertDialog.Builder(context).setTitle("Adicionar Ativo").setView(box)
+            .setPositiveButton("Salvar") { _, _ ->
+                val s = edtS.text.toString().trim().uppercase()
+                val c = edtC.text.toString().trim().uppercase().ifBlank { "CUSTOM" }
+                val y = edtY.text.toString().trim()
+                if (s.isNotEmpty()) { salvarAtivoSelecionado(context, s); onAdicionarAtivo(s, c, y) }
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun criarCalendarioCard(context: Context, scope: CoroutineScope): LinearLayout {
+        val card = criarCard(context, "#1E3254")
         val rowHeader = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
-        val txtStatusCal = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-        val btnHojeSemana = TextView(context).apply { text = "Semana"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")) } }
-        val btnImpacto = TextView(context).apply { text = "Imp: TODOS"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) } }
-        rowHeader.addView(txtStatusCal); rowHeader.addView(btnHojeSemana); rowHeader.addView(btnImpacto); card.addView(rowHeader)
+        val txtStatus = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val btnHoje = TextView(context).apply { text = "Semana"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")) } }
+        val btnImp = TextView(context).apply { text = "Imp: TODOS"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) } }
+        rowHeader.addView(txtStatus); rowHeader.addView(btnHoje); rowHeader.addView(btnImp); card.addView(rowHeader)
 
         val scrollMoedas = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, 0, 0, dp(context, 6)) }
         val rowMoedas = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val todasMoedas = listOf("USD", "EUR", "GBP", "JPY", "BRL", "AUD", "CAD", "CHF", "NZD")
-        val listaEventosContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         var eventosCache = emptyList<EventoMacro3Em1>()
 
-        fun renderizarEventosFiltrados() {
-            listaEventosContainer.removeAllViews()
-            val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5)); background = GradientDrawable().apply { setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) } }
-            header.addView(celula3Em1(context, "HORA", 0.55f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "MOEDA", 0.55f, Gravity.CENTER, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "EVENTO & DADOS (AT/PR/AN)", 1.90f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
-            header.addView(celula3Em1(context, "IMP", 0.55f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
-            listaEventosContainer.addView(header)
-            val filtrados = eventosCache.filter { ev -> (moedasSelecionadas.isEmpty() || moedasSelecionadas.contains(ev.moeda)) && (impactoSelecionado == "TODOS" || ev.impacto == impactoSelecionado) && (!apenasHojeCalendario || ev.ehHojeRj) }.take(15)
-            txtStatusCal.text = "CALENDÁRIO ECONÔMICO (${filtrados.size} eventos)"
-            if (filtrados.isEmpty()) { listaEventosContainer.addView(TextView(context).apply { text = "Nenhum evento para os filtros selecionados."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)) }); return }
+        fun renderizar() {
+            lista.removeAllViews()
+            lista.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+                background = GradientDrawable().apply { setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) }
+                addView(celula(context, "DIA / HORA (RJ)", 0.95f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "MOEDA", 0.45f, Gravity.CENTER, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "EVENTO", 1.70f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
+                addView(celula(context, "IMP", 0.45f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+            })
+            val filtrados = eventosCache.filter { ev ->
+                (moedasSelecionadas.isEmpty() || moedasSelecionadas.contains(ev.moeda)) &&
+                    (impactoSelecionado == "TODOS" || ev.impacto == impactoSelecionado) &&
+                    (!apenasHojeCalendario || ev.ehHojeRj)
+            }.take(15)
+            txtStatus.text = "CALENDÁRIO (${filtrados.size})"
+            if (filtrados.isEmpty()) {
+                lista.addView(TextView(context).apply { text = "Nenhum evento para os filtros."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)) }); return
+            }
             filtrados.forEachIndexed { idx, ev ->
                 val corImp = when (ev.impacto) { "ALTO" -> Color.parseColor("#FF5252"); "MEDIO" -> Color.parseColor("#FF9100"); else -> Color.parseColor("#38BDF8") }
-                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5)); background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) } }
-                row.addView(celula3Em1(context, ev.horaRj, 0.55f, Gravity.START, Color.parseColor("#94A3B8"), mono = true))
-                row.addView(celula3Em1(context, ev.moeda, 0.55f, Gravity.CENTER, Color.WHITE, bold = true))
-                val colEv = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.90f) }
-                colEv.addView(TextView(context).apply { text = ev.titulo; textSize = 10.5f; setTextColor(Color.parseColor("#E2E8F0")) })
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+                    background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) }
+                }
+                row.addView(celula(context, ev.horaRj, 0.95f, Gravity.START, if (ev.ehHojeRj) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"), mono = true, bold = ev.ehHojeRj))
+                row.addView(celula(context, ev.moeda, 0.45f, Gravity.CENTER, Color.WHITE, bold = true))
+                val colEv = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.70f) }
+                colEv.addView(TextView(context).apply { text = ev.titulo; textSize = 10.5f; setTextColor(Color.parseColor("#E2E8F0")); maxLines = 2 })
                 if (ev.atual != "-" || ev.previsao != "-" || ev.anterior != "-") colEv.addView(TextView(context).apply { text = "At: ${ev.atual} · Pr: ${ev.previsao} · An: ${ev.anterior}"; textSize = 9.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#38BDF8")) })
                 row.addView(colEv)
-                row.addView(celula3Em1(context, ev.impacto, 0.55f, Gravity.END, corImp, bold = true))
-                listaEventosContainer.addView(row)
+                row.addView(celula(context, ev.impacto, 0.45f, Gravity.END, corImp, bold = true))
+                lista.addView(row)
             }
         }
 
         for (m in todasMoedas) {
-            val tvM = TextView(context).apply { text = m; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
-            fun pintarMoeda() { val ativa = moedasSelecionadas.contains(m); tvM.setTextColor(if (ativa) Color.parseColor("#04101C") else Color.parseColor("#94A3B8")); tvM.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) } }
-            pintarMoeda()
-            tvM.setOnClickListener { if (moedasSelecionadas.contains(m)) moedasSelecionadas.remove(m) else moedasSelecionadas.add(m); pintarMoeda(); renderizarEventosFiltrados() }
-            rowMoedas.addView(tvM)
+            val tv = TextView(context).apply { text = m; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
+            fun pintar() { val ativa = moedasSelecionadas.contains(m); tv.setTextColor(if (ativa) Color.parseColor("#04101C") else Color.parseColor("#94A3B8")); tv.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) } }
+            pintar(); tv.setOnClickListener { if (moedasSelecionadas.contains(m)) moedasSelecionadas.remove(m) else moedasSelecionadas.add(m); pintar(); renderizar() }
+            rowMoedas.addView(tv)
         }
         scrollMoedas.addView(rowMoedas); card.addView(scrollMoedas)
-
-        btnHojeSemana.setOnClickListener { apenasHojeCalendario = !apenasHojeCalendario; btnHojeSemana.text = if (apenasHojeCalendario) "Hoje" else "Semana"; renderizarEventosFiltrados() }
-        btnImpacto.setOnClickListener { impactoSelecionado = when (impactoSelecionado) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }; btnImpacto.text = "Imp: $impactoSelecionado"; renderizarEventosFiltrados() }
-        card.addView(listaEventosContainer)
-
-        scope.launch(Dispatchers.IO) {
-            eventosCache = buscarFeedMacroReal()
-            withContext(Dispatchers.Main) { renderizarEventosFiltrados() }
-        }
+        btnHoje.setOnClickListener { apenasHojeCalendario = !apenasHojeCalendario; btnHoje.text = if (apenasHojeCalendario) "Hoje" else "Semana"; renderizar() }
+        btnImp.setOnClickListener { impactoSelecionado = when (impactoSelecionado) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }; btnImp.text = "Imp: $impactoSelecionado"; renderizar() }
+        card.addView(lista)
+        scope.launch(Dispatchers.IO) { eventosCache = buscarFeedMacroReal(); withContext(Dispatchers.Main) { renderizar() } }
         return card
     }
 
     private fun buscarFeedMacroReal(): List<EventoMacro3Em1> {
-        val out = mutableListOf<EventoMacro3Em1>()
-        val fmtDataRj = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("America/Sao_Paulo") }
-        val hojeRjStr = fmtDataRj.format(Date())
+        val out = mutableListOf<Pair<Long, EventoMacro3Em1>>()
+        val tzRj = TimeZone.getTimeZone("America/Sao_Paulo")
+        val localePt = Locale("pt", "BR")
+        val fmtKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tzRj }
+        val fmtDia = SimpleDateFormat("EEE dd/MM", localePt).apply { timeZone = tzRj }
+        val fmtHora = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tzRj }
+        val hoje = fmtKey.format(Date())
         try {
             val conn = (URL("https://nfs.faireconomy.media/ff_calendar_thisweek.json").openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "CopilotUltra3D/12.4"); connectTimeout = 8000; readTimeout = 10000
@@ -388,45 +447,46 @@ object Mercado3Em1MasterSuiteBuilder {
                 val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val impRaw = obj.optString("impact", "").lowercase()
-                    val impPt = when { impRaw.contains("high") -> "ALTO"; impRaw.contains("medium") -> "MEDIO"; else -> "BAIXO" }
-                    val dateIso = obj.optString("date", "")
-                    val (horaRj, dataDiaRj) = converterIsoParaRj(dateIso)
                     val title = obj.optString("title", "").trim()
-                    if (title.isNotEmpty()) {
-                        out.add(EventoMacro3Em1(horaRj, dateIso, dataDiaRj == hojeRjStr, obj.optString("country", "USD").uppercase(), impPt, title, obj.optString("actual", "").ifBlank { "-" }, obj.optString("forecast", "").ifBlank { "-" }, obj.optString("previous", "").ifBlank { "-" }))
-                    }
+                    if (title.isEmpty()) continue
+                    val impPt = when { obj.optString("impact", "").lowercase().contains("high") -> "ALTO"; obj.optString("impact", "").lowercase().contains("medium") -> "MEDIO"; else -> "BAIXO" }
+                    val dateIso = obj.optString("date", "")
+                    val parsed = parseIso(dateIso)
+                    val ts = parsed?.time ?: Long.MAX_VALUE
+                    val ehHoje = parsed?.let { fmtKey.format(it) == hoje } ?: false
+                    val diaHora = if (parsed != null) {
+                        val dia = if (ehHoje) "HOJE" else fmtDia.format(parsed).replace(".", "").replaceFirstChar { c -> c.uppercase() }
+                        "$dia · ${fmtHora.format(parsed)}"
+                    } else dateIso.take(16).replace("T", " ")
+                    out.add(ts to EventoMacro3Em1(diaHora, dateIso, ehHoje, obj.optString("country", "USD").uppercase(), impPt, title, obj.optString("actual", "-").ifBlank { "-" }, obj.optString("forecast", "-").ifBlank { "-" }, obj.optString("previous", "-").ifBlank { "-" }))
                 }
             }
         } catch (_: Exception) {}
-        return out
+        out.sortBy { it.first }
+        return out.map { it.second }
     }
 
-    private fun converterIsoParaRj(dateIso: String): Pair<String, String> {
-        return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
-            val data = parser.parse(dateIso) ?: return Pair("--:--", "")
-            val tzRj = TimeZone.getTimeZone("America/Sao_Paulo")
-            Pair(SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tzRj }.format(data), SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tzRj }.format(data))
-        } catch (_: Exception) { Pair(if (dateIso.contains("T")) dateIso.substringAfter("T").take(5) else "--:--", dateIso.take(10)) }
+    private fun parseIso(dateIso: String): Date? {
+        for (f in listOf("yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd'T'HH:mm:ss'Z'")) {
+            try {
+                val sdf = SimpleDateFormat(f, Locale.US)
+                if (f.endsWith("'Z'")) sdf.timeZone = TimeZone.getTimeZone("UTC")
+                sdf.parse(dateIso)?.let { return it }
+            } catch (_: Exception) {}
+        }
+        return null
     }
 
-    private fun criarCard3Em1(context: Context, corBordaHex: String): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+    private fun criarCard(context: Context, corBordaHex: String): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
         background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context, 2), Color.parseColor(corBordaHex)) }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
     }
 
-    private fun celula3Em1(context: Context, txt: String, peso: Float, grav: Int, cor: Int, mono: Boolean = false, bold: Boolean = false): TextView = TextView(context).apply {
+    private fun celula(context: Context, txt: String, peso: Float, grav: Int, cor: Int, mono: Boolean = false, bold: Boolean = false): TextView = TextView(context).apply {
         text = txt; textSize = 10f; gravity = grav; setTextColor(cor)
         typeface = when { mono && bold -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); mono -> Typeface.MONOSPACE; bold -> Typeface.create("sans-serif-medium", Typeface.BOLD); else -> Typeface.DEFAULT }
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, peso)
-    }
-
-    private fun miniInput3Em1(context: Context, hintTxt: String): EditText = EditText(context).apply {
-        hint = hintTxt; textSize = 10.5f; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B"))
-        setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-        background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#0A101D")); setStroke(1, Color.parseColor("#1E3254")) }
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(context, 4), 0) }
     }
 }

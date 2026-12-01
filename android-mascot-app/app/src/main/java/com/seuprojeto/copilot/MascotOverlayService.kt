@@ -12,6 +12,8 @@ package com.seuprojeto.copilot
 
 import com.seuprojeto.copilot.ui.design.MascotCornerAnchorController
 
+import com.seuprojeto.copilot.R
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
