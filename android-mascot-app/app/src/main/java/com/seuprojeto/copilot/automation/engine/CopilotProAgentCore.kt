@@ -43,7 +43,39 @@ class CopilotProAgentCore(private val context: Context) {
         }
     }
 
+    /**
+     * Wrapper público: executa a tarefa real e, se houve trabalho de verdade,
+     * credita Poder 24h + XP + Compute Points no rack (RollerCoin-style).
+     * Não premia saudações nem entrada vazia.
+     */
     suspend fun processarEntradaUnificada(
+        entrada: String,
+        onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
+    ): String {
+        val resultado = processarEntradaUnificadaInterno(entrada, onStreamPasso)
+        return try {
+            val low = entrada.trim().lowercase()
+            val semRecompensa = setOf("oi", "ola", "olá", "bom dia", "boa tarde", "boa noite", "obrigado", "ok", "teste")
+            if (resultado.isBlank() || low.length < 8 || semRecompensa.contains(low)) {
+                resultado
+            } else {
+                val poderGhz = 150 + entrada.length.coerceAtMost(150)
+                val hud = com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
+                    .registrarAtividadeComPoder(
+                        context = context,
+                        nomeAcao = "Tarefa: ${entrada.take(60)}",
+                        poderBonusGhz = poderGhz,
+                        xpBase = 20,
+                        cpGanho = 15
+                    )
+                "$resultado\n\n$hud"
+            }
+        } catch (_: Exception) {
+            resultado
+        }
+    }
+
+    private suspend fun processarEntradaUnificadaInterno(
         entrada: String,
         onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
     ): String = withContext(Dispatchers.IO) {

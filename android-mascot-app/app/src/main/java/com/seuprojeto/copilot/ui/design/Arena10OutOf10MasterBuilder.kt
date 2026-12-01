@@ -66,9 +66,28 @@ object Arena10OutOf10MasterBuilder {
         }
         atualizar()
         val rowAcoes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(context, 8), 0, 0) }
-        rowAcoes.addView(compacto(context, "Treinar +25 XP", Color.parseColor("#04101C"), Color.parseColor("#00E5FF")) { TerminalLinksAndProjectRunner.limparSistemaReal(context); GamerXpAndStreakEngine.recompensarAcaoReal(context, "Treino de Otimização Real", 25); atualizar(); previewAvatarView.invalidate(); txtSaude.text = "Treino real concluído." })
         rowAcoes.addView(compacto(context, "Auditar & Reparar", Color.parseColor("#00E676"), Color.parseColor("#0F1E33")) { txtSaude.text = auditarERepararCodigosVivos(context); previewAvatarView.aplicarAparenciaSalva(); previewAvatarView.invalidate(); onSincronizarOverlay() })
         cardHero.addView(rowAcoes); root.addView(cardHero)
+
+        // Sistema RollerCoin-style: poder (GH/s), bateria, streak, rack de 4 slots e mini-desafios.
+        root.addView(
+            RollerCoinArenaFullSuite.criarPainelRollerCoinCompleto(context) {
+                previewAvatarView.aplicarAparenciaSalva()
+                previewAvatarView.invalidate()
+                onSincronizarOverlay()
+            }
+        )
+
+        // Catálogo completo (gênero, corpos, trajes, aparências, equipamentos,
+        // missões diárias) + checklist real de validação 10/10.
+        root.addView(
+            MascotCatalogAndValidationPanel.criarPainel(context) {
+                atualizar()
+                previewAvatarView.aplicarAparenciaSalva()
+                previewAvatarView.invalidate()
+                onSincronizarOverlay()
+            }
+        )
 
         val cardArvore = criarCard(context, false); cardArvore.addView(TextView(context).apply { text = "Arvore de Habilidades & Evolução 3D"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(context, 8)) })
         val xpAtual = MasterProgressionSystem.obterXpAtual(context); val skillAtiva = sp.getString("skill_arvore_ativa_id", "SKILL_WINGS") ?: "SKILL_WINGS"
@@ -94,7 +113,26 @@ object Arena10OutOf10MasterBuilder {
         cardInv.addView(rowArsenal); root.addView(cardInv)
 
         val cardCantos = criarCard(context, false); val rowCantos = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO, "Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO, "Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO, "Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO).forEach { (lbl, enumCanto) -> rowCantos.addView(compacto(context, lbl, Color.parseColor("#CBD5E1"), Color.parseColor("#0A101D")) { MascotCornerAnchorController.salvarCanto(context, enumCanto); MascotOverlayService.instance?.reancorarMascoteNoCanto() }) }; cardCantos.addView(rowCantos); root.addView(cardCantos); return root
+        listOf("Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO, "Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO, "Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO, "Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO).forEach { (lbl, enumCanto) -> rowCantos.addView(compacto(context, lbl, Color.parseColor("#CBD5E1"), Color.parseColor("#0A101D")) { MascotCornerAnchorController.salvarCanto(context, enumCanto); MascotOverlayService.instance?.reancorarMascoteNoCanto() }) }; cardCantos.addView(rowCantos); root.addView(cardCantos)
+        // Cabeçalho da Arena também acompanha XP/nível após tarefas reais.
+        val handlerArena = android.os.Handler(android.os.Looper.getMainLooper())
+        val tickArena = object : Runnable {
+            override fun run() {
+                if (!root.isAttachedToWindow) return
+                atualizar()
+                handlerArena.postDelayed(this, 4000L)
+            }
+        }
+        root.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {
+                handlerArena.postDelayed(tickArena, 600L)
+            }
+
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                handlerArena.removeCallbacks(tickArena)
+            }
+        })
+        return root
     }
 
     private fun criarCard(context: Context, destaque: Boolean) = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context,12), dp(context,10), dp(context,12), dp(context,10)); background = GradientDrawable().apply { cornerRadius = dp(context,12).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context,2), if (destaque) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,0,0,dp(context,8)) } }

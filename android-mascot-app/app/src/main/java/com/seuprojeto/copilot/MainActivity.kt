@@ -276,6 +276,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Gamificação RollerCoin-style: inicializa rack/bateria e converte uso ativo em XP.
+        try {
+            val rc = com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
+            rc.garantirEstadoInicial(this)
+            rc.registrarTempoDeUsoAtivo(this)
+        } catch (_: Exception) {}
+
         selectTab(0)
         agendarPrimeiraTarefaDoDia()
     }
@@ -324,6 +331,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         enableImmersiveFullscreen()
         atualizarStatusPainel()
+        try {
+            com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoDeUsoAtivo(this)
+        } catch (_: Exception) {}
     }
 
     override fun onPause() {
@@ -1139,6 +1149,7 @@ class MainActivity : AppCompatActivity() {
             val logCmd2 = if (c.trim().lowercase().startsWith("/key ")) { val ps = c.trim().split("\\s+".toRegex(), 3); if (ps.size >= 3) "${ps[0]} ${ps[1]} ********" else c } else c
             appendTerminalLog("$ " + if (anexoPendente != null) "${logCmd2.ifBlank { "(anexo)" }} [📎 ${anexoPendente.nomeArquivo}]" else logCmd2)
             registrarEstadoTerminal()
+            try { com.seuprojeto.copilot.MissionEngine.registrar(this@MainActivity, "cmds", 1) } catch (_: Exception) {}
             setMode("OUTPUT"); refreshOut()
             tabMgr.marcarStatusOcupada(abaExecId, true)
             Thread {
@@ -1150,7 +1161,7 @@ class MainActivity : AppCompatActivity() {
                         "Processando requisição...",
                         cmdParaAgente
                     )
-                    kotlinx.coroutines.runBlocking {
+                    val retornoAgente = kotlinx.coroutines.runBlocking {
                         agent.processarEntradaUnificada(cmdParaAgente) { badge, titulo, detalhe ->
                             val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
                             respostaAcumulada.appendLine(line)
@@ -1161,6 +1172,20 @@ class MainActivity : AppCompatActivity() {
                                 terminalHeaderHandles?.atualizarDadosReais?.invoke(1, terminalLogText().length)
                             }
                         }
+                    }
+                    // Anexa o resumo de Poder/XP/CP gerado por tarefas reais.
+                    val linhasPoder = retornoAgente.lines().filter {
+                        it.startsWith("⚡") || it.startsWith("🏆 LEVEL UP")
+                    }
+                    if (linhasPoder.isNotEmpty()) {
+                        val bloco = linhasPoder.joinToString("\n")
+                        respostaAcumulada.appendLine(bloco)
+                        runOnUiThread {
+                            tabMgr.adicionarLinhaNaAba(abaExecId, bloco)
+                            registrarEstadoTerminal()
+                            if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true) }
+                        }
+                        com.seuprojeto.copilot.ui.design.RollerCoinArenaFullSuite.notificarAtualizacaoGlobal()
                     }
                     com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.concluirTrabalho(
                         this@MainActivity,

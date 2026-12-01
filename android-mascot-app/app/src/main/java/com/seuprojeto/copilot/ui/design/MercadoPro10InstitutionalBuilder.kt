@@ -155,10 +155,12 @@ object MercadoPro10InstitutionalBuilder {
         listOf(
             "Fibo" to {
                 ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
+                try { com.seuprojeto.copilot.domain.rpg.ProgressionMissionsAndPlansEngine.registrarProgressoMissaoReal(context, "D_GRAF", 1) } catch (_: Exception) {}
                 redesenhar(); onFeedbackStatus(if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "Fibonacci ativado" else "Fibonacci desativado")
             },
             "EMA" to {
                 ChartProAnalyticsOverlay.mostrarEma9e21 = !ChartProAnalyticsOverlay.mostrarEma9e21
+                try { com.seuprojeto.copilot.domain.rpg.ProgressionMissionsAndPlansEngine.registrarProgressoMissaoReal(context, "D_GRAF", 1) } catch (_: Exception) {}
                 redesenhar(); onFeedbackStatus(if (ChartProAnalyticsOverlay.mostrarEma9e21) "EMA 9/21 ativada" else "EMA 9/21 desativada")
             },
             "Vela $estiloVelaSelecionado" to {

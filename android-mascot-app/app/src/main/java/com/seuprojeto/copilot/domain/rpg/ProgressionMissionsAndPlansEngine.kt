@@ -98,6 +98,8 @@ object ProgressionMissionsAndPlansEngine {
         val (_, pronta, _) = obterStatusMissao(context, missao)
         if (!pronta) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("coletada_${missao.id}", true).apply()
+        try { MasterProgressionSystem.adicionarXp(context, missao.xpRecompensa, "Missão ${missao.tituloCurto}") } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.MascotGamerProgression.addXp(context, missao.xpRecompensa, "INT") } catch (_: Exception) {}
         try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
         try { BackgroundLivingAndXpEngine.registrarAprendizadoDiarioReal(context, "Missão ${missao.ciclo.labelCurto}: ${missao.tituloCurto}") } catch (_: Exception) {}
         CentralEventHub.registrar(CategoriaEvento.SOCIAL_RPG, "Missão Concluída", "${missao.tituloCurto} (+${missao.xpRecompensa} XP)")

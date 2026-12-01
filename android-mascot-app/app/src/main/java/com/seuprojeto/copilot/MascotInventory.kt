@@ -135,8 +135,42 @@ object MascotInventory {
         }
     }
 
+    /**
+     * Resgata a recompensa de uma missão diária concluída. Anti-claim: só uma
+     * vez por dia e somente se o progresso real atingiu o alvo.
+     */
+    fun reclamarMissao(context: Context, missao: MissaoDiaria): String {
+        if (missoesConcluidasHoje(context).contains(missao.id)) {
+            return "✅ Missão \"${missao.titulo}\" já foi resgatada hoje."
+        }
+        val progresso = try { missao.progresso() } catch (_: Exception) { 0 }
+        if (progresso < missao.alvo) {
+            return "🎯 Missão \"${missao.titulo}\" em andamento: $progresso/${missao.alvo}."
+        }
+        marcarMissaoConcluida(context, missao.id)
+        try {
+            com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.adicionarXp(
+                context,
+                missao.recompensaXp,
+                "Missão diária: ${missao.titulo}"
+            )
+        } catch (_: Exception) {}
+        try {
+            MascotGamerProgression.addXp(context, missao.recompensaXp, "INT")
+        } catch (_: Exception) {}
+        return "🎁 Missão \"${missao.titulo}\" resgatada · +${missao.recompensaXp} XP."
+    }
+
     /** 3 missões diárias com progresso real. */
     fun missoes(context: Context): List<MissaoDiaria> = listOf(
+        MissaoDiaria(
+            id = "cmd_1",
+            titulo = "Execute 1 comando real no Terminal",
+            desc = "Use o Terminal para uma tarefa real hoje.",
+            recompensaXp = 20,
+            alvo = 1,
+            progresso = { MissionEngine.progresso(context, "cmds", MissionPeriodo.DIA) },
+        ),
         MissaoDiaria(
             id = "videos_3",
             titulo = "Assista e complete 3 vídeos",

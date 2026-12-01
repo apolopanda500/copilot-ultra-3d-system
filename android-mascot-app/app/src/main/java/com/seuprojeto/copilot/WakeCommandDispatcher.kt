@@ -219,6 +219,10 @@ object WakeCommandDispatcher {
 
         // Meta real: todo comando executado conta para as missões do dia.
         MissionEngine.registrar(context, "cmds", 1)
+        try {
+            com.seuprojeto.copilot.domain.rpg.ProgressionMissionsAndPlansEngine
+                .registrarProgressoMissaoReal(context, "D_VOZ", 1)
+        } catch (_: Exception) {}
 
         // 0.4 CONTROLE DO VÍDEO/MÚSICA COM VOZ — IGNORA frases com negação ("não pausa", "sem parar", "nem próxima")
         val negated = cmd.contains("nao ") || cmd.contains("não ") || cmd.contains("nem ") || cmd.contains("sem ")
