@@ -223,12 +223,6 @@ object MercadoPro10InstitutionalBuilder {
                 setTextColor(Color.parseColor("#00E676"))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            addView(TextView(context).apply {
-                text = "RJ $horaStr"
-                textSize = 10.5f
-                typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#38BDF8"))
-            })
         }
     }
 
@@ -277,7 +271,7 @@ object MercadoPro10InstitutionalBuilder {
         val pior = validas.minByOrNull { it.second }
 
         val resumo = TextView(context).apply {
-            text = "Ativos: ${ativos.size} · Altas: $altas · Baixas: $baixas · Neutros: $neutras · Atualizado RJ: $horaStr"
+            text = "Ativos: ${ativos.size} · Altas: $altas · Baixas: $baixas · Neutras: $neutras"
             textSize = 10.5f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, dp(context, 6), 0, dp(context, 8))

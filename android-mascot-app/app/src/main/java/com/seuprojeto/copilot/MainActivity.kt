@@ -554,7 +554,7 @@ class MainActivity : AppCompatActivity() {
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
                             aviso("Mascote ativado.")
                         } else {
-                            aviso("PermissÃ£o de sobreposiÃ§Ã£o necessÃ¡ria.")
+                        aviso("Permissao de sobreposicao necessaria.")
                             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
                         }
                     } catch (e: Exception) { aviso("Falha ao ativar mascote: ${e.message}") }
@@ -654,7 +654,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildTabMercadoSave(): ScrollView {
         val scroll = StableScrollView(this).apply { setBackgroundColor(CopilotDesignSystem.COLOR_BG) }
         val geracao = ++mercadoGeracao
-        val quotes = runCatching { MarketData.fetchQuotes(false) }.getOrElse { emptyMap() }
+        val quotes = runCatching { MarketData.fetchQuotes(false, this) }.getOrElse { emptyMap() }
         val prefs = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val customAtivos = carregarAtivosCustomMercado(prefs)
         val customSimbolos = customAtivos.map { it.first.uppercase() }.toSet()
@@ -733,7 +733,7 @@ class MainActivity : AppCompatActivity() {
         // Velas e pivôs reais do ativo/timeframe em foco — carregamento fora da UI thread.
         Thread {
             val yahooOverride = customAtivos.firstOrNull { it.first.equals(simboloFoco, true) }?.third?.takeIf { it.isNotBlank() }
-            val candles = runCatching { MarketData.fetchCandles(simboloFoco, tfAtual, force = false, yahooSymbolOverride = yahooOverride) }.getOrNull()
+            val candles = runCatching { MarketData.fetchCandles(simboloFoco, tfAtual, force = false, yahooSymbolOverride = yahooOverride, context = this@MainActivity) }.getOrNull()
                 ?: return@Thread
             if (!candles.valido) return@Thread
             val rotulo = runCatching { MarketData.timeframe(candles.timeframe).rotulo }.getOrDefault(tfAtual.uppercase())
@@ -922,7 +922,7 @@ class MainActivity : AppCompatActivity() {
                     tabMgr.restaurarAba(id, nome, log, id == estadoSalvo.abaAtivaId)
                 }
                 registrarEstadoTerminal()
-                refreshOut()
+                appendTerminalLog("Sessao restaurada automaticamente. Continue de onde parou.")
                 appendTerminalLog("🔄 Sessão restaurada automaticamente (última atividade: ${estadoSalvo.ultimaAtividadeRj} · RJ). Continue de onde parou.")
                 refreshOut()
             }
