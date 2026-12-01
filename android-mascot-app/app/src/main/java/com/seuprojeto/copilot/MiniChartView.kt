@@ -564,7 +564,8 @@ class MiniChartView(
         val h = height.toFloat()
         if (h <= 0f) return 0f
         val topo = headerH
-        val temVolume = volumes.isNotEmpty() && volumes.any { it > 0 }
+        val volAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
+        val temVolume = volAtivo && volumes.isNotEmpty() && volumes.any { it > 0 }
         val volH = if (temVolume) (h - topo - timeAxisH) * 0.20f else 0f
         val precoBottom = h - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         return max(dp(40f), precoBottom - topo)
@@ -670,7 +671,8 @@ class MiniChartView(
         val topo = headerH
         val baseTotal = h
 
-        val temVolume = volumes.size >= closes.size && volumes.subList(inicioDados, fimDados).any { it > 0 }
+        val volAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
+        val temVolume = volAtivo && volumes.size >= closes.size && volumes.subList(inicioDados, fimDados).any { it > 0 }
         val volH = if (temVolume) (baseTotal - topo - timeAxisH) * 0.20f else 0f
         val precoBottom = baseTotal - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         val precoH = max(dp(40f), precoBottom - topo)

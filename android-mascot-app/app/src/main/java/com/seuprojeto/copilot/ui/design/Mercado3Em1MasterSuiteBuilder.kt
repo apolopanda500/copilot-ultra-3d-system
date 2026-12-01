@@ -56,6 +56,8 @@ object Mercado3Em1MasterSuiteBuilder {
         chartView: MiniChartView,
         ativosDinamicos: List<AtivoGridLinha>,
         ativosCustomSimbolos: Set<String>,
+        simboloFocado: String,
+        timeframeInicial: String,
         onSelecionarAtivo: (String) -> Unit,
         onAdicionarAtivo: (String, String, String) -> Unit,
         onRemoverAtivo: (String) -> Unit,
@@ -69,8 +71,9 @@ object Mercado3Em1MasterSuiteBuilder {
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 18))
         }
 
+        if (timeframeInicial.isNotBlank()) timeframeAtual = timeframeInicial
         val listaUnica = ativosDinamicos.distinctBy { it.simbolo.trim().uppercase() }
-        val primeiroAtivo = listaUnica.firstOrNull()
+        val ativoFoco = listaUnica.firstOrNull { it.simbolo.equals(simboloFocado, true) } ?: listaUnica.firstOrNull()
         val snapRj = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual()
         val horaStr = snapRj.dataHoraFormatada.substringAfter(" ", snapRj.dataHoraFormatada)
 
@@ -102,7 +105,7 @@ object Mercado3Em1MasterSuiteBuilder {
 
         for ((id, rotulo) in modos3Em1) {
             val tv = TextView(context).apply {
-                text = rotulo; textSize = 10.5f; gravity = Gravity.CENTER
+                text = rotulo; textSize = 9.5f; gravity = Gravity.CENTER; maxLines = 1
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
@@ -115,8 +118,8 @@ object Mercado3Em1MasterSuiteBuilder {
         // ===== MÓDULO 1: GRÁFICO =====
         val cardGrafico = criarCard3Em1(context, "#2962FF")
         val txtTituloAtivo = TextView(context).apply {
-            val s0 = primeiroAtivo?.simbolo ?: "ATIVO"
-            val p0 = primeiroAtivo?.precoFormatado ?: ""
+            val s0 = ativoFoco?.simbolo ?: "ATIVO"
+            val p0 = ativoFoco?.precoFormatado ?: ""
             text = "$s0 · $timeframeAtual  $p0"
             textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -157,7 +160,19 @@ object Mercado3Em1MasterSuiteBuilder {
         val toolsList = listOf(
             "Fibo" to { ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto; chartView.postInvalidate() },
             "EMA 9/21" to {
-                ChartProAnalyticsOverlay.mostrarEma9e21 = !ChartProAnalyticsOverlay.mostrarEma9e21
+                val novo = !ChartProAnalyticsOverlay.mostrarEma9e21
+                ChartProAnalyticsOverlay.mostrarEma9e21 = novo
+                runCatching {
+                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = novo
+                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = novo
+                }
+                chartView.postInvalidate()
+            },
+            "Volume" to {
+                runCatching {
+                    val ind = com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "VOL" }
+                    ind?.ativo = !(ind?.ativo ?: true)
+                }
                 chartView.postInvalidate()
             },
             "Estilo: $formatoAtual" to {
@@ -165,7 +180,16 @@ object Mercado3Em1MasterSuiteBuilder {
                 formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
                 onTrocarFormato(formatoAtual); chartView.postInvalidate()
             },
-            "Limpar" to { ChartProAnalyticsOverlay.mostrarFibonacciAuto = false; IndicatorScriptEngine.limparTodosScripts(); chartView.postInvalidate() }
+            "Limpar" to {
+                ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
+                ChartProAnalyticsOverlay.mostrarEma9e21 = false
+                runCatching {
+                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = false
+                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = false
+                    com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "VOL" }?.ativo = false
+                }
+                IndicatorScriptEngine.limparTodosScripts(); chartView.postInvalidate()
+            }
         )
         for ((lbl, fn) in toolsList) {
             rowFerramentas.addView(TextView(context).apply {

@@ -152,9 +152,9 @@ object MestreUnificadoToggleCard {
                     sp.edit().putString("perfil_shortcutter_ativo", p).apply()
                     pintarPerfis()
                     when (p) {
-                        "Trabalho" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(true); onExibirMensagem("Perfil Trabalho ativo: assistente flutuante, Auto-Resume e monitor prontos.") }
-                        "Casa" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(true); onExibirMensagem("Perfil Casa ativo: voz e comandos rápidos prontos.") }
-                        "Foco" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Foco ativo: mascote flutuante recolhido para tela limpa.") }
+                        "Trabalho" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Trabalho ativo: Auto-Resume e monitor prontos.") }
+                        "Casa" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Casa ativo: voz e comandos rápidos prontos.") }
+                        "Foco" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Foco ativo: tela limpa e sem distrações.") }
                     }
                 }
             }
@@ -189,7 +189,7 @@ object MestreUnificadoToggleCard {
             for (c in 0 until 3) {
                 val (nomeTile, corHex, acaoTile) = blocos[r * 3 + c]
                 row.addView(TextView(context).apply {
-                    text = nomeTile; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    text = nomeTile; textSize = 9.5f; gravity = Gravity.CENTER; maxLines = 1; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(Color.parseColor(corHex)); minimumHeight = dp(context, 42)
                     setPadding(dp(context, 4), dp(context, 8), dp(context, 4), dp(context, 8))
                     background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#0A101D")); setStroke(1, Color.parseColor("#1E3254")) }

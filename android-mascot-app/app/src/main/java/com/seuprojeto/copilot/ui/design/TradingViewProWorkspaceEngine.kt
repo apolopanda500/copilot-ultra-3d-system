@@ -59,6 +59,11 @@ object TradingViewProWorkspaceEngine {
 
     fun isIndicadorAtivo(id: String): Boolean = LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo == true
 
+    fun limparIndicadoresTv() {
+        LISTA_INDICADORES.forEach { it.ativo = false }
+        ChartProAnalyticsOverlay.mostrarEma9e21 = false
+    }
+
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     fun abrirModalIndicadoresTv(context: Context, onRedesenharGrafico: () -> Unit) {

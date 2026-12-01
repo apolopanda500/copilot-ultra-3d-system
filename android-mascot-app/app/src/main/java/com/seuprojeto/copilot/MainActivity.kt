@@ -544,21 +544,7 @@ class MainActivity : AppCompatActivity() {
         val nucleoView = com.seuprojeto.copilot.ui.design.NucleoDevCheckProBuilder.construirAbaNucleoDevCheck(
             context = this,
             onAlternarMascote = {
-                if (MascotOverlayService.instance != null) {
-                    stopService(Intent(this, MascotOverlayService::class.java))
-                    aviso("Mascote desativado.")
-                } else {
-                    try {
-                        if (android.provider.Settings.canDrawOverlays(this)) {
-                            val svc = Intent(this, MascotOverlayService::class.java)
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-                            aviso("Mascote ativado.")
-                        } else {
-                        aviso("Permissao de sobreposicao necessaria.")
-                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
-                        }
-                    } catch (e: Exception) { aviso("Falha ao ativar mascote: ${e.message}") }
-                }
+                selectTab(1)
             },
             onFalarAgora = {
             try { MascotOverlayService.instance?.falarAgora() } catch (_: Exception) { aviso("Voz indisponivel no momento.") }
@@ -700,6 +686,8 @@ class MainActivity : AppCompatActivity() {
             chartView = chartView,
             ativosDinamicos = ativos,
             ativosCustomSimbolos = customSimbolos,
+            simboloFocado = simboloFoco,
+            timeframeInicial = tfAtual,
             onSelecionarAtivo = { simbolo ->
                 prefs.edit().putString("foco_ativo", simbolo).apply()
                 recarregarAbaMercado()

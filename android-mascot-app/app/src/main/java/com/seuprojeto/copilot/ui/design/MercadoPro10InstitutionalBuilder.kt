@@ -173,6 +173,7 @@ object MercadoPro10InstitutionalBuilder {
             "Limpar" to {
                 ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
                 IndicatorScriptEngine.limparTodosScripts()
+                TradingViewProWorkspaceEngine.limparIndicadoresTv()
                 redesenhar()
                 onFeedbackStatus("Indicadores/overlays limpos")
             }

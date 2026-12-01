@@ -127,7 +127,7 @@ object NucleoDevCheckProBuilder {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(context, 8), 0, 0)
         }
-        rowBtns.addView(criarBotaoDc(context, if (overlayAtivo) "Ocultar Mascote" else "Ativar Mascote", "#132238") {
+        rowBtns.addView(criarBotaoDc(context, "Abrir Arena", "#132238") {
             onAlternarMascote()
         })
         rowBtns.addView(criarBotaoDc(context, "Falar Agora", "#132238") {
