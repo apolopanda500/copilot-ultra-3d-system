@@ -793,11 +793,12 @@ class MascotOverlayService : Service() {
      * Aba Arena: esconde o overlay para a vitrine 3D não duplicar o mascote.
      * Qualquer outra aba restaura a presença flutuante.
      */
-    fun atualizarVisibilidadePorAba(visivel: Boolean) {
+    fun atualizarVisibilidadePorAba(@Suppress("UNUSED_PARAMETER") visivel: Boolean) {
         try {
             if (!::rootContainer.isInitialized) return
-            rootContainer.visibility = if (visivel) android.view.View.VISIBLE else android.view.View.GONE
-            android.util.Log.i("MascotAba", "overlay visivel=$visivel")
+            // Widget flutuante removido por solicitação: overlay permanece oculto.
+            rootContainer.visibility = android.view.View.GONE
+            android.util.Log.i("MascotAba", "overlay visivel=false (widget flutuante desativado)")
         } catch (_: Exception) {}
     }
 

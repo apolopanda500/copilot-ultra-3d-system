@@ -140,12 +140,14 @@ object MascotCatalogAndValidationPanel {
                 val liberado = corpo.nivelMinimo <= nivelGamer
                 val atual = CopilotSettings.corpoId == corpo.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${corpo.rotulo} · Nv.${corpo.nivelMinimo}", atual, liberado) {
+                    if (atual) return@chip
                     if (!liberado) {
                         prefs.edit().putString("feedback", "🔒 ${corpo.rotulo} exige nível ${corpo.nivelMinimo}.").apply()
-                    } else {
-                        CopilotSettings.corpoId = corpo.id
-                        prefs.edit().putBoolean("corpo_completo_ativo", false).putString("feedback", "Corpo equipado: ${corpo.rotulo}").apply()
+                        atualizarTudo()
+                        return@chip
                     }
+                    CopilotSettings.corpoId = corpo.id
+                    prefs.edit().putBoolean("corpo_completo_ativo", false).putString("feedback", "Corpo equipado: ${corpo.rotulo}").apply()
                     atualizarTudo()
                 })
             }
@@ -158,12 +160,14 @@ object MascotCatalogAndValidationPanel {
                 val liberado = roupa.nivelMinimo <= nivelGamer
                 val atual = CopilotSettings.roupaId == roupa.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${roupa.rotulo} · Nv.${roupa.nivelMinimo}", atual, liberado) {
+                    if (atual) return@chip
                     if (!liberado) {
                         prefs.edit().putString("feedback", "🔒 ${roupa.rotulo} exige nível ${roupa.nivelMinimo}.").apply()
-                    } else {
-                        CopilotSettings.roupaId = roupa.id
-                        prefs.edit().putString("feedback", "Traje equipado: ${roupa.rotulo}").apply()
+                        atualizarTudo()
+                        return@chip
                     }
+                    CopilotSettings.roupaId = roupa.id
+                    prefs.edit().putString("feedback", "Traje equipado: ${roupa.rotulo}").apply()
                     atualizarTudo()
                 })
             }
@@ -179,20 +183,22 @@ object MascotCatalogAndValidationPanel {
                 val atual = perfil?.appearanceId == ap.id
                 val rotulo = "${if (atual) "● " else ""}${if (ap.gender == com.seuprojeto.copilot.MascotGender.FEMININE) "♀" else "♂"} ${ap.name} · Nv.${ap.levelReq}"
                 linha.addView(chip(context, rotulo, atual, desbloqueada || liberadaPorNivel) {
+                    if (atual) return@chip
                     if (!liberadaPorNivel && !desbloqueada) {
                         prefs.edit().putString("feedback", "🔒 ${ap.name} exige nível ${ap.levelReq}.").apply()
-                    } else {
-                        runCatching {
-                            MascotProgressSave.update(context) { s ->
-                                s.unlockedAppearances.add(ap.id)
-                                s.appearanceId = ap.id
-                                s.gender = ap.gender.name
-                            }
-                            CopilotSettings.tipoIndex = TiposMascote.values().indexOf(ap.baseTipo)
-                            prefs.edit().putString("feedback", "Aparência equipada: ${ap.name}").apply()
-                        }.onFailure {
-                            prefs.edit().putString("feedback", "Falha ao aplicar aparência: ${it.message}").apply()
+                        atualizarTudo()
+                        return@chip
+                    }
+                    runCatching {
+                        MascotProgressSave.update(context) { s ->
+                            s.unlockedAppearances.add(ap.id)
+                            s.appearanceId = ap.id
+                            s.gender = ap.gender.name
                         }
+                        CopilotSettings.tipoIndex = TiposMascote.values().indexOf(ap.baseTipo)
+                        prefs.edit().putBoolean("corpo_completo_ativo", false).putString("feedback", "Aparência equipada: ${ap.name}").apply()
+                    }.onFailure {
+                        prefs.edit().putString("feedback", "Falha ao aplicar aparência: ${it.message}").apply()
                     }
                     atualizarTudo()
                 })
