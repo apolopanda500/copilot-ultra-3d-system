@@ -2,9 +2,7 @@
 
 Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, inteligência artificial híbrida (online e 100% offline), visão computacional em tela, rede social multiusuário e integração em tempo real com MetaTrader 5 — sem custo recorrente de APIs.
 
-> **Status atual (dez/2026):** `main` atualizado na **`v12.4.0` (`versionCode 15`)**, homologado no dispositivo físico **`R9XY1016R6V`** (Android 15) e emulador Android 14 com **score 50/50 (10/10 nas 5 abas)**, operação **100% online e offline**, **Dynamic Island interativa**, **Notificação Única (`ID 1001`)** e [Política de Privacidade Oficial](PRIVACY_POLICY.md).
-
-![Tela inicial](docs/v102.png)
+> **Status atual (dez/2026):** `main` atualizado na **`v12.4.0` (`versionCode 15`)**, homologado no dispositivo físico **`R9XY1016R6V`** (Android 15) e emulador Android 14 com **score 50/50 (10/10 nas 5 abas)**, operação **100% online e offline**, **Dynamic Island interativa**, **Notificação Única (`ID 1001`)** e [Política de Privacidade 
 
 ---
 
