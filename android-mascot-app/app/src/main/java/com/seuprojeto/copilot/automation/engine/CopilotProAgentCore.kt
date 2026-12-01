@@ -52,6 +52,36 @@ class CopilotProAgentCore(private val context: Context) {
         entrada: String,
         onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
     ): String {
+        val cmdTrim = entrada.trim()
+        val cmdLow = cmdTrim.lowercase()
+
+        if (cmdLow == "@bots" || cmdLow == "/bots" || cmdLow == "bots") {
+            return MultiBotAndPoeStyleHub.formatarListaBots(context)
+        }
+
+        if (cmdLow.startsWith("@criarbot ") || cmdLow.startsWith("/criarbot ")) {
+            val args = cmdTrim.substringAfter(" ").trim()
+            val handle = args.substringBefore(" ")
+            val instrucao = args.substringAfter(" ", "")
+            return MultiBotAndPoeStyleHub.criarBotPersonalizado(context, handle, instrucao)
+        }
+
+        if (cmdLow.startsWith("@comparar ") || cmdLow.startsWith("/comparar ")) {
+            val pergunta = cmdTrim.substringAfter(" ").trim()
+            return MultiBotAndPoeStyleHub.compararDoisModelosEmParalelo(context, pergunta) { sysPrompt, userPrompt ->
+                FreeModels2026Router.gerarCodigoOuResposta(context, sysPrompt, userPrompt)
+            }
+        }
+
+        MultiBotAndPoeStyleHub.extrairContextoDeBot(context, cmdTrim)?.let { (bot, perguntaBot) ->
+            val respEspecialista = FreeModels2026Router.gerarCodigoOuResposta(
+                context = context,
+                systemPrompt = bot.promptSistema,
+                userPrompt = perguntaBot
+            )
+            return "BOT ESPECIALISTA [${bot.nome} (${bot.handle})]\n$respEspecialista"
+        }
+
         val shell = try {
             com.seuprojeto.copilot.ui.design.TermuxStyleExtraKeysAndShell
                 .executarComandoShellEstiloTermux(context, entrada)
