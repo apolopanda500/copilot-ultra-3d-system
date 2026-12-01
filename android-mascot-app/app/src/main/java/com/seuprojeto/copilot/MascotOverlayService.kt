@@ -168,6 +168,7 @@ class MascotOverlayService : Service() {
             try { motionController?.setEconomiaAtiva(ativo) } catch (_: Exception) {}
         }
         startImmortalNotification()
+        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.exibirOuAtualizarDynamicPill(this) } catch (_: Exception) {}
         DynamicEndpointManager.syncFromCloud(this)
         // 24/7: se o Android matar o serviço, o alarme revive. Dia vira às 00:00 de SP.
         AutoRevive.marcarDesejado(this, true)
@@ -1945,6 +1946,7 @@ class MascotOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
         try { fecharMiniTecladoComando() } catch (_: Exception) {}
         try { com.seuprojeto.copilot.ui.design.Hologram3DHudProjector.fecharHologramaSilencioso(if (::wm.isInitialized) wm else null) } catch (_: Exception) {}
         try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.encerrar() } catch (_: Exception) {}

@@ -112,6 +112,7 @@ object RealtimeNotificationCommandCenter {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             IDS_LEGADOS.forEach { runCatching { nm.cancel(it) } }
             nm.notify(NOTIFICATION_ID, construirNotificacao(context))
+            try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.atualizarConteudoPill(context) } catch (_: Exception) {}
         } catch (_: SecurityException) { }
     }
 }
