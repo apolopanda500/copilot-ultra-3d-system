@@ -539,8 +539,9 @@ class MainActivity : AppCompatActivity() {
     private fun buildTabInicio(): ScrollView {
         val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
+            isFillViewport = true
         }
-        val content = com.seuprojeto.copilot.ui.design.NucleoRealTabBuilder.construirAbaNucleoReal(
+        val nucleoView = com.seuprojeto.copilot.ui.design.NucleoDevCheckProBuilder.construirAbaNucleoDevCheck(
             context = this,
             onAlternarMascote = {
                 if (MascotOverlayService.instance != null) {
@@ -553,39 +554,19 @@ class MainActivity : AppCompatActivity() {
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
                             aviso("Mascote ativado.")
                         } else {
-                            aviso("Permissão de sobreposição necessária.")
+                            aviso("PermissÃ£o de sobreposiÃ§Ã£o necessÃ¡ria.")
+                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName")))
                         }
                     } catch (e: Exception) { aviso("Falha ao ativar mascote: ${e.message}") }
                 }
             },
-            onAcionarVoz = {
-                try { MascotOverlayService.instance?.falarAgora() } catch (_: Exception) { aviso("Voz indisponível no momento.") }
-            },
-            onConsultarHubReal = { txtHub ->
-                Thread {
-                    try {
-                        val base = DynamicEndpointManager.getUrl(this)
-                        val token = DynamicEndpointManager.getToken(this)
-                        var hubOk = false
-                        var msg: String
-                        try {
-                            val req = okhttp3.Request.Builder().url("$base/mt5/status")
-                                .addHeader("x-token", token).get().build()
-                            okhttp3.OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS).readTimeout(15, java.util.concurrent.TimeUnit.SECONDS).build().newCall(req).execute().use { res -> hubOk = res.isSuccessful; msg = "HTTP ${res.code}" }
-                        } catch (e: Exception) { msg = e.javaClass.simpleName }
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) return@runOnUiThread
-                            txtHub.text = if (hubOk) "Online ($msg)" else "Aguardando ($msg)"
-                            txtHub.setTextColor(if (hubOk) android.graphics.Color.parseColor("#00E676") else android.graphics.Color.parseColor("#F59E0B"))
-                        }
-                    } catch (_: Exception) {}
-                }.start()
-            }
+            onFalarAgora = {
+            try { MascotOverlayService.instance?.falarAgora() } catch (_: Exception) { aviso("Voz indisponivel no momento.") }
+        }
         )
-        scroll.addView(content)
+        scroll.addView(nucleoView)
         return scroll
     }
-
     // =====================================================================
     // ABA 2: ARENA RPG
     // =====================================================================
