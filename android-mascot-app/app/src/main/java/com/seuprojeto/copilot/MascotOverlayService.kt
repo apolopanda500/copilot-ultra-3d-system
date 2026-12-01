@@ -1928,6 +1928,7 @@ class MascotOverlayService : Service() {
                 else startForeground(1001, notif)
             } catch (_: Exception) {}
         } catch (_: Exception) {}
+        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.exibirOuAtualizarDynamicPill(this) } catch (_: Exception) {}
     }
 
     fun projetarHolograma3D(tipo: com.seuprojeto.copilot.ui.design.TipoHolograma3D = com.seuprojeto.copilot.ui.design.TipoHolograma3D.TELEMETRIA_SISTEMA): String {

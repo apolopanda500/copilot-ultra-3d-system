@@ -117,7 +117,7 @@ object NucleoDevCheckProBuilder {
         val overlayAtivo = MascotOverlayService.instance != null
 
         cardCopilot.addView(TextView(context).apply {
-            text = "COPILOT AO VIVO · RJ $horaRj"
+            text = "COPILOT AO VIVO"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.parseColor("#00E5FF"))

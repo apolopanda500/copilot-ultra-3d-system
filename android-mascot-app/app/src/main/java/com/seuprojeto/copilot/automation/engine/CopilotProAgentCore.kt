@@ -68,12 +68,19 @@ class CopilotProAgentCore(private val context: Context) {
 
         if (cmdLow.startsWith("@comparar ") || cmdLow.startsWith("/comparar ")) {
             val pergunta = cmdTrim.substringAfter(" ").trim()
+            if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+                return "MODO OFFLINE - @comparar indisponivel sem internet.\n\n" + OfflineResilienceAndLocalEngine.processarSolicitacaoOffline(context, pergunta)
+            }
             return MultiBotAndPoeStyleHub.compararDoisModelosEmParalelo(context, pergunta) { sysPrompt, userPrompt ->
                 FreeModels2026Router.gerarCodigoOuResposta(context, sysPrompt, userPrompt)
             }
         }
 
         MultiBotAndPoeStyleHub.extrairContextoDeBot(context, cmdTrim)?.let { (bot, perguntaBot) ->
+            if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+                return "BOT ESPECIALISTA [${bot.nome} (${bot.handle})] - MODO OFFLINE\n" +
+                    OfflineResilienceAndLocalEngine.processarSolicitacaoOffline(context, perguntaBot)
+            }
             val respEspecialista = FreeModels2026Router.gerarCodigoOuResposta(
                 context = context,
                 systemPrompt = bot.promptSistema,
@@ -122,9 +129,6 @@ class CopilotProAgentCore(private val context: Context) {
     ): String = withContext(Dispatchers.IO) {
         var cmd = entrada.trim()
         if (cmd.isEmpty()) return@withContext ""
-        if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
-            return@withContext OfflineResilienceAndLocalEngine.processarSolicitacaoOffline(context, entrada)
-        }
         // Facilidade universal: apelidos de 1-2 palavras, erros de digitacao e frases de parada.
         try {
             val facilitada = UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(cmd)
@@ -791,6 +795,11 @@ class CopilotProAgentCore(private val context: Context) {
             Use "final" com resposta clara quando não precisar editar arquivos.
         """.trimIndent()
 
+        if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+            val offline = OfflineResilienceAndLocalEngine.processarSolicitacaoOffline(context, cmd)
+            onStreamPasso("OFFLINE", "Modo offline", offline.take(1600))
+            return@withContext offline
+        }
         onStreamPasso("PLAN", "Analisando tarefa...", cmd)
         val respostaIa = FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, cmd)
         val planoJson = extrairJson(respostaIa)
@@ -987,7 +996,7 @@ class CopilotProAgentCore(private val context: Context) {
             }
             Regex("\\b(btc|bitcoin|eth|ethereum|xau|ouro|gold)\\b").containsMatchIn(low) -> {
                 val ativo = context.getSharedPreferences("copilot_setup_prefs", android.content.Context.MODE_PRIVATE).getString("foco_ativo", "")?.ifBlank { com.seuprojeto.copilot.MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
-                val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
+                val q = try { MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
                 val msg = if (q != null) {
                     "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real carregada no app."
                 } else {
@@ -1009,7 +1018,7 @@ class CopilotProAgentCore(private val context: Context) {
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val ativo = prefs.getString("foco_ativo", "")?.ifBlank { MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
         val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
-        val candles = try { MarketData.fetchCandles(ativo, tf, false) } catch (_: Exception) { null }
+        val candles = try { MarketData.fetchCandles(ativo, tf, false, context = context) } catch (_: Exception) { null }
         if (candles != null && candles.close.size >= 5) {
             val closes = candles.close
             val ult = closes.last()
@@ -1034,7 +1043,7 @@ class CopilotProAgentCore(private val context: Context) {
             onStream("MERCADO", "Análise $ativo", msg)
             return msg
         }
-        val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
+        val q = try { MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
         return if (q != null) {
             "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real obtida; sem candles para desenhar setup ainda."
         } else {
@@ -1062,7 +1071,7 @@ class CopilotProAgentCore(private val context: Context) {
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val ativo = prefs.getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
         val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
-        val q = try { MarketData.fetchQuotes(false)[ativo] } catch (_: Exception) { null }
+        val q = try { MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
         val preco = q?.let { " · ${fmtNum(it.preco)} (${fmtPct(it.variacaoPct)})" } ?: ""
         val ultimo = try { CentralEventHub.listarPorFiltro(null, 1).firstOrNull() } catch (_: Exception) { null }
         val evento = ultimo?.let { " · último: ${it.titulo.take(44)}" } ?: ""

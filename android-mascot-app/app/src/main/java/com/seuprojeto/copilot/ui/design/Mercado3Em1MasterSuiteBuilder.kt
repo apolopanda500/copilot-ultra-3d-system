@@ -182,7 +182,7 @@ object Mercado3Em1MasterSuiteBuilder {
         // ===== MÓDULO 2: WATCHLIST + CONVERSOR =====
         val cardAtivos = criarCard3Em1(context, "#233862")
         val txtContagemAtivos = TextView(context).apply {
-            text = "COTAÇÕES AO VIVO (${listaUnica.size}) · RJ $horaStr"; textSize = 11.5f
+            text = "COTACOES AO VIVO (${listaUnica.size})"; textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -217,7 +217,7 @@ object Mercado3Em1MasterSuiteBuilder {
                 val matchBusca = termoBuscaAtivo.isBlank() || item.simbolo.contains(termoBuscaAtivo, true) || item.categoria.contains(termoBuscaAtivo, true)
                 matchCat && matchBusca
             }.distinctBy { it.simbolo.uppercase() }
-            txtContagemAtivos.text = "COTAÇÕES (${filtrados.size}/${listaUnica.size}) · RJ $horaStr"
+            txtContagemAtivos.text = "COTACOES (${filtrados.size}/${listaUnica.size})"
             if (filtrados.isEmpty()) {
                 gradeAtivosContainer.addView(TextView(context).apply { text = "Nenhum ativo encontrado para '$termoBuscaAtivo'."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)) })
                 return
@@ -296,7 +296,7 @@ object Mercado3Em1MasterSuiteBuilder {
     private fun criarCalendarioForexStyleCard(context: Context, scope: CoroutineScope): LinearLayout {
         val card = criarCard3Em1(context, "#1E3254")
         val rowHeader = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
-        val txtStatusCal = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO (RJ)"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val txtStatusCal = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
         val btnHojeSemana = TextView(context).apply { text = "Semana"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")) } }
         val btnImpacto = TextView(context).apply { text = "Imp: TODOS"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) } }
         rowHeader.addView(txtStatusCal); rowHeader.addView(btnHojeSemana); rowHeader.addView(btnImpacto); card.addView(rowHeader)
@@ -316,7 +316,7 @@ object Mercado3Em1MasterSuiteBuilder {
             header.addView(celula3Em1(context, "IMP", 0.55f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
             listaEventosContainer.addView(header)
             val filtrados = eventosCache.filter { ev -> (moedasSelecionadas.isEmpty() || moedasSelecionadas.contains(ev.moeda)) && (impactoSelecionado == "TODOS" || ev.impacto == impactoSelecionado) && (!apenasHojeCalendario || ev.ehHojeRj) }.take(15)
-            txtStatusCal.text = "CALENDÁRIO (${filtrados.size} eventos · RJ)"
+            txtStatusCal.text = "CALENDÁRIO ECONÔMICO (${filtrados.size} eventos)"
             if (filtrados.isEmpty()) { listaEventosContainer.addView(TextView(context).apply { text = "Nenhum evento para os filtros selecionados."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)) }); return }
             filtrados.forEachIndexed { idx, ev ->
                 val corImp = when (ev.impacto) { "ALTO" -> Color.parseColor("#FF5252"); "MEDIO" -> Color.parseColor("#FF9100"); else -> Color.parseColor("#38BDF8") }

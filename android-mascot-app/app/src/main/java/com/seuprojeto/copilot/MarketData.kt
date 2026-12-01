@@ -154,13 +154,16 @@ object MarketData {
         yahooQuote(yahooSymbol)?.copy(nome = display)
 
     /** Busca TODAS as cotações reais (FX/commodities/índices via Yahoo; cripto via Binance), em paralelo. */
-    fun fetchQuotes(force: Boolean = false): Map<String, Quote> {
+    fun fetchQuotes(force: Boolean = false, context: android.content.Context? = null): Map<String, Quote> {
         val agora = System.currentTimeMillis()
         if (!force) {
             val cached = synchronized(quotesCacheLock) { quotesCache }
             if (cached != null && agora - cached.ts < QUOTES_TTL_MS && cached.valor.isNotEmpty()) {
                 return cached.valor
             }
+        }
+        if (context != null && !com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+            return carregarQuotesCacheOffline(context)
         }
         val tarefas = mutableListOf<Pair<String, java.util.concurrent.Future<Quote?>>>()
         for ((grupo, assets) in UNIVERSO) {
@@ -176,8 +179,38 @@ object MarketData {
         quotes.putAll(binanceQuotes())
         if (quotes.isNotEmpty()) {
             synchronized(quotesCacheLock) { quotesCache = CacheEntry(agora, quotes) }
+            if (context != null) salvarQuotesCacheOffline(context, quotes)
+        } else if (context != null) {
+            val offline = carregarQuotesCacheOffline(context)
+            if (offline.isNotEmpty()) return offline
         }
         return quotes
+    }
+
+    private fun salvarQuotesCacheOffline(context: android.content.Context, quotes: Map<String, Quote>) {
+        try {
+            val arr = org.json.JSONArray()
+            quotes.values.forEach { q ->
+                arr.put(org.json.JSONObject().put("nome", q.nome).put("preco", q.preco).put("variacaoPct", q.variacaoPct))
+            }
+            com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.salvarCacheLocal(context, "market_quotes_snapshot", arr.toString())
+        } catch (_: Exception) {}
+    }
+
+    private fun carregarQuotesCacheOffline(context: android.content.Context): Map<String, Quote> {
+        return try {
+            val raw = com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.lerCacheLocal(context, "market_quotes_snapshot") ?: return emptyMap()
+            val arr = org.json.JSONArray(raw)
+            val out = mutableMapOf<String, Quote>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val nome = o.optString("nome", "")
+                if (nome.isBlank()) continue
+                out[nome] = Quote(nome, o.optDouble("preco", 0.0), o.optDouble("variacaoPct", 0.0))
+            }
+            if (out.isNotEmpty()) synchronized(quotesCacheLock) { quotesCache = CacheEntry(System.currentTimeMillis(), out) }
+            out
+        } catch (_: Exception) { emptyMap() }
     }
 
     // ================= TIMEFRAMES OPERACIONAIS =================
@@ -235,7 +268,7 @@ object MarketData {
      * 1) Yahoo Finance  2) Binance klines (cripto)  3) Frankfurter/BCE (FX diário)
      * Assim a IA e o gráfico continuam operacionais mesmo se uma fonte bloquear o aparelho.
      */
-    fun fetchCandles(displaySymbol: String, timeframeId: String = "1d", force: Boolean = false, yahooSymbolOverride: String? = null): Candles {
+    fun fetchCandles(displaySymbol: String, timeframeId: String = "1d", force: Boolean = false, yahooSymbolOverride: String? = null, context: android.content.Context? = null): Candles {
         val tf = timeframe(timeframeId)
         val key = "$displaySymbol|${tf.id}|${yahooSymbolOverride.orEmpty()}"
         val agora = System.currentTimeMillis()
@@ -245,13 +278,50 @@ object MarketData {
                 return cached.valor
             }
         }
+        if (context != null && !com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+            val off = carregarCandlesCacheOffline(context, key)
+            if (off.valido) return off
+        }
         val yahoo = yahooCandles(displaySymbol, tf, yahooSymbolOverride)
         val resultado = when {
             yahoo.valido -> yahoo
             else -> fallbackCandles(displaySymbol, tf).takeIf { it.valido } ?: yahoo
         }
-        if (resultado.close.isNotEmpty()) candlesCache[key] = CacheEntry(agora, resultado)
+        if (resultado.close.isNotEmpty()) {
+            candlesCache[key] = CacheEntry(agora, resultado)
+            if (context != null) salvarCandlesCacheOffline(context, key, resultado)
+        } else if (context != null) {
+            val off = carregarCandlesCacheOffline(context, key)
+            if (off.valido) return off
+        }
         return if (resultado.close.isEmpty()) vazioCandles else resultado
+    }
+
+    private fun salvarCandlesCacheOffline(context: android.content.Context, key: String, c: Candles) {
+        try {
+            val o = org.json.JSONObject()
+                .put("open", org.json.JSONArray(c.open))
+                .put("high", org.json.JSONArray(c.high))
+                .put("low", org.json.JSONArray(c.low))
+                .put("close", org.json.JSONArray(c.close))
+                .put("volume", org.json.JSONArray(c.volume))
+                .put("times", org.json.JSONArray(c.times))
+                .put("fonte", c.fonte)
+                .put("timeframe", c.timeframe)
+            val safeKey = "market_candles_" + key.replace("|", "_").replace(Regex("[^A-Za-z0-9_]"), "")
+            com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.salvarCacheLocal(context, safeKey, o.toString())
+        } catch (_: Exception) {}
+    }
+
+    private fun carregarCandlesCacheOffline(context: android.content.Context, key: String): Candles {
+        return try {
+            val safeKey = "market_candles_" + key.replace("|", "_").replace(Regex("[^A-Za-z0-9_]"), "")
+            val raw = com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.lerCacheLocal(context, safeKey) ?: return vazioCandles
+            val o = org.json.JSONObject(raw)
+            fun arrD(name: String): List<Double> { val a = o.optJSONArray(name) ?: return emptyList(); return List(a.length()) { i -> a.optDouble(i, 0.0) } }
+            fun arrL(name: String): List<Long> { val a = o.optJSONArray(name) ?: return emptyList(); return List(a.length()) { i -> a.optLong(i, 0L) } }
+            Candles(arrD("open"), arrD("high"), arrD("low"), arrD("close"), arrD("volume"), arrL("times"), o.optString("fonte", "cache"), o.optString("timeframe", ""))
+        } catch (_: Exception) { vazioCandles }
     }
 
     /** Intraday expira rápido (60s); diário/semanal pode ficar 10 minutos em cache. */

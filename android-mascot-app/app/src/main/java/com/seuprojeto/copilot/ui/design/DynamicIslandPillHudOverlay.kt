@@ -21,6 +21,7 @@ import com.seuprojeto.copilot.MainActivity
 import com.seuprojeto.copilot.automation.engine.BrazilianTemporalChronosEngine
 import com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker
 import com.seuprojeto.copilot.automation.engine.NotificationCommandReceiver
+import com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter
 
 object DynamicIslandPillHudOverlay {
 
@@ -33,6 +34,10 @@ object DynamicIslandPillHudOverlay {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
+    /**
+     * Exibe ou atualiza a Pílula Dinâmica (Dynamic Island) no topo central da tela.
+     * Instância única no WindowManager; toques fora da pílula passam livremente.
+     */
     fun exibirOuAtualizarDynamicPill(context: Context) {
         if (!Settings.canDrawOverlays(context)) return
         val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
@@ -42,7 +47,6 @@ object DynamicIslandPillHudOverlay {
         }
 
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-
         if (pillWindowView == null) {
             val novaPill = construirViewPill(context)
             val params = criarLayoutParamsPill(context, expandido)
@@ -60,6 +64,8 @@ object DynamicIslandPillHudOverlay {
         refreshLoop?.let { uiHandler.removeCallbacks(it) }
         refreshLoop = null
         timerRegressivo?.cancel()
+        timerRegressivo = null
+        textoTimerAtivo = null
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         pillWindowView?.let { v ->
             try { wm.removeViewImmediate(v) } catch (_: Exception) {}
@@ -189,16 +195,20 @@ object DynamicIslandPillHudOverlay {
 
         rowActions.addView(criarBtnPill("Abrir App", "#00E5FF", Color.parseColor("#04101C")) {
             alternarExpansao(context, false)
-            context.startActivity(Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            })
+            try {
+                context.startActivity(Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                })
+            } catch (_: Exception) {}
         })
 
         rowActions.addView(criarBtnPill("Voz", "#132238", Color.WHITE) {
             alternarExpansao(context, false)
-            context.sendBroadcast(Intent(context, NotificationCommandReceiver::class.java).apply {
-                action = "ACTION_NOTIF_VOZ"
-            })
+            try {
+                context.sendBroadcast(Intent(context, NotificationCommandReceiver::class.java).apply {
+                    action = RealtimeNotificationCommandCenter.ACTION_NOTIF_VOZ
+                })
+            } catch (_: Exception) {}
         })
 
         rowActions.addView(criarBtnPill("Timer 1m", "#132238", Color.parseColor("#00E676")) {
@@ -212,10 +222,7 @@ object DynamicIslandPillHudOverlay {
         expandedPanel.addView(rowActions)
         root.addView(expandedPanel)
 
-        root.setOnClickListener {
-            alternarExpansao(context, !expandido)
-        }
-
+        root.setOnClickListener { alternarExpansao(context, !expandido) }
         return root
     }
 
@@ -259,23 +266,26 @@ object DynamicIslandPillHudOverlay {
         val snapWork = LiveWorkAndTokenTelemetryTracker.obterSnapshot(context)
         val totalTok = snapWork.tokensEntradaSessao + snapWork.tokensSaidaSessao
         val horaRj = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual().dataHoraFormatada.substringAfter(" ").take(5)
+
         val txtCompact = view.findViewWithTag<TextView>("txt_pill_compact")
         val txtBadge = view.findViewWithTag<TextView>("txt_pill_badge")
         val txtDetalhe = view.findViewWithTag<TextView>("txt_pill_detalhe")
         val progBar = view.findViewWithTag<ProgressBar>("prog_pill_bar")
+
         if (snapWork.emExecucao) {
             txtCompact?.text = snapWork.nomeTrabalhoAtual.take(18)
             txtBadge?.text = "${snapWork.progressoPct}%"
             txtDetalhe?.text = "${snapWork.etapaAtual}\nTokens: ${snapWork.tokensEntradaSessao} in / ${snapWork.tokensSaidaSessao} out"
             progBar?.progress = snapWork.progressoPct
-        } else if (textoTimerAtivo != null) {
+            txtDetalhe?.text = "Contagem regressiva em andamento · $horaRj"
             txtCompact?.text = "Timer Ativo"
             txtBadge?.text = textoTimerAtivo
-            txtDetalhe?.text = "Contagem regressiva em andamento · RJ $horaRj"
+            txtCompact?.text = "Copilot · $horaRj"
+            progBar?.progress = 100
         } else {
-            txtCompact?.text = "Copilot · RJ $horaRj"
+            txtCompact?.text = "Copilot · $horaRj"
             txtBadge?.text = "${totalTok}t"
-            txtDetalhe?.text = "Ultimo: ${snapWork.ultimoTrabalhoConcluido}\nTokens Sessao: $totalTok tok · Pronto"
+            txtDetalhe?.text = "Último: ${snapWork.ultimoTrabalhoConcluido}\nTokens Sessão: $totalTok tok · Pronto"
             progBar?.progress = 100
         }
     }

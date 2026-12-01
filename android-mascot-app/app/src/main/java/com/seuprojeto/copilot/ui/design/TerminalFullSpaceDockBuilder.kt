@@ -76,6 +76,8 @@ object TerminalFullSpaceDockBuilder {
         dock.addView(faixa { row ->
             row.addView(pill("Esportes", Color.parseColor("#00E676")) { onExecutarComando("esportes") })
             row.addView(pill("Pesquisar", Color.WHITE) { abrirDialogo(context, "Pesquisa Web Ao Vivo", "O que deseja pesquisar?") { q -> onExecutarComando("/search $q") } })
+            row.addView(pill("Hosts", Color.parseColor("#A78BFA")) { TermiusInspiredTerminalHub.abrirHosts(context, onExecutarComando) })
+            row.addView(pill("Snips", Color.parseColor("#F472B6")) { TermiusInspiredTerminalHub.abrirSnippets(context, onExecutarComando) })
             row.addView(pill("Salvar", Color.parseColor("#38BDF8")) { onExecutarComando("/backup") })
             row.addView(pill("Limpar Sys", Color.parseColor("#FF9100")) { onExecutarComando("limpar sistema") })
             row.addView(pill("Colar", Color.parseColor("#CBD5E1")) { val colado = GoogleUniversalAssistantTools.lerTextoColar(context); if (colado.isNotBlank()) campoInput.append(colado) else onNotificarStatus("Area de transferencia vazia.") })

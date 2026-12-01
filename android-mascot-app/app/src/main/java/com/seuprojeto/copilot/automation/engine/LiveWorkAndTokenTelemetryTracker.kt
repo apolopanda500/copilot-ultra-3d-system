@@ -120,16 +120,15 @@ object LiveWorkAndTokenTelemetryTracker {
     fun formatarResumoNotificacaoReal(context: Context): Pair<String, String> {
         val snap = obterSnapshot(context)
         val totalTok = snap.tokensEntradaSessao + snap.tokensSaidaSessao
-        val horaRj = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual().dataHoraFormatada.substringAfter(" ").take(5)
 
         return if (snap.emExecucao) {
             val titulo = "⚡ ${snap.nomeTrabalhoAtual} · ${snap.progressoPct}%"
-            val corpo = "${snap.etapaAtual}\nTokens: ${snap.tokensEntradaSessao} in / ${snap.tokensSaidaSessao} out (Total: $totalTok tok) · RJ $horaRj"
+            val corpo = "${snap.etapaAtual}\nTokens: ${snap.tokensEntradaSessao} in / ${snap.tokensSaidaSessao} out (Total: $totalTok tok)"
             Pair(titulo, corpo)
         } else {
             val hw = runCatching { DailyAutoUpdaterAndHardwareMonitor.lerTelemetriaHardwareCompacta(context) }.getOrDefault("Monitor ativo")
             val velStr = if (snap.tokensPorSegundo > 0f) " · ${"%.1f".format(snap.tokensPorSegundo)} tok/s" else ""
-            val titulo = "Copilot 3D · ${totalTok} tokens$velStr · RJ $horaRj"
+            val titulo = "Copilot 3D · ${totalTok} tokens$velStr"
             val corpo = "Último: ${snap.ultimoTrabalhoConcluido} (${"%.2f".format(snap.tempoUltimaExecucaoSeg)}s)\n$hw"
             Pair(titulo, corpo)
         }

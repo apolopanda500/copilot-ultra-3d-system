@@ -27,3 +27,12 @@ android-mascot-app/local.properties
 
 nuvem_mcp_hub/err.txt
 nuvem_mcp_hub/out.txt
+
+# Assinaturas Android e Segredos Locais (Nunca versionar)
+*.jks
+*.keystore
+keystore.properties
+*.pem
+*.p12
+build_error.log
+
