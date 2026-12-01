@@ -122,6 +122,9 @@ class CopilotProAgentCore(private val context: Context) {
     ): String = withContext(Dispatchers.IO) {
         var cmd = entrada.trim()
         if (cmd.isEmpty()) return@withContext ""
+        if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
+            return@withContext OfflineResilienceAndLocalEngine.processarSolicitacaoOffline(context, entrada)
+        }
         // Facilidade universal: apelidos de 1-2 palavras, erros de digitacao e frases de parada.
         try {
             val facilitada = UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(cmd)
