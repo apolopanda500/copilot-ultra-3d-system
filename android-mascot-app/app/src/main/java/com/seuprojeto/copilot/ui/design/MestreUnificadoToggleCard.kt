@@ -216,13 +216,18 @@ object MestreUnificadoToggleCard {
             Triple("Workspace Real", "$qtdArquivos arquivo(s) · ${livreGb} GB livres", Color.parseColor("#E2E8F0"))
         )
         linhasInfo.forEachIndexed { idx, (k, v, cor) ->
-            cardInfra.addView(LinearLayout(context).apply {
+            val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context, 32)
                 setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
                 background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0A101D") else Color.parseColor("#0E1628")); setStroke(1, Color.parseColor("#1E3254")) }
-                addView(TextView(context).apply { text = k; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#94A3B8")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f) })
-                addView(TextView(context).apply { text = v; textSize = 10.5f; gravity = Gravity.END; typeface = Typeface.MONOSPACE; setTextColor(cor); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.45f) })
-            })
+            }
+            row.addView(TextView(context).apply { text = k; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#94A3B8")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f) })
+            val tvVal = TextView(context).apply { text = v; textSize = 10.5f; gravity = Gravity.END; typeface = Typeface.MONOSPACE; setTextColor(cor); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.45f) }
+            row.addView(tvVal)
+            if (k == "Workspace Real") {
+                runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.registrarAjustesWorkspaceAoVivo(tvVal) }
+            }
+            cardInfra.addView(row)
         }
         root.addView(cardInfra)
 
