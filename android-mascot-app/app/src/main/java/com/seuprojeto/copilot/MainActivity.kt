@@ -334,7 +334,29 @@ class MainActivity : AppCompatActivity() {
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
         runCatching {
             com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackAtualizacaoMercado {
-                runCatching { recarregarAbaMercado() }
+                Thread {
+                    runCatching {
+                        val quotes = MarketData.fetchQuotes(false, this@MainActivity)
+                        val prefs = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                        val customAtivos = carregarAtivosCustomMercado(prefs)
+                        val quotesCustom = mutableMapOf<String, MarketData.Quote>()
+                        customAtivos.forEach { (simbolo, _, yahoo) ->
+                            if (yahoo.isNotBlank()) runCatching { MarketData.fetchQuoteCustom(simbolo, yahoo) }.getOrNull()?.let { quotesCustom[simbolo.uppercase()] = it }
+                        }
+                        val ativosBase = MarketData.UNIVERSO.entries.flatMap { (grupo, lista) ->
+                            lista.map { (nome, _) ->
+                                val q = quotes[nome] ?: quotesCustom[nome.uppercase()]
+                                com.seuprojeto.copilot.ui.design.AtivoGridLinha(nome, grupo, q?.let { fmtPreco(it.preco) } ?: "--", q?.let { "%.2f%%".format(it.variacaoPct) } ?: "--", if ((q?.variacaoPct ?: 0.0) >= 0.0) "Momentum" else "Pressao")
+                            }
+                        }
+                        val ativosCustom = customAtivos.filter { c -> ativosBase.none { it.simbolo.equals(c.first, true) } }.map { (nome, categoria, yahoo) ->
+                            val q = quotes[nome] ?: quotesCustom[nome.uppercase()] ?: if (yahoo.isBlank()) null else runCatching { MarketData.fetchQuoteCustom(nome, yahoo) }.getOrNull()
+                            com.seuprojeto.copilot.ui.design.AtivoGridLinha(nome, categoria.ifBlank { "CUSTOM" }, q?.let { fmtPreco(it.preco) } ?: "--", q?.let { "%.2f%%".format(it.variacaoPct) } ?: "--", if (q == null) "Sem dado" else if (q.variacaoPct >= 0.0) "Momentum" else "Pressao")
+                        }
+                        val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
+                        runOnUiThread { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.atualizarValoresAoVivoSemScroll(this@MainActivity, ativos) }
+                    }
+                }.start()
             }
             com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.iniciarPulsoTempoReal(this)
         }
@@ -685,14 +707,12 @@ class MainActivity : AppCompatActivity() {
             }
         val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
         val chartView = MiniChartView(this, simboloFoco)
-        val mercado = com.seuprojeto.copilot.ui.design.Mercado3Em1MasterSuiteBuilder.construirAbaMercado3Em1(
+        val mercado = com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.construirPaginaMercadoMt5Profit(
             context = this,
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
             chartView = chartView,
             ativosDinamicos = ativos,
             ativosCustomSimbolos = customSimbolos,
-            simboloFocado = simboloFoco,
-            timeframeInicial = tfAtual,
             onSelecionarAtivo = { simbolo ->
                 prefs.edit().putString("foco_ativo", simbolo).apply()
                 runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(this, "Análise de Mercado", 60, 6, 5) }
