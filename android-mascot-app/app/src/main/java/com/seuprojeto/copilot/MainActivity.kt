@@ -1234,6 +1234,8 @@ class MainActivity : AppCompatActivity() {
             onLimparVisorAba = { clearTerminalLog(); refreshOut() },
             onNotificarStatus = { msg -> try { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Exception) {} }
         )
+        val barraTermux = com.seuprojeto.copilot.ui.design.TermuxStyleExtraKeysAndShell.criarBarraTeclasExtrasTermux(this, input) { }
+        ide.addView(barraTermux)
         ide.addView(dock)
         v.addView(ide)
         bOut.performClick()

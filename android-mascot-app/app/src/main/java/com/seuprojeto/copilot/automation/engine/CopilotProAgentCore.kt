@@ -52,6 +52,17 @@ class CopilotProAgentCore(private val context: Context) {
         entrada: String,
         onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
     ): String {
+        val shell = try {
+            com.seuprojeto.copilot.ui.design.TermuxStyleExtraKeysAndShell
+                .executarComandoShellEstiloTermux(context, entrada)
+        } catch (_: Exception) { null }
+        if (shell != null) {
+            val hud = try {
+                com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
+                    .registrarAtividadeComPoder(context, "Shell: ${entrada.take(40)}", 120, 15, 10)
+            } catch (_: Exception) { "" }
+            return if (hud.isNotBlank()) "$shell\n\n$hud" else shell
+        }
         val resultado = processarEntradaUnificadaInterno(entrada, onStreamPasso)
         return try {
             val low = entrada.trim().lowercase()
