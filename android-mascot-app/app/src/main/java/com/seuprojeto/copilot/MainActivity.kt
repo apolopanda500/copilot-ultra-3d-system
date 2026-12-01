@@ -694,15 +694,22 @@ class MainActivity : AppCompatActivity() {
             }
         val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
         val chartView = MiniChartView(this, simboloFoco)
-        val mercado = com.seuprojeto.copilot.ui.design.MercadoPro10InstitutionalBuilder.construirAbaMercado10OutOf10(
+        val mercado = com.seuprojeto.copilot.ui.design.Mercado3Em1MasterSuiteBuilder.construirAbaMercado3Em1(
             context = this,
-            chartView = chartView,
-            simboloFoco = simboloFoco,
-            timeframeInicial = tfAtual,
-            ativosDinamicos = ativos,
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
+            chartView = chartView,
+            ativosDinamicos = ativos,
+            ativosCustomSimbolos = customSimbolos,
             onSelecionarAtivo = { simbolo ->
                 prefs.edit().putString("foco_ativo", simbolo).apply()
+                recarregarAbaMercado()
+            },
+            onAdicionarAtivo = { simbolo, categoria, yahoo ->
+                adicionarAtivoCustomMercado(prefs, simbolo, categoria, yahoo)
+                recarregarAbaMercado()
+            },
+            onRemoverAtivo = { simbolo ->
+                removerAtivoCustomMercado(prefs, simbolo)
                 recarregarAbaMercado()
             },
             onTrocarTimeframe = { tf ->
@@ -712,24 +719,14 @@ class MainActivity : AppCompatActivity() {
             onTrocarFormato = { fmt ->
                 com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual = when (fmt) {
                     "Heikin" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.HEIKIN_ASHI
-                    "Area" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA
+                    "Área", "Area" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA
                     "Barras" -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.BARRAS_OHLC
                     else -> com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES
                 }
                 chartView.invalidate(); aviso("Formato $fmt")
             },
-            onAbrirPlataformaExterna = { abrirMetaTrader() },
-            onFeedbackStatus = { msg -> aviso(msg) },
             onAtualizarMercado = { recarregarAbaMercado() },
-            ativosCustomSimbolos = customSimbolos,
-            onAdicionarAtivo = { simbolo, categoria, yahoo ->
-                adicionarAtivoCustomMercado(prefs, simbolo, categoria, yahoo)
-                recarregarAbaMercado()
-            },
-            onRemoverAtivo = { simbolo ->
-                removerAtivoCustomMercado(prefs, simbolo)
-                recarregarAbaMercado()
-            }
+            onFeedbackStatus = { msg -> aviso(msg) }
         )
         scroll.removeAllViews(); scroll.addView(mercado)
 
