@@ -548,9 +548,18 @@ class MascotAvatarView(context: Context) : View(context) {
             com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.desenharEquipamentosNasMaosECorpo(context, canvas, cx, cy, r, expressao.tempo)
             com.seuprojeto.copilot.ui.design.LevelEvolution3DVisualSystem.desenharEfeitosNivelFrontais(context, canvas, cx, cy, cy - r * 0.85f, r, expressao.tempo) }
 
-            // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo)
+            // Armas & acrobacias ancoradas (mesmas coordenadas/fase do corpo).
+            // A mão direita do Arsenal é a fonte de verdade: "Sem Arma" desequipa.
+            val maoDirId = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                .getString("gear_mao_dir_id", "ESPADA_PLASMA") ?: "ESPADA_PLASMA"
+            val armaEfetiva = when (maoDirId) {
+                "NONE" -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.NENHUMA
+                "CETRO_IA" -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.CAJADO_QUANTICO
+                "ESPADA_PLASMA" -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.ArmaMascote.LAMINA_PLASMA
+                else -> armaEquipada
+            }
             com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.desenharArmaEMovimento(
-                canvas, cx, cy, r, armaEquipada, movimentoAtual, progressoMovimentoAtual(), phase
+                canvas, cx, cy, r, armaEfetiva, movimentoAtual, progressoMovimentoAtual(), phase
             )
         }
 

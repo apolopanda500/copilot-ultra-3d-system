@@ -25,6 +25,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import com.seuprojeto.copilot.CopilotSettings
 import com.seuprojeto.copilot.TiposMascote
 import kotlin.math.cos
 import kotlin.math.sin
@@ -56,6 +57,8 @@ object ExclusiveBodyVariantsFX {
         fase: Float,
         modoUltraSecret: Boolean
     ) {
+        // Apêndices do tipo (asas/caudas) podem ser desligados pelo usuário.
+        if (!CopilotSettings.acessoriosCorpoAtivos) return
         canvas.save()
         canvas.translate(cx, cy)
 
@@ -99,6 +102,8 @@ object ExclusiveBodyVariantsFX {
         corPrimaria: Int,
         fase: Float
     ) {
+        // Efeitos frontais do tipo também respeitam o modo "silhueta limpa".
+        if (!CopilotSettings.acessoriosCorpoAtivos) return
         canvas.save()
         canvas.translate(cx, cy)
 
@@ -137,14 +142,17 @@ object ExclusiveBodyVariantsFX {
             }
             TiposMascote.ROBO, TiposMascote.CIBORGUE -> {
                 // Linha de scanner holográfico vertical cruzando a silhueta
-                val scanY = sin(fase * 2.5f) * (raio * 0.65f)
-                paintStroke.color = comAlfa(corPrimaria, 150)
-                paintStroke.strokeWidth = 3f
-                canvas.drawLine(-raio * 0.7f, scanY, raio * 0.7f, scanY, paintStroke)
-                // Brilho lateral da linha de scaneamento
-                paintStroke.color = comAlfa(Color.WHITE, 160)
-                paintStroke.strokeWidth = 1.2f
-                canvas.drawLine(-raio * 0.7f, scanY, raio * 0.7f, scanY, paintStroke)
+                // (desligável em "Mini telas/HUD").
+                if (CopilotSettings.miniTelasAtivas) {
+                    val scanY = sin(fase * 2.5f) * (raio * 0.65f)
+                    paintStroke.color = comAlfa(corPrimaria, 150)
+                    paintStroke.strokeWidth = 3f
+                    canvas.drawLine(-raio * 0.7f, scanY, raio * 0.7f, scanY, paintStroke)
+                    // Brilho lateral da linha de scaneamento
+                    paintStroke.color = comAlfa(Color.WHITE, 160)
+                    paintStroke.strokeWidth = 1.2f
+                    canvas.drawLine(-raio * 0.7f, scanY, raio * 0.7f, scanY, paintStroke)
+                }
             }
             TiposMascote.DRAGAO, TiposMascote.DEMONIO -> {
                 // Brasas incandescentes subindo dos ombros

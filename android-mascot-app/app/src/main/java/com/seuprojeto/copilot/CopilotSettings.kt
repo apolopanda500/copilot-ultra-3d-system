@@ -137,6 +137,22 @@ object CopilotSettings {
         get() = p().getInt("tipo_index", -1)
         set(v) = p().edit().putInt("tipo_index", v).apply()
 
+    /**
+     * Acessórios próprios do corpo (asas, caudas, capas, orbes, propulsores
+     * do tipo escolhido). Desligado = silhueta limpa, sem apêndices fixos.
+     */
+    var acessoriosCorpoAtivos: Boolean
+        get() = p().getBoolean("acessorios_corpo_ativos", true)
+        set(v) = p().edit().putBoolean("acessorios_corpo_ativos", v).apply()
+
+    /**
+     * Mini telas/painéis holográficos e linha de scanner (ROBO/CIBORGUE).
+     * Desligado = sem HUD flutuante colado no corpo.
+     */
+    var miniTelasAtivas: Boolean
+        get() = p().getBoolean("mini_telas_ativas", true)
+        set(v) = p().edit().putBoolean("mini_telas_ativas", v).apply()
+
     /** Classe RPG equipada (ver MascotClass). */
     var classe: String
         get() = p().getString("classe", MascotClass.GUERREIRO.id) ?: MascotClass.GUERREIRO.id

@@ -332,14 +332,16 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Asas integradas como parte do contorno superior
-        paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.05f
-        // Asa esquerda (extendendo para cima)
-        canvas.drawLine(-r * 0.7f, -r * 0.5f, -r * 1.5f, r * 0.2f, paintSec)
-        // Asa direita
-        canvas.drawLine(r * 0.7f, -r * 0.5f, r * 1.5f, r * 0.2f, paintSec)
+        // Asas integradas como parte do contorno superior (desligáveis)
+        if (CopilotSettings.acessoriosCorpoAtivos) {
+            paintSec.color = corSec
+            paintSec.style = Paint.Style.STROKE
+            paintSec.strokeWidth = r * 0.05f
+            // Asa esquerda (extendendo para cima)
+            canvas.drawLine(-r * 0.7f, -r * 0.5f, -r * 1.5f, r * 0.2f, paintSec)
+            // Asa direita
+            canvas.drawLine(r * 0.7f, -r * 0.5f, r * 1.5f, r * 0.2f, paintSec)
+        }
     }
 
     private fun desenharSilhuetaAlien(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -391,13 +393,15 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Asas gêmeas integrais (linhas finas saindo do ombro)
-        paintSec.color = corSec
-        paintSec.strokeWidth = r * 0.04f
-        // Asa esquerda acima
-        canvas.drawLine(-r * 0.5f, -r * 0.2f, -r * 1.2f, r * 0.6f, paintSec)
-        // Asa direita acima
-        canvas.drawLine(r * 0.5f, -r * 0.2f, r * 1.2f, r * 0.6f, paintSec)
+        // Asas gêmeas integrais (linhas finas saindo do ombro) — desligáveis
+        if (CopilotSettings.acessoriosCorpoAtivos) {
+            paintSec.color = corSec
+            paintSec.strokeWidth = r * 0.04f
+            // Asa esquerda acima
+            canvas.drawLine(-r * 0.5f, -r * 0.2f, -r * 1.2f, r * 0.6f, paintSec)
+            // Asa direita acima
+            canvas.drawLine(r * 0.5f, -r * 0.2f, r * 1.2f, r * 0.6f, paintSec)
+        }
     }
 
     private fun desenharSilhuetaNinja(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
@@ -594,10 +598,14 @@ object NextGenSilhouetteRenderer {
      * -------------------------------------------------------------- */
 
     private fun desenharApendices(canvas: Canvas, r: Float, tipo: TiposMascote, cor: Int, fase: Float) {
+        if (!CopilotSettings.acessoriosCorpoAtivos) return
         when (tipo) {
             TiposMascote.ANJO, TiposMascote.FADA, TiposMascote.DRAGAO -> desenharAsasEFada(canvas, r, cor, fase)
             TiposMascote.GATA, TiposMascote.DEMONIO -> desenharCaudaGataDemonio(canvas, r, cor, fase)
-            TiposMascote.ROBO, TiposMascote.CIBORGUE -> desenharPainelaisRobo(canvas, r, cor, fase)
+            TiposMascote.ROBO, TiposMascote.CIBORGUE -> {
+                // Mini telas/painéis são opcionais e independentes.
+                if (CopilotSettings.miniTelasAtivas) desenharPainelaisRobo(canvas, r, cor, fase)
+            }
             TiposMascote.NINJA -> desenharOrelhasNinja(canvas, r, cor, fase)
             TiposMascote.SAMURAI -> desenharCapaSamurai(canvas, r, cor, fase)
             TiposMascote.MAGO -> desenharOrbeMago(canvas, r, cor, fase)

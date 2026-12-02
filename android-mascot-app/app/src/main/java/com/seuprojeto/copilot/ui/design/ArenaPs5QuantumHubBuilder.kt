@@ -343,13 +343,17 @@ object ArenaPs5QuantumHubBuilder {
         Triple("Visor Holográfico", "gear_cabeca_id", "VISOR"),
         Triple("Coroa de Energia", "gear_cabeca_id", "COROA"),
         Triple("Antenas Táticas", "gear_cabeca_id", "ANTENAS"),
+        Triple("Desativar · Sem Visor", "gear_cabeca_id", "NONE"),
         Triple("Asas de Energia 3D", "gear_costas_id", "ASAS"),
         Triple("Propulsor Orbital", "gear_costas_id", "JETPACK"),
         Triple("Capa Dinâmica", "gear_costas_id", "CAPA"),
+        Triple("Desativar · Sem Costas", "gear_costas_id", "NONE"),
         Triple("Espada de Plasma", "gear_mao_dir_id", "ESPADA_PLASMA"),
         Triple("Cetro de IA", "gear_mao_dir_id", "CETRO_IA"),
+        Triple("Desativar · Sem Arma", "gear_mao_dir_id", "NONE"),
         Triple("Escudo Holo", "gear_mao_esq_id", "ESCUDO_HOLO"),
-        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS")
+        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS"),
+        Triple("Desativar · Sem Escudo", "gear_mao_esq_id", "NONE")
     )
 
     private val ARSENAL_DEFAULTS = mapOf(
@@ -499,10 +503,21 @@ object ArenaPs5QuantumHubBuilder {
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         addView(TextView(context).apply {
-                            text = if (equipado) "ATIVO" else "EQUIPAR"
+                            val ehDesequipar = nomeItem.startsWith("Desativar")
+                            text = when {
+                                equipado -> "ATIVO"
+                                ehDesequipar -> "DESEQUIPAR"
+                                else -> "EQUIPAR"
+                            }
                             textSize = 9.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (equipado) Color.parseColor("#00E676") else Color.parseColor("#38BDF8"))
+                            setTextColor(
+                                when {
+                                    equipado -> Color.parseColor("#00E676")
+                                    ehDesequipar -> Color.parseColor("#FF9100")
+                                    else -> Color.parseColor("#38BDF8")
+                                }
+                            )
                         })
                     }
                     cell.setOnClickListener {
@@ -583,6 +598,53 @@ object ArenaPs5QuantumHubBuilder {
 
         // Tabela organizada de 2 colunas estilo PS5 Inventory
         cardEstudio.addView(tabelaInvContainer)
+
+        // ---- Personalização: ligar/desligar apêndices fixos do corpo ----
+        val rowAcessorios = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(context, 8), 0, 0)
+        }
+        fun estilizarToggle(tv: TextView, ativo: Boolean) {
+            tv.setTextColor(if (ativo) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
+            tv.background = GradientDrawable().apply {
+                cornerRadius = dp(context, 7).toFloat()
+                setColor(if (ativo) Color.parseColor("#00E676") else Color.parseColor("#0A101D"))
+                setStroke(1, Color.parseColor("#233862"))
+            }
+        }
+        fun criarToggle(
+            rotulo: String,
+            lerAtivo: () -> Boolean,
+            aoAlternar: (Boolean) -> Unit
+        ): TextView = TextView(context).apply {
+            textSize = 9.5f
+            maxLines = 1
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(2, 0, 2, 0)
+            }
+            val ativo = lerAtivo()
+            text = "$rotulo: ${if (ativo) "ON" else "OFF"}"
+            estilizarToggle(this, ativo)
+            setOnClickListener {
+                val novo = !lerAtivo()
+                aoAlternar(novo)
+                text = "$rotulo: ${if (novo) "ON" else "OFF"}"
+                estilizarToggle(this, novo)
+                previewAvatarView.aplicarAparenciaSalva()
+                previewAvatarView.invalidate()
+                onSincronizarOverlay()
+            }
+        }
+        rowAcessorios.addView(criarToggle("Acessórios do corpo", { CopilotSettings.acessoriosCorpoAtivos }) {
+            CopilotSettings.acessoriosCorpoAtivos = it
+        })
+        rowAcessorios.addView(criarToggle("Mini telas / HUD", { CopilotSettings.miniTelasAtivas }) {
+            CopilotSettings.miniTelasAtivas = it
+        })
+        cardEstudio.addView(rowAcessorios)
         root.addView(cardEstudio)
 
         // =========================================================================
