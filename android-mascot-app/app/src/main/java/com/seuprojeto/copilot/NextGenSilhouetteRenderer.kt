@@ -69,6 +69,20 @@ object NextGenSilhouetteRenderer {
         (Color.blue(cor) * (1f - f)).toInt()
     )
 
+    /**
+     * Mistura duas cores: `peso` é quanto da primeira (paleta do usuário) entra.
+     * Mantém um resíduo da cor do tipo para o mascote continuar reconhecível.
+     */
+    private fun misturar(corA: Int, corB: Int, peso: Float): Int {
+        val t = peso.coerceIn(0f, 1f)
+        return Color.argb(
+            255,
+            (Color.red(corA) * t + Color.red(corB) * (1f - t)).toInt(),
+            (Color.green(corA) * t + Color.green(corB) * (1f - t)).toInt(),
+            (Color.blue(corA) * t + Color.blue(corB) * (1f - t)).toInt()
+        )
+    }
+
     /** Cores padrão por tipo (para quando não há paleta customizada) */
     private val coresPrimarias = mapOf(
         TiposMascote.ROBO to Color.parseColor("#00E5FF"),
@@ -123,7 +137,7 @@ object NextGenSilhouetteRenderer {
         palette: MascoteArte.Paleta?,
         faseVida: FaseVida = FaseVida.ADULTO
     ) {
-        val _pal = palette ?: MascoteArte.PALETAS[0]
+        val pal = palette ?: MascoteArte.PALETAS[0]
 
         canvas.save()
         canvas.translate(cx, cy)
@@ -132,9 +146,14 @@ object NextGenSilhouetteRenderer {
         val inclinacao = if (ultraSecret) 30f else 0f // Modo Ultra tilt fixo
         canvas.rotate(inclinacao)
 
-        // --- Cores ---
-        val corPrim = if (ultraSecret) Color.parseColor("#FFD700") else coresPrimarias[tipo] ?: Color.WHITE
-        val corSec  = if (ultraSecret) Color.parseColor("#FF0055") else coresSecundarias[tipo] ?: Color.WHITE
+        // --- Cores: a paleta escolhida é a fonte de verdade do material ---
+        // Antes a paleta era ignorada e o corpo usava só a cor fixa do tipo,
+        // por isso trocar de aparência quase não mudava nada.
+        val corTipoPrim = coresPrimarias[tipo] ?: Color.WHITE
+        val corTipoSec = coresSecundarias[tipo] ?: Color.WHITE
+        val corPrim = if (ultraSecret) Color.parseColor("#FFD700") else misturar(pal.corpoTopo, corTipoPrim, 0.78f)
+        val corSec = if (ultraSecret) Color.parseColor("#FF0055") else misturar(pal.olho, corTipoSec, 0.78f)
+        val corOlho = if (ultraSecret) Color.parseColor("#FFD700") else pal.olho
 
         // --- 0. TRASEIRA EXCLUSIVA (asas, caudas, propulsores, runas, capas) ---
         ExclusiveBodyVariantsFX.desenharCamadaTraseiraExclusiva(
@@ -159,7 +178,7 @@ object NextGenSilhouetteRenderer {
         desenharMarcaDaFase(canvas, r, faseVida, corPrim, corSec)
 
         // --- 3. ROSTO REATIVO + LIP-SYNC + OLHAR ---
-        desenharFaceReativa(canvas, r, tipo, (genero == GeneroMascote.FEMININO), corPrim, olharX, olharY, pulsoAudio)
+        desenharFaceReativa(canvas, r, tipo, (genero == GeneroMascote.FEMININO), corOlho, olharX, olharY, pulsoAudio)
 
         // --- 3.1 TRAÇOS DE GÊNERO (diadema luminoso / ombreiras reforçadas) ---
         com.seuprojeto.copilot.ui.design.GenderSystemReal.aplicarTracosVisuaisGenero(
@@ -719,16 +738,8 @@ object NextGenSilhouetteRenderer {
         canvas.drawCircle(olhoDirXOffset, olhoDirYOffset, r * 0.14f, paintFill)
 
         // Pupilas (seguem o olhar com pequeno atraso suave)
-        paintFill.color = when (tipo) {
-            TiposMascote.ROBO, TiposMascote.CIBORGUE -> Color.parseColor("#00FFFF")
-            TiposMascote.GATA, TiposMascote.FADA -> Color.parseColor("#FF6B6B")
-            TiposMascote.DRAGAO, TiposMascote.DEMONIO -> Color.parseColor("#FFD166")
-            TiposMascote.NINJA -> Color.parseColor("#7C4DFF")
-            TiposMascote.SAMURAI -> Color.parseColor("#FFAB00")
-            TiposMascote.ALIEN, TiposMascote.ASTRONAUTA -> Color.parseColor("#00E5FF")
-            TiposMascote.ANJO, TiposMascote.MAGO -> Color.parseColor("#FFF59D")
-            else -> Color.parseColor("#333333")
-        }
+        // Cor vem da paleta escolhida (antes era fixa por tipo e não mudava).
+        paintFill.color = corNeon
         canvas.drawCircle(olhoEsqXOffset, olhoEsqYOffset, r * 0.09f, paintFill)
         canvas.drawCircle(olhoDirXOffset, olhoDirYOffset, r * 0.09f, paintFill)
 

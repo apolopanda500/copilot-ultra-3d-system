@@ -343,17 +343,13 @@ object ArenaPs5QuantumHubBuilder {
         Triple("Visor Holográfico", "gear_cabeca_id", "VISOR"),
         Triple("Coroa de Energia", "gear_cabeca_id", "COROA"),
         Triple("Antenas Táticas", "gear_cabeca_id", "ANTENAS"),
-        Triple("Desativar · Sem Visor", "gear_cabeca_id", "NONE"),
         Triple("Asas de Energia 3D", "gear_costas_id", "ASAS"),
         Triple("Propulsor Orbital", "gear_costas_id", "JETPACK"),
         Triple("Capa Dinâmica", "gear_costas_id", "CAPA"),
-        Triple("Desativar · Sem Costas", "gear_costas_id", "NONE"),
         Triple("Espada de Plasma", "gear_mao_dir_id", "ESPADA_PLASMA"),
         Triple("Cetro de IA", "gear_mao_dir_id", "CETRO_IA"),
-        Triple("Desativar · Sem Arma", "gear_mao_dir_id", "NONE"),
         Triple("Escudo Holo", "gear_mao_esq_id", "ESCUDO_HOLO"),
-        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS"),
-        Triple("Desativar · Sem Escudo", "gear_mao_esq_id", "NONE")
+        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS")
     )
 
     private val ARSENAL_DEFAULTS = mapOf(
@@ -503,26 +499,36 @@ object ArenaPs5QuantumHubBuilder {
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         addView(TextView(context).apply {
-                            val ehDesequipar = nomeItem.startsWith("Desativar")
+                            // Slots de acessório são toggles ON/OFF: segundo toque desequipa.
+                            val chaveArm = if (itemId.startsWith("ARM_")) {
+                                ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
+                            } else null
+                            val alternavel = chaveArm != null && chaveArm != "gear_roupa_id"
                             text = when {
+                                alternavel && equipado -> "ON"
+                                alternavel -> "OFF"
                                 equipado -> "ATIVO"
-                                ehDesequipar -> "DESEQUIPAR"
                                 else -> "EQUIPAR"
                             }
                             textSize = 9.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                             setTextColor(
                                 when {
+                                    alternavel && !equipado -> Color.parseColor("#94A3B8")
                                     equipado -> Color.parseColor("#00E676")
-                                    ehDesequipar -> Color.parseColor("#FF9100")
                                     else -> Color.parseColor("#38BDF8")
                                 }
                             )
                         })
                     }
                     cell.setOnClickListener {
-// Guarda idempotente: se já está equipado, não reaplica nem embaralha
-                        if (equipado) return@setOnClickListener
+                        // Acessórios de gear alternam ON/OFF; os demais slots só equipam.
+                        val chaveArm = if (itemId.startsWith("ARM_")) {
+                            ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
+                        } else null
+                        val alternavel = chaveArm != null && chaveArm != "gear_roupa_id"
+                        // Guarda idempotente: se já está equipado e não alterna, não reaplica.
+                        if (equipado && !alternavel) return@setOnClickListener
                         when {
                             itemId.startsWith("CORPO_") -> {
                                 val novoIdx = itemId.removePrefix("CORPO_").toIntOrNull() ?: 0
@@ -551,7 +557,12 @@ object ArenaPs5QuantumHubBuilder {
                                 val item = ARSENAL_CANONICO.getOrNull(novoIdx)
                                 if (item != null) {
                                     // Grava na chave real do slot desenhado pelo renderer.
-                                    sp.edit().putString(item.second, item.third).apply()
+                                    // Se o slot já tem este item, o segundo toque grava NONE.
+                                    val atualSlot = sp.getString(item.second, ARSENAL_DEFAULTS[item.second]) ?: ""
+                                    val desequipar = alternavel && atualSlot == item.third
+                                    sp.edit()
+                                        .putString(item.second, if (desequipar) "NONE" else item.third)
+                                        .apply()
                                 }
                             }
                         }
