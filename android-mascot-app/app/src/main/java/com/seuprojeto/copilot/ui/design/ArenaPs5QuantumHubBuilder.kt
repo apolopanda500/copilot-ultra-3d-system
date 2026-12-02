@@ -301,14 +301,14 @@ object ArenaPs5QuantumHubBuilder {
      * marcava o item como ATIVO e o mascote não trocava de visual (bug dos trajes).
      */
     private val TRAJES_CANONICOS: List<Pair<String, TrajeMascote>> = listOf(
-        "Núcleo Tático" to TrajeMascote.PADRAO_NUCLEO,
-        "Armadura Valkyria" to TrajeMascote.ARMADURA_MECHA,
-        "Manto Astral" to TrajeMascote.MANTO_ARCANO,
-        "Exoesqueleto Cyber" to TrajeMascote.JAQUETA_NEON,
+        "Núcleo Base" to TrajeMascote.PADRAO_NUCLEO,
+        "Valkyria Mecha" to TrajeMascote.ARMADURA_MECHA,
+        "Manto Arcano" to TrajeMascote.MANTO_ARCANO,
+        "Jaqueta Neon" to TrajeMascote.JAQUETA_NEON,
         "Traje Orbital" to TrajeMascote.TRAJE_ESPACIAL,
-        "Sombra Ninja" to TrajeMascote.KIMONO_CYBER,
+        "Kimono Cyber" to TrajeMascote.KIMONO_CYBER,
         "Terno Executivo" to TrajeMascote.TERNO_TRADER,
-        "Titã Ômega" to TrajeMascote.ARMADURA_SOBERANA
+        "Soberano Ômega" to TrajeMascote.ARMADURA_SOBERANA
     )
 
     /**
@@ -335,21 +335,60 @@ object ArenaPs5QuantumHubBuilder {
      */
     private val ARSENAL_CANONICO: List<Triple<String, String, String>> = listOf(
         Triple("Armadura Cyber Titan", "gear_roupa_id", "CYBER_ARMOR"),
-        Triple("Traje Tático Base", "gear_roupa_id", "TACTICAL"),
         Triple("Manto Quântico", "gear_roupa_id", "ARCANO_CLOAK"),
         Triple("Exoesqueleto Solar", "gear_roupa_id", "EXO_GOLD"),
         Triple("Traje Sombra Neon", "gear_roupa_id", "STEALTH"),
         Triple("Comandante Mecha", "gear_roupa_id", "MECHA_CMD"),
+        Triple("Caçador do Vazio", "gear_roupa_id", "VOID_HUNTER"),
+        Triple("Sentinela Ártica", "gear_roupa_id", "ARCTIC_SENTINEL"),
+        Triple("Ronin Carmesim", "gear_roupa_id", "CRIMSON_RONIN"),
         Triple("Visor Holográfico", "gear_cabeca_id", "VISOR"),
         Triple("Coroa de Energia", "gear_cabeca_id", "COROA"),
         Triple("Antenas Táticas", "gear_cabeca_id", "ANTENAS"),
+        Triple("Halo Orbital", "gear_cabeca_id", "HALO"),
+        Triple("Chifres Nova", "gear_cabeca_id", "HORNS"),
+        Triple("Diadema Arcano", "gear_cabeca_id", "REI_ARCANO"),
         Triple("Asas de Energia 3D", "gear_costas_id", "ASAS"),
         Triple("Propulsor Orbital", "gear_costas_id", "JETPACK"),
         Triple("Capa Dinâmica", "gear_costas_id", "CAPA"),
+        Triple("Asas Fênix", "gear_costas_id", "FENIX"),
+        Triple("Drone Orbital", "gear_costas_id", "DRONE"),
+        Triple("Manto Estelar", "gear_costas_id", "MANTO_ESTELAR"),
         Triple("Espada de Plasma", "gear_mao_dir_id", "ESPADA_PLASMA"),
         Triple("Cetro de IA", "gear_mao_dir_id", "CETRO_IA"),
         Triple("Escudo Holo", "gear_mao_esq_id", "ESCUDO_HOLO"),
-        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS")
+        Triple("Orbe de Dados", "gear_mao_esq_id", "ORBE_DADOS"),
+        Triple("Manopla de Pulso", "gear_mao_esq_id", "PULSE_GAUNTLET"),
+        Triple("Nano Drone", "gear_mao_esq_id", "NANO_DRONE")
+    )
+
+    /**
+     * Ligação roupa ↔ traje: evita o Arsenal e a aba Trajes mostrarem estados
+     * diferentes para a mesma peça. Equipar um item de roupa no Arsenal também
+     * veste o traje correspondente (e vice-versa).
+     */
+    private val ROUPA_PARA_TRAJE = mapOf(
+        "CYBER_ARMOR" to TrajeMascote.JAQUETA_NEON,
+        "TACTICAL" to TrajeMascote.PADRAO_NUCLEO,
+        "ARCANO_CLOAK" to TrajeMascote.MANTO_ARCANO,
+        "EXO_GOLD" to TrajeMascote.ARMADURA_SOBERANA,
+        "STEALTH" to TrajeMascote.KIMONO_CYBER,
+        "MECHA_CMD" to TrajeMascote.ARMADURA_MECHA,
+        "VOID_HUNTER" to TrajeMascote.MANTO_ARCANO,
+        "ARCTIC_SENTINEL" to TrajeMascote.TRAJE_ESPACIAL,
+        "CRIMSON_RONIN" to TrajeMascote.KIMONO_CYBER
+    )
+
+    /** Traje → id de roupa do Arsenal (usado ao equipar na aba Trajes). */
+    private val TRAJE_PARA_ROUPA = mapOf(
+        TrajeMascote.PADRAO_NUCLEO to "NONE",
+        TrajeMascote.ARMADURA_MECHA to "MECHA_CMD",
+        TrajeMascote.MANTO_ARCANO to "ARCANO_CLOAK",
+        TrajeMascote.JAQUETA_NEON to "CYBER_ARMOR",
+        TrajeMascote.TRAJE_ESPACIAL to "NONE",
+        TrajeMascote.KIMONO_CYBER to "STEALTH",
+        TrajeMascote.TERNO_TRADER to "NONE",
+        TrajeMascote.ARMADURA_SOBERANA to "EXO_GOLD"
     )
 
     private val ARSENAL_DEFAULTS = mapOf(
@@ -459,9 +498,15 @@ object ArenaPs5QuantumHubBuilder {
                     }
                 }
                 else -> {
-                    // Arsenal REAL: compara o valor salvo em cada slot de equipamento.
+                    // Arsenal REAL: a roupa é lida do TRAJE em uso (fonte única),
+                    // os demais slots comparam o valor salvo.
+                    val trajeAtual = OutfitAndArmorRenderer.obterTrajeAtivo(context)
                     ARSENAL_CANONICO.mapIndexed { idx, (nome, chave, valor) ->
-                        val atual = sp.getString(chave, ARSENAL_DEFAULTS[chave]) ?: ""
+                        val atual = if (chave == "gear_roupa_id") {
+                            TRAJE_PARA_ROUPA[trajeAtual] ?: "NONE"
+                        } else {
+                            sp.getString(chave, ARSENAL_DEFAULTS[chave]) ?: ""
+                        }
                         Triple("ARM_$idx", nome, atual == valor)
                     }
                 }
@@ -499,11 +544,12 @@ object ArenaPs5QuantumHubBuilder {
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         addView(TextView(context).apply {
-                            // Slots de acessório são toggles ON/OFF: segundo toque desequipa.
+                            // Todos os slots do Arsenal são toggles ON/OFF (inclui roupa):
+                            // o segundo toque desequipa e grava NONE no slot.
                             val chaveArm = if (itemId.startsWith("ARM_")) {
                                 ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
                             } else null
-                            val alternavel = chaveArm != null && chaveArm != "gear_roupa_id"
+                            val alternavel = chaveArm != null
                             text = when {
                                 alternavel && equipado -> "ON"
                                 alternavel -> "OFF"
@@ -522,11 +568,11 @@ object ArenaPs5QuantumHubBuilder {
                         })
                     }
                     cell.setOnClickListener {
-                        // Acessórios de gear alternam ON/OFF; os demais slots só equipam.
+                        // Todo item do Arsenal alterna ON/OFF; os demais slots apenas equipam.
                         val chaveArm = if (itemId.startsWith("ARM_")) {
                             ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
                         } else null
-                        val alternavel = chaveArm != null && chaveArm != "gear_roupa_id"
+                        val alternavel = chaveArm != null
                         // Guarda idempotente: se já está equipado e não alterna, não reaplica.
                         if (equipado && !alternavel) return@setOnClickListener
                         when {
@@ -544,7 +590,11 @@ object ArenaPs5QuantumHubBuilder {
                                     ?: TrajeMascote.PADRAO_NUCLEO
                                 // Equipa no renderizador real (grava roupa_id + atualiza cache).
                                 OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, traje)
-                                sp.edit().putInt("traje_equipado_idx", novoIdx).apply()
+                                // Mantém o Arsenal sincronizado com o traje escolhido.
+                                sp.edit()
+                                    .putInt("traje_equipado_idx", novoIdx)
+                                    .putString("gear_roupa_id", TRAJE_PARA_ROUPA[traje] ?: "NONE")
+                                    .apply()
                             }
                             itemId.startsWith("APAR_") -> {
                                 val novoIdx = itemId.removePrefix("APAR_").toIntOrNull() ?: 0
@@ -555,7 +605,22 @@ object ArenaPs5QuantumHubBuilder {
                             itemId.startsWith("ARM_") -> {
                                 val novoIdx = itemId.removePrefix("ARM_").toIntOrNull() ?: 0
                                 val item = ARSENAL_CANONICO.getOrNull(novoIdx)
-                                if (item != null) {
+                                if (item != null && item.second == "gear_roupa_id") {
+                                    // Roupa: o traje é a fonte única. Tocar de novo volta ao núcleo.
+                                    val atualSlot = TRAJE_PARA_ROUPA[OutfitAndArmorRenderer.obterTrajeAtivo(context)] ?: "NONE"
+                                    val desequipar = atualSlot == item.third
+                                    val traje = if (desequipar) {
+                                        TrajeMascote.PADRAO_NUCLEO
+                                    } else {
+                                        ROUPA_PARA_TRAJE[item.third] ?: TrajeMascote.PADRAO_NUCLEO
+                                    }
+                                    OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, traje)
+                                    val idxTraje = TRAJES_CANONICOS.indexOfFirst { it.second == traje }
+                                    sp.edit()
+                                        .putString("gear_roupa_id", TRAJE_PARA_ROUPA[traje] ?: "NONE")
+                                        .putInt("traje_equipado_idx", idxTraje.coerceAtLeast(0))
+                                        .apply()
+                                } else if (item != null) {
                                     // Grava na chave real do slot desenhado pelo renderer.
                                     // Se o slot já tem este item, o segundo toque grava NONE.
                                     val atualSlot = sp.getString(item.second, ARSENAL_DEFAULTS[item.second]) ?: ""

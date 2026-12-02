@@ -330,6 +330,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveFullscreen()
+        garantirOverlayFlutuante()
         atualizarStatusPainel()
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
         runCatching {
@@ -1421,6 +1422,19 @@ class MainActivity : AppCompatActivity() {
         MascotOverlayService.instance?.aplicarConfiguracoes()
         MascotOverlayService.instance?.reanimarCorpo()
         atualizarStatusPainel()
+    }
+
+    private fun garantirOverlayFlutuante() {
+        try {
+            if (!Settings.canDrawOverlays(this)) return
+            if (MascotOverlayService.instance != null) return
+            val svc = Intent(this, MascotOverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc)
+            } else {
+                startService(svc)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun atualizarStatusPainel() {

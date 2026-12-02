@@ -69,7 +69,7 @@ object Arena10OutOf10MasterBuilder {
         rowAcoes.addView(compacto(context, "Auditar & Reparar", Color.parseColor("#00E676"), Color.parseColor("#0F1E33")) { auditarERepararCodigosVivos(context); previewAvatarView.aplicarAparenciaSalva(); previewAvatarView.invalidate(); onSincronizarOverlay() })
         cardHero.addView(rowAcoes); root.addView(cardHero)
 
-        // Perfil editÃ¡vel do mascote + multiplicador de poder
+        // Perfil edit¡vel do mascote + multiplicador de poder
         root.addView(
             MascotCustomProfileAndPowerHub.criarCardPerfilEPoderMascote(context) {
                 previewAvatarView.aplicarAparenciaSalva(); previewAvatarView.invalidate(); onSincronizarOverlay()

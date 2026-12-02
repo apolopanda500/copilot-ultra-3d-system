@@ -1946,10 +1946,21 @@ class MascotOverlayService : Service() {
 
     private fun anexarViewUnicaNoWindowManager(novaView: android.view.View, params: android.view.WindowManager.LayoutParams) {
         rootContainerView?.let { antiga -> try { wm.removeViewImmediate(antiga) } catch (_: Exception) {} }
-        try { if (novaView.parent != null) wm.removeViewImmediate(novaView) } catch (_: Exception) {}
-        // Widget flutuante removido por solicitação do usuário: não anexar overlay.
-        rootContainerView = null
-        try { novaView.visibility = android.view.View.GONE } catch (_: Exception) {}
+        try { if (novaView.parent != null) (novaView.parent as? android.view.ViewGroup)?.removeView(novaView) } catch (_: Exception) {}
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            rootContainerView = null
+            try { novaView.visibility = android.view.View.GONE } catch (_: Exception) {}
+            return
+        }
+        try {
+            wm.addView(novaView, params)
+            rootContainerView = novaView
+            val naArena = try { com.seuprojeto.copilot.MainActivity.estaNaAbaArena() } catch (_: Exception) { false }
+            novaView.visibility = if (naArena) android.view.View.GONE else android.view.View.VISIBLE
+        } catch (_: Exception) {
+            rootContainerView = null
+            try { novaView.visibility = android.view.View.GONE } catch (_: Exception) {}
+        }
     }
 
     override fun onDestroy() {
