@@ -99,6 +99,7 @@ object FreeModels2026Router {
         userPrompt: String,
         variante: Int = 0
     ): String = withContext(Dispatchers.IO) {
+        val systemPromptFinal = runCatching { val perfil = com.seuprojeto.copilot.ui.design.MascotCustomProfileAndPowerHub.obterDiretrizDePersonalidadeIa(context); if (perfil.isBlank()) systemPrompt else systemPrompt + "\n\n" + perfil }.getOrDefault(systemPrompt)
         // Delega para o cerebro unificado (GeminiBrainCloneEngine) com system prompt do chamador
         // (inclui formato JSON/ferramentas quando vindo do CopilotProAgentCore).
         val respostaClone = try {
@@ -106,7 +107,7 @@ object FreeModels2026Router {
                 context = context,
                 perguntaUsuario = userPrompt,
                 historicoContexto = "",
-                systemPromptExtra = systemPrompt
+                systemPromptExtra = systemPromptFinal
             )
         } catch (_: Exception) { "" }
         if (respostaClone.isNotBlank() && !respostaClone.startsWith("Os provedores gratuitos de IA oscilaram")) {
@@ -120,30 +121,30 @@ object FreeModels2026Router {
         // BYOK / provedores configuráveis (mantêm systemPrompt do chamador intacto)
         val openaiKey = prefs.getString("key_openai", "") ?: ""
         if (openaiKey.isNotBlank() && (modeloAtivoId.startsWith("gpt-") || modeloAtivoId.startsWith("openai"))) {
-            comRetry { chamarOpenAiCompatible("https://api.openai.com/v1/chat/completions", openaiKey, modeloAtivoId.ifBlank { "gpt-4o-mini" }, "OpenAI", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            comRetry { chamarOpenAiCompatible("https://api.openai.com/v1/chat/completions", openaiKey, modeloAtivoId.ifBlank { "gpt-4o-mini" }, "OpenAI", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
         val anthropicKey = prefs.getString("key_anthropic", "") ?: ""
         if (anthropicKey.isNotBlank() && (modeloAtivoId.startsWith("claude-") || modeloAtivoId.startsWith("anthropic"))) {
-            comRetry { chamarAnthropic("https://api.anthropic.com/v1/messages", anthropicKey, modeloAtivoId.removePrefix("anthropic/").ifBlank { "claude-3-5-sonnet-latest" }, "Anthropic", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            comRetry { chamarAnthropic("https://api.anthropic.com/v1/messages", anthropicKey, modeloAtivoId.removePrefix("anthropic/").ifBlank { "claude-3-5-sonnet-latest" }, "Anthropic", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
         val xaiKey = prefs.getString("key_xai", "") ?: ""
         if (xaiKey.isNotBlank() && (modeloAtivoId.startsWith("grok-") || modeloAtivoId.startsWith("xai"))) {
-            comRetry { chamarOpenAiCompatible("https://api.x.ai/v1/chat/completions", xaiKey, modeloAtivoId.ifBlank { "grok-3-mini" }, "xAI", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            comRetry { chamarOpenAiCompatible("https://api.x.ai/v1/chat/completions", xaiKey, modeloAtivoId.ifBlank { "grok-3-mini" }, "xAI", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
         val opencodeKey = prefs.getString("key_opencode", "") ?: ""
         if (opencodeKey.isNotBlank() && modeloAtivoId.startsWith("opencode")) {
             val ocUrl = prefs.getString("url_opencode", "")?.ifBlank { "https://opencode.ai/v1/chat/completions" } ?: "https://opencode.ai/v1/chat/completions"
             val ocModel = prefs.getString("model_opencode", "")?.ifBlank { "gpt-4.1-mini" } ?: "gpt-4.1-mini"
             val isClaude = ocModel.startsWith("claude-", true)
-            val resp = if (isClaude) comRetry { chamarAnthropic("https://opencode.ai/inference/anthropic/v1/messages", opencodeKey, ocModel, "OpenCode", systemPrompt, userPrompt, tokensEstimadosEntrada) }
-                       else comRetry { chamarOpenAiCompatible(ocUrl, opencodeKey, ocModel, "OpenCode", systemPrompt, userPrompt, tokensEstimadosEntrada) }
+            val resp = if (isClaude) comRetry { chamarAnthropic("https://opencode.ai/inference/anthropic/v1/messages", opencodeKey, ocModel, "OpenCode", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }
+                       else comRetry { chamarOpenAiCompatible(ocUrl, opencodeKey, ocModel, "OpenCode", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }
             resp?.let { return@withContext it }
         }
         val clineKey = prefs.getString("key_cline", "") ?: ""
         if (clineKey.isNotBlank() && modeloAtivoId.startsWith("cline")) {
             val clUrl = prefs.getString("url_cline", "")?.ifBlank { "https://api.cline.bot/v1/chat/completions" } ?: "https://api.cline.bot/v1/chat/completions"
             val clModel = prefs.getString("model_cline", "")?.ifBlank { "cline-free/nemotron-3.5-super-vl" } ?: "cline-free/nemotron-3.5-super-vl"
-            comRetry { chamarOpenAiCompatible(clUrl, clineKey, clModel, "Cline", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            comRetry { chamarOpenAiCompatible(clUrl, clineKey, clModel, "Cline", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
         val githubKey = prefs.getString("key_github", "")?.ifBlank { prefs.getString("key_github_classic", "") ?: "" } ?: ""
         if (githubKey.isNotBlank() && (modeloAtivoId.startsWith("github") || modeloAtivoId.startsWith("github/"))) {
@@ -151,13 +152,13 @@ object FreeModels2026Router {
                 modeloAtivoId.startsWith("github/") -> modeloAtivoId.removePrefix("github/")
                 else -> prefs.getString("model_github", "")?.ifBlank { "gpt-4o" } ?: "gpt-4o"
             }
-            comRetry { chamarOpenAiCompatible("https://models.github.ai/inference/chat/completions", githubKey, ghModel.ifBlank { "gpt-4o" }, "GitHub Models", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            comRetry { chamarOpenAiCompatible("https://models.github.ai/inference/chat/completions", githubKey, ghModel.ifBlank { "gpt-4o" }, "GitHub Models", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
         val customKey = prefs.getString("key_custom", "") ?: ""
         if (customKey.isNotBlank() && modeloAtivoId.startsWith("custom")) {
             val cuUrl = prefs.getString("url_custom", "") ?: ""
             val cuModel = prefs.getString("model_custom", "")?.ifBlank { "default" } ?: "default"
-            if (cuUrl.isNotBlank()) comRetry { chamarOpenAiCompatible(cuUrl, customKey, cuModel, "Custom", systemPrompt, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
+            if (cuUrl.isNotBlank()) comRetry { chamarOpenAiCompatible(cuUrl, customKey, cuModel, "Custom", systemPromptFinal, userPrompt, tokensEstimadosEntrada) }?.let { return@withContext it }
         }
 
         val orKey = prefs.getString("key_openrouter", "") ?: ""
@@ -169,7 +170,7 @@ object FreeModels2026Router {
                     apiKey = orKey,
                     model = modeloOr,
                     nomeExibicao = nomeOr,
-                    system = systemPrompt,
+                    system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
                 )
@@ -185,7 +186,7 @@ object FreeModels2026Router {
                     apiKey = groqKey,
                     model = modeloGroq,
                     nomeExibicao = nomeGroq,
-                    system = systemPrompt,
+                    system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
                 )
@@ -201,7 +202,7 @@ object FreeModels2026Router {
                     apiKey = cerebrasKey,
                     model = modeloCer,
                     nomeExibicao = nomeCer,
-                    system = systemPrompt,
+                    system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
                 )
@@ -216,7 +217,7 @@ object FreeModels2026Router {
                     apiKey = mistralKey,
                     model = "mistral-small-latest",
                     nomeExibicao = "Mistral · Small (Free Tier)",
-                    system = systemPrompt,
+                    system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
                 )
@@ -225,11 +226,11 @@ object FreeModels2026Router {
 
 val geminiKey = prefs.getString("key_gemini", "") ?: ""
         if (geminiKey.isNotBlank()) {
-            comRetry { chamarGeminiGratuito(geminiKey, systemPrompt, userPrompt, tokensEstimadosEntrada) }
+            comRetry { chamarGeminiGratuito(geminiKey, systemPromptFinal, userPrompt, tokensEstimadosEntrada) }
                 ?.let { return@withContext it }
         }
 
-        comRetry { chamarPollinationsSemChave(systemPrompt, userPrompt, tokensEstimadosEntrada) }
+        comRetry { chamarPollinationsSemChave(systemPromptFinal, userPrompt, tokensEstimadosEntrada) }
             ?: "Sem resposta dos provedores gratuitos no momento. Verifique sua conexão."
     }
 

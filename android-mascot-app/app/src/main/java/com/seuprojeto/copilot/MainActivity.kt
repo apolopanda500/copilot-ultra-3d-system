@@ -601,18 +601,19 @@ class MainActivity : AppCompatActivity() {
             isClickable = false
             isFocusable = false
         }
-        val content = com.seuprojeto.copilot.ui.design.Arena10OutOf10MasterBuilder.construirAbaArena10OutOf10(
+        val arenaView = com.seuprojeto.copilot.ui.design.ArenaPs5QuantumHubBuilder.construirArenaPs5Completa(
             context = this,
             previewAvatarView = previewAvatar,
             onSincronizarOverlay = {
                 try { MascotOverlayService.instance?.aplicarConfiguracoes() } catch (_: Exception) {}
+                try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(this) } catch (_: Exception) {}
             }
         )
-        return StableScrollView(this).apply {
-            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-            isFillViewport = true
-            addView(content)
-        }
+        return com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.envolverAbaComScrollPadrao(
+            context = this,
+            conteudoAba = arenaView,
+            exibirBotaoRapido = true
+        )
     }
 
 
@@ -855,13 +856,13 @@ class MainActivity : AppCompatActivity() {
         val ide = card()
         var outRef: TextView? = null
         val tabMgr = com.seuprojeto.copilot.ui.design.MultiTabTerminalManager(this) { aba ->
-            try { outRef?.text = if (aba.bufferSaida.isEmpty()) "$ copilot agent --workspace MQL5\nDigite /help para ver comandos." else aba.bufferSaida.toString().takeLast(12000) } catch (_: Exception) {}
+            try { outRef?.text = if (aba.bufferSaida.isEmpty()) "Pronto. Envie sua pergunta ou comando." else aba.bufferSaida.toString().takeLast(12000) } catch (_: Exception) {}
         }
         terminalTabManager = tabMgr
         ide.addView(tabMgr.viewBarraAbas)
         val tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,2) } }
         val out = TextView(this).apply {
-            text = "$ copilot agent --workspace MQL5\nDigite comando, /models, /mcp, /rules, /undo, /compact, /push."
+            text = "Pronto. Envie sua pergunta ou comando."
             textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE
             setTextColor(Color.parseColor("#B7F7C6"))
             setPadding(CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12))
@@ -1024,7 +1025,7 @@ class MainActivity : AppCompatActivity() {
             // Estagio 0: facilitacao + comando nativo CLI instantaneo (<5ms, sem IA)
             val bruta = cmd.trim()
             val c0 = com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.normalizarEFacilitarEntrada(bruta)
-            val c = com.seuprojeto.copilot.automation.engine.SmartCommandIntentParser.normalizarComandoNatural(c0)
+            var c = com.seuprojeto.copilot.automation.engine.SmartCommandIntentParser.normalizarComandoNatural(c0)
             if (c.isEmpty()) return
             try {
                 val nativo = com.seuprojeto.copilot.automation.engine.CopilotCliShellEngine.tentarExecutarComandoNativoCli(this@MainActivity, c)
@@ -1034,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (_: Exception) {}
             com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.registrarNoHistorico(c)
-            val cLow = c.lowercase()
+            var cLow = c.lowercase()
             if (cLow.startsWith("/bg ")) {
                 val bgCmd = c.removePrefix("/bg ").trim()
                 appendTerminalLog("$ /bg $bgCmd")
@@ -1091,9 +1092,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             if (cLow == "/help" || cLow == "/ajuda" || cLow == "ajuda" || cLow == "?") {
-                runOnUiThread {
-                    terminalAjudaAberta = true
-                    }
+                c = "Explique de forma objetiva o que você pode fazer neste terminal agora e como posso começar. Responda de forma dinâmica e curta."
+                cLow = c.lowercase()
             }
             if (cLow == "/new" || cLow.startsWith("/new ")) {
                 val nome = c.removePrefix("/new").removePrefix("/NEW").trim().ifBlank { null }

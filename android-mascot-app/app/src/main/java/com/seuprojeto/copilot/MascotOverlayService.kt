@@ -170,7 +170,8 @@ class MascotOverlayService : Service() {
             try { motionController?.setEconomiaAtiva(ativo) } catch (_: Exception) {}
         }
         startImmortalNotification()
-        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.exibirOuAtualizarDynamicPill(this) } catch (_: Exception) {}
+        // Pilula Dinamica flutuante removida por solicitacao: limpa qualquer residuo.
+        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
         DynamicEndpointManager.syncFromCloud(this)
         // 24/7: se o Android matar o serviço, o alarme revive. Dia vira às 00:00 de SP.
         AutoRevive.marcarDesejado(this, true)
@@ -1931,7 +1932,8 @@ class MascotOverlayService : Service() {
                 else startForeground(1001, notif)
             } catch (_: Exception) {}
         } catch (_: Exception) {}
-        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.exibirOuAtualizarDynamicPill(this) } catch (_: Exception) {}
+        // Pilula Dinamica flutuante removida por solicitacao: limpa qualquer residuo.
+        try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
     }
 
     fun projetarHolograma3D(tipo: com.seuprojeto.copilot.ui.design.TipoHolograma3D = com.seuprojeto.copilot.ui.design.TipoHolograma3D.TELEMETRIA_SISTEMA): String {
@@ -1945,8 +1947,9 @@ class MascotOverlayService : Service() {
     private fun anexarViewUnicaNoWindowManager(novaView: android.view.View, params: android.view.WindowManager.LayoutParams) {
         rootContainerView?.let { antiga -> try { wm.removeViewImmediate(antiga) } catch (_: Exception) {} }
         try { if (novaView.parent != null) wm.removeViewImmediate(novaView) } catch (_: Exception) {}
-        rootContainerView = novaView
-        wm.addView(novaView, params)
+        // Widget flutuante removido por solicitação do usuário: não anexar overlay.
+        rootContainerView = null
+        try { novaView.visibility = android.view.View.GONE } catch (_: Exception) {}
     }
 
     override fun onDestroy() {

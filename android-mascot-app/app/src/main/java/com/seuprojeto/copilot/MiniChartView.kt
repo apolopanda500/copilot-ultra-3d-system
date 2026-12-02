@@ -140,7 +140,8 @@ class MiniChartView(
     private val d = resources.displayMetrics.density
     private fun dp(v: Float) = v * d
 
-    private fun sp(v: Float) = v * d * 0.96f
+    // ---------------- Para gestos de rolagem vertical sobre o gráfico ----------------
+private fun sp(v: Float) = v * d * 0.96f
 
     private val headerH get() = dp(62f)
     private val timeAxisH get() = dp(18f)
@@ -302,6 +303,13 @@ class MiniChartView(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.x - downX)
+                    val dy = kotlin.math.abs(event.y - downY)
+                    // Se o gesto for vertical, devolve o toque para o ScrollView rolar a página suavemente
+                    if (dy > dx * 1.3f && dy > 18f) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return@setOnTouchListener false
+                    }
                     velocityTracker?.addMovement(event)
                     if (isPinching) { removeCallbacks(longPressRunnable); return@setOnTouchListener true }
 

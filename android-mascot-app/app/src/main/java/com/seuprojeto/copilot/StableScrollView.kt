@@ -30,6 +30,12 @@ class StableScrollView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : ScrollView(context, attrs, defStyleAttr) {
 
+    init {
+        isVerticalScrollBarEnabled = true
+        // Avoid Samsung/Android ScrollBarDrawable.mutate() NPE seen on R9XY1016R6V.
+        isScrollbarFadingEnabled = true
+    }
+
     override fun requestChildFocus(child: View?, focused: View?) {
         // Só rola para campos editáveis (o resto é toque/botão: não move a página)
         val editavel = focused is EditText

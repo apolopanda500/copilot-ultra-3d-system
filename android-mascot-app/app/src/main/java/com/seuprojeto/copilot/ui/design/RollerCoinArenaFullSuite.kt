@@ -15,7 +15,6 @@
 
 package com.seuprojeto.copilot.ui.design
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,7 +24,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
-import kotlin.random.Random
 
 object RollerCoinArenaFullSuite {
 
@@ -42,6 +40,11 @@ object RollerCoinArenaFullSuite {
 
     private fun registrarAtualizador(bloco: () -> Unit) {
         atualizadores.add(bloco)
+    }
+
+    /** Remove o atualizador ao desanexar a Arena: evita acúmulo de views antigas. */
+    private fun desregistrarAtualizador(bloco: () -> Unit) {
+        atualizadores.remove(bloco)
     }
 
     private fun dp(context: Context, v: Int): Int =
@@ -190,8 +193,6 @@ object RollerCoinArenaFullSuite {
             setPadding(dp(context, 4), 0, dp(context, 4), dp(context, 8))
         }
 
-        // ---------------- 4. MINI-DESAFIOS ----------------
-        val cardGames = criarCardRc(context, "#1E3254")
         // ---------------- 4. PROGRESSÃO POR USO REAL (SEM MISSÕES ARTIFICIAIS) ----------------
         val cardUsoReal = criarCardRc(context, "#1E3254")
         cardUsoReal.addView(titulo(context, "EVOLUÇÃO POR USO REAL DO COPILOT"))
@@ -217,7 +218,7 @@ object RollerCoinArenaFullSuite {
             val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
             txtPoderTotal.text = hud.poderTotalFormatado
             txtDetalhePower.text = "Base: ${hud.poderPermanenteGhz} GH/s · Boost 24h: +${hud.poderTemporarioGhz} GH/s\n" +
-                "💎 CP: ${hud.computePoints} · 🔥 Streak: ${hud.streakDias}d · Usado: ${hud.minutosUsoHoje}/10 min"
+                "💎 CP: ${hud.computePoints} · 🔥 Streak: ${hud.streakDias}d · Uso hoje: ${hud.minutosUsoHoje}m"
             txtNivelRc.text = "Nível ${hud.nivel} (${hud.estagioVisualNome}) · ${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP"
             barraNivel.progress = hud.pctNivel
 
@@ -237,18 +238,23 @@ object RollerCoinArenaFullSuite {
                 }
             }
 
-            val assinaturaRigs = hud.rigsEquipadosIds.joinToString("|") + "#" + hud.computePoints
+            // Reconstrói a grade SOMENTE quando o conjunto de rigs equipados muda.
+            // Antes o CP entrava na assinatura e a cada ganho de CP a grade era
+            // recriada, causando o "pulo" da página durante o auto-refresh.
+            val assinaturaRigs = hud.rigsEquipadosIds.joinToString("|")
             if (assinaturaRigs != ultimaAssinaturaRigs) {
                 ultimaAssinaturaRigs = assinaturaRigs
                 gridRigsContainer.removeAllViews()
-                for (r in 0 until 2) {
+                val totalSlots = minOf(4, RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS.size)
+                for (r in 0 until (totalSlots + 1) / 2) {
                 val rowSlots = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, 0, 0, dp(context, 6))
                 }
                 for (c in 0 until 2) {
                     val idxRig = r * 2 + c
-                    val rig = RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS[idxRig]
+                    if (idxRig >= totalSlots) break
+                    val rig = RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS.getOrNull(idxRig) ?: break
                     val equipado = hud.rigsEquipadosIds.contains(rig.id)
                     val slotCard = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
@@ -302,12 +308,24 @@ object RollerCoinArenaFullSuite {
         }
 
         // Mantém o HUD sincronizado ao reabrir a aba e após tarefas reais.
-        registrarAtualizador { sincronizarHudSala() }
+        val blocoAtualizador: () -> Unit = { sincronizarHudSala() }
+        registrarAtualizador(blocoAtualizador)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var ultimaAssinaturaHud = ""
         val tick = object : Runnable {
             override fun run() {
                 if (!container.isAttachedToWindow) return
-                sincronizarHudSala()
+                // Só sincroniza quando algo realmente mudou: evita re-layout/refresh
+                // contínuo da página (era o que fazia a Arena "se mexer sozinha").
+                val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
+                val assinaturaHud = "${hud.nivel}#${hud.xpAtualNoNivel}#${hud.pctNivel}#" +
+                    "${hud.poderTotalFormatado}#${hud.poderPermanenteGhz}#${hud.poderTemporarioGhz}#" +
+                    "${hud.bateriaPct}#${hud.computePoints}#${hud.streakDias}#${hud.minutosUsoHoje}#" +
+                    hud.rigsEquipadosIds.joinToString("|")
+                if (assinaturaHud != ultimaAssinaturaHud) {
+                    ultimaAssinaturaHud = assinaturaHud
+                    sincronizarHudSala()
+                }
                 handler.postDelayed(this, 3000L)
             }
         }
@@ -318,92 +336,12 @@ object RollerCoinArenaFullSuite {
 
             override fun onViewDetachedFromWindow(v: android.view.View) {
                 handler.removeCallbacks(tick)
+                desregistrarAtualizador(blocoAtualizador)
             }
         })
 
         sincronizarHudSala()
         return container
-    }
-
-    /**
-     * Desafio lógico rápido: só credita poder/XP/CP quando a resposta está
-     * correta, e sobe a dificuldade (1..10). Não existe XP por clique vazio.
-     */
-    private fun abrirDesafioRapido(
-        context: Context,
-        tituloJogo: String,
-        gameKey: String,
-        ghzBase: Int,
-        onConcluir: (msg: String, novoNivel: Int) -> Unit
-    ) {
-        val spUi = context.getSharedPreferences(PREFS_RC_UI, Context.MODE_PRIVATE)
-        val nivel = spUi.getInt("lvl_$gameKey", 1).coerceIn(1, 10)
-        val a = Random.nextInt(4 * nivel, 12 * nivel)
-        val b = Random.nextInt(3 * nivel, 9 * nivel)
-        val respostaCerta = a + b
-        val opcoes = listOf(
-            respostaCerta,
-            respostaCerta + nivel,
-            (respostaCerta - nivel).coerceAtLeast(1)
-        ).shuffled().map { it.toString() }
-
-        lateinit var dialog: AlertDialog
-        val layout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 18), dp(context, 8), dp(context, 18), dp(context, 8))
-        }
-        layout.addView(TextView(context).apply {
-            text = "Quanto é $a + $b?"
-            textSize = 16f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(context, 8))
-        })
-        for (opcao in opcoes) {
-            val btnOpcao = TextView(context).apply {
-                text = opcao
-                textSize = 17f
-                gravity = Gravity.CENTER
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                setPadding(dp(context, 10), dp(context, 12), dp(context, 10), dp(context, 12))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 8).toFloat()
-                    setColor(Color.parseColor("#132238"))
-                    setStroke(dp(context, 1), Color.parseColor("#2962FF"))
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, dp(context, 4), 0, dp(context, 4)) }
-                setOnClickListener {
-                    dialog.dismiss()
-                    if (opcao.toIntOrNull() == respostaCerta) {
-                        val proximoNivel = (nivel + 1).coerceAtMost(10)
-                        spUi.edit().putInt("lvl_$gameKey", proximoNivel).apply()
-                        val bonusGhz = ghzBase + (nivel * 35)
-                        val res = RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(
-                            context = context,
-                            nomeAcao = "$tituloJogo (Nv.$nivel)",
-                            poderBonusGhz = bonusGhz,
-                            xpBase = 20 + (nivel * 3),
-                            cpGanho = 15 + (nivel * 2)
-                        )
-                        onConcluir("🏆 Vitória no $tituloJogo! $res", proximoNivel)
-                    } else {
-                        onConcluir("⚠️ Resposta incorreta ($a + $b = $respostaCerta). Tente novamente!", nivel)
-                    }
-                }
-            }
-            layout.addView(btnOpcao)
-        }
-
-        dialog = AlertDialog.Builder(context)
-            .setTitle("$tituloJogo · Nível $nivel/10")
-            .setView(layout)
-            .setNegativeButton("Sair", null)
-            .create()
-        dialog.show()
     }
 
     private fun titulo(context: Context, texto: String) = TextView(context).apply {

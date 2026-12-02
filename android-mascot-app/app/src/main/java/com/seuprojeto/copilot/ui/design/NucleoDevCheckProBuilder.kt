@@ -127,9 +127,6 @@ object NucleoDevCheckProBuilder {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(context, 8), 0, 0)
         }
-        rowBtns.addView(criarBotaoDc(context, "Abrir Arena", "#132238") {
-            onAlternarMascote()
-        })
         rowBtns.addView(criarBotaoDc(context, "Falar Agora", "#132238") {
             onFalarAgora()
         })
@@ -380,7 +377,7 @@ object NucleoDevCheckProBuilder {
     private fun montarSubAbaBenchmarks(context: Context, host: LinearLayout) {
         val card = criarCardDc(context, "#00E5FF")
         card.addView(TextView(context).apply {
-            text = "BENCHMARK REAL DE DESEMPENHO (CPU & I/O)"
+            text = "DESEMPENHO REAL: CPU + DISCO"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -388,7 +385,7 @@ object NucleoDevCheckProBuilder {
         })
 
         val txtResultadoBench = TextView(context).apply {
-            text = "Toque abaixo para executar um teste matemático de CPU e gravação física em disco."
+            text = "Teste real neste aparelho: 1.500.000 operações sqrt em ${Runtime.getRuntime().availableProcessors()} núcleos lógicos e escrita/leitura de 1 MB no cache."
             textSize = 11f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#94A3B8"))
@@ -396,7 +393,7 @@ object NucleoDevCheckProBuilder {
         }
         card.addView(txtResultadoBench)
 
-        card.addView(criarBotaoDc(context, "Executar Benchmark Real", "#2962FF") {
+        card.addView(criarBotaoDc(context, "Executar Teste CPU/Disco", "#2962FF") {
             val t0 = SystemClock.elapsedRealtime()
             var acc = 0.0
             for (i in 1..1_500_000) {

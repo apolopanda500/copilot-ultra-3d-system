@@ -44,10 +44,10 @@ object RollerCoinStyleRackAndXpEngine {
     @Volatile private var ultimoHeartbeatUsoMs = 0L
 
     val CATALOGO_RIGS = listOf(
-        RigVirtualItem("RIG_NANO", "Núcleo Nano v1", 250, 0, "Comum"),
-        RigVirtualItem("RIG_TURBO", "Turbina Ciano X2", 600, 350, "Raro"),
-        RigVirtualItem("RIG_QUANTUM", "Matriz Quântica 3D", 1400, 1100, "Épico"),
-        RigVirtualItem("RIG_OMEGA", "Reator Ômega Astral", 3200, 3000, "Lendário")
+        RigVirtualItem("RIG_NANO", "Reator Pulse PS5", 1_500, 0, "Base"),
+        RigVirtualItem("RIG_TURBO", "Turbina Dual-Core X", 8_500, 350, "Raro"),
+        RigVirtualItem("RIG_QUANTUM", "Matriz Quântica 3D", 45_000, 1_100, "Épico"),
+        RigVirtualItem("RIG_OMEGA", "Singularidade Ômega", 250_000, 3_000, "Lendário")
     )
 
     fun calcularMetaXpParaNivel(nivel: Int): Int {
@@ -266,15 +266,18 @@ object RollerCoinStyleRackAndXpEngine {
             }
         }
         val batPct = sp.getInt("bateria_pct", 100)
-        val poderEfetivoGhz = ((poderPerm + poderTemp) * (batPct / 100f)).toInt()
-        val poderStr = when {
-            poderEfetivoGhz >= 1_000_000 -> "%.2f PH/s".format(poderEfetivoGhz / 1_000_000.0)
-            poderEfetivoGhz >= 1_000 -> "%.2f TH/s".format(poderEfetivoGhz / 1_000.0)
-            else -> "$poderEfetivoGhz GH/s"
-        }
         val xpTotal = MasterProgressionSystem.obterXpAtual(context)
         val (nivel, xpNoNivel, metaNivel) = calcularProgressoReal(xpTotal)
         val pctNivel = if (metaNivel > 0) ((xpNoNivel * 100) / metaNivel).coerceIn(0, 100) else 0
+        val streakDias = sp.getInt("streak_dias", 1)
+        val multQuantico = 1.0 + (nivel * 0.25) + (streakDias * 0.10)
+        val poderTotalGhz = (((poderPerm + poderTemp) * (batPct / 100f)) * multQuantico).toLong()
+        val poderStr = when {
+            poderTotalGhz >= 1_000_000_000L -> "%.2f EH/s".format(poderTotalGhz / 1_000_000_000.0)
+            poderTotalGhz >= 1_000_000L -> "%.2f PH/s".format(poderTotalGhz / 1_000_000.0)
+            poderTotalGhz >= 1_000L -> "%.2f TH/s".format(poderTotalGhz / 1_000.0)
+            else -> "$poderTotalGhz GH/s"
+        }
         val estagio = LevelEvolution3DVisualSystem.obterEstagioPorNivel(nivel)
         return EstadoRollerCoinHud(
             nivel = nivel,
@@ -286,7 +289,7 @@ object RollerCoinStyleRackAndXpEngine {
             poderTemporarioGhz = poderTemp,
             bateriaPct = batPct,
             computePoints = sp.getInt("compute_points", 0),
-            streakDias = sp.getInt("streak_dias", 1),
+            streakDias = streakDias,
             minutosUsoHoje = sp.getInt("min_uso_$hoje", 0),
             rigsEquipadosIds = equipados,
             estagioVisualNome = estagio.nomeEstilo
