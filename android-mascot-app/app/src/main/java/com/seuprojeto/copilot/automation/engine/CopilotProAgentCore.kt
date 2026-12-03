@@ -807,7 +807,19 @@ class CopilotProAgentCore(private val context: Context) {
         if (planoJson == null) {
             // fallback: encaminha para hub/neural quando não é plano de código local
             val hub = chamarHubNeural(cmd)
-            val out = hub ?: respostaIa
+            /*
+                NUNCA devolve o texto fixo de "provedores gratuitos de IA oscilaram"
+                como resposta final do usuario. Esse texto e de FALHA de infraestrutura
+                (todos os provedores livres falharam), nao e resposta da IA. So entra no
+                caminho fixo se o hub neural tambem nao devolver conteudo — e nesse caso
+                devolve uma mensagem honesta de indisponibilidade, nunca um texto generico
+                disfarçado de resposta.
+            */
+            val out = hub ?: respostaIa.let { fix ->
+                if (fix.startsWith("Os provedores gratuitos de IA oscilaram")) {
+                    "A IA ainda nao conseguiu responder agora. A rede pode estar instavel — tente novamente em instantes. Se o problema persistir, configure uma chave gratuita via /key gemini|groq|openrouter|cerebras|mistral|huggingface <chave>."
+                } else fix
+            }
             onStreamPasso("AGENT", "Resposta", out.take(1600))
             return@withContext out
         }
@@ -919,11 +931,11 @@ class CopilotProAgentCore(private val context: Context) {
         val (rotulo, lat, lon) = coordenadasClima(low)
         val r = try { com.seuprojeto.copilot.ClimaTempo.buscar(lat, lon) } catch (_: Exception) { null }
         val msg = if (r != null) {
-            "[API] Clima agora · $rotulo\n" + com.seuprojeto.copilot.ClimaTempo.dicaSaida(r)
+            "Clima agora · $rotulo\n" + com.seuprojeto.copilot.ClimaTempo.dicaSaida(r)
         } else {
-            "Não consegui consultar o Open-Meteo agora ($rotulo). Tente novamente em instantes."
+            "Não consegui consultar o clima agora ($rotulo). Verifique a conexão e tente novamente."
         }
-        onStream("CLIMA", "Open-Meteo · $rotulo", msg)
+        onStream("CLIMA", "Clima · $rotulo", msg)
         return msg
     }
 
