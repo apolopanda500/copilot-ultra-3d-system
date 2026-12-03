@@ -264,6 +264,7 @@ object NextGenSilhouetteRenderer {
             TiposMascote.MAGO -> desenharSilhuetaMago(canvas, r, corPrim, corSec)
             else -> desenharSilhuetaPadrao(canvas, r, corPrim)
         }
+        desenharAcabamentoPremiumCorpo(canvas, r, corPrim, corSec)
         paintCorpo.shader = null
         if (esbelto) canvas.restore()
         // Laço no topo da cabeça (somente feminino)
@@ -286,6 +287,35 @@ object NextGenSilhouetteRenderer {
         }
         canvas.drawPath(path, paintFill)
         canvas.drawCircle(0f, y - r * 0.02f, r * 0.09f, paintFill)
+    }
+
+    /** Acabamento premium comum: volume, rim light e sombra de solo para todos os corpos. */
+    private fun desenharAcabamentoPremiumCorpo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
+        // Sombra de solo (ancora o corpo)
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = Color.argb(55, 0, 0, 0)
+        canvas.drawOval(RectF(-r * 0.62f, r * 0.78f, r * 0.62f, r * 0.98f), paintFill)
+
+        // Highlight especular superior (volume)
+        paintFill.shader = RadialGradient(
+            -r * 0.18f, -r * 0.35f, r * 0.95f,
+            intArrayOf(Color.argb(70, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(0f, 0f, r * 0.98f, paintFill)
+        paintFill.shader = null
+
+        // Rim light (borda luminosa) para separar corpo do fundo
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.055f
+        paintLinha.color = Color.argb(90, Color.red(clarear(corSec, 0.35f)), Color.green(clarear(corSec, 0.35f)), Color.blue(clarear(corSec, 0.35f)))
+        canvas.drawCircle(0f, -r * 0.02f, r * 0.86f, paintLinha)
+
+        // Contorno interno fino (definição)
+        paintLinha.strokeWidth = r * 0.018f
+        paintLinha.color = Color.argb(70, 255, 255, 255)
+        canvas.drawCircle(0f, -r * 0.02f, r * 0.83f, paintLinha)
     }
 
     private fun desenharSilhuetaRobo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {

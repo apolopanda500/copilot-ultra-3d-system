@@ -725,7 +725,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 textSize = sp(13f); color = Color.parseColor("#F87171")
             })
             canvas.drawText("Verifique a conexao e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
-            canvas.drawText("Fontes: Yahoo Finance - Binance - Stooq", padLeft, h / 2f + dp(32f), smallPaint)
+            canvas.drawText("Aguardando dados de mercado...", padLeft, h / 2f + dp(32f), smallPaint)
             return
         }
 

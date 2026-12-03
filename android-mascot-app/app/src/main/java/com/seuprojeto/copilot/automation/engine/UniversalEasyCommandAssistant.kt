@@ -12,10 +12,10 @@ object UniversalEasyCommandAssistant {
         val limpo = entradaBruta.trim(); if (limpo.isEmpty()) return ""
         val norm = Normalizer.normalize(limpo.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").trim()
         return when (norm) {
-            "btc", "bitcoin", "btcusd" -> "Vamos operar BTCUSD com alvos curtos"
-            "ouro", "gold", "xau", "xauusd" -> "Vamos operar GOLD com alvos curtos"
-            "eth", "ethereum" -> "Vamos operar ETHUSD com alvos curtos"
-            "clima", "tempo", "chuva" -> "Olhe o tempo e clima da regiao agora"
+            "btc", "bitcoin", "btcusd" -> "analise BTCUSD no grafico com contexto atual"
+            "ouro", "gold", "xau", "xauusd" -> "analise XAUUSD no grafico com contexto atual"
+            "eth", "ethereum", "ethusd" -> "analise ETHUSD no grafico com contexto atual"
+            "clima", "tempo", "chuva" -> "clima agora na minha regiao"
             "hora", "horas", "data", "dia" -> "/time"
             "salvar", "backup", "guardar" -> "/save"
             "restaurar", "recuperar", "carregar" -> "/load"
@@ -34,37 +34,37 @@ object UniversalEasyCommandAssistant {
     fun sugerirProximosPassosContextuais(ultimaAcao: String): List<SugestaoProximoPasso> {
         val low = ultimaAcao.lowercase()
         return when {
-            low.contains("btc") || low.contains("gold") || low.contains("setup") || low.contains("grafico") -> listOf(
-                SugestaoProximoPasso("Tracar Tendencia", "Desenhe linha de tendencia no grafico"),
-                SugestaoProximoPasso("Gerar PDF Analise", "Gerar PDF com resumo tecnico do ativo atual"),
-                SugestaoProximoPasso("Limpar Grafico", "Limpar desenhos do grafico")
+            low.contains("btc") || low.contains("eth") || low.contains("xau") || low.contains("gold") ||
+                low.contains("setup") || low.contains("grafico") || low.contains("mercado") -> listOf(
+                SugestaoProximoPasso("Desenhar tendência", "desenhe linha de tendencia no grafico"),
+                SugestaoProximoPasso("Resumo técnico", "gere um resumo tecnico do ativo atual"),
+                SugestaoProximoPasso("Limpar gráfico", "limpar desenhos do grafico")
             )
             low.contains("foto") || low.contains("video") || low.contains("audio") || low.contains("pdf") -> listOf(
-                SugestaoProximoPasso("Nova Foto", "Crie uma foto futurista em alta definicao"),
-                SugestaoProximoPasso("Gerar Audio", "/audio Resumo concluido com sucesso pelo Copilot"),
+                SugestaoProximoPasso("Gerar áudio", "/audio Resumo pronto"),
+                SugestaoProximoPasso("Criar arquivo", "crie um arquivo com o resumo"),
                 SugestaoProximoPasso("Salvar", "/save")
             )
             low.contains("codigo") || low.contains("arquivo") || low.contains("workspace") || low.contains("repo") -> listOf(
-                SugestaoProximoPasso("Desfazer Edicao", "/undo"),
+                SugestaoProximoPasso("Desfazer", "/undo"),
                 SugestaoProximoPasso("Exportar", "/zip"),
-                SugestaoProximoPasso("Build APK Nuvem", "/build-apk")
+                SugestaoProximoPasso("Build APK", "/build-apk")
             )
             else -> listOf(
-                SugestaoProximoPasso("Analisar BTC", "Vamos operar BTCUSD com alvos curtos"),
-                SugestaoProximoPasso("Clima RJ", "Olhe o tempo e clima da regiao agora"),
-                SugestaoProximoPasso("Salvar Progresso", "/save")
+                SugestaoProximoPasso("Analisar mercado", "analise mercado"),
+                SugestaoProximoPasso("Clima atual", "clima agora"),
+                SugestaoProximoPasso("Salvar progresso", "/save")
             )
         }
     }
 
     fun gerarCartaoBoasVindasFacil(): String = """
-        COMANDOS FACEIS (Fale ou Escreva do Seu Jeito):
-        - Mercado: "btc", "ouro", "analisar grafico", "simular compra"
-        - Criacao: "crie uma foto de...", "crie um video de...", "gerar pdf...", "/audio texto"
-        - Codigo & PC: "crie um site...", "/clone usuario/repo", "/build-apk", "/ps", "/window"
-        - Celular: "abrir whatsapp", "alarme 6:30", "clima", "que horas sao"
-        - Controle: "salvar", "restaurar", "economia", "limpar", "parar"
-        - Sessoes: "/session save nome", "/session load nome", "/sessions", "/kill all", "/stop"
+        Comandos fáceis (fala ou texto):
+        - Mercado: "analise mercado", "analise XAUUSD", "simule SL/TP"
+        - Criação: "crie uma foto de...", "gere um pdf...", "/audio texto"
+        - Código: "crie um arquivo...", "/clone usuario/repo", "/build-apk"
+        - Sistema: "/sys", "/battery", "/ps", "/window"
+        - Controle: "/save", "/load", "/clean", "/stop", "/help"
     """.trimIndent()
 
     private fun corrigirErrosComunsDigitacao(texto: String): String = texto

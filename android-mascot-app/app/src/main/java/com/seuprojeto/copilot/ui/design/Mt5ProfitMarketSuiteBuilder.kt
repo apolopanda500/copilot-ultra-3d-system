@@ -46,8 +46,10 @@ object Mt5ProfitMarketSuiteBuilder {
 
     private val moedasFiltro = mutableSetOf("USD", "EUR", "GBP", "JPY", "BRL")
     private var impactoFiltro = "TODOS"
-    // 0 = Hoje, 1 = Semana atual, 2 = 2 semanas (inclui eventos futuros)
-    private var periodoCalendario = 1
+    // Navegação do calendário: offset em dias (0 = hoje), -N passado, +N futuro
+    private var calDiaOffset = 0
+    // Filtro temporal: TODOS, PASSADO, AGORA, FUTURO
+    private var calFiltroTempo = "TODOS"
     private var mostrarTodosAtivos = false
 
     private var refTituloAtivo: WeakReference<TextView>? = null
@@ -903,7 +905,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val rowHead = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(context, 6))
+            setPadding(0, 0, 0, dp(context, 4))
         }
         val txtTitle = TextView(context).apply {
             text = "CALENDÁRIO ECONÔMICO"
@@ -911,17 +913,6 @@ object Mt5ProfitMarketSuiteBuilder {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val btnPeriodo = TextView(context).apply {
-            text = "Semana"
-            textSize = 10f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#00E5FF"))
-            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#132238"))
-            }
         }
         val btnImp = TextView(context).apply {
             text = "Imp: TODOS"
@@ -933,14 +924,71 @@ object Mt5ProfitMarketSuiteBuilder {
                 cornerRadius = dp(context, 6).toFloat()
                 setColor(Color.parseColor("#182032"))
             }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(dp(context, 4), 0, 0, 0)
-            }
         }
         rowHead.addView(txtTitle)
-        rowHead.addView(btnPeriodo)
         rowHead.addView(btnImp)
         card.addView(rowHead)
+
+        fun btnNav(rotulo: String, cor: String = "#00E5FF"): TextView = TextView(context).apply {
+            text = rotulo
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor(cor))
+            gravity = Gravity.CENTER
+            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#132238"))
+                setStroke(1, Color.parseColor("#1E3254"))
+            }
+        }
+
+        val rowNav = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(context, 4))
+        }
+        val btnPrev = btnNav("◀")
+        val btnHoje = btnNav("Hoje", "#04101C").apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#00E676"))
+            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(context, 4), 0, dp(context, 4), 0)
+            }
+        }
+        val btnNext = btnNav("▶")
+        val txtJanela = TextView(context).apply {
+            text = "Semana atual"
+            textSize = 10f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#B0C4DE"))
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        rowNav.addView(btnPrev); rowNav.addView(btnHoje); rowNav.addView(btnNext); rowNav.addView(txtJanela)
+        card.addView(rowNav)
+
+        val rowTempo = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(context, 4))
+        }
+        val chipsTempo = mutableListOf<TextView>()
+        for (f in listOf("TODOS", "PASSADO", "AGORA", "FUTURO")) {
+            val chip = TextView(context).apply {
+                text = when (f) { "PASSADO" -> "Passado"; "AGORA" -> "Agora"; "FUTURO" -> "Futuro"; else -> "Todos" }
+                textSize = 10f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, dp(context, 4), 0)
+                }
+            }
+            chipsTempo.add(chip)
+            rowTempo.addView(chip)
+        }
+        card.addView(rowTempo)
 
         val scrollMoedas = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -949,7 +997,45 @@ object Mt5ProfitMarketSuiteBuilder {
         val rowMoedas = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val listaContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         var cacheEventos: List<EventoMacro3Em1> = emptyList()
+        var carregando = false
+
+        fun pintarChipsTempo() {
+            chipsTempo.forEachIndexed { i, tv ->
+                val f = listOf("TODOS","PASSADO","AGORA","FUTURO")[i]
+                val on = calFiltroTempo == f
+                tv.setTextColor(if (on) Color.parseColor("#04101C") else Color.parseColor("#94A3B8"))
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 6).toFloat()
+                    val bg = when {
+                        on && f == "PASSADO" -> "#FF9100"
+                        on && f == "AGORA" -> "#00E676"
+                        on && f == "FUTURO" -> "#38BDF8"
+                        on -> "#E2E8F0"
+                        else -> "#0A101D"
+                    }
+                    setColor(Color.parseColor(bg))
+                    setStroke(1, Color.parseColor(if (on) bg else "#1E3254"))
+                }
+            }
+        }
+
+        fun rotuloJanela(): String {
+            val tz = TimeZone.getTimeZone("America/Sao_Paulo")
+            val cal = java.util.Calendar.getInstance(tz).apply {
+                add(java.util.Calendar.DAY_OF_YEAR, calDiaOffset)
+            }
+            val fmtDia = SimpleDateFormat("EEE, dd/MM/yyyy", Locale("pt", "BR")).apply { timeZone = tz }
+            val base = fmtDia.format(cal.time).replace(".", "").replaceFirstChar { it.uppercase() }
+            return when {
+                calDiaOffset == 0 -> "Hoje ($base)"
+                calDiaOffset < 0 -> "Passado ${calDiaOffset}d ($base)"
+                else -> "Futuro +${calDiaOffset}d ($base)"
+            }
+        }
+
         fun renderizarEventos() {
+            txtJanela.text = rotuloJanela()
+            pintarChipsTempo()
             listaContainer.removeAllViews()
             listaContainer.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -963,27 +1049,52 @@ object Mt5ProfitMarketSuiteBuilder {
                 addView(celulaTab(context, "EVENTO", 1.75f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "IMP", 0.50f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
             })
+
             val agoraMs = System.currentTimeMillis()
-            val limiteFuturoMs = agoraMs + 15L * 24 * 60 * 60 * 1000
             val filtrados = cacheEventos.filter { ev ->
-                val dentroDoPeriodo = when (periodoCalendario) {
-                    0 -> ev.ehHojeRj
-                    2 -> {
-                        // "2 Semanas": mostra de agora até 15 dias à frente.
-                        val t = parseDataIso(ev.dataIso)?.time
-                        t == null || (t >= agoraMs - 10 * 60_000L && t <= limiteFuturoMs)
-                    }
-                    else -> true
+                val tsEv = parseDataIso(ev.dataIso)?.time
+                val estado = when {
+                    ev.ehHojeRj -> "AGORA"
+                    tsEv != null && tsEv < agoraMs - 30 * 60_000L -> "PASSADO"
+                    tsEv != null && tsEv > agoraMs + 30 * 60_000L -> "FUTURO"
+                    else -> "AGORA"
                 }
                 (moedasFiltro.isEmpty() || moedasFiltro.contains(ev.moeda)) &&
                     (impactoFiltro == "TODOS" || ev.impacto == impactoFiltro) &&
-                    dentroDoPeriodo
-            }.take(if (periodoCalendario == 2) 120 else 40)
-            txtTitle.text = "CALENDÁRIO ECONÔMICO (${filtrados.size})"
+                    (calFiltroTempo == "TODOS" || calFiltroTempo == estado)
+            }.take(200)
+
+            txtTitle.text = "CALENDÁRIO (${filtrados.size})"
+            if (carregando) {
+                listaContainer.addView(TextView(context).apply {
+                    text = "Carregando eventos..."
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
+                })
+                return
+            }
+            if (filtrados.isEmpty()) {
+                listaContainer.addView(TextView(context).apply {
+                    text = "Nenhum evento neste filtro/janela. Use ◀ ▶ ou mude o filtro."
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
+                })
+                return
+            }
+
             filtrados.forEachIndexed { idx, ev ->
+                val tsEv = parseDataIso(ev.dataIso)?.time
+                val passado = tsEv != null && tsEv < agoraMs - 30 * 60_000L && !ev.ehHojeRj
                 val corImp = when (ev.impacto) {
                     "ALTO" -> Color.parseColor("#FF5252")
                     "MEDIO" -> Color.parseColor("#FF9100")
+                    else -> Color.parseColor("#38BDF8")
+                }
+                val corHora = when {
+                    ev.ehHojeRj -> Color.parseColor("#00E676")
+                    passado -> Color.parseColor("#64748B")
                     else -> Color.parseColor("#38BDF8")
                 }
                 val row = LinearLayout(context).apply {
@@ -991,10 +1102,12 @@ object Mt5ProfitMarketSuiteBuilder {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
                     background = GradientDrawable().apply {
-                        setColor(if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B"))
-                        setStroke(1, Color.parseColor("#1E3254"))
+                        val bg = if (idx % 2 == 0) "#0B1220" else "#0F182B"
+                        setColor(Color.parseColor(bg))
+                        setStroke(1, Color.parseColor(if (ev.ehHojeRj) "#00E676" else "#1E3254"))
                     }
-                    addView(celulaTab(context, ev.horaRj, 0.85f, Gravity.START, if (ev.ehHojeRj) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"), mono = true, bold = ev.ehHojeRj))
+                    alpha = if (passado) 0.78f else 1f
+                    addView(celulaTab(context, ev.horaRj, 0.85f, Gravity.START, corHora, mono = true, bold = ev.ehHojeRj || !passado))
                     val flag = bandeiraMoeda(ev.moeda)
                     addView(celulaTab(context, "$flag ${ev.moeda}", 0.70f, Gravity.CENTER, Color.WHITE, bold = true))
                     val colEv = LinearLayout(context).apply {
@@ -1003,7 +1116,7 @@ object Mt5ProfitMarketSuiteBuilder {
                         addView(TextView(context).apply {
                             text = ev.titulo
                             textSize = 10.5f
-                            setTextColor(Color.parseColor("#E2E8F0"))
+                            setTextColor(if (passado) Color.parseColor("#94A3B8") else Color.parseColor("#E2E8F0"))
                         })
                         if (ev.atual != "-" || ev.previsao != "-" || ev.anterior != "-") {
                             addView(TextView(context).apply {
@@ -1020,6 +1133,25 @@ object Mt5ProfitMarketSuiteBuilder {
                 listaContainer.addView(row)
             }
         }
+
+        fun carregar() {
+            carregando = true
+            renderizarEventos()
+            scope.launch(Dispatchers.IO) {
+                val evs = buscarFeedMacroCronologico(calDiaOffset)
+                withContext(Dispatchers.Main) {
+                    cacheEventos = evs
+                    carregando = false
+                    renderizarEventos()
+                }
+            }
+        }
+
+        chipsTempo.forEachIndexed { i, tv ->
+            val f = listOf("TODOS","PASSADO","AGORA","FUTURO")[i]
+            tv.setOnClickListener { calFiltroTempo = f; renderizarEventos() }
+        }
+
         for (m in listOf("USD", "EUR", "GBP", "JPY", "BRL", "AUD", "CAD", "CHF", "NZD")) {
             val tv = TextView(context).apply {
                 text = m
@@ -1049,33 +1181,22 @@ object Mt5ProfitMarketSuiteBuilder {
         }
         scrollMoedas.addView(rowMoedas)
         card.addView(scrollMoedas)
-        btnPeriodo.setOnClickListener {
-            periodoCalendario = (periodoCalendario + 1) % 3
-            btnPeriodo.text = when (periodoCalendario) {
-                0 -> "Hoje"
-                2 -> "2 Semanas"
-                else -> "Semana"
-            }
-            renderizarEventos()
-        }
+
+        btnPrev.setOnClickListener { calDiaOffset -= 1; carregar() }
+        btnNext.setOnClickListener { calDiaOffset += 1; carregar() }
+        btnHoje.setOnClickListener { calDiaOffset = 0; calFiltroTempo = "TODOS"; carregar() }
         btnImp.setOnClickListener {
-            impactoFiltro = when (impactoFiltro) {
-                "TODOS" -> "ALTO"
-                "ALTO" -> "MEDIO"
-                else -> "TODOS"
-            }
+            impactoFiltro = when (impactoFiltro) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }
             btnImp.text = "Imp: $impactoFiltro"
             renderizarEventos()
         }
+
         card.addView(listaContainer)
-        scope.launch(Dispatchers.IO) {
-            cacheEventos = buscarFeedMacroCronologico()
-            withContext(Dispatchers.Main) { renderizarEventos() }
-        }
+        carregar()
         return card
     }
 
-    private fun buscarFeedMacroCronologico(): List<EventoMacro3Em1> {
+    private fun buscarFeedMacroCronologico(diaOffset: Int = 0): List<EventoMacro3Em1> {
         val tzRj = TimeZone.getTimeZone("America/Sao_Paulo")
         val localePt = Locale("pt", "BR")
         val fmtDiaChave = SimpleDateFormat("yyyy-MM-dd", localePt).apply { timeZone = tzRj }
@@ -1106,7 +1227,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 val isHoje = diaStr == hojeStr
                 val pref = if (isHoje) "HOJE"
                 else fmtDiaSem.format(parsed).replace(".", "").replaceFirstChar { it.uppercase() }
-                Pair("$pref \u2022 ${fmtHora.format(parsed)}", isHoje)
+                Pair("$pref • ${fmtHora.format(parsed)}", isHoje)
             } else {
                 Pair(dataIso.take(16).replace("T", " "), false)
             }
@@ -1125,14 +1246,19 @@ object Mt5ProfitMarketSuiteBuilder {
             )
         }
 
-        // 1) Fonte principal: TradingView Economic Calendar (cobre ~15 dias à frente).
+        // Fonte principal: TradingView Economic Calendar (janela navegável por dia: passado/atual/futuro).
         try {
             val fmtUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            val agora = Date()
-            val de = fmtUtc.format(agora)
-            val ate = fmtUtc.format(Date(agora.time + 15L * 24 * 60 * 60 * 1000))
+            val calBase = java.util.Calendar.getInstance(TimeZone.getTimeZone("America/Sao_Paulo")).apply {
+                add(java.util.Calendar.DAY_OF_YEAR, diaOffset)
+                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val de = fmtUtc.format(calBase.time)
+            calBase.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            val ate = fmtUtc.format(calBase.time)
             val urlTv = "https://economic-calendar.tradingview.com/events?from=$de&to=$ate&countries=US,EU,GB,JP,BR,AU,CA,CH,NZ"
             val conn = (URL(urlTv).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) CopilotUltra3D")

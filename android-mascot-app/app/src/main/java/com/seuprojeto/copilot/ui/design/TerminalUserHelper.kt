@@ -19,37 +19,41 @@ object TerminalUserHelper {
 
     val ATALHOS_INTELIGENTES = listOf(
         AtalhoTerminalUsuario("❓ Ajuda", "/help", false),
-        AtalhoTerminalUsuario("📈 Analisar BTC", "analise mercado", false),
-        AtalhoTerminalUsuario("🌤️ Clima", "Olhe o tempo e clima da região", false),
-        AtalhoTerminalUsuario("💻 Criar Código", "Crie um script Python ", true),
-        AtalhoTerminalUsuario("🤖 Modelos IA", "/models", false),
+        AtalhoTerminalUsuario("📈 Mercado", "analise mercado", false),
+        AtalhoTerminalUsuario("🌤️ Clima", "clima agora", false),
+        AtalhoTerminalUsuario("💻 Código", "Crie um script Python ", true),
+        AtalhoTerminalUsuario("🤖 Modelos", "/models", false),
         AtalhoTerminalUsuario("↩️ Desfazer", "/undo", false),
-        AtalhoTerminalUsuario("🎨 Cores", "/theme", false),
-        AtalhoTerminalUsuario("🔋 Sys", "/sys", false),
+        AtalhoTerminalUsuario("🎨 Tema", "/theme", false),
+        AtalhoTerminalUsuario("🔋 Sistema", "/sys", false),
         AtalhoTerminalUsuario("🧵 Processos", "/ps", false),
         AtalhoTerminalUsuario("🪟 Janela", "/window", false),
         AtalhoTerminalUsuario("💾 Sessões", "/sessions", false)
     )
 
     fun gerarBoasVindasInterativa(apelidoUsuario: String): String {
-        return "🚀 Terminal Copilot pronto, $apelidoUsuario!\n" +
-            "• \"Operar BTCUSD com alvos curtos\" → setup no gráfico\n" +
-            "• \"Crie arquivo app.py e envie pro GitHub\" → código/push\n" +
-            "• \"Clima da região\" → tempo ao vivo\n" +
-            "• \"/help\" → guia rápido de comandos"
+        return "🚀 Terminal pronto, $apelidoUsuario!\n" +
+            "• \"analise mercado\" → lê o ativo em foco e monta contexto no gráfico\n" +
+            "• \"clima agora\" → consulta clima real\n" +
+            "• \"crie arquivo app.py\" → gera código/arquivo\n" +
+            "• \"/help\" → lista comandos e exemplos"
     }
 
     fun gerarGuiaComandosRapido(): String {
-        val basico = "📘 GUIA RÁPIDO\n" +
-            "/models · /mcp · /rules · /undo · /compact\n" +
-            "/script ema 21 · /setup · /theme · /sys · /battery\n" +
-            "/push caminho \"msg\" · /backup · /stop\n" +
-            "/ps · /kill <pid>|all · /window · /session save|load · /sessions\n" +
-            "/clone usuario/repo · /build-apk · /audio texto · /fixtext texto\n"
+        val basico = buildString {
+            appendLine("📘 Guia rápido do Terminal")
+            appendLine("Comandos: /help · /models · /mcp · /rules · /undo · /compact")
+            appendLine("Sistema: /sys · /battery · /ps · /kill <pid|all> · /stop")
+            appendLine("Sessões: /session save|load <nome> · /sessions · /window")
+            appendLine("Arquivos/código: /push <caminho> \"msg\" · /clone usuario/repo · /build-apk")
+            appendLine("Gráfico: /script ema 21 · /setup · /theme")
+            appendLine("Mídia/texto: /audio texto · /fixtext texto")
+        }.trim()
         val facil = try {
             com.seuprojeto.copilot.automation.engine.UniversalEasyCommandAssistant.gerarCartaoBoasVindasFacil()
         } catch (_: Exception) { "" }
-        return basico + facil + "\nOu fale naturalmente: btc, ouro, clima, salvar, parar."
+        val extra = if (facil.isBlank()) "" else "\n\n$facil"
+        return basico + extra + "\n\nDica: descreva o objetivo com contexto (ativo, arquivo, ação)."
     }
 
     fun criarBarraAtalhosUsuario(
@@ -100,15 +104,19 @@ object TerminalUserHelper {
         val c = cmd.trim().lowercase()
         if (!c.startsWith("/")) return null
         val known = listOf(
-            "/help", "/models", "/mcp", "/undo", "/rules", "/compact", "/push", "/theme", "/sys", "/battery",
+            "/help", "/models", "/mcp", "/rules", "/undo", "/compact", "/push", "/theme", "/sys", "/battery",
             "/script", "/setup", "/backup", "/stop", "/time", "/save", "/load", "/clean", "/ps", "/kill",
             "/window", "/session", "/sessions", "/clone", "/build-apk", "/audio", "/fixtext", "/zip", "/tree", "/open", "/map"
         )
         if (known.any { c == it || c.startsWith("$it ") }) return null
-        val sugestao = known.minByOrNull { levenshtein(c.substringBefore(' '), it) }
-        return if (sugestao != null && levenshtein(c.substringBefore(' '), sugestao) <= 4) {
-            "Comando não reconhecido. Você quis dizer `$sugestao`? Digite /help para ver a lista."
-        } else "Comando não reconhecido. Digite /help para ver a lista."
+        val token = c.substringBefore(' ')
+        val sugestao = known.minByOrNull { levenshtein(token, it) }
+        val dist = sugestao?.let { levenshtein(token, it) } ?: Int.MAX_VALUE
+        return if (sugestao != null && dist <= 3) {
+            "Comando não reconhecido: `$token`. Você quis dizer `$sugestao`? Use `/help` para ver comandos válidos."
+        } else {
+            "Comando não reconhecido: `$token`. Use `/help` para ver comandos válidos ou escreva em linguagem natural o que você quer fazer."
+        }
     }
 
     private fun levenshtein(a: String, b: String): Int {
