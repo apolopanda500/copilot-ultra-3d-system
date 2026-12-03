@@ -24,11 +24,11 @@ object RealtimeLivePulseClockEngine {
     private val precoRunnable = object : Runnable {
         override fun run() {
             if (!rodando) return
-            val appCtx = appContext ?: run { handlerPreco.postDelayed(this, 500L); return }
+            val appCtx = appContext ?: run { handlerPreco.postDelayed(this, 300L); return }
             if (OfflineResilienceAndLocalEngine.temInternetAtiva(appCtx)) {
                 runCatching { onPulsoPrecoRapido?.invoke() }
             }
-            handlerPreco.postDelayed(this, 500L)
+            handlerPreco.postDelayed(this, 300L)
         }
     }
 
@@ -142,12 +142,13 @@ object RealtimeLivePulseClockEngine {
         }
         handler.post(tickRunnable)
         handlerPreco.removeCallbacks(precoRunnable)
-        handlerPreco.postDelayed(precoRunnable, 500L)
+        handlerPreco.postDelayed(precoRunnable, 300L)
     }
 
     fun pausarPulsoTempoReal() {
         rodando = false
         handler.removeCallbacksAndMessages(null)
+        handlerPreco.removeCallbacks(precoRunnable)
     }
 
     private fun atualizarTodasAsAbas1Segundo(context: Context) {

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
@@ -45,7 +46,8 @@ object Mt5ProfitMarketSuiteBuilder {
 
     private val moedasFiltro = mutableSetOf("USD", "EUR", "GBP", "JPY", "BRL")
     private var impactoFiltro = "TODOS"
-    private var apenasHoje = false
+    // 0 = Hoje, 1 = Semana atual, 2 = 2 semanas (inclui eventos futuros)
+    private var periodoCalendario = 1
     private var mostrarTodosAtivos = false
 
     private var refTituloAtivo: WeakReference<TextView>? = null
@@ -105,13 +107,15 @@ object Mt5ProfitMarketSuiteBuilder {
 
     fun atualizarPrecoRapidoFocado(context: Context) {
         val agora = System.currentTimeMillis()
-        if (agora - lastFastPriceMs < 450L) return
+        if (agora - lastFastPriceMs < 320L) return
         if (fastPriceEmAndamento) return
-        lastFastPriceMs = agora
-        fastPriceEmAndamento = true
-        val chart = refChartView?.get()?.also { } ?: run { fastPriceEmAndamento = false; return }
+        val chart = refChartView?.get() ?: return
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val simbolo = prefs.getString("foco_ativo", null).orEmpty().ifBlank { return }
+        // Se o WebSocket já está transmitindo este ativo, não faz polling redundante.
+        if (com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.estaTransmitindo(simbolo)) return
+        lastFastPriceMs = agora
+        fastPriceEmAndamento = true
         Thread {
             try {
                 var preco: Double? = null
@@ -155,7 +159,16 @@ object Mt5ProfitMarketSuiteBuilder {
         val agora = System.currentTimeMillis()
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val tf = com.seuprojeto.copilot.MarketData.timeframeIdCanonico(prefs.getString("tf_ativo", "1d") ?: "1d")
-        val intervalo = when (tf) { "1m" -> 15_000L; "5m", "15m" -> 30_000L; "1h", "4h" -> 60_000L; else -> 120_000L }
+        // Tempo real: candles de moeda (cripto/FX) devem refletir o mercado
+        // com o menor atraso possível sem sobrecarregar a API.
+        val intervalo = when (tf) {
+            "1m" -> 4_000L
+            "5m" -> 8_000L
+            "15m" -> 12_000L
+            "1h" -> 20_000L
+            "4h" -> 30_000L
+            else -> 45_000L
+        }
         if (!force && agora - lastChartRefreshMs < intervalo) return
         lastChartRefreshMs = agora
         val chart = refChartView?.get() ?: return
@@ -242,6 +255,26 @@ object Mt5ProfitMarketSuiteBuilder {
 
         val listaUnica = ativosDinamicos.distinctBy { it.simbolo.trim().uppercase() }
         val simbolo = obterAtivoFocado(context, listaUnica.firstOrNull()?.simbolo ?: "")
+        // Streaming tick-a-tick (cripto) para a linha de preço sem atraso de polling.
+        runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.definirListener { _simbolo, preco ->
+                chartView.post {
+                    runCatching { chartView.atualizarPrecoAoVivo(preco) }
+                    // Mantém a boleta/etiqueta acompanhando o tick mesmo sem refetch.
+                    runCatching {
+                        val txt = when {
+                            preco >= 10_000 -> "%,.0f".format(preco)
+                            preco >= 1000 -> "%,.1f".format(preco)
+                            preco >= 100 -> "%,.2f".format(preco)
+                            else -> "%.4f".format(preco)
+                        }
+                        refPrecoBid?.get()?.text = "VENDA (Sim)\n$txt"
+                        refPrecoAsk?.get()?.text = "COMPRA (Sim)\n$txt"
+                    }
+                }
+            }
+            com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.iniciar(simbolo)
+        }
         val ativoAtual = listaUnica.firstOrNull { it.simbolo.equals(simbolo, true) } ?: listaUnica.firstOrNull()
 
         // =========================================================================
@@ -288,6 +321,9 @@ object Mt5ProfitMarketSuiteBuilder {
         }
 
         rowTopTools.addView(txtAtivoHead)
+        rowTopTools.addView(pillAcao("Ferramentas", "#00E676") {
+            abrirPainelDesenhoAvancado(context, chartView)
+        })
         rowTopTools.addView(pillAcao("Indicadores", "#FACC15") {
             abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
         })
@@ -646,6 +682,110 @@ object Mt5ProfitMarketSuiteBuilder {
             .show()
     }
 
+    // =========================================================================
+    // FERRAMENTAS AVANÇADAS DE ANÁLISE / DESENHO NO GRÁFICO
+    // =========================================================================
+    private fun abrirPainelDesenhoAvancado(context: Context, chartView: MiniChartView) {
+        val eng = ChartScriptAndDrawingEngine
+        fun nomeModo(m: ModoDesenhoChart): String = when (m) {
+            ModoDesenhoChart.NAVEGAR -> "Navegar (livre)"
+            ModoDesenhoChart.LINHA_TENDENCIA -> "Linha de tendência"
+            ModoDesenhoChart.LINHA_HORIZONTAL -> "Linha horizontal"
+            ModoDesenhoChart.ORDEM_SLTP -> "Simular Ordem SL/TP"
+        }
+
+        val scroll = android.widget.ScrollView(context)
+        val col = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 12))
+        }
+        val dialog = android.app.AlertDialog.Builder(context)
+            .setTitle("Ferramentas de Análise (${eng.linhasTendencia.size} linhas · ${eng.simulacoesOrdens.size} ordens)")
+            .setView(scroll)
+            .setNegativeButton("Fechar", null)
+            .create()
+
+        fun item(rotulo: String, corHex: String, destaque: Boolean = false, acao: () -> Unit) {
+            col.addView(TextView(context).apply {
+                text = rotulo
+                textSize = 12.5f
+                typeface = Typeface.create("sans-serif-medium", if (destaque) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(Color.parseColor(corHex))
+                setPadding(dp(context, 10), dp(context, 11), dp(context, 10), dp(context, 11))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 8).toFloat()
+                    setColor(Color.parseColor("#0F182B"))
+                    setStroke(1, Color.parseColor("#25406A"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(context, 6)) }
+                setOnClickListener {
+                    dialog.dismiss()
+                    acao()
+                }
+            })
+        }
+
+        item("Modo atual: ${nomeModo(eng.modoDesenho)}", "#94A3B8") {}
+
+        item("↗  Linha de tendência (toque no 1º e no 2º ponto)", "#38BDF8") {
+            eng.pontoPendenteLinha = null; eng.pontoPendenteOrdem = null
+            eng.modoDesenho = ModoDesenhoChart.LINHA_TENDENCIA
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, "Toque no 1º ponto e depois no 2º para desenhar a tendência.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        item("─  Linha horizontal de preço (toque 1 ponto)", "#38BDF8") {
+            eng.pontoPendenteLinha = null; eng.pontoPendenteOrdem = null
+            eng.modoDesenho = ModoDesenhoChart.LINHA_HORIZONTAL
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, "Toque no preço desejado para criar a linha horizontal.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        item("🎯  Simular Ordem SL/TP (toque entrada + alvo)", "#F59E0B") {
+            eng.pontoPendenteLinha = null; eng.pontoPendenteOrdem = null
+            eng.modoDesenho = ModoDesenhoChart.ORDEM_SLTP
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, "Toque na entrada e depois no alvo. Nenhuma ordem real é enviada.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        item("✋  Voltar ao modo navegar (livre)", "#CBD5E1") {
+            eng.pontoPendenteLinha = null; eng.pontoPendenteOrdem = null
+            eng.modoDesenho = ModoDesenhoChart.NAVEGAR
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, "Modo navegar livre ativado.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        item("Fibonacci automático: ${if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ATIVO" else "OFF"}", "#A78BFA") {
+            ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
+            chartView.postInvalidate()
+        }
+        item("Máx/Mín da sessão: ${if (ChartProAnalyticsOverlay.mostrarMaxMinSessao) "ATIVO" else "OFF"}", "#A78BFA") {
+            ChartProAnalyticsOverlay.mostrarMaxMinSessao = !ChartProAnalyticsOverlay.mostrarMaxMinSessao
+            chartView.postInvalidate()
+        }
+        item("↶  Desfazer último desenho", "#FCD34D") {
+            val msg = if (eng.linhasTendencia.isNotEmpty()) {
+                eng.linhasTendencia.removeAt(eng.linhasTendencia.lastIndex)
+                "Último desenho removido."
+            } else if (eng.simulacoesOrdens.isNotEmpty()) {
+                eng.simulacoesOrdens.removeAt(eng.simulacoesOrdens.lastIndex)
+                "Última simulação removida."
+            } else {
+                "Nada para desfazer."
+            }
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        item("🗑  Limpar todos os desenhos e simulações", "#FF5252", destaque = true) {
+            eng.limparTodosDesenhosESimulacoes()
+            chartView.postInvalidate()
+            android.widget.Toast.makeText(context, "Todos os desenhos e simulações foram limpos.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        scroll.addView(col)
+        dialog.show()
+    }
+
     private fun abrirHubUnicoIndicadoresProfit(
         context: Context,
         chartView: MiniChartView,
@@ -823,11 +963,22 @@ object Mt5ProfitMarketSuiteBuilder {
                 addView(celulaTab(context, "EVENTO", 1.75f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "IMP", 0.50f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
             })
+            val agoraMs = System.currentTimeMillis()
+            val limiteFuturoMs = agoraMs + 15L * 24 * 60 * 60 * 1000
             val filtrados = cacheEventos.filter { ev ->
+                val dentroDoPeriodo = when (periodoCalendario) {
+                    0 -> ev.ehHojeRj
+                    2 -> {
+                        // "2 Semanas": mostra de agora até 15 dias à frente.
+                        val t = parseDataIso(ev.dataIso)?.time
+                        t == null || (t >= agoraMs - 10 * 60_000L && t <= limiteFuturoMs)
+                    }
+                    else -> true
+                }
                 (moedasFiltro.isEmpty() || moedasFiltro.contains(ev.moeda)) &&
                     (impactoFiltro == "TODOS" || ev.impacto == impactoFiltro) &&
-                    (!apenasHoje || ev.ehHojeRj)
-            }.take(30)
+                    dentroDoPeriodo
+            }.take(if (periodoCalendario == 2) 120 else 40)
             txtTitle.text = "CALENDÁRIO ECONÔMICO (${filtrados.size})"
             filtrados.forEachIndexed { idx, ev ->
                 val corImp = when (ev.impacto) {
@@ -899,8 +1050,12 @@ object Mt5ProfitMarketSuiteBuilder {
         scrollMoedas.addView(rowMoedas)
         card.addView(scrollMoedas)
         btnPeriodo.setOnClickListener {
-            apenasHoje = !apenasHoje
-            btnPeriodo.text = if (apenasHoje) "Hoje" else "Semana"
+            periodoCalendario = (periodoCalendario + 1) % 3
+            btnPeriodo.text = when (periodoCalendario) {
+                0 -> "Hoje"
+                2 -> "2 Semanas"
+                else -> "Semana"
+            }
             renderizarEventos()
         }
         btnImp.setOnClickListener {
@@ -928,52 +1083,128 @@ object Mt5ProfitMarketSuiteBuilder {
         val fmtHora = SimpleDateFormat("HH:mm", localePt).apply { timeZone = tzRj }
         val hojeStr = fmtDiaChave.format(Date())
         val listaOrdenada = mutableListOf<Pair<Long, EventoMacro3Em1>>()
+        val vistos = HashSet<String>()
+
+        fun numeroCampo(o: JSONObject, chave: String): String {
+            if (o.isNull(chave)) return "-"
+            val d = o.optDouble(chave, Double.NaN)
+            if (d.isNaN()) return o.optString(chave, "-").ifBlank { "-" }
+            return if (d == d.toLong().toDouble()) d.toLong().toString()
+            else String.format(Locale.US, "%.2f", d)
+        }
+
+        fun adicionar(dataIso: String, moedaBruta: String, impacto: String, titulo: String, atual: String, previsao: String, anterior: String) {
+            val title = titulo.trim()
+            if (title.isEmpty()) return
+            val moeda = moedaBruta.trim().uppercase()
+            val chave = "$dataIso|$moeda|$title"
+            if (!vistos.add(chave)) return
+            val parsed = parseDataIso(dataIso)
+            val ts = parsed?.time ?: Long.MAX_VALUE
+            val (labelHora, ehHoje) = if (parsed != null) {
+                val diaStr = fmtDiaChave.format(parsed)
+                val isHoje = diaStr == hojeStr
+                val pref = if (isHoje) "HOJE"
+                else fmtDiaSem.format(parsed).replace(".", "").replaceFirstChar { it.uppercase() }
+                Pair("$pref \u2022 ${fmtHora.format(parsed)}", isHoje)
+            } else {
+                Pair(dataIso.take(16).replace("T", " "), false)
+            }
+            listaOrdenada.add(
+                ts to EventoMacro3Em1(
+                    horaRj = labelHora,
+                    dataIso = dataIso,
+                    ehHojeRj = ehHoje,
+                    moeda = moeda,
+                    impacto = impacto,
+                    titulo = title,
+                    atual = atual,
+                    previsao = previsao,
+                    anterior = anterior
+                )
+            )
+        }
+
+        // 1) Fonte principal: TradingView Economic Calendar (cobre ~15 dias à frente).
         try {
-            val conn = (URL("https://nfs.faireconomy.media/ff_calendar_thisweek.json").openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "CopilotUltra3D/12.5")
+            val fmtUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val agora = Date()
+            val de = fmtUtc.format(agora)
+            val ate = fmtUtc.format(Date(agora.time + 15L * 24 * 60 * 60 * 1000))
+            val urlTv = "https://economic-calendar.tradingview.com/events?from=$de&to=$ate&countries=US,EU,GB,JP,BR,AU,CA,CH,NZ"
+            val conn = (URL(urlTv).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) CopilotUltra3D")
+                setRequestProperty("Origin", "https://www.tradingview.com")
+                setRequestProperty("Referer", "https://www.tradingview.com/")
+                setRequestProperty("Accept", "application/json")
                 connectTimeout = 8_000
-                readTimeout = 10_000
+                readTimeout = 12_000
             }
             if (conn.responseCode == 200) {
-                val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+                val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val arr = root.optJSONArray("result") ?: JSONArray()
                 for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val impRaw = obj.optString("impact", "").lowercase()
+                    val o = arr.optJSONObject(i) ?: continue
+                    val impRaw = o.optInt("importance", -1)
                     val imp = when {
-                        impRaw.contains("high") -> "ALTO"
-                        impRaw.contains("medium") -> "MEDIO"
+                        impRaw >= 1 -> "ALTO"
+                        impRaw == 0 -> "MEDIO"
                         else -> "BAIXO"
                     }
-                    val dateIso = obj.optString("date", "")
-                    val parsed = parseDataIso(dateIso)
-                    val ts = parsed?.time ?: Long.MAX_VALUE
-                    val (labelHora, ehHoje) = if (parsed != null) {
-                        val diaStr = fmtDiaChave.format(parsed)
-                        val isHoje = diaStr == hojeStr
-                        val pref = if (isHoje) "HOJE" else fmtDiaSem.format(parsed).replace(".", "").replaceFirstChar { it.uppercase() }
-                        Pair("$pref · ${fmtHora.format(parsed)}", isHoje)
-                    } else {
-                        Pair(dateIso.take(16).replace("T", " "), false)
+                    val moeda = o.optString("currency", "").ifBlank {
+                        when (o.optString("country", "").uppercase()) {
+                            "US" -> "USD"; "EU" -> "EUR"; "GB" -> "GBP"; "JP" -> "JPY"
+                            "BR" -> "BRL"; "AU" -> "AUD"; "CA" -> "CAD"; "CH" -> "CHF"; "NZ" -> "NZD"
+                            else -> o.optString("country", "USD").uppercase()
+                        }
                     }
-                    val title = obj.optString("title", "").trim()
-                    if (title.isNotEmpty()) {
-                        listaOrdenada.add(
-                            ts to EventoMacro3Em1(
-                                horaRj = labelHora,
-                                dataIso = dateIso,
-                                ehHojeRj = ehHoje,
-                                moeda = obj.optString("country", "USD").uppercase(),
-                                impacto = imp,
-                                titulo = title,
-                                atual = obj.optString("actual", "").ifBlank { "-" },
-                                previsao = obj.optString("forecast", "").ifBlank { "-" },
-                                anterior = obj.optString("previous", "").ifBlank { "-" }
-                            )
-                        )
-                    }
+                    adicionar(
+                        dataIso = o.optString("date", ""),
+                        moedaBruta = moeda,
+                        impacto = imp,
+                        titulo = o.optString("title", ""),
+                        atual = numeroCampo(o, "actual"),
+                        previsao = numeroCampo(o, "forecast"),
+                        anterior = numeroCampo(o, "previous")
+                    )
                 }
             }
         } catch (_: Exception) {}
+
+        // 2) Reserva: ForexFactory (semana atual) caso a fonte principal falhe.
+        if (listaOrdenada.isEmpty()) {
+            try {
+                val conn = (URL("https://nfs.faireconomy.media/ff_calendar_thisweek.json").openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "CopilotUltra3D/12.5")
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                }
+                if (conn.responseCode == 200) {
+                    val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val impRaw = obj.optString("impact", "").lowercase()
+                        val imp = when {
+                            impRaw.contains("high") -> "ALTO"
+                            impRaw.contains("medium") -> "MEDIO"
+                            else -> "BAIXO"
+                        }
+                        adicionar(
+                            dataIso = obj.optString("date", ""),
+                            moedaBruta = obj.optString("country", "USD").uppercase(),
+                            impacto = imp,
+                            titulo = obj.optString("title", ""),
+                            atual = obj.optString("actual", "").ifBlank { "-" },
+                            previsao = obj.optString("forecast", "").ifBlank { "-" },
+                            anterior = obj.optString("previous", "").ifBlank { "-" }
+                        )
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+
         listaOrdenada.sortBy { it.first }
         return listaOrdenada.map { it.second }
     }

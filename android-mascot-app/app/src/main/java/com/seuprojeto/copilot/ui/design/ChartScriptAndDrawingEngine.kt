@@ -14,7 +14,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-enum class ModoDesenhoChart { NAVEGAR, LINHA_TENDENCIA, ORDEM_SLTP }
+enum class ModoDesenhoChart { NAVEGAR, LINHA_TENDENCIA, LINHA_HORIZONTAL, ORDEM_SLTP }
 
 data class LinhaTendenciaChart(
     val id: String,
@@ -84,6 +84,18 @@ object ChartScriptAndDrawingEngine {
                     onGraficoAtualizado?.invoke()
                     "Linha de tendência adicionada."
                 }
+            }
+            ModoDesenhoChart.LINHA_HORIZONTAL -> {
+                val fim = max(indiceGlobal + 60, ultimosCloses.size + 40)
+                linhasTendencia.add(
+                    LinhaTendenciaChart(
+                        "ln_${System.currentTimeMillis()}",
+                        "Linha horizontal ${"%.2f".format(preco)}",
+                        indiceGlobal, preco, fim, preco, "#38BDF8"
+                    )
+                )
+                onGraficoAtualizado?.invoke()
+                "Linha horizontal adicionada em ${"%.2f".format(preco)}."
             }
             ModoDesenhoChart.ORDEM_SLTP -> {
                 val p1 = pontoPendenteOrdem

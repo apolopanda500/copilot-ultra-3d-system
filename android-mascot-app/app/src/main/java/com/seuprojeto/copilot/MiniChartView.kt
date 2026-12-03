@@ -93,6 +93,15 @@ class MiniChartView(
     private var zoomVertical = 1.0f        // Escala de altura dos candles (arraste no eixo/pinch)
     private var precoAuto: Boolean = true
     private var usuarioNavegandoPassado = false
+
+    // ---------------- Modo VIVO / LIVRE ----------------
+    // VIVO: câmera travada na borda ao vivo (qualquer arrasto destrava).
+    // LIVRE: navegação livre; os dados continuam em tempo real.
+    // Não existe retorno automático por tempo.
+    @Volatile private var seguirAoVivoSempre: Boolean = false
+    private val aoVivoSempreRect = RectF()
+    // Último preço recebido por streaming (tick a tick), se houver.
+    @Volatile private var ultimoPrecoVivo: Double = 0.0
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private var arrastandoEixoPreco = false
@@ -379,6 +388,16 @@ private fun sp(v: Float) = v * d * 0.96f
                     } else if (foiToque) {
                         ultimoToqueMs = agoraMs; ultimoToqueX = tapX; ultimoToqueY = tapY
                         when {
+                            aoVivoSempreRect.contains(tapX, tapY) -> {
+                                if (seguirAoVivoSempre) {
+                                    // Destrava a câmera sem mexer nos dados.
+                                    seguirAoVivoSempre = false
+                                    invalidate()
+                                } else {
+                                    seguirAoVivoSempre = true
+                                    irAoVivo()
+                                }
+                            }
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
                             offsetXCandles != -8f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
                             legendaEmaRect.contains(tapX, tapY) -> {
@@ -397,7 +416,12 @@ private fun sp(v: Float) = v * d * 0.96f
                                     val idxSafe = if (modoDesenho) idx.coerceIn(0, (fim - 1).coerceAtLeast(0)) else idx.coerceIn(0, (closes.size - 1).coerceAtLeast(0))
                                     if (modoDesenho) {
                                         val preco = lastMaxVal - ((tapY - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
-                                        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco) } catch (_: Exception) {}
+                                        val msg = try {
+                                            com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco)
+                                        } catch (_: Exception) { "" }
+                                        if (msg.isNotBlank()) {
+                                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                                        }
                                         invalidate()
                                     } else { crosshairX = tapX; crosshairY = tapY; mostrarCrosshair = true; invalidate() }
                                 }
@@ -464,6 +488,7 @@ private fun sp(v: Float) = v * d * 0.96f
     /** Atualiza último candle em tempo real com preço atual (sem refetch). */
     fun atualizarPrecoAoVivo(preco: Double) {
         if (closes.isEmpty() || preco <= 0.0) return
+        ultimoPrecoVivo = preco
         val nowMs = System.currentTimeMillis()
         val last = closes.lastIndex
         val intervalMs = when {
@@ -486,9 +511,10 @@ private fun sp(v: Float) = v * d * 0.96f
                 volumes = if (volumes.size > corte) volumes.drop(corte) else volumes
                 times = if (times.size > corte) times.drop(corte) else times
             }
-            // Se o usuário saiu do "ao vivo" (-8), mantém a mesma janela visível
-            // quando um novo candle entra (evita o gráfico "puxar" para a direita).
-            if (offsetXCandles != -8f) offsetXCandles += 1f
+            // VIVO: novo candle mantém a câmera na borda ao vivo.
+            // LIVRE: mantém a mesma janela visível (não puxa a tela).
+            if (seguirAoVivoSempre) offsetXCandles = -8f
+            else if (offsetXCandles != -8f) offsetXCandles += 1f
             clampOffset()
             postInvalidateOnAnimation()
             return
@@ -548,8 +574,8 @@ private fun sp(v: Float) = v * d * 0.96f
         // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
         intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
 
-        // Câmera: nunca puxa a tela se o usuário está analisando passado/futuro
-        if (!usuarioNavegandoPassado) {
+        // Câmera: em VIVO acompanha a borda; em LIVRE nunca puxa a tela.
+        if (seguirAoVivoSempre || !usuarioNavegandoPassado) {
             offsetXCandles = -8f
         } else if (closes.size > tinhaCandles) {
             offsetXCandles += (closes.size - tinhaCandles).toFloat()
@@ -571,6 +597,8 @@ private fun sp(v: Float) = v * d * 0.96f
         panRestante += dxPixels
         val passos = (panRestante / slot).toInt()
         if (passos != 0) {
+            // Arrastar destrava o modo VIVO: o usuário assumiu o controle da câmera.
+            if (seguirAoVivoSempre) seguirAoVivoSempre = false
             offsetXCandles += passos
             usuarioNavegandoPassado = true
             panRestante -= passos * slot
@@ -607,19 +635,19 @@ private fun sp(v: Float) = v * d * 0.96f
         return max(dp(40f), precoBottom - topo)
     }
 
-    /** Volta a escala de preço ao enquadramento automático (duplo toque / chip AUTO). */
+    /** Volta apenas a escala de preço ao enquadramento automático (chip AUTO / duplo toque). */
     fun resetEscalaPreco() {
-        offsetXCandles = -8f
         offsetYPreco = 0f
         zoomVertical = 1f
         precoAuto = true
-        usuarioNavegandoPassado = false
-        mostrarCrosshair = false
         invalidate()
     }
 
-    /** Reseta a câmera livre para o tempo real (chip AUTO / duplo toque / "◀ AO VIVO"). */
-    fun resetarParaTempoRealTradingView() = resetEscalaPreco()
+    /** Reseta câmera (tempo) + escala de preço para o tempo real. */
+    fun resetarParaTempoRealTradingView() {
+        irAoVivo()
+        resetEscalaPreco()
+    }
 
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
@@ -1079,13 +1107,61 @@ private fun sp(v: Float) = v * d * 0.96f
         if (!precoAuto) {
             canvas.drawText(
                 "↕",
-                autoRect.left - dp(3f),
+                aoVivoSempreRect.left - dp(3f),
                 autoRect.centerY() + dp(3f),
                 Paint(smallPaint).apply {
                     color = Color.parseColor("#38BDF8"); textAlign = Paint.Align.RIGHT; textSize = sp(9f)
                 }
             )
         }
+        // ---------------- Chip "VIVO" (trava de acompanhamento automático) ----------------
+        val vivoW = dp(56f)
+        val vivoH = autoH
+        aoVivoSempreRect.set(
+            (autoRect.left - vivoW - dp(4f)).coerceAtLeast(padLeft),
+            dp(24f),
+            (autoRect.left - dp(4f)).coerceAtLeast(padLeft + vivoW),
+            dp(24f) + vivoH
+        )
+        tagBgPaint.color = Color.parseColor(if (seguirAoVivoSempre) "#059669" else "#334155")
+        canvas.drawRoundRect(aoVivoSempreRect, dp(4f), dp(4f), tagBgPaint)
+        canvas.drawText(
+            if (seguirAoVivoSempre) "● VIVO" else "○ LIVRE",
+            aoVivoSempreRect.centerX(),
+            aoVivoSempreRect.centerY() + dp(3.2f),
+            Paint(smallPaint).apply {
+                color = Color.WHITE
+                textAlign = Paint.Align.CENTER
+                isFakeBoldText = true
+                textSize = sp(8f)
+            }
+        )
+
+        // ---------------- Indicador do modo de desenho ativo ----------------
+        val modoDesenhoAtivo = try {
+            com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho
+        } catch (_: Exception) {
+            com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR
+        }
+        if (modoDesenhoAtivo != com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR) {
+            val rotuloModo = when (modoDesenhoAtivo) {
+                com.seuprojeto.copilot.ui.design.ModoDesenhoChart.LINHA_TENDENCIA -> "✎ TENDÊNCIA"
+                com.seuprojeto.copilot.ui.design.ModoDesenhoChart.LINHA_HORIZONTAL -> "✎ HORIZONTAL"
+                com.seuprojeto.copilot.ui.design.ModoDesenhoChart.ORDEM_SLTP -> "✎ ORDEM SL/TP"
+                else -> ""
+            }
+            if (rotuloModo.isNotBlank()) {
+                val twM = smallPaint.measureText(rotuloModo) + dp(14f)
+                val baseM = baseTotal - timeAxisH - dp(4f)
+                val rM = RectF(padLeft + dp(4f), baseM - dp(16f), padLeft + dp(4f) + twM, baseM)
+                tagBgPaint.color = Color.parseColor("#7C3AED")
+                canvas.drawRoundRect(rM, dp(5f), dp(5f), tagBgPaint)
+                canvas.drawText(rotuloModo, rM.left + dp(7f), baseM - dp(5f), Paint(smallPaint).apply {
+                    color = Color.WHITE; isFakeBoldText = true
+                })
+            }
+        }
+
         // ---------------- Botão "◀ AO VIVO" (canto inferior direito) ----------------
         if (offsetXCandles != -8f) {
             val label = "◀ AO VIVO"
@@ -1102,8 +1178,18 @@ private fun sp(v: Float) = v * d * 0.96f
         }
     }
 
-    /** Reposiciona para o último candle (toque em "◀ AO VIVO"). */
+    /** Liga/desliga o acompanhamento automático da borda ao vivo. */
+    fun definirSeguirAoVivoSempre(ligado: Boolean) {
+        seguirAoVivoSempre = ligado
+        if (ligado) irAoVivo() else invalidate()
+    }
+
+    fun estaSeguindoAoVivoSempre(): Boolean = seguirAoVivoSempre
+
+    /** Reposiciona para o último candle e trava a câmera no ao vivo. */
     fun irAoVivo() {
+        pararFling()
+        seguirAoVivoSempre = true
         offsetXCandles = -8f
         usuarioNavegandoPassado = false
         precoAuto = true
