@@ -67,7 +67,7 @@ object MascotCustomProfileAndPowerHub {
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#0C1324"))
+                setColor(Color.argb(185, 12, 19, 36))
                 setStroke(dp(context, 2), Color.parseColor("#00E5FF"))
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
@@ -91,7 +91,7 @@ object MascotCustomProfileAndPowerHub {
         val txtPoderBoost = TextView(context).apply {
             textSize = 10.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#00E676"))
             setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(Color.parseColor("#0A101D")); setStroke(1, Color.parseColor("#1E3254")) }
+            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(Color.argb(170, 10, 16, 29)); setStroke(1, Color.parseColor("#1E3254")) }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 8), 0, 0) }
         }
         card.addView(txtPoderBoost)

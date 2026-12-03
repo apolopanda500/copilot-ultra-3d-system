@@ -140,11 +140,11 @@ class MainActivity : AppCompatActivity() {
     private fun alturaTileArena(): Int =
         if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 40 else 46
 
-    private lateinit var tabInicio: ScrollView
+    private lateinit var tabInicio: android.view.View
     private lateinit var tabArena: android.view.View
-    private lateinit var tabMercado: ScrollView
-    private lateinit var tabAjustes: ScrollView
-    private lateinit var tabTerminal: ScrollView
+    private lateinit var tabMercado: android.view.View
+    private lateinit var tabAjustes: android.view.View
+    private lateinit var tabTerminal: android.view.View
 
     private lateinit var tabBtnInicio: TextView
     private lateinit var tabBtnArena: TextView
@@ -331,9 +331,20 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         enableImmersiveFullscreen()
         garantirOverlayFlutuante()
+        // Volta do background: oculta só na Arena, mostra nas demais abas.
+        try {
+            val sp = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+            val modoAtivo = sp.getBoolean("modo_mestre_unificado_ativo", true)
+            val overlayHab = sp.getBoolean("mascote_overlay_habilitado", true)
+            val mostrar = modoAtivo && overlayHab && (abaAtual != 1) && android.provider.Settings.canDrawOverlays(this)
+            MascotOverlayService.instance?.atualizarVisibilidadePorAba(mostrar)
+        } catch (_: Exception) {}
         atualizarStatusPainel()
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
         runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackPrecoRapido {
+                runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.atualizarPrecoRapidoFocado(this@MainActivity) }
+            }
             com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackAtualizacaoMercado {
                 Thread {
                     runCatching {
@@ -356,6 +367,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
                         runOnUiThread { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.atualizarValoresAoVivoSemScroll(this@MainActivity, ativos) }
+                        runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.atualizarGraficoTempoReal(this@MainActivity, false) }
                     }
                 }.start()
             }
@@ -371,6 +383,15 @@ class MainActivity : AppCompatActivity() {
                 val abas = tm.listarAbas()
                 val nomes = abas.toMap()
                 com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.salvarEstadoAutomatico(this, tm.abaAtivaId, tm.mapearLogs(), nomes)
+            }
+        } catch (_: Exception) {}
+        // Ao sair do app direto da aba Arena, mostra o mascote flutuante na Home.
+        try {
+            val sp = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+            val modoAtivo = sp.getBoolean("modo_mestre_unificado_ativo", true)
+            val overlayHab = sp.getBoolean("mascote_overlay_habilitado", true)
+            if (modoAtivo && overlayHab && android.provider.Settings.canDrawOverlays(this)) {
+                MascotOverlayService.instance?.atualizarVisibilidadePorAba(true)
             }
         } catch (_: Exception) {}
         super.onPause()
@@ -564,7 +585,7 @@ class MainActivity : AppCompatActivity() {
         return root
     }
 
-    private fun buildTabInicio(): ScrollView {
+    private fun buildTabInicio(): android.view.View {
         val scroll = StableScrollView(this).apply {
             setBackgroundColor(CopilotDesignSystem.COLOR_BG)
             isFillViewport = true
@@ -579,7 +600,8 @@ class MainActivity : AppCompatActivity() {
         }
         )
         scroll.addView(nucleoView)
-        return scroll
+        val content = scroll.getChildAt(0)
+        return if (content != null) com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.aplicarBarraLateralEmScrollView(this, scroll, content, android.graphics.Color.TRANSPARENT, com.seuprojeto.copilot.ui.design.ArenaLiveDimensionBackgroundView(this)) else scroll
     }
     // =====================================================================
     // ABA 2: ARENA RPG
@@ -588,12 +610,14 @@ class MainActivity : AppCompatActivity() {
     // ABA 2: ARENA RPG
     // =====================================================================
     /** Wrapper de rolagem para abas de conteúdo simples. */
-    private fun buildScrollTabOf(content: LinearLayout): ScrollView {
-        val scroll = StableScrollView(this).apply {
-            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
-        }
-        scroll.addView(content)
-        return scroll
+    private fun buildScrollTabOf(content: LinearLayout): android.view.View {
+        return com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.envolverAbaComScrollPadrao(
+            context = this,
+            conteudoAba = content,
+            exibirBotaoRapido = true,
+            corFundo = android.graphics.Color.TRANSPARENT,
+            viewFundoFixa = com.seuprojeto.copilot.ui.design.ArenaLiveDimensionBackgroundView(this)
+        )
     }
 
     private fun buildTabArenaRpgContent(): android.view.View {
@@ -610,11 +634,23 @@ class MainActivity : AppCompatActivity() {
                 try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(this) } catch (_: Exception) {}
             }
         )
-        return com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.envolverAbaComScrollPadrao(
+        val bgArena = (arenaView.tag as? com.seuprojeto.copilot.ui.design.ArenaLiveDimensionBackgroundView)
+        val wrapped = com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.envolverAbaComScrollPadrao(
             context = this,
             conteudoAba = arenaView,
-            exibirBotaoRapido = true
+            exibirBotaoRapido = true,
+            corFundo = android.graphics.Color.TRANSPARENT,
+            viewFundoFixa = bgArena
         )
+        if (bgArena != null) {
+            wrapped.setOnTouchListener { _, ev ->
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN || ev.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                    bgArena.registrarPulsoToque(ev.x, ev.y)
+                }
+                false
+            }
+        }
+        return wrapped
     }
 
 
@@ -666,7 +702,7 @@ class MainActivity : AppCompatActivity() {
         salvarAtivosCustomMercado(prefs, atual)
     }
 
-    private fun buildTabMercadoSave(): ScrollView {
+    private fun buildTabMercadoSave(): android.view.View {
         val scroll = StableScrollView(this).apply { setBackgroundColor(CopilotDesignSystem.COLOR_BG) }
         val geracao = ++mercadoGeracao
         val quotes = runCatching { MarketData.fetchQuotes(false, this) }.getOrElse { emptyMap() }
@@ -729,7 +765,7 @@ class MainActivity : AppCompatActivity() {
                 recarregarAbaMercado()
             },
             onTrocarTimeframe = { tf ->
-                prefs.edit().putString("tf_ativo", tf).apply()
+                prefs.edit().putString("tf_ativo", com.seuprojeto.copilot.MarketData.timeframeIdCanonico(tf)).apply()
                 runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(this, "Análise de Mercado", 60, 6, 5) }
                 recarregarAbaMercado()
             },
@@ -743,7 +779,8 @@ class MainActivity : AppCompatActivity() {
                 chartView.invalidate(); aviso("Formato $fmt")
             },
             onAtualizarMercado = { recarregarAbaMercado() },
-            onFeedbackStatus = { msg -> aviso(msg) }
+            onFeedbackStatus = { msg -> aviso(msg) },
+            timeframeAtivo = tfAtual
         )
         scroll.removeAllViews(); scroll.addView(mercado)
 
@@ -768,21 +805,23 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
-        return scroll
+        val content = scroll.getChildAt(0)
+        return if (content != null) com.seuprojeto.copilot.ui.design.StandardTabScrollWrapper.aplicarBarraLateralEmScrollView(this, scroll, content, android.graphics.Color.TRANSPARENT, com.seuprojeto.copilot.ui.design.ArenaLiveDimensionBackgroundView(this)) else scroll
     }
 
     /** Recarrega a aba Mercado (mantém a seleção da aba atual). */
     private fun recarregarAbaMercado() {
         val parent = tabMercado.parent as? FrameLayout ?: return
         // Mantém a posição de rolagem: trocar timeframe/ativo não deve voltar ao topo
-        val scrollAnterior = tabMercado.scrollY
+        val scrollInterno = (tabMercado as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filterIsInstance<ScrollView>().firstOrNull() ?: g.findViewWithTag<ScrollView>("scroll_interno") }
+        val scrollAnterior = scrollInterno?.scrollY ?: tabMercado.scrollY
         val novo = buildTabMercadoSave()
         // Sem flash: adiciona a nova aba por cima e só depois remove a antiga
         parent.addView(novo)
         parent.removeView(tabMercado)
         tabMercado = novo
         selectTab(currentTab)
-        novo.post { novo.scrollTo(0, scrollAnterior) }
+        novo.post { val si = (novo as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filterIsInstance<ScrollView>().firstOrNull() }; (si ?: (novo as? ScrollView))?.scrollTo(0, scrollAnterior) }
     }
 
     /** Envia comando de texto livre para o Hub (/neural/executar). */
@@ -831,13 +870,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT)
             setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,8))
-            setBackgroundColor(CopilotDesignSystem.COLOR_BG)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
 
         fun card(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor("#0F1724"))
+                setColor(android.graphics.Color.argb(175, 15, 23, 36))
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity,16).toFloat()
                 setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#1E2D42"))
             }
@@ -887,9 +926,12 @@ class MainActivity : AppCompatActivity() {
         }
         fun refreshOut() {
             val tl = terminalLogText()
-            out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(if (tl.isEmpty()) "" else tl.takeLast(12000)), android.widget.TextView.BufferType.SPANNABLE)
+            val abaAtiva = tabMgr.obterAbaAtiva()
+            val sufixo = if (abaAtiva.ocupada) "\n▌ trabalhando..." else ""
+            val texto = if (tl.isEmpty()) "Pronto. Envie sua pergunta ou comando." else (tl.takeLast(12000) + sufixo)
+            out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(texto), android.widget.TextView.BufferType.SPANNABLE)
             terminalHeaderHandles?.atualizarDadosReais?.invoke(1, tl.length)
-            com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = false)
+            com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = abaAtiva.ocupada)
         }
         com.seuprojeto.copilot.ui.design.TerminalSmoothScrollController.vincularAncoraComTeclado(outScroll, out)
         // Ponte UI <-> daemon em segundo plano / cofre de sessões (sem tocar na UI fora da thread principal).
@@ -906,6 +948,25 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
         registrarEstadoTerminal()
+
+        // Live refresh enquanto ocupado: mostra progresso em tempo real
+        val handlerLive = android.os.Handler(android.os.Looper.getMainLooper())
+        val tickLive = object : Runnable {
+            override fun run() {
+                try {
+                    if (tabMgr.obterAbaAtiva().ocupada) {
+                        refreshOut()
+                        registrarEstadoTerminal()
+                    }
+                } catch (_: Exception) {}
+                handlerLive.postDelayed(this, 350L)
+            }
+        }
+        handlerLive.postDelayed(tickLive, 350L)
+        out.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {}
+            override fun onViewDetachedFromWindow(v: android.view.View) { handlerLive.removeCallbacks(tickLive) }
+        })
 
         com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.abaAtivaProvider = { tabMgr.abaAtivaId }
         val tamanhosDaemonPorAba = mutableMapOf<Int, Int>()
@@ -1428,6 +1489,8 @@ class MainActivity : AppCompatActivity() {
         try {
             if (!Settings.canDrawOverlays(this)) return
             if (MascotOverlayService.instance != null) return
+            val sp = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+            if (!sp.getBoolean("mascote_overlay_habilitado", true)) return
             val svc = Intent(this, MascotOverlayService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(svc)

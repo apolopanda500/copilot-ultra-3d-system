@@ -237,7 +237,21 @@ object MarketData {
         Timeframe("1w", "1S", "1wk", "5y", "1w")
     )
 
-    fun timeframe(id: String): Timeframe = TIMEFRAMES.firstOrNull { it.id == id } ?: TIMEFRAMES[5]
+    fun timeframe(id: String): Timeframe {
+        val norm = when (id.trim().lowercase()) {
+            "1s", "1sem", "1w" -> "1w"
+            "1d" -> "1d"
+            "4h" -> "4h"
+            "1h" -> "1h"
+            "15m" -> "15m"
+            "5m" -> "5m"
+            "1m" -> "1m"
+            else -> id.trim().lowercase()
+        }
+        return TIMEFRAMES.firstOrNull { it.id == norm } ?: TIMEFRAMES[5]
+    }
+
+    fun timeframeIdCanonico(id: String): String = timeframe(id).id
 
     data class Candles(
         val open: List<Double>,
@@ -326,8 +340,9 @@ object MarketData {
 
     /** Intraday expira rápido (60s); diário/semanal pode ficar 10 minutos em cache. */
     private fun candlesTtl(tf: Timeframe): Long = when (tf.id) {
-        "1m", "5m", "15m" -> 60_000L
-        "1h", "4h" -> 3 * 60_000L
+        "1m" -> 15_000L
+        "5m", "15m" -> 30_000L
+        "1h", "4h" -> 90_000L
         else -> CANDLES_TTL_MS
     }
 

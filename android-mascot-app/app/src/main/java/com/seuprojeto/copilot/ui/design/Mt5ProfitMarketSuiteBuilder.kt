@@ -32,6 +32,13 @@ object Mt5ProfitMarketSuiteBuilder {
     private const val KEY_ATIVO_FOCADO = "mercado_ativo_selecionado"
 
     private var timeframeAtual = "15m"
+
+    private fun tfIdCanonico(tf: String): String = when (tf.trim().lowercase()) {
+        "1m" -> "1m"; "5m" -> "5m"; "15m" -> "15m"; "1h" -> "1h"; "4h" -> "4h"; "1d" -> "1d"; "1s", "1sem", "1w" -> "1w"; else -> tf.trim().lowercase()
+    }
+    private fun tfLabel(tfId: String): String = when (tfIdCanonico(tfId)) {
+        "1m" -> "1m"; "5m" -> "5m"; "15m" -> "15m"; "1h" -> "1H"; "4h" -> "4H"; "1d" -> "1D"; "1w" -> "1S"; else -> tfId
+    }
     private var formatoAtual = "Candles"
     private var categoriaAtiva = "Todos"
     private var termoBusca = ""
@@ -39,15 +46,38 @@ object Mt5ProfitMarketSuiteBuilder {
     private val moedasFiltro = mutableSetOf("USD", "EUR", "GBP", "JPY", "BRL")
     private var impactoFiltro = "TODOS"
     private var apenasHoje = false
+    private var mostrarTodosAtivos = false
 
     private var refTituloAtivo: WeakReference<TextView>? = null
     private var refPrecoBid: WeakReference<TextView>? = null
     private var refPrecoAsk: WeakReference<TextView>? = null
     private var refBarPressao: WeakReference<ProgressBar>? = null
     private var refTxtPressao: WeakReference<TextView>? = null
+    private var refQuotesAtualizado: WeakReference<TextView>? = null
+    private var refChartView: WeakReference<MiniChartView>? = null
     private val celulasPrecoMap = mutableMapOf<String, Pair<WeakReference<TextView>, WeakReference<TextView>>>()
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    private fun bandeiraMoeda(moeda: String): String = when (moeda.trim().uppercase()) {
+        "USD" -> "🇺🇸"
+        "EUR" -> "🇪🇺"
+        "GBP" -> "🇬🇧"
+        "JPY" -> "🇯🇵"
+        "BRL" -> "🇧🇷"
+        "AUD" -> "🇦🇺"
+        "CAD" -> "🇨🇦"
+        "CHF" -> "🇨🇭"
+        "NZD" -> "🇳🇿"
+        "CNY", "CNH" -> "🇨🇳"
+        "MXN" -> "🇲🇽"
+        "ZAR" -> "🇿🇦"
+        "INR" -> "🇮🇳"
+        "KRW" -> "🇰🇷"
+        "TRY" -> "🇹🇷"
+        "ARS" -> "🇦🇷"
+        else -> "🏳️"
+    }
 
     fun obterAtivoFocado(context: Context, fallback: String = ""): String {
         val salvo = context.getSharedPreferences(PREFS_MERCADO, Context.MODE_PRIVATE)
@@ -69,6 +99,90 @@ object Mt5ProfitMarketSuiteBuilder {
      * Atualiza apenas os valores numéricos na tela (chamado pelo pulso de 15s)
      * sem recriar views e sem resetar a posição do scroll.
      */
+    @Volatile private var lastChartRefreshMs: Long = 0L
+    @Volatile private var lastFastPriceMs: Long = 0L
+    @Volatile private var fastPriceEmAndamento: Boolean = false
+
+    fun atualizarPrecoRapidoFocado(context: Context) {
+        val agora = System.currentTimeMillis()
+        if (agora - lastFastPriceMs < 450L) return
+        if (fastPriceEmAndamento) return
+        lastFastPriceMs = agora
+        fastPriceEmAndamento = true
+        val chart = refChartView?.get()?.also { } ?: run { fastPriceEmAndamento = false; return }
+        val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val simbolo = prefs.getString("foco_ativo", null).orEmpty().ifBlank { return }
+        Thread {
+            try {
+                var preco: Double? = null
+                // cripto via Binance ticker price (leve)
+                val bin = mapOf(
+                    "BTCUSD" to "BTCUSDT","ETHUSD" to "ETHUSDT","BNBUSD" to "BNBUSDT",
+                    "XRPUSD" to "XRPUSDT","SOLUSD" to "SOLUSDT","ADAUSD" to "ADAUSDT",
+                    "DOGEUSD" to "DOGEUSDT","AVAXUSD" to "AVAXUSDT","DOTUSD" to "DOTUSDT",
+                    "LINKUSD" to "LINKUSDT","LTCUSD" to "LTCUSDT","TRXUSD" to "TRXUSDT",
+                    "MATICUSD" to "MATICUSDT","SHIBUSD" to "SHIBUSDT","ATOMUSD" to "ATOMUSDT",
+                    "ETCUSD" to "ETCUSDT","XLMUSD" to "XLMUSDT","BCHUSD" to "BCHUSDT",
+                    "FILUSD" to "FILUSDT","APTUSD" to "APTUSDT","ARBUSD" to "ARBUSDT",
+                    "OPUSD" to "OPUSDT","NEARUSD" to "NEARUSDT","INJUSD" to "INJUSDT"
+                )
+                val binSym = bin[simbolo.uppercase()]
+                if (binSym != null) {
+                    val url = java.net.URL("https://api.binance.com/api/v3/ticker/price?symbol=$binSym")
+                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply { connectTimeout=2500; readTimeout=2500 }
+                    if (conn.responseCode == 200) {
+                        val txt = conn.inputStream.bufferedReader().use { it.readText() }
+                        val o = org.json.JSONObject(txt)
+                        preco = o.optDouble("price", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+                    }
+                }
+                if (preco == null) {
+                    // fallback: quote cache/yahoo
+                    val q = com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[simbolo.uppercase()]
+                        ?: com.seuprojeto.copilot.MarketData.fetchQuotes(true, context)[simbolo.uppercase()]
+                    preco = q?.preco
+                }
+                val p = preco ?: return@Thread
+                chart.post { runCatching { chart.atualizarPrecoAoVivo(p) } }
+            } catch (_: Exception) {
+            } finally {
+                fastPriceEmAndamento = false
+            }
+        }.start()
+    }
+
+    fun atualizarGraficoTempoReal(context: Context, force: Boolean = false) {
+        val agora = System.currentTimeMillis()
+        val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val tf = com.seuprojeto.copilot.MarketData.timeframeIdCanonico(prefs.getString("tf_ativo", "1d") ?: "1d")
+        val intervalo = when (tf) { "1m" -> 15_000L; "5m", "15m" -> 30_000L; "1h", "4h" -> 60_000L; else -> 120_000L }
+        if (!force && agora - lastChartRefreshMs < intervalo) return
+        lastChartRefreshMs = agora
+        val chart = refChartView?.get() ?: return
+        val simbolo = prefs.getString("foco_ativo", null).orEmpty().ifBlank { return }
+        val custom = runCatching {
+            val raw = prefs.getString("mercado_custom_ativos_v1", "[]") ?: "[]"
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val s = o.optString("simbolo","").trim().uppercase()
+                val y = o.optString("yahoo","").trim()
+                if (s.isBlank()) null else s to y
+            }
+        }.getOrElse { emptyList() }
+        val yahooOverride = custom.firstOrNull { it.first.equals(simbolo, true) }?.second?.takeIf { it.isNotBlank() }
+        Thread {
+            val candles = runCatching { com.seuprojeto.copilot.MarketData.fetchCandles(simbolo, tf, force = true, yahooSymbolOverride = yahooOverride, context = context) }.getOrNull() ?: return@Thread
+            if (!candles.valido) return@Thread
+            val rotulo = runCatching { com.seuprojeto.copilot.MarketData.timeframe(candles.timeframe).rotulo }.getOrDefault(tf.uppercase())
+            chart.post {
+                runCatching {
+                    chart.setCandles(candles.open, candles.high, candles.low, candles.close, candles.volume, candles.times, candles.fonte, rotulo)
+                }
+            }
+        }.start()
+    }
+
     fun atualizarValoresAoVivoSemScroll(context: Context, ativosAtualizados: List<AtivoGridLinha>) {
         val focado = obterAtivoFocado(context)
         for (item in ativosAtualizados) {
@@ -114,9 +228,12 @@ object Mt5ProfitMarketSuiteBuilder {
         onTrocarTimeframe: (String) -> Unit,
         onTrocarFormato: (String) -> Unit,
         onAtualizarMercado: () -> Unit,
-        onFeedbackStatus: (String) -> Unit
+        onFeedbackStatus: (String) -> Unit,
+        timeframeAtivo: String = timeframeAtual
     ): LinearLayout {
         celulasPrecoMap.clear()
+        refChartView = WeakReference(chartView)
+        timeframeAtual = tfIdCanonico(timeframeAtivo)
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -171,8 +288,8 @@ object Mt5ProfitMarketSuiteBuilder {
         }
 
         rowTopTools.addView(txtAtivoHead)
-        rowTopTools.addView(pillAcao("Indicadores", "#00E5FF") {
-            abrirHubUnicoIndicadoresProfit(context, chartView, onTrocarFormato)
+        rowTopTools.addView(pillAcao("Indicadores", "#FACC15") {
+            abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
         })
         rowTopTools.addView(pillAcao("Script", "#38BDF8") {
             IndicatorScriptEngine.abrirEditorScript(context) { msg ->
@@ -182,9 +299,15 @@ object Mt5ProfitMarketSuiteBuilder {
         })
         rowTopTools.addView(pillAcao("Tema", "#CBD5E1") {
             val temas = TemaGraficoTv.values()
-            TradingViewProWorkspaceEngine.temaAtual =
-                temas[(temas.indexOf(TradingViewProWorkspaceEngine.temaAtual) + 1) % temas.size]
-            chartView.postInvalidate()
+            val nomes = temas.map { it.nome }.toTypedArray()
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Tema do Gráfico")
+                .setItems(nomes) { _, idx ->
+                    TradingViewProWorkspaceEngine.temaAtual = temas[idx]
+                    chartView.postInvalidate()
+                }
+                .setNegativeButton("Fechar", null)
+                .show()
         })
         rowTopTools.addView(pillAcao("⛶", "#00E676") {
             ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(
@@ -196,61 +319,6 @@ object Mt5ProfitMarketSuiteBuilder {
         })
         cardChart.addView(rowTopTools)
 
-        val rowBoleta = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(context, 6))
-        }
-
-        val btnSellSim = TextView(context).apply {
-            text = "VENDA (Sim)\\n${ativoAtual?.precoFormatado ?: "--"}"
-            textSize = 10.5f
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor("#B91C1C"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                abrirSimuladorRiscoPaperTrading(context, obterAtivoFocado(context), "VENDA (Simulado)", ativoAtual?.precoFormatado ?: "--")
-            }
-        }
-        refPrecoBid = WeakReference(btnSellSim)
-
-        val txtMeioBoleta = TextView(context).apply {
-            text = "PAPER\\nDEMO"
-            textSize = 9f
-            gravity = Gravity.CENTER
-            typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(dp(context, 8), 0, dp(context, 8), 0)
-        }
-
-        val btnBuySim = TextView(context).apply {
-            text = "COMPRA (Sim)\\n${ativoAtual?.precoFormatado ?: "--"}"
-            textSize = 10.5f
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor("#15803D"))
-            }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                abrirSimuladorRiscoPaperTrading(context, obterAtivoFocado(context), "COMPRA (Simulado)", ativoAtual?.precoFormatado ?: "--")
-            }
-        }
-        refPrecoAsk = WeakReference(btnBuySim)
-
-        rowBoleta.addView(btnSellSim)
-        rowBoleta.addView(txtMeioBoleta)
-        rowBoleta.addView(btnBuySim)
-        cardChart.addView(rowBoleta)
 
         val rowTfs = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -259,7 +327,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val tfViews = mutableListOf<TextView>()
         fun pintarTfs() {
             tfViews.forEach { tv ->
-                val sel = tv.text.toString() == timeframeAtual
+                val sel = (tv.tag as? String) == timeframeAtual
                 tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#787B86"))
                 tv.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 5).toFloat()
@@ -267,18 +335,20 @@ object Mt5ProfitMarketSuiteBuilder {
                 }
             }
         }
-        for (tf in listOf("1m", "5m", "15m", "1H", "4H", "1D", "1S")) {
+        for (tfId in listOf("1m", "5m", "15m", "1h", "4h", "1d", "1w")) {
+            val lbl = tfLabel(tfId)
             val tv = TextView(context).apply {
-                text = tf
+                text = lbl
+                tag = tfId
                 textSize = 10f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
                 setOnClickListener {
-                    timeframeAtual = tf
+                    timeframeAtual = tfId
                     pintarTfs()
-                    onTrocarTimeframe(tf)
+                    onTrocarTimeframe(tfId)
                     chartView.postInvalidate()
                 }
             }
@@ -324,7 +394,7 @@ object Mt5ProfitMarketSuiteBuilder {
             setPadding(0, 0, 0, dp(context, 6))
         }
         val txtQuotesTitle = TextView(context).apply {
-            text = "COTAÇÕES MT5 (${listaUnica.size})"
+            text = "COTAÇÕES (${listaUnica.size})"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -371,7 +441,7 @@ object Mt5ProfitMarketSuiteBuilder {
             setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor("#0A101D"))
+                setColor(Color.argb(170,10,16,29))
                 setStroke(1, Color.parseColor("#1E3254"))
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -411,8 +481,9 @@ object Mt5ProfitMarketSuiteBuilder {
                 val okBusca = termoBusca.isBlank() || item.simbolo.contains(termoBusca, true) || item.categoria.contains(termoBusca, true)
                 okCat && okBusca
             }
-            txtQuotesTitle.text = "COTAÇÕES MT5 (${filtrados.size}/${listaUnica.size})"
-            filtrados.forEachIndexed { idx, item ->
+            val limite = if (mostrarTodosAtivos) filtrados.size else minOf(filtrados.size, 12)
+            txtQuotesTitle.text = "COTAÇÕES (${filtrados.size}/${listaUnica.size})"
+            filtrados.take(limite).forEachIndexed { idx, item ->
                 val isSel = item.simbolo.equals(selecionadoAgora, true)
                 val alta = !item.variacaoPct.startsWith("-") && item.variacaoPct != "--"
                 val corVar = when {
@@ -427,8 +498,8 @@ object Mt5ProfitMarketSuiteBuilder {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = dp(context, 34)
-                    setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                    minimumHeight = dp(context, 28)
+                    setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
                     background = GradientDrawable().apply {
                         setColor(if (isSel) Color.parseColor("#13284A") else if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B"))
                         setStroke(1, if (isSel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
@@ -457,6 +528,16 @@ object Mt5ProfitMarketSuiteBuilder {
                     }
                 }
                 tabelaQuotes.addView(row)
+            }
+            if (filtrados.size > 12) {
+                val btnMais = TextView(context).apply {
+                    text = if (mostrarTodosAtivos) "Mostrar menos" else "Mostrar mais (${filtrados.size - 12})"
+                    textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(Color.parseColor("#00E5FF"))
+                    setPadding(dp(context,8), dp(context,6), dp(context,8), dp(context,6))
+                    setOnClickListener { mostrarTodosAtivos = !mostrarTodosAtivos; renderizarQuotes() }
+                }
+                tabelaQuotes.addView(btnMais)
             }
         }
 
@@ -504,8 +585,65 @@ object Mt5ProfitMarketSuiteBuilder {
         // 3. CALENDÁRIO ECONÔMICO (DIA + HORA EXATA RJ) & NOTÍCIAS FUNDIDOS
         // =========================================================================
         root.addView(criarCalendarioIntegradoCard(context, scope))
-        root.addView(ChartFullscreenAndLiveNewsAddon.criarCardNoticiasTempoReal(context, scope))
         return root
+    }
+
+    private fun abrirPainelFerramentasAnaliseAoVivo(
+        context: Context,
+        chartView: MiniChartView,
+        onTrocarFormato: (String) -> Unit
+    ) {
+        val itens = arrayOf(
+            "Máx/Mín da Sessão: ${if (ChartProAnalyticsOverlay.mostrarMaxMinSessao) "ATIVO" else "OFF"}",
+            "Fibonacci Automático: ${if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ATIVO" else "OFF"}",
+            "EMA 9/21: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9")) "ATIVO" else "OFF"}",
+            "EMA 200: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")) "ATIVO" else "OFF"}",
+            "Bollinger 20,2: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")) "ATIVO" else "OFF"}",
+            "VWAP: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")) "ATIVO" else "OFF"}",
+            "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
+            "MACD 12,26,9: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
+            "Volume: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
+            "Tipo Gráfico ($formatoAtual / Alternar)",
+            "Resetar Visualização do Gráfico",
+            "Limpar Indicadores e Scripts"
+        )
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Ferramentas de Análise ao Vivo")
+            .setItems(itens) { _, idx ->
+                when (idx) {
+                    0 -> ChartProAnalyticsOverlay.mostrarMaxMinSessao = !ChartProAnalyticsOverlay.mostrarMaxMinSessao
+                    1 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
+                    2 -> {
+                        val v = !TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9")
+                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_9" }?.ativo = v
+                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_21" }?.ativo = v
+                        ChartProAnalyticsOverlay.mostrarEma9e21 = v
+                    }
+                    3 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_200" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")
+                    4 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "BB_20" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")
+                    5 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VWAP" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")
+                    6 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "RSI_14" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")
+                    7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
+                    8 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
+                    9 -> {
+                        val fmts = listOf("Candles", "Heikin", "Área", "Barras")
+                        formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
+                        onTrocarFormato(formatoAtual)
+                    }
+                    10 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
+                    11 -> {
+                        listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","RSI_14","MACD","VOL").forEach { id ->
+                            TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo = false
+                        }
+                        ChartProAnalyticsOverlay.mostrarEma9e21 = false
+                        ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
+                        IndicatorScriptEngine.limparTodosScripts()
+                    }
+                }
+                chartView.postInvalidate()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun abrirHubUnicoIndicadoresProfit(
@@ -518,9 +656,11 @@ object Mt5ProfitMarketSuiteBuilder {
             "EMA 200: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")) "ATIVO" else "OFF"}",
             "Bandas de Bollinger (BB 20): ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")) "ATIVO" else "OFF"}",
             "VWAP Intradiário: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")) "ATIVO" else "OFF"}",
+            "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
+            "MACD: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
             "Fibonacci Automático: ${if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ATIVO" else "OFF"}",
             "Volume no Gráfico: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
-            "Tipo de Gráfico ($formatoAtual → Alternar)",
+            "Tipo de Gráfico ($formatoAtual / Alternar)",
             "Limpar Todos os Indicadores e Scripts"
         )
         AlertDialog.Builder(context)
@@ -536,15 +676,17 @@ object Mt5ProfitMarketSuiteBuilder {
                     1 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_200" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")
                     2 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "BB_20" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")
                     3 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VWAP" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")
-                    4 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
-                    5 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
-                    6 -> {
+                    4 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "RSI_14" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")
+                    5 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
+                    6 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
+                    7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
+                    8 -> {
                         val fmts = listOf("Candles", "Heikin", "Área", "Barras")
                         formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
                         onTrocarFormato(formatoAtual)
                     }
-                    7 -> {
-                        listOf("EMA_9", "EMA_21", "EMA_200", "BB_20", "VWAP", "VOL").forEach {
+                    9 -> {
+                        listOf("EMA_9", "EMA_21", "EMA_200", "BB_20", "VWAP", "RSI_14", "MACD", "VOL").forEach {
                             TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { ind -> ind.id == it }?.ativo = false
                         }
                         ChartProAnalyticsOverlay.mostrarEma9e21 = false
@@ -685,8 +827,8 @@ object Mt5ProfitMarketSuiteBuilder {
                 (moedasFiltro.isEmpty() || moedasFiltro.contains(ev.moeda)) &&
                     (impactoFiltro == "TODOS" || ev.impacto == impactoFiltro) &&
                     (!apenasHoje || ev.ehHojeRj)
-            }.take(15)
-            txtTitle.text = "CALENDÁRIO (${filtrados.size})"
+            }.take(30)
+            txtTitle.text = "CALENDÁRIO ECONÔMICO (${filtrados.size})"
             filtrados.forEachIndexed { idx, ev ->
                 val corImp = when (ev.impacto) {
                     "ALTO" -> Color.parseColor("#FF5252")
@@ -702,7 +844,8 @@ object Mt5ProfitMarketSuiteBuilder {
                         setStroke(1, Color.parseColor("#1E3254"))
                     }
                     addView(celulaTab(context, ev.horaRj, 0.85f, Gravity.START, if (ev.ehHojeRj) Color.parseColor("#00E676") else Color.parseColor("#94A3B8"), mono = true, bold = ev.ehHojeRj))
-                    addView(celulaTab(context, ev.moeda, 0.50f, Gravity.CENTER, Color.WHITE, bold = true))
+                    val flag = bandeiraMoeda(ev.moeda)
+                    addView(celulaTab(context, "$flag ${ev.moeda}", 0.70f, Gravity.CENTER, Color.WHITE, bold = true))
                     val colEv = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.75f)
@@ -786,7 +929,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val hojeStr = fmtDiaChave.format(Date())
         val listaOrdenada = mutableListOf<Pair<Long, EventoMacro3Em1>>()
         try {
-            val conn = (URL("faireconomy.media").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("https://nfs.faireconomy.media/ff_calendar_thisweek.json").openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "CopilotUltra3D/12.5")
                 connectTimeout = 8_000
                 readTimeout = 10_000
@@ -853,7 +996,7 @@ object Mt5ProfitMarketSuiteBuilder {
             setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#0C1324"))
+                setColor(Color.argb(185,12,19,36))
                 setStroke(dp(context, 2), Color.parseColor(corBordaHex))
             }
             layoutParams = LinearLayout.LayoutParams(

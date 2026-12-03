@@ -146,6 +146,15 @@ object NextGenSilhouetteRenderer {
         val inclinacao = if (ultraSecret) 30f else 0f // Modo Ultra tilt fixo
         canvas.rotate(inclinacao)
 
+        // Escala de contenção canônica: mantém todos os 12 corpos dentro da caixa
+        // padrão de traje/armadura (evita vazamento por trás do Arsenal/Trajes).
+        val fatorContencao = when (tipo) {
+            TiposMascote.DRAGAO, TiposMascote.ANJO, TiposMascote.FADA, TiposMascote.DEMONIO -> 0.82f
+            TiposMascote.GATA, TiposMascote.SAMURAI, TiposMascote.MAGO -> 0.88f
+            else -> 0.93f
+        }
+        canvas.scale(fatorContencao, fatorContencao)
+
         // --- Cores: a paleta escolhida é a fonte de verdade do material ---
         // Antes a paleta era ignorada e o corpo usava só a cor fixa do tipo,
         // por isso trocar de aparência quase não mudava nada.

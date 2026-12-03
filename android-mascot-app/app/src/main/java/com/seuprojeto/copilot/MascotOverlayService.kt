@@ -189,8 +189,8 @@ class MascotOverlayService : Service() {
         // Pass-through por padrao: o dedo do humano vai para o app de baixo.
         // So ligamos a captura se "Mascote intercepta toques" for ativado.
         params = WindowManager.LayoutParams(
-            190,
-            247,
+            150,
+            195,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -200,9 +200,9 @@ class MascotOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             // Spawn no canto inferior direito para não cobrir a aba/telas centrais
-            val margin = (24 * resources.displayMetrics.density).toInt()
-            x = (realScreenWidth() - 190 - margin).coerceAtLeast(0)
-            y = (realScreenHeight() - 247 - margin).coerceAtLeast(0)
+            val margin = (10 * resources.displayMetrics.density).toInt()
+            x = (realScreenWidth() - 150 - margin).coerceAtLeast(0)
+            y = (realScreenHeight() - 195 - margin).coerceAtLeast(0)
             // Desbloqueia 120 FPS reais (ou o maximo da tela)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -793,15 +793,17 @@ class MascotOverlayService : Service() {
     }
 
     /**
-     * Aba Arena: esconde o overlay para a vitrine 3D não duplicar o mascote.
-     * Qualquer outra aba restaura a presença flutuante.
+     * Arena: oculta overlay para não duplicar a vitrine 3D.
+     * Demais abas/telas: mostra mascote flutuante quando permitido.
      */
-    fun atualizarVisibilidadePorAba(@Suppress("UNUSED_PARAMETER") visivel: Boolean) {
+    fun atualizarVisibilidadePorAba(visivel: Boolean) {
         try {
             if (!::rootContainer.isInitialized) return
-            // Widget flutuante removido por solicitação: overlay permanece oculto.
-            rootContainer.visibility = android.view.View.GONE
-            android.util.Log.i("MascotAba", "overlay visivel=false (widget flutuante desativado)")
+            val permitido = android.provider.Settings.canDrawOverlays(this)
+            val overlayHab = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getBoolean("mascote_overlay_habilitado", true)
+            val deveMostrar = visivel && permitido && overlayHab
+            rootContainer.visibility = if (deveMostrar) android.view.View.VISIBLE else android.view.View.GONE
+            android.util.Log.i("MascotAba", "overlay visivel=$deveMostrar")
         } catch (_: Exception) {}
     }
 

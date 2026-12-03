@@ -44,10 +44,16 @@ object RollerCoinStyleRackAndXpEngine {
     @Volatile private var ultimoHeartbeatUsoMs = 0L
 
     val CATALOGO_RIGS = listOf(
-        RigVirtualItem("RIG_NANO", "Reator Pulse PS5", 1_500, 0, "Base"),
-        RigVirtualItem("RIG_TURBO", "Turbina Dual-Core X", 8_500, 350, "Raro"),
-        RigVirtualItem("RIG_QUANTUM", "Matriz Quântica 3D", 45_000, 1_100, "Épico"),
-        RigVirtualItem("RIG_OMEGA", "Singularidade Ômega", 250_000, 3_000, "Lendário")
+        // Bancada Alpha (Slots 1 a 4)
+        RigVirtualItem("RIG_NANO", "Reator Pulse 3D", 15_000, 0, "3D"),                // 15.00 TH/s
+        RigVirtualItem("RIG_TURBO", "Turbina Dual-Core X", 85_000, 300, "3D+"),         // 85.00 TH/s
+        RigVirtualItem("RIG_QUANTUM", "Matriz Quântica 3D", 350_000, 950, "Quântico"),  // 350.00 TH/s
+        RigVirtualItem("RIG_TESSERACT", "Núcleo Tesseract 4D", 1_200_000, 2_200, "4D"), // 1.20 PH/s
+        // Bancada Ômega (Slots 5 a 8)
+        RigVirtualItem("RIG_VORTEX", "Vórtice Estelar 4D", 3_500_000, 4_500, "4D+"),    // 3.50 PH/s
+        RigVirtualItem("RIG_PHOTON", "Forja Fotônica 5D", 9_000_000, 8_000, "5D"),      // 9.00 PH/s
+        RigVirtualItem("RIG_ASTRAL", "Portal Astral 5D", 25_000_000, 14_000, "5D+"),    // 25.00 PH/s
+        RigVirtualItem("RIG_OMEGA", "Singularidade Ômega 6D", 80_000_000, 25_000, "6D") // 80.00 PH/s
     )
 
     fun calcularMetaXpParaNivel(nivel: Int): Int {
@@ -192,8 +198,17 @@ object RollerCoinStyleRackAndXpEngine {
 
         val batPct = sp.getInt("bateria_pct", 100)
         val multiplicadorBat = (batPct / 100f).coerceIn(0.2f, 1.0f)
-        val xpFinal = (xpBase * multiplicadorBat).toInt().coerceAtLeast(1)
-        val novosCp = sp.getInt("compute_points", 0) + cpGanho
+        var xpFinal = (xpBase * multiplicadorBat).toInt().coerceAtLeast(1)
+        var cpFinal = cpGanho
+        val dist = context.getSharedPreferences("copilot_ui_prefs", Context.MODE_PRIVATE)
+            .getString("power_distribution", "50% XP / 50% CP") ?: "50% XP / 50% CP"
+        when (dist) {
+            "100% XP 3D" -> { xpFinal += cpFinal; cpFinal = 0 }
+            "100% CP Rigs" -> { cpFinal += xpFinal; xpFinal = 0 }
+            else -> { /* 50/50 */ }
+        }
+        xpFinal = xpFinal.coerceAtLeast(0)
+        val novosCp = sp.getInt("compute_points", 0) + cpFinal
 
         sp.edit()
             .putString("boosts_ativos_json", limpo.toString())
@@ -239,7 +254,7 @@ object RollerCoinStyleRackAndXpEngine {
             sp.edit().putInt("compute_points", cpAtual - rig.custoCp).apply()
         }
         if (!equipados.contains(rig.id)) {
-            if (equipados.size >= 4) equipados.removeAt(0)
+            if (equipados.size >= 8) equipados.removeAt(0)
             equipados.add(rig.id)
         }
         sp.edit()
@@ -270,9 +285,10 @@ object RollerCoinStyleRackAndXpEngine {
         val (nivel, xpNoNivel, metaNivel) = calcularProgressoReal(xpTotal)
         val pctNivel = if (metaNivel > 0) ((xpNoNivel * 100) / metaNivel).coerceIn(0, 100) else 0
         val streakDias = sp.getInt("streak_dias", 1)
-        val multQuantico = 1.0 + (nivel * 0.25) + (streakDias * 0.10)
-        val poderTotalGhz = (((poderPerm + poderTemp) * (batPct / 100f)) * multQuantico).toLong()
+        val multDimensional = 1.0 + (nivel * 0.35) + (streakDias * 0.15)
+        val poderTotalGhz = (((poderPerm + poderTemp) * (batPct / 100f)) * multDimensional).toLong()
         val poderStr = when {
+            poderTotalGhz >= 1_000_000_000_000L -> "%.2f ZH/s".format(poderTotalGhz / 1_000_000_000_000.0)
             poderTotalGhz >= 1_000_000_000L -> "%.2f EH/s".format(poderTotalGhz / 1_000_000_000.0)
             poderTotalGhz >= 1_000_000L -> "%.2f PH/s".format(poderTotalGhz / 1_000_000.0)
             poderTotalGhz >= 1_000L -> "%.2f TH/s".format(poderTotalGhz / 1_000.0)

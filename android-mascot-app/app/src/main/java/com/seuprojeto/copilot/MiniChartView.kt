@@ -28,8 +28,8 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.View
 import android.widget.OverScroller
@@ -234,137 +234,131 @@ private fun sp(v: Float) = v * d * 0.96f
     private val fmtHora = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val fmtDataHoraIntra = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
 
-    private val scaleDetector = ScaleGestureDetector(context,
-        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                // Pinça que começa na coluna de preço controla a ESCALA de preço (eixo Y)
-                pinchNoEixo = arrastandoEixoPreco
-                return true
-            }
+    // Gestos 2 dedos: pan livre + zoom independente X (tempo/lados) e Y (preço/cima-baixo)
+    private var lastPinchSpanX = 0f
+    private var lastPinchSpanY = 0f
+    private var lastPinchMidX = 0f
+    private var lastPinchMidY = 0f
 
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val fator = detector.scaleFactor
-                if (fator < 0.5f || fator > 2f) return false
+    private fun atualizarPinchRefs(ev: MotionEvent) {
+        if (ev.pointerCount < 2) return
+        val dx = abs(ev.getX(0) - ev.getX(1))
+        val dy = abs(ev.getY(0) - ev.getY(1))
+        lastPinchSpanX = dx.coerceAtLeast(dp(10f))
+        lastPinchSpanY = dy.coerceAtLeast(dp(10f))
+        lastPinchMidX = (ev.getX(0) + ev.getX(1)) / 2f
+        lastPinchMidY = (ev.getY(0) + ev.getY(1)) / 2f
+    }
 
-                // Zoom horizontal (tempo) e vertical (preço) junto, livre
-                val novo = (visibleCount / fator).roundToInt().coerceIn(12, max(12, closes.size.coerceAtMost(160)))
-                zoomVertical = (zoomVertical * fator).coerceIn(0.2f, 25f)
+    private fun aplicarPinch(ev: MotionEvent) {
+        if (ev.pointerCount < 2) return
+        val spanX = abs(ev.getX(0) - ev.getX(1)).coerceAtLeast(dp(10f))
+        val spanY = abs(ev.getY(0) - ev.getY(1)).coerceAtLeast(dp(10f))
+        val midX = (ev.getX(0) + ev.getX(1)) / 2f
+        val midY = (ev.getY(0) + ev.getY(1)) / 2f
+        val fx = (spanX / lastPinchSpanX).coerceIn(0.7f, 1.4f)
+        val fy = (spanY / lastPinchSpanY).coerceIn(0.7f, 1.4f)
+
+        // Zoom horizontal (lados): abrir/fechar dedos na horizontal -> mais/menos candles
+        if (abs(spanX - lastPinchSpanX) > dp(1f)) {
+            val novo = (visibleCount / fx).roundToInt().coerceIn(12, max(12, closes.size.coerceAtMost(220)))
+            if (novo != visibleCount) { visibleCount = novo; clampOffset() }
+        }
+        // Zoom vertical (cima/baixo): abrir/fechar dedos na vertical -> escala de preço
+        if (abs(spanY - lastPinchSpanY) > dp(1f)) {
+            zoomVertical = (zoomVertical * fy).coerceIn(0.2f, 25f)
+            precoAuto = false
+        }
+        // Pan com 2 dedos pelo ponto médio
+        val mdx = midX - lastPinchMidX
+        val mdy = midY - lastPinchMidY
+        if (abs(mdx) > 0f) { aplicarPanPixels(mdx); usuarioNavegandoPassado = true }
+        if (abs(mdy) > 0f) {
+            val precoH = precoAltura()
+            if (precoH > 0f) {
+                offsetYPreco += (mdy / precoH) * (1f / zoomVertical)
+                offsetYPreco = offsetYPreco.coerceIn(-8f, 8f)
                 precoAuto = false
-                if (novo != visibleCount) {
-                    visibleCount = novo
-                    clampOffset()
-                }
-                invalidate()
-                return true
             }
-        })
+        }
+        lastPinchSpanX = spanX; lastPinchSpanY = spanY
+        lastPinchMidX = midX; lastPinchMidY = midY
+        arrastou = true
+        invalidate()
+    }
 
     init {
         instanciaVisivel = java.lang.ref.WeakReference(this)
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
-        // Gestos livres estilo TradingView: pan 2D solto, pinça zoom, duplo toque reseta.
-        // O gráfico captura o toque para navegação livre; role a página tocando fora do gráfico.
+        // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
-            scaleDetector.onTouchEvent(event)
-
-            if (event.pointerCount >= 2) {
-                parent?.requestDisallowInterceptTouchEvent(true)
-                isPinching = true
-                gestoDefinido = true
-                gestoVertical = false
-                arrastou = true
-                velocityTracker?.addMovement(event)
-                return@setOnTouchListener true
-            }
-
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     pararFling()
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
-                    lastPanX = event.x
-                    lastPanY = event.y
-                    downX = event.x
-                    downY = event.y
+                    lastPanX = event.x; lastPanY = event.y; downX = event.x; downY = event.y
                     downTime = System.currentTimeMillis()
-                    gestoDefinido = false
-                    gestoVertical = false
-                    arrastou = false
-                    isPinching = false
+                    gestoDefinido = false; gestoVertical = false; arrastou = false; isPinching = false
                     arrastandoEixoPreco = width > 0 && event.x >= width - axisW - dp(6f)
-                    arrastandoCrosshair = false
-                    longPressAtivo = false
-                    lastTouchXDown = event.x
-                    lastTouchYDown = event.y
+                    arrastandoCrosshair = false; longPressAtivo = false
+                    lastTouchXDown = event.x; lastTouchYDown = event.y
                     removeCallbacks(longPressRunnable)
                     if (!arrastandoEixoPreco) postDelayed(longPressRunnable, 420L)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = kotlin.math.abs(event.x - downX)
-                    val dy = kotlin.math.abs(event.y - downY)
-                    // Se o gesto for vertical, devolve o toque para o ScrollView rolar a página suavemente
-                    if (dy > dx * 1.3f && dy > 18f) {
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                        return@setOnTouchListener false
-                    }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    removeCallbacks(longPressRunnable)
+                    isPinching = true; gestoDefinido = true; arrastou = true
+                    arrastandoCrosshair = false; longPressAtivo = false
+                    atualizarPinchRefs(event)
                     velocityTracker?.addMovement(event)
-                    if (isPinching) { removeCallbacks(longPressRunnable); return@setOnTouchListener true }
-
-                    val dxTotal = event.x - downX
-                    val dyTotal = event.y - downY
-                    if (!arrastandoCrosshair && (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop)) {
-                        removeCallbacks(longPressRunnable)
-                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    velocityTracker?.addMovement(event)
+                    if (event.pointerCount >= 2) { isPinching = true; gestoDefinido = true; aplicarPinch(event); return@setOnTouchListener true }
+                    if (isPinching) { lastPanX = event.x; lastPanY = event.y; return@setOnTouchListener true }
+                    val dxTotal = event.x - downX; val dyTotal = event.y - downY
+                    if (!arrastandoCrosshair && (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop)) removeCallbacks(longPressRunnable)
                     if (arrastandoCrosshair) {
                         gestoDefinido = true; arrastou = true
                         crosshairX = event.x.coerceIn(padLeft, (width - axisW).toFloat())
                         crosshairY = event.y.coerceIn(lastTopo, (height - dp(22f)).toFloat())
-                        lastPanX = event.x; lastPanY = event.y
-                        invalidate()
-                        return@setOnTouchListener true
+                        lastPanX = event.x; lastPanY = event.y; invalidate(); return@setOnTouchListener true
                     }
                     if (!gestoDefinido) {
-                        if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) {
-                            gestoDefinido = true
-                            arrastou = true
-                            // pan normal: esconde crosshair para não confundir
-                            if (!longPressAtivo) mostrarCrosshair = false
-                        } else {
-                            return@setOnTouchListener true
-                        }
+                        if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) { gestoDefinido = true; arrastou = true; if (!longPressAtivo) mostrarCrosshair = false }
+                        else return@setOnTouchListener true
                     }
-
-                    val dxPasso = event.x - lastPanX
-                    val dyPasso = event.y - lastPanY
-
+                    val dxPasso = event.x - lastPanX; val dyPasso = event.y - lastPanY
                     if (arrastandoEixoPreco) {
-                        if (abs(dyPasso) > 0f) {
-                            zoomVertical = (zoomVertical * (1f - dyPasso * 0.004f)).coerceIn(0.2f, 25f)
-                            precoAuto = false
-                            invalidate()
-                        }
+                        if (abs(dxPasso) > 0f) { aplicarPanPixels(dxPasso); usuarioNavegandoPassado = true }
+                        if (abs(dyPasso) > 0f) { zoomVertical = (zoomVertical * (1f - dyPasso * 0.004f)).coerceIn(0.2f, 25f); precoAuto = false }
+                        if (abs(dxPasso) > 0f || abs(dyPasso) > 0f) invalidate()
                     } else {
-                        aplicarPanPixels(dxPasso)
-                        usuarioNavegandoPassado = kotlin.math.abs(offsetXCandles) > 1.5f
+                        if (abs(dxPasso) > 0f) { aplicarPanPixels(dxPasso); usuarioNavegandoPassado = true }
                         if (abs(dyPasso) > 0f) {
                             val precoH = precoAltura()
-                            if (precoH > 0f) {
-                                offsetYPreco += (dyPasso / precoH) * (1f / zoomVertical)
-                                offsetYPreco = offsetYPreco.coerceIn(-8f, 8f)
-                                precoAuto = false
-                                invalidate()
-                            }
+                            if (precoH > 0f) { offsetYPreco += (dyPasso / precoH) * (1f / zoomVertical); offsetYPreco = offsetYPreco.coerceIn(-8f, 8f); precoAuto = false }
                         }
+                        if (abs(dxPasso) > 0f || abs(dyPasso) > 0f) invalidate()
                     }
-
-                    lastPanX = event.x
-                    lastPanY = event.y
+                    lastPanX = event.x; lastPanY = event.y; true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    velocityTracker?.addMovement(event)
+                    val remaining = event.pointerCount - 1
+                    if (remaining <= 1) {
+                        val idx = if (event.actionIndex == 0) 1 else 0
+                        if (idx < event.pointerCount) { lastPanX = event.getX(idx); lastPanY = event.getY(idx); downX = lastPanX; downY = lastPanY }
+                        isPinching = false; panRestante = 0f
+                    } else atualizarPinchRefs(event)
                     true
                 }
-
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPressRunnable)
                     val wasCrosshairDrag = arrastandoCrosshair
@@ -373,42 +367,29 @@ private fun sp(v: Float) = v * d * 0.96f
                     val actionUp = event.actionMasked == MotionEvent.ACTION_UP
                     if (actionUp) velocityTracker?.addMovement(event)
                     val vx = if (actionUp) velocityTracker?.let { it.computeCurrentVelocity(1000); it.xVelocity } ?: 0f else 0f
-                    velocityTracker?.recycle()
-                    velocityTracker = null
-
+                    velocityTracker?.recycle(); velocityTracker = null
                     val dt = System.currentTimeMillis() - downTime
-                    val tapX = event.x
-                    val tapY = event.y
-                    val foiToque = actionUp && !arrastou && !wasPinching && dt < 320L &&
-                        abs(tapX - downX) < touchSlop && abs(tapY - downY) < touchSlop
-
+                    val tapX = event.x; val tapY = event.y
+                    val foiToque = actionUp && !arrastou && !wasPinching && dt < 320L && abs(tapX - downX) < touchSlop && abs(tapY - downY) < touchSlop
                     val agoraMs = System.currentTimeMillis()
-                    val duploToque = foiToque &&
-                        agoraMs - ultimoToqueMs < 320L &&
-                        abs(tapX - ultimoToqueX) < touchSlop * 2f &&
-                        abs(tapY - ultimoToqueY) < touchSlop * 2f
-
+                    val duploToque = foiToque && agoraMs - ultimoToqueMs < 320L && abs(tapX - ultimoToqueX) < touchSlop * 2f && abs(tapY - ultimoToqueY) < touchSlop * 2f
                     if (duploToque) {
-                        resetEscalaPreco()
+                        if (mostrarCrosshair) { mostrarCrosshair = false; arrastandoCrosshair = false; invalidate() } else resetEscalaPreco()
                         ultimoToqueMs = 0L
                     } else if (foiToque) {
-                        ultimoToqueMs = agoraMs
-                        ultimoToqueX = tapX
-                        ultimoToqueY = tapY
+                        ultimoToqueMs = agoraMs; ultimoToqueX = tapX; ultimoToqueY = tapY
                         when {
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
-                            offsetXCandles > 0f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
+                            offsetXCandles != -8f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
                             legendaEmaRect.contains(tapX, tapY) -> {
                                 val novo = !(com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21"))
                                 com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = novo
                                 com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_21" }?.ativo = novo
                                 com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarEma9e21 = novo
-                                mostrarMedias = novo
-                                invalidate()
+                                mostrarMedias = novo; invalidate()
                             }
                             else -> {
-                                val slot = slotWidth()
-                                val (inicio, fim) = janela()
+                                val slot = slotWidth(); val (inicio, fim) = janela()
                                 val modo = try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.modoDesenho } catch (_: Exception) { com.seuprojeto.copilot.ui.design.ModoDesenhoChart.NAVEGAR }
                                 if (slot > 0f && fim > inicio) {
                                     val idx = inicio + ((tapX - padLeft) / slot).toInt().coerceIn(0, fim - inicio - 1)
@@ -418,29 +399,18 @@ private fun sp(v: Float) = v * d * 0.96f
                                         val preco = lastMaxVal - ((tapY - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
                                         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.adicionarPontoToque(idxSafe, preco) } catch (_: Exception) {}
                                         invalidate()
-                                    } else {
-                                        crosshairX = tapX
-                                        crosshairY = tapY
-                                        mostrarCrosshair = true
-                                        invalidate()
-                                    }
+                                    } else { crosshairX = tapX; crosshairY = tapY; mostrarCrosshair = true; invalidate() }
                                 }
                             }
                         }
                     }
-
                     if (actionUp && !wasPinching && arrastou && !wasCrosshairDrag) iniciarFling(vx)
-                    gestoDefinido = false
-                    gestoVertical = false
-                    arrastou = false
-                    arrastandoEixoPreco = false
-                    arrastandoCrosshair = false
-                    longPressAtivo = false
+                    gestoDefinido = false; gestoVertical = false; arrastou = false
+                    arrastandoEixoPreco = false; arrastandoCrosshair = false; longPressAtivo = false
                     panRestante = 0f
                     parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }
-
                 else -> false
             }
         }
@@ -491,6 +461,63 @@ private fun sp(v: Float) = v * d * 0.96f
         invalidate()
     }
 
+    /** Atualiza último candle em tempo real com preço atual (sem refetch). */
+    fun atualizarPrecoAoVivo(preco: Double) {
+        if (closes.isEmpty() || preco <= 0.0) return
+        val nowMs = System.currentTimeMillis()
+        val last = closes.lastIndex
+        val intervalMs = when {
+            times.size >= 2 -> (times.last() - times[times.size - 2]).takeIf { it in 30_000L..7L*24*60*60*1000 } ?: inferIntervalMs()
+            else -> inferIntervalMs()
+        }
+        val lastTime = times.getOrNull(last) ?: 0L
+        if (lastTime > 0L && nowMs >= lastTime + intervalMs) {
+            // novo candle no tempo certo
+            val aligned = lastTime + ((nowMs - lastTime) / intervalMs) * intervalMs
+            opens = (opens.toMutableList().also { it.add(preco) })
+            highs = (highs.toMutableList().also { it.add(preco) })
+            lows = (lows.toMutableList().also { it.add(preco) })
+            closes = (closes.toMutableList().also { it.add(preco) })
+            volumes = (volumes.toMutableList().also { it.add(0.0) })
+            times = (times.toMutableList().also { it.add(aligned) })
+            if (closes.size > 320) {
+                val corte = closes.size - 320
+                opens = opens.drop(corte); highs = highs.drop(corte); lows = lows.drop(corte); closes = closes.drop(corte)
+                volumes = if (volumes.size > corte) volumes.drop(corte) else volumes
+                times = if (times.size > corte) times.drop(corte) else times
+            }
+            // Se o usuário saiu do "ao vivo" (-8), mantém a mesma janela visível
+            // quando um novo candle entra (evita o gráfico "puxar" para a direita).
+            if (offsetXCandles != -8f) offsetXCandles += 1f
+            clampOffset()
+            postInvalidateOnAnimation()
+            return
+        }
+        fun setAt(list: List<Double>, idx: Int, v: Double): List<Double> {
+            val m = if (list is MutableList<Double>) list else list.toMutableList()
+            m[idx] = v
+            return m
+        }
+        closes = setAt(closes, last, preco)
+        if (last in highs.indices) highs = setAt(highs, last, maxOf(highs[last], preco))
+        if (last in lows.indices) lows = setAt(lows, last, minOf(lows[last], preco))
+        postInvalidateOnAnimation()
+    }
+
+    private fun inferIntervalMs(): Long {
+        val tf = rotuloTf.trim().lowercase()
+        return when {
+            tf.contains("1m") -> 60_000L
+            tf.contains("5m") -> 5 * 60_000L
+            tf.contains("15") -> 15 * 60_000L
+            tf.contains("1h") || tf.contains("60") -> 60 * 60_000L
+            tf.contains("4h") || tf.contains("240") -> 4 * 60 * 60_000L
+            tf.contains("1d") || tf.contains("d") -> 24 * 60 * 60_000L
+            tf.contains("1w") || tf.contains("w") || tf.contains("s") -> 7 * 24 * 60 * 60_000L
+            else -> 60_000L
+        }
+    }
+
     /**
      * Atualiza os candles SEM prender a câmera (estilo TradingView):
      * se o usuário estiver navegando (offset fora do live ou futuro), preserva o offset;
@@ -522,9 +549,9 @@ private fun sp(v: Float) = v * d * 0.96f
         intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
 
         // Câmera: nunca puxa a tela se o usuário está analisando passado/futuro
-        if (!usuarioNavegandoPassado && offsetXCandles in -1.5f..1.5f) {
-            offsetXCandles = 0f
-        } else if (closes.size > tinhaCandles && usuarioNavegandoPassado) {
+        if (!usuarioNavegandoPassado) {
+            offsetXCandles = -8f
+        } else if (closes.size > tinhaCandles) {
             offsetXCandles += (closes.size - tinhaCandles).toFloat()
         }
         clampOffset()
@@ -545,6 +572,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val passos = (panRestante / slot).toInt()
         if (passos != 0) {
             offsetXCandles += passos
+            usuarioNavegandoPassado = true
             panRestante -= passos * slot
             panRestante = panRestante.coerceIn(-slot, slot)
             clampOffset()
@@ -650,8 +678,15 @@ private fun sp(v: Float) = v * d * 0.96f
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        val tema = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual }.getOrNull()
+        val corFundo = tema?.corFundo ?: Color.parseColor("#0B1220")
+        val corGrade = tema?.corGrade ?: Color.parseColor("#16202F")
+        val corEixo = tema?.corEixo ?: Color.parseColor("#070D17")
+        gridPaint.color = corGrade
+        gridVerticalPaint.color = Color.argb(180, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
+        separadorPaint.color = corGrade
         bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(Color.parseColor("#0B1220"), Color.parseColor("#070D17"), Color.parseColor("#060B14")),
+            intArrayOf(corFundo, corEixo, Color.argb(255, (Color.red(corEixo)*0.8f).toInt(), (Color.green(corEixo)*0.8f).toInt(), (Color.blue(corEixo)*0.8f).toInt())),
             floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRoundRect(android.graphics.RectF(0f, 0f, w, h), dp(10f), dp(10f), bgPaint)
         bgPaint.shader = null
@@ -723,14 +758,21 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
         val passosTempo = 4
+        var lastTimeLabel = ""
+        var lastTimeX = -9999f
         for (i in 0..passosTempo) {
-            val rel = (n - 1) * i / passosTempo
+            val rel = if (passosTempo == 0) 0 else (n - 1) * i / passosTempo
             val x = padLeft + rel * slot + slot / 2f
             canvas.drawLine(x, topo, x, precoBottom, gridVerticalPaint)
             val idx = inicio + rel
             if (idx in times.indices) {
                 val label = labelTempo(times[idx])
-                if (label.isNotBlank()) canvas.drawText(label, x, baseTotal - dp(4f), timePaint)
+                val tw = timePaint.measureText(label)
+                if (label.isNotBlank() && label != lastTimeLabel && x - lastTimeX > tw * 0.75f) {
+                    canvas.drawText(label, x, baseTotal - dp(4f), timePaint)
+                    lastTimeLabel = label
+                    lastTimeX = x
+                }
             }
         }
 
@@ -848,8 +890,21 @@ private fun sp(v: Float) = v * d * 0.96f
         tagBgPaint.color = if (ultAlta) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
         canvas.drawRoundRect(RectF(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f)), dp(4f), dp(4f), tagBgPaint)
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
+        // horário real da última atualização de preço (à esquerda do eixo, sem sobrepor)
+        run {
+            val hh = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date())
+            val tp2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0"); textSize = dp(7.2f); typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.RIGHT }
+            val bx2 = right - dp(4f)
+            val by2 = (yTag - dp(13f)).coerceAtLeast(dp(22f))
+            val tw2 = tp2.measureText(hh)
+            val bg2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(160, 15, 23, 42); style = Paint.Style.FILL }
+            canvas.drawRoundRect(RectF(bx2 - tw2 - dp(5f), by2 - dp(8f), bx2 + dp(1f), by2 + dp(3f)), dp(3f), dp(3f), bg2)
+            canvas.drawText(hh, bx2, by2, tp2)
+        }
 
-                // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
+        if (isAttachedToWindow) postInvalidateDelayed(250L)
+
+        // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
         // Overlay analítico Pro (EMA/Fibo/MaxMin/HUD)
         try {
             val pontosOverlay = ArrayList<com.seuprojeto.copilot.ui.design.CandleOhlcPonto>(fimDados - inicioDados)
@@ -1032,7 +1087,7 @@ private fun sp(v: Float) = v * d * 0.96f
             )
         }
         // ---------------- Botão "◀ AO VIVO" (canto inferior direito) ----------------
-        if (offsetXCandles > 0f) {
+        if (offsetXCandles != -8f) {
             val label = "◀ AO VIVO"
             val tw = smallPaint.measureText(label) + dp(14f)
             val base = baseTotal - timeAxisH - dp(4f)
@@ -1050,6 +1105,8 @@ private fun sp(v: Float) = v * d * 0.96f
     /** Reposiciona para o último candle (toque em "◀ AO VIVO"). */
     fun irAoVivo() {
         offsetXCandles = -8f
+        usuarioNavegandoPassado = false
+        precoAuto = true
         mostrarCrosshair = false
         invalidate()
     }

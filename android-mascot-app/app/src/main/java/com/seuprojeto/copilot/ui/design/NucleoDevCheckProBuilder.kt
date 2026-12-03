@@ -135,6 +135,62 @@ object NucleoDevCheckProBuilder {
             montarSubAbaPainel(context, host, onAlternarMascote, onFalarAgora)
         })
         cardCopilot.addView(rowBtns)
+
+        val prefsMascote = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val overlayPermitido = android.provider.Settings.canDrawOverlays(context)
+        val prefHab = prefsMascote.getBoolean("mascote_overlay_habilitado", true)
+        val servicoAtivo = MascotOverlayService.instance != null
+        val mascoteOn = overlayPermitido && prefHab && servicoAtivo
+        val btnMascoteTopo = TextView(context).apply {
+            text = when {
+                !overlayPermitido -> "Liberar Sobreposição do Mascote (Permissão)"
+                mascoteOn -> "Mascote Flutuante: ON (toque para desligar)"
+                else -> "Mascote Flutuante: OFF (toque para ligar)"
+            }
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(if (mascoteOn) Color.parseColor("#04101C") else Color.WHITE)
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 9).toFloat()
+                setColor(
+                    when {
+                        !overlayPermitido -> Color.parseColor("#B45309")
+                        mascoteOn -> Color.parseColor("#00E676")
+                        else -> Color.parseColor("#1E3A8A")
+                    }
+                )
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(context, 8), 0, 0) }
+            setOnClickListener {
+                if (!android.provider.Settings.canDrawOverlays(context)) {
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    context.startActivity(intent)
+                } else {
+                    val ativoAgora = MascotOverlayService.instance != null
+                    if (ativoAgora) {
+                        context.stopService(Intent(context, MascotOverlayService::class.java))
+                        text = "Mascote Flutuante: OFF (toque para ligar)"
+                        setTextColor(Color.WHITE)
+                        (background as? GradientDrawable)?.setColor(Color.parseColor("#1E3A8A"))
+                    } else {
+                        val svc = Intent(context, MascotOverlayService::class.java)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc) else context.startService(svc)
+                        text = "Mascote Flutuante: ON (toque para desligar)"
+                        setTextColor(Color.parseColor("#04101C"))
+                        (background as? GradientDrawable)?.setColor(Color.parseColor("#00E676"))
+                    }
+                }
+            }
+        }
+        cardCopilot.addView(btnMascoteTopo)
         host.addView(cardCopilot)
 
         val cardCpu = criarCardDc(context, "#1E3254")
@@ -164,7 +220,7 @@ object NucleoDevCheckProBuilder {
                     setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(context, 7).toFloat()
-                        setColor(Color.parseColor("#0A101D"))
+                        setColor(Color.argb(170,10,16,29))
                         setStroke(1, Color.parseColor("#1E3254"))
                     }
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -293,25 +349,56 @@ object NucleoDevCheckProBuilder {
             "Sobreposição Tela" to if (Settings.canDrawOverlays(context)) "Liberada" else "Pendente"
         )
         specs.forEach { (k, v) -> card.addView(criarLinhaSpec(context, k, v)) }
+
         host.addView(card)
     }
 
     private fun montarSubAbaBateria(context: Context, host: LinearLayout) {
-        val intentBat = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val level = intentBat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val tempDec = intentBat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
-        val voltage = intentBat?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
-        val tech = intentBat?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Li-ion"
-        val statusInt = intentBat?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val statusStr = when (statusInt) {
-            BatteryManager.BATTERY_STATUS_CHARGING -> "Carregando"
-            BatteryManager.BATTERY_STATUS_FULL -> "Carga Completa"
-            BatteryManager.BATTERY_STATUS_DISCHARGING -> "Descarregando"
-            else -> "Em uso"
+        fun lerBat(): List<Pair<String, String>> {
+            val intentBat = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intentBat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intentBat?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+            val tempDec = intentBat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+            val voltage = intentBat?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+            val tech = intentBat?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: "Li-ion"
+            val statusInt = intentBat?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val statusStr = when (statusInt) {
+                BatteryManager.BATTERY_STATUS_CHARGING -> "Carregando"
+                BatteryManager.BATTERY_STATUS_FULL -> "Carga Completa"
+                BatteryManager.BATTERY_STATUS_DISCHARGING -> "Descarregando"
+                BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Não carregando"
+                else -> "Em uso"
+            }
+            val plugged = when (intentBat?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1) {
+                BatteryManager.BATTERY_PLUGGED_AC -> "AC"
+                BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+                else -> "Não conectado"
+            }
+            val health = when (intentBat?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1) ?: -1) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "Boa"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Superaquecida"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "Ruim"
+                BatteryManager.BATTERY_HEALTH_COLD -> "Fria"
+                else -> "N/D"
+            }
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val correnteUa = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            val correnteMa = correnteUa / 1000
+            val capRem = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) / 1000 // uAh->mAh
+            return listOf(
+                "Nível" to if (pct >= 0) "$pct%" else "N/D",
+                "Status" to statusStr,
+                "Fonte" to plugged,
+                "Saúde" to health,
+                "Temperatura" to "${"%.1f".format(tempDec / 10f)} °C",
+                "Voltagem" to "${voltage} mV",
+                "Corrente instantânea" to "$correnteMa mA",
+                "Carga restante (estim.)" to if (capRem > 0) "$capRem mAh" else "N/D",
+                "Tecnologia" to tech
+            )
         }
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val correnteUa = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        val correnteMa = correnteUa / 1000
 
         val card = criarCardDc(context, "#1E3254")
         card.addView(TextView(context).apply {
@@ -321,7 +408,15 @@ object NucleoDevCheckProBuilder {
             setTextColor(Color.parseColor("#00E676"))
             setPadding(0, 0, 0, dp(context, 6))
         })
-
+        val containerSpecs = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun render() {
+            containerSpecs.removeAllViews()
+            lerBat().forEach { (k, v) -> containerSpecs.addView(criarLinhaSpec(context, k, v)) }
+        }
+        render()
+        card.addView(containerSpecs)
+        card.addView(criarBotaoDc(context, "Atualizar leitura", "#00E676") { render() })
+        host.addView(card)
     }
 
     private fun montarSubAbaRede(context: Context, host: LinearLayout) {
@@ -377,42 +472,87 @@ object NucleoDevCheckProBuilder {
     private fun montarSubAbaBenchmarks(context: Context, host: LinearLayout) {
         val card = criarCardDc(context, "#00E5FF")
         card.addView(TextView(context).apply {
-            text = "DESEMPENHO REAL: CPU + DISCO"
+            text = "BENCHMARK REAL DO APARELHO"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(context, 6))
         })
 
-        val txtResultadoBench = TextView(context).apply {
-            text = "Teste real neste aparelho: 1.500.000 operações sqrt em ${Runtime.getRuntime().availableProcessors()} núcleos lógicos e escrita/leitura de 1 MB no cache."
-            textSize = 11f
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo(); am.getMemoryInfo(mi)
+        val ramLivreMb = mi.availMem / (1024 * 1024)
+        val ramTotalMb = mi.totalMem / (1024 * 1024)
+        val cores = Runtime.getRuntime().availableProcessors()
+
+        val txtInfo = TextView(context).apply {
+            text = "Device: ${Build.MANUFACTURER} ${Build.MODEL}\nCPU: ${Build.HARDWARE} · $cores núcleos lógicos\nRAM: ${ramLivreMb}MB livre / ${ramTotalMb}MB total\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+            textSize = 10.5f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, 0, 0, dp(context, 8))
         }
+        card.addView(txtInfo)
+
+        val txtResultadoBench = TextView(context).apply {
+            text = "Pronto para executar teste real: CPU (sqrt 1.5M), memória (alocação 8MB) e disco (1MB write/read no cache)."
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, 0, 0, dp(context, 8))
+        }
         card.addView(txtResultadoBench)
 
-        card.addView(criarBotaoDc(context, "Executar Teste CPU/Disco", "#2962FF") {
-            val t0 = SystemClock.elapsedRealtime()
-            var acc = 0.0
-            for (i in 1..1_500_000) {
-                acc += sqrt(i.toDouble())
+        var benchEmAndamento = false
+        card.addView(criarBotaoDc(context, "Executar Benchmark Real", "#2962FF") {
+            if (benchEmAndamento) {
+                android.widget.Toast.makeText(context, "Benchmark ja em execucao...", android.widget.Toast.LENGTH_SHORT).show()
+                return@criarBotaoDc
             }
-            val cpuMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+            benchEmAndamento = true
+            txtResultadoBench.text = "⏳ Executando benchmark real..."
+            txtResultadoBench.setTextColor(Color.parseColor("#FCD34D"))
+            Thread {
+                val linhas = StringBuilder()
+                try {
+                    val tCpu = SystemClock.elapsedRealtime()
+                    var acc = 0.0
+                    for (i in 1..2_000_000) acc += sqrt(i.toDouble())
+                    val cpuMs = (SystemClock.elapsedRealtime() - tCpu).coerceAtLeast(1L)
+                    val mOps = (2_000_000.0 / cpuMs).toInt()
 
-            val tDisk = SystemClock.elapsedRealtime()
-            val fTmp = File(context.cacheDir, "bench_io.bin")
-            val bloco = ByteArray(1024 * 1024) { 0x5A }
-            fTmp.writeBytes(bloco)
-            val lido = fTmp.readBytes().size
-            fTmp.delete()
-            val diskMs = (SystemClock.elapsedRealtime() - tDisk).coerceAtLeast(1L)
-            val scoreCpu = ((1_500_000.0 / cpuMs) * 10.0).toInt()
-            val velDiskMb = if (diskMs > 0) "%.1f".format((lido / (1024.0 * 1024.0)) / (diskMs / 1000.0)) else "N/D"
+                    val tMem = SystemClock.elapsedRealtime()
+                    val buf = ByteArray(16 * 1024 * 1024)
+                    for (i in buf.indices step 4096) buf[i] = (i % 127).toByte()
+                    val memMs = (SystemClock.elapsedRealtime() - tMem).coerceAtLeast(1L)
+                    val memChecksum = buf[0].toInt() + buf[buf.size - 1].toInt()
 
-            txtResultadoBench.text = "✓ CPU Score: $scoreCpu pts (${cpuMs}ms) | acc=${acc.toLong()}\n✓ Disco I/O: $velDiskMb MB/s (${diskMs}ms)"
-            txtResultadoBench.setTextColor(Color.parseColor("#00E676"))
+                    val tDisk = SystemClock.elapsedRealtime()
+                    val fTmp = File(context.cacheDir, "bench_io.bin")
+                    val bloco = ByteArray(2 * 1024 * 1024) { 0x5A }
+                    fTmp.writeBytes(bloco)
+                    val lido = fTmp.readBytes().size
+                    fTmp.delete()
+                    val diskMs = (SystemClock.elapsedRealtime() - tDisk).coerceAtLeast(1L)
+
+                    val scoreCpu = ((2_000_000.0 / cpuMs) * 10.0).toInt()
+                    val memMbS = "%.1f".format(16.0 / (memMs / 1000.0))
+                    val velDiskMb = "%.1f".format((lido / (1024.0 * 1024.0)) / (diskMs / 1000.0))
+                    val scoreTotal = (scoreCpu * 0.6 + (16.0 / memMs * 1000 * 10) * 0.2 + (lido / 1024.0 / 1024.0 / (diskMs / 1000.0) * 10) * 0.2).toInt()
+
+                    linhas.append("CPU: $scoreCpu pts ($cpuMs ms \u2022 $mOps Mops/s)\n")
+                    linhas.append("Mem\u00F3ria: $memMbS MB/s ($memMs ms, chk=$memChecksum)\n")
+                    linhas.append("Disco cache: $velDiskMb MB/s ($diskMs ms)\n")
+                    linhas.append("Score total: $scoreTotal pts")
+                } catch (e: Exception) {
+                    linhas.append("Falha no benchmark: ${e.message}")
+                }
+                txtResultadoBench.post {
+                    txtResultadoBench.text = linhas.toString()
+                    txtResultadoBench.setTextColor(Color.parseColor("#00E676"))
+                    benchEmAndamento = false
+                }
+            }.start()
         })
 
         host.addView(card)
@@ -452,7 +592,7 @@ object NucleoDevCheckProBuilder {
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 10).toFloat()
-                setColor(Color.parseColor("#0C1324"))
+                setColor(Color.argb(185,12,19,36))
                 setStroke(dp(context, 2), Color.parseColor(corBordaHex))
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -468,7 +608,7 @@ object NucleoDevCheckProBuilder {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0A101D"))
+                setColor(Color.argb(170,10,16,29))
                 setStroke(1, Color.parseColor("#1E3254"))
             }
             addView(TextView(context).apply {

@@ -17,8 +17,20 @@ import java.lang.ref.WeakReference
 object RealtimeLivePulseClockEngine {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val handlerPreco = Handler(Looper.getMainLooper())
     private var rodando = false
     private var contadorSegundos = 0
+    private var appContext: Context? = null
+    private val precoRunnable = object : Runnable {
+        override fun run() {
+            if (!rodando) return
+            val appCtx = appContext ?: run { handlerPreco.postDelayed(this, 500L); return }
+            if (OfflineResilienceAndLocalEngine.temInternetAtiva(appCtx)) {
+                runCatching { onPulsoPrecoRapido?.invoke() }
+            }
+            handlerPreco.postDelayed(this, 500L)
+        }
+    }
 
     // Views registradas por aba (WeakReference evita qualquer vazamento de memória)
     private val viewsRelogio = mutableListOf<WeakReference<TextView>>()
@@ -48,6 +60,7 @@ object RealtimeLivePulseClockEngine {
 
     // Callback para atualização silenciosa de cotações/gráfico na Aba Mercado
     private var onPulsoMercadoOnline: (() -> Unit)? = null
+    private var onPulsoPrecoRapido: (() -> Unit)? = null
 
     fun registrarRelogioAoVivo(tv: TextView) {
         viewsRelogio.removeAll { it.get() == null }
@@ -96,9 +109,14 @@ object RealtimeLivePulseClockEngine {
         onPulsoMercadoOnline = callback
     }
 
+    fun definirCallbackPrecoRapido(callback: (() -> Unit)?) {
+        onPulsoPrecoRapido = callback
+    }
+
     fun iniciarPulsoTempoReal(context: Context) {
         if (rodando) return
         rodando = true
+        appContext = context.applicationContext
         val appCtx = context.applicationContext
 
         val tickRunnable = object : Runnable {
@@ -123,6 +141,8 @@ object RealtimeLivePulseClockEngine {
             }
         }
         handler.post(tickRunnable)
+        handlerPreco.removeCallbacks(precoRunnable)
+        handlerPreco.postDelayed(precoRunnable, 500L)
     }
 
     fun pausarPulsoTempoReal() {

@@ -104,24 +104,30 @@ object RollerCoinArenaFullSuite {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(context, 8), 0, dp(context, 2))
         }
-        val modosDist = listOf("100% XP 3D", "50% XP / 50% CP", "100% CP Rigs")
+        val modosDist = listOf(
+            Triple("100% XP 3D", "100% XP 3D", "Converte todo ganho em XP de evolução"),
+            Triple("50% XP / 50% CP", "50% XP / 50% CP", "Divide ganho entre XP e Compute Points"),
+            Triple("100% CP Rigs", "100% CP Rigs", "Converte todo ganho em CP para reatores")
+        )
         var distAtual = spUi.getString("power_distribution", "50% XP / 50% CP") ?: "50% XP / 50% CP"
-        val distBtns = mutableListOf<TextView>()
+        val txtDistInfo = TextView(context).apply { textSize = 9f; setTextColor(Color.parseColor("#94A3B8")); setPadding(0, dp(context,4), 0, 0) }
+        val distBtns = mutableListOf<Pair<String, TextView>>()
 
         fun pintarDist() {
-            distBtns.forEach { tv ->
-                val sel = tv.text.toString() == distAtual
+            distBtns.forEach { (key, tv) ->
+                val sel = key == distAtual
                 tv.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
                 tv.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 6).toFloat()
-                    setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#111B2E"))
+                    setColor(if (sel) Color.parseColor("#00E5FF") else Color.argb(170, 17, 27, 46))
                     setStroke(1, Color.parseColor("#233862"))
                 }
             }
+            txtDistInfo.text = modosDist.firstOrNull { it.second == distAtual }?.third ?: ""
         }
-        for (m in modosDist) {
+        for ((label, key, _) in modosDist) {
             val tv = TextView(context).apply {
-                text = m
+                text = label
                 textSize = 9.5f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -129,15 +135,16 @@ object RollerCoinArenaFullSuite {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     .apply { setMargins(2, 0, 2, 0) }
                 setOnClickListener {
-                    distAtual = m
-                    spUi.edit().putString("power_distribution", m).apply()
+                    distAtual = key
+                    spUi.edit().putString("power_distribution", key).apply()
                     pintarDist()
                 }
             }
-            distBtns.add(tv)
+            distBtns.add(key to tv)
             rowDist.addView(tv)
         }
         pintarDist()
+        cardPower.addView(txtDistInfo)
         cardPower.addView(rowDist)
         container.addView(cardPower)
 
@@ -182,7 +189,7 @@ object RollerCoinArenaFullSuite {
 
         // ---------------- 3. MY ROOM - 4 SLOTS ----------------
         val cardRoom = criarCardRc(context, "#233862")
-        cardRoom.addView(titulo(context, "🖥️ MY ROOM · RACK DE 4 SLOTS"))
+        cardRoom.addView(titulo(context, "MY ROOM · SALA DE REATORES (8 SLOTS)"))
         val gridRigsContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         cardRoom.addView(gridRigsContainer)
         container.addView(cardRoom)
@@ -245,7 +252,7 @@ object RollerCoinArenaFullSuite {
             if (assinaturaRigs != ultimaAssinaturaRigs) {
                 ultimaAssinaturaRigs = assinaturaRigs
                 gridRigsContainer.removeAllViews()
-                val totalSlots = minOf(4, RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS.size)
+                val totalSlots = minOf(8, RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS.size)
                 for (r in 0 until (totalSlots + 1) / 2) {
                 val rowSlots = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -260,30 +267,39 @@ object RollerCoinArenaFullSuite {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
                         background = GradientDrawable().apply {
-                            cornerRadius = dp(context, 8).toFloat()
-                            setColor(if (equipado) Color.parseColor("#11263E") else Color.parseColor("#0A101D"))
-                            setStroke(
-                                dp(context, if (equipado) 2 else 1),
-                                if (equipado) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")
-                            )
+                            cornerRadius = dp(context, 10).toFloat()
+                            setColor(if (equipado) Color.argb(210, 10, 30, 52) else Color.argb(170, 10, 16, 29))
+                            setStroke(dp(context, if (equipado) 2 else 1), if (equipado) Color.parseColor("#00E5FF") else Color.parseColor("#253859"))
                         }
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                            .apply { setMargins(3, 0, 3, 0) }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
+
                         addView(TextView(context).apply {
-                            text = if (equipado) "🟢 ${rig.nome}" else "⚪ ${rig.nome}"
+                            text = if (equipado) "● ${rig.nome}" else "○ ${rig.nome}"
                             textSize = 10.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (equipado) Color.WHITE else Color.parseColor("#94A3B8"))
+                            setTextColor(if (equipado) Color.WHITE else Color.parseColor("#CBD5E1"))
+                            maxLines = 1
                         })
+                        val pStr = when {
+                            rig.poderBaseGhz >= 1_000_000L -> "%.2f PH/s".format(rig.poderBaseGhz / 1_000_000.0)
+                            rig.poderBaseGhz >= 1_000L -> "%.2f TH/s".format(rig.poderBaseGhz / 1_000.0)
+                            else -> "${rig.poderBaseGhz} GH/s"
+                        }
                         addView(TextView(context).apply {
-                            text = "+${rig.poderBaseGhz} GH/s · ${rig.raridade}"
+                            text = "+$pStr · ${rig.raridade}"
                             textSize = 9.5f
                             typeface = Typeface.MONOSPACE
-                            setTextColor(Color.parseColor("#38BDF8"))
+                            setTextColor(if (equipado) Color.parseColor("#38BDF8") else Color.parseColor("#64748B"))
                             setPadding(0, dp(context, 2), 0, dp(context, 4))
                         })
+                        addView(android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                            max = 100
+                            progress = if (equipado) 100 else 0
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 5)).apply { setMargins(0, 0, 0, dp(context, 4)) }
+                            progressDrawable?.setTint(if (equipado) Color.parseColor("#00E5FF") else Color.parseColor("#334155"))
+                        })
                         addView(TextView(context).apply {
-                            text = if (equipado) "● ATIVO NO RACK" else "EQUIPAR (${rig.custoCp} CP)"
+                            text = if (equipado) "ATIVO NO RACK · ${pStr}" else "EQUIPAR · ${rig.custoCp} CP"
                             textSize = 9f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                             setTextColor(if (equipado) Color.parseColor("#00E676") else Color.parseColor("#FFD600"))
@@ -353,13 +369,34 @@ object RollerCoinArenaFullSuite {
     }
 
     private fun criarCardRc(context: Context, corBordaHex: String): LinearLayout =
-        LinearLayout(context).apply {
+        object : LinearLayout(context) {
+            private val pFx = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private var faseFx = (Math.random() * 360).toFloat()
+            private var lastFx = 0L
+            override fun dispatchDraw(canvas: android.graphics.Canvas) {
+                val w = width.toFloat(); val h = height.toFloat()
+                if (w > 0f && h > 0f) {
+                    val shift = (kotlin.math.sin(Math.toRadians(faseFx.toDouble())).toFloat() * w * 0.12f)
+                    pFx.shader = android.graphics.LinearGradient(0f, 0f, w, h,
+                        intArrayOf(android.graphics.Color.argb(24, 0, 229, 255), android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(20, 250, 204, 21)),
+                        floatArrayOf(0f, 0.5f + shift / (w * 2f), 1f), android.graphics.Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(0f, 0f, w, h, dp(context,12).toFloat(), dp(context,12).toFloat(), pFx)
+                    pFx.shader = null
+                }
+                super.dispatchDraw(canvas)
+                val now = System.currentTimeMillis()
+                if (isAttachedToWindow && isShown && now - lastFx > 66L) {
+                    lastFx = now; faseFx = (faseFx + 2.0f) % 360f
+                    postInvalidateOnAnimation()
+                } else if (isAttachedToWindow && isShown) postInvalidateOnAnimation()
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#0C1324"))
-                setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                setColor(android.graphics.Color.argb(165, 12, 19, 36))
+                setStroke(dp(context, 2), android.graphics.Color.parseColor(corBordaHex))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

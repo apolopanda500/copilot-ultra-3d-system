@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.seuprojeto.copilot.CopilotSettings
 
 /**
  * Acoes cotidianas do mascote desenhadas ancoradas ao corpo no mesmo canvas
@@ -45,14 +46,18 @@ object DailyLifeActionsFX {
     ) {
         canvas.save()
         when (acao) {
-            AcaoCotidianaMascote.LENDO_DADOS -> desenharHolograma(canvas, cx, cy, r, fase)
+            // Telas holográficas/radar respeitam o toggle "Mini telas / HUD":
+            // desligado = nada de janela flutuante fixa ao lado do mascote.
+            AcaoCotidianaMascote.LENDO_DADOS ->
+                if (CopilotSettings.miniTelasAtivas) desenharHolograma(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.TOMANDO_CAFE -> desenharCafe(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.MEDITANDO_FLUTUANDO -> {
                 // Sem anéis/ovais de meditação embaixo do mascote (contorno limpos)
             }
             AcaoCotidianaMascote.PENSANDO_PROFUNDO -> desenharPensamentos(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.TREINANDO_GOLPES -> desenharTreino(canvas, cx, cy, r, fase)
-            AcaoCotidianaMascote.ESCANEANDO_AMBIENTE -> desenharRadar(canvas, cx, cy, r, fase)
+            AcaoCotidianaMascote.ESCANEANDO_AMBIENTE ->
+                if (CopilotSettings.miniTelasAtivas) desenharRadar(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.BOCEJANDO_SONO -> desenharSono(canvas, cx, cy, r, fase)
             AcaoCotidianaMascote.ACENANDO_DONO -> desenharAceno(canvas, cx, cy, r, fase)
         }

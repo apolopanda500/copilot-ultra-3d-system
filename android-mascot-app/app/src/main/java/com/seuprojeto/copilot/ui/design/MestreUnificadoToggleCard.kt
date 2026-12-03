@@ -192,7 +192,7 @@ object MestreUnificadoToggleCard {
                     text = nomeTile; textSize = 9.5f; gravity = Gravity.CENTER; maxLines = 1; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(Color.parseColor(corHex)); minimumHeight = dp(context, 42)
                     setPadding(dp(context, 4), dp(context, 8), dp(context, 4), dp(context, 8))
-                    background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#0A101D")); setStroke(1, Color.parseColor("#1E3254")) }
+                    background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.argb(170,10,16,29)); setStroke(1, Color.parseColor("#1E3254")) }
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
                     setOnClickListener { acaoTile() }
                 })
@@ -235,7 +235,7 @@ object MestreUnificadoToggleCard {
         fun criarBotaoCompacto(rotulo: String, corTxt: Int, onClick: () -> Unit): TextView = TextView(context).apply {
             text = rotulo; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(corTxt)
             setPadding(dp(context, 6), dp(context, 9), dp(context, 6), dp(context, 9))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context, 2), Color.parseColor("#1E3254")) }
+            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.argb(185,12,19,36)); setStroke(dp(context, 2), Color.parseColor("#1E3254")) }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
             setOnClickListener { onClick() }
         }
@@ -330,7 +330,7 @@ object MestreUnificadoToggleCard {
     private fun criarCardBase(context: Context, destaqueCiano: Boolean): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
-        background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context, 2), if (destaqueCiano) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }
+        background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.argb(185,12,19,36)); setStroke(dp(context, 2), if (destaqueCiano) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
     }
 }

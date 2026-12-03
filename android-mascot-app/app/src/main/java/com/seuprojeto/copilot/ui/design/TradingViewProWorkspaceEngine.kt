@@ -47,7 +47,8 @@ object TradingViewProWorkspaceEngine {
         IndicadorTvItem("EMA_200", "EMA 200 (Tendência Macro)", "Tendência", "Linha institucional de longo prazo", false),
         IndicadorTvItem("BB_20", "Bandas de Bollinger (20, 2)", "Volatilidade", "Canal dinâmico de desvio padrão", false),
         IndicadorTvItem("VWAP", "VWAP Ponderada", "Institucional", "Preço médio ponderado da sessão", false),
-        IndicadorTvItem("RSI_14", "RSI (14)", "Oscilador", "Sub-painel com zonas 70/30", true),
+        IndicadorTvItem("RSI_14", "RSI (14)", "Oscilador", "Sub-painel com zonas 70/30", false),
+        IndicadorTvItem("MACD", "MACD (12,26,9)", "Oscilador", "Histograma e linhas de momentum", false),
         IndicadorTvItem("VOL", "Volume por Candle", "Volume", "Barras verticais de volume na base", true)
     )
 

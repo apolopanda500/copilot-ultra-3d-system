@@ -36,6 +36,7 @@ class QuantumSkillTree3DView(
 ) : View(context) {
 
     private var faseAnim = 0f
+    private var ultimoFrameNs = 0L
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val paintNo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,28 +44,26 @@ class QuantumSkillTree3DView(
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
-    private val paintEstrela = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val paintCometa = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    /** Estrela do campo profundo (posições normalizadas 0..1, determinísticas). */
-    private data class Estrela(val x: Float, val y: Float, val raio: Float, val fase: Float)
-
-    private val estrelas: List<Estrela> = List(110) { i ->
-        Estrela(hash(i, 1), hash(i, 2), 0.5f + hash(i, 3) * 1.7f, hash(i, 4) * 6.283f)
-    }
-
-    private fun hash(i: Int, j: Int): Float {
-        val v = kotlin.math.sin(i * 127.1 + j * 311.7) * 43758.5453
-        return (v - kotlin.math.floor(v)).toFloat()
-    }
-
+    // 15 Nós Dimensionais: 3D (1-4) · 4D (5-9) · 5D (10-20)
     val nosQuanticos = listOf(
-        NoHabilidadeQuantica("Q_CORE", "Núcleo Neural", 1, "+15% Eficiência de Poder Base", 270f, 0.34f, "#00E5FF"),
-        NoHabilidadeQuantica("Q_SYNAPSE", "Sinapse Turbo", 2, "+250 TH/s em Comandos IA", 330f, 0.38f, "#38BDF8"),
-        NoHabilidadeQuantica("Q_SHIELD", "Escudo Quântico", 3, "-30% Consumo de Bateria Diária", 30f, 0.38f, "#00E676"),
-        NoHabilidadeQuantica("Q_OVERCLOCK", "Overclock PS5", 5, "Multiplicador Global +0.50x", 90f, 0.34f, "#A855F7"),
-        NoHabilidadeQuantica("Q_VISION", "Visão Espectral", 7, "+40% Poder em Criação & Scripts", 150f, 0.38f, "#F59E0B"),
-        NoHabilidadeQuantica("Q_OMEGA", "Singularidade", 10, "Modo Reator Ômega (+2.50 PH/s)", 210f, 0.38f, "#EC4899")
+        NoHabilidadeQuantica("Q_CORE", "Núcleo Neural", 1, "+15% Eficiência de Poder Base", 270f, 0.20f, "#00E5FF"),
+        NoHabilidadeQuantica("Q_SYNAPSE", "Sinapse Turbo", 2, "+2.50 TH/s em Comandos IA", 342f, 0.20f, "#38BDF8"),
+        NoHabilidadeQuantica("Q_SHIELD", "Escudo Quântico", 3, "-30% Consumo de Bateria Diária", 54f, 0.20f, "#00E676"),
+        NoHabilidadeQuantica("Q_CHRONOS", "Pulso Cronos", 4, "+20% XP por Tempo de Uso", 126f, 0.20f, "#22D3EE"),
+        NoHabilidadeQuantica("Q_MALHA3D", "Malha 3D", 4, "+10% Estabilidade Visual 3D", 198f, 0.20f, "#67E8F9"),
+
+        NoHabilidadeQuantica("Q_OVERCLOCK", "Overclock PS5", 5, "Multiplicador Global +0.50x", 306f, 0.33f, "#A855F7"),
+        NoHabilidadeQuantica("Q_HOLO", "Matriz Holos", 6, "+35% Poder em Scripts & Shell", 18f, 0.33f, "#818CF8"),
+        NoHabilidadeQuantica("Q_DOBRA4D", "Dobra Temporal 4D", 7, "+25% Velocidade de Resposta", 90f, 0.33f, "#C084FC"),
+        NoHabilidadeQuantica("Q_VORTEX", "Vórtice Estelar", 8, "+15.00 TH/s Permanente", 162f, 0.33f, "#10B981"),
+        NoHabilidadeQuantica("Q_FUSION", "Fusão Fotônica", 9, "Multiplicador Global +1.00x", 234f, 0.33f, "#EC4899"),
+
+        NoHabilidadeQuantica("Q_OMEGA5D", "Singularidade 5D", 10, "Reator Ômega +50.00 TH/s", 330f, 0.46f, "#F43F5E"),
+        NoHabilidadeQuantica("Q_ASTRAL", "Domínio Astral", 12, "Eficiência Elétrica Travada 100%", 30f, 0.46f, "#C084FC"),
+        NoHabilidadeQuantica("Q_HORIZON", "Horizonte de Eventos", 14, "+120.00 TH/s Permanente", 90f, 0.46f, "#FB7185"),
+        NoHabilidadeQuantica("Q_COSMIC", "Núcleo Cósmico", 17, "Multiplicador Global +2.00x", 150f, 0.46f, "#F59E0B"),
+        NoHabilidadeQuantica("Q_ASCEND", "Ascensão Ômega 5D", 20, "Poder Supremo +250.00 TH/s", 210f, 0.46f, "#FACC15")
     )
 
     private val posicoesNos = mutableMapOf<String, PointF>()
@@ -81,197 +80,113 @@ class QuantumSkillTree3DView(
         val minDim = minOf(w, h)
         val nivelAtual = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
 
-        // Estágio visual: quanto maior o nível, mais rico o efeito.
-        val estagio = when {
-            nivelAtual >= 10 -> 5
-            nivelAtual >= 7 -> 4
-            nivelAtual >= 5 -> 3
-            nivelAtual >= 3 -> 2
-            else -> 1
-        }
-
-        // Paleta por estágio (fundo, espaço, 3 acentos).
-        val paleta = when (estagio) {
-            5 -> arrayOf("#0A0618", "#05070F", "#FF3DBE", "#7C4DFF", "#00E5FF")
-            4 -> arrayOf("#04121C", "#05070F", "#F59E0B", "#EC4899", "#38BDF8")
-            3 -> arrayOf("#0A0E1E", "#05070F", "#A855F7", "#00E5FF", "#38BDF8")
-            2 -> arrayOf("#07131E", "#05070F", "#00E676", "#00E5FF", "#38BDF8")
-            else -> arrayOf("#111D38", "#070B14", "#00E5FF", "#38BDF8", "#00E676")
-        }
-        val corAcento1 = Color.parseColor(paleta[2])
-        val corAcento2 = Color.parseColor(paleta[3])
-        val corAcento3 = Color.parseColor(paleta[4])
-
-        // Fundo radial estilo console PS5 Dark Nebula (muda com o estágio).
-        val bgGrad = RadialGradient(
-            cx, cy, minDim * 0.58f,
-            intArrayOf(Color.parseColor(paleta[0]), Color.parseColor(paleta[1])),
-            null,
-            Shader.TileMode.CLAMP
+        val dimAtiva = GamerEngine3D4D5DCore.obterDimensaoSelecionada(context, nivelAtual)
+        GamerEngine3D4D5DCore.renderizarCampoDimensional(
+            canvas = canvas, cx = cx, cy = cy, minDim = minDim,
+            faseDeg = faseAnim, nivelAtual = nivelAtual, dimensao = dimAtiva
         )
-        paintNo.shader = bgGrad
-        canvas.drawRect(0f, 0f, w, h, paintNo)
-        paintNo.shader = null
 
-        // Campo de estrelas: só a partir do nível 3 (estágio 2), com mais estrelas em níveis altos.
-        val qtdEstrelas = if (estagio >= 2) minOf(estrelas.size, 24 + (estagio - 2) * 14) else 0
-        for (i in 0 until qtdEstrelas) {
-            val e = estrelas[i]
-            val cintila = 0.35f + 0.65f * (0.5f + 0.5f * sin(faseAnim * 0.05f + e.fase))
-            val alpha = (cintila * (40 + estagio * 18)).toInt().coerceIn(0, 200)
-            paintEstrela.color = Color.argb(alpha, 200, 225, 255)
-            canvas.drawCircle(e.x * w, e.y * h, e.raio * (minDim / 320f), paintEstrela)
-        }
-
-        // Anéis orbitais 3D inclinados — 3 na base, 4º anel giroscópico no nível 8+.
-        val qtdAneis = when {
-            estagio >= 6 -> 6
-            estagio >= 5 -> 5
-            estagio >= 4 -> 4
-            else -> 3
-        }
-        for (i in 1..qtdAneis) {
-            val rx = minDim * (0.13f + i * 0.075f)
-            val ry = rx * 0.58f
-            paintLinha.strokeWidth = if (i == qtdAneis) 2.6f else 1.4f
-            val corAnel = when {
-                i == 4 -> Color.parseColor("#FFD600")   // giroscópico dourado (nível 8+)
-                i == 5 -> Color.parseColor("#FF3DBE")   // magenta (nível 12+)
-                i == 6 -> Color.parseColor("#FFFFFF")   // branco singular (nível 16+)
-                i % 3 == 0 -> corAcento2
-                i % 3 == 1 -> corAcento1
-                else -> corAcento3
-            }
-            paintLinha.color = Color.argb(55 + i * 16, Color.red(corAnel), Color.green(corAnel), Color.blue(corAnel))
-            canvas.save()
-            canvas.rotate((faseAnim * (if (i % 2 == 0) 0.4f else -0.3f)) + i * 18f, cx, cy)
-            canvas.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), paintLinha)
-            canvas.restore()
-
-            // Cometas de energia percorrendo o anel (a partir do nível 5).
-            if (estagio >= 3) {
-                val ang = Math.toRadians((faseAnim * (1.1f + i * 0.15f) + i * 70.0).toDouble())
-                val cometaX = cx + (rx * cos(ang)).toFloat()
-                val cometaY = cy + (ry * sin(ang)).toFloat()
-                val raioCometa = minDim * (0.010f + estagio * 0.002f)
-                paintCometa.color = Color.argb(70, Color.red(corAnel), Color.green(corAnel), Color.blue(corAnel))
-                canvas.drawCircle(cometaX, cometaY, raioCometa * 2.4f, paintCometa)
-                paintCometa.color = corAnel
-                canvas.drawCircle(cometaX, cometaY, raioCometa, paintCometa)
-            }
-        }
-
-        // Partículas ascendentes saindo do núcleo (nível 3+).
-        if (estagio >= 2) {
-            val qtdParticulas = estagio * 5
-            for (i in 0 until qtdParticulas) {
-                val t = ((faseAnim * 0.02f + i * 0.37f) % 1f)
-                val px = cx + (hash(i, 5) - 0.5f) * minDim * 0.30f * (1f - t * 0.4f)
-                val py = cy + minDim * 0.10f - t * minDim * 0.45f
-                val alpha = ((1f - t) * 150).toInt().coerceIn(0, 150)
-                val cor = if (i % 2 == 0) corAcento1 else corAcento3
-                paintCometa.color = Color.argb(alpha, Color.red(cor), Color.green(cor), Color.blue(cor))
-                canvas.drawCircle(px, py, (2f + estagio) * (1f - t * 0.5f), paintCometa)
-            }
-        }
-
-        // Aura hexagonal giratória ao redor do núcleo (nível 5+).
-        if (estagio >= 3) {
-            val raioHex = minDim * 0.13f
-            val path = Path()
-            val rot = Math.toRadians(faseAnim.toDouble() * 0.6)
-            for (k in 0 until 6) {
-                val a = rot + k * Math.PI / 3.0
-                val hx = cx + (raioHex * cos(a)).toFloat()
-                val hy = cy + (raioHex * 0.78f * sin(a)).toFloat()
-                if (k == 0) path.moveTo(hx, hy) else path.lineTo(hx, hy)
-            }
-            path.close()
-            paintLinha.strokeWidth = 2f
-            paintLinha.color = Color.argb(90, Color.red(corAcento2), Color.green(corAcento2), Color.blue(corAcento2))
-            canvas.drawPath(path, paintLinha)
-        }
-
-        // Núcleo Central Quântico Pulsante com halo duplo.
-        val pulso = 1f + 0.08f * sin(faseAnim * 0.05f)
-        val rCore = minDim * 0.085f * pulso
-        paintNo.color = Color.argb(40 + estagio * 12, Color.red(corAcento1), Color.green(corAcento1), Color.blue(corAcento1))
-        canvas.drawCircle(cx, cy, rCore * (1.55f + estagio * 0.18f), paintNo)
-        if (estagio >= 3) {
-            paintLinha.strokeWidth = 2.4f
-            paintLinha.color = Color.argb(150, Color.red(corAcento2), Color.green(corAcento2), Color.blue(corAcento2))
-            canvas.drawCircle(cx, cy, rCore * 1.9f, paintLinha)
-        }
-        paintNo.color = corAcento1
+        // Núcleo central com nível
+        val pulso = 1f + 0.08f * sin(Math.toRadians(faseAnim.toDouble())).toFloat()
+        val rCore = minDim * (0.072f + (nivelAtual.coerceAtMost(15) * 0.0012f)) * pulso
+        paintNo.color = Color.argb(65, 0, 229, 255)
+        canvas.drawCircle(cx, cy, rCore * 1.55f, paintNo)
+        paintNo.color = if (nivelAtual >= 10) Color.parseColor("#FACC15") else Color.parseColor("#00E5FF")
         canvas.drawCircle(cx, cy, rCore, paintNo)
-
-        paintTexto.textSize = minDim * 0.036f
+        paintTexto.textSize = minDim * 0.032f
         paintTexto.color = Color.parseColor("#04101C")
         canvas.drawText("NV.$nivelAtual", cx, cy + (paintTexto.textSize * 0.35f), paintTexto)
 
-        // Feixes e Nós Orbitais 3D
         posicoesNos.clear()
+        val desbloqueadosPos = mutableListOf<PointF>()
+
         for (no in nosQuanticos) {
-            val rad = Math.toRadians((no.anguloGraus + sin(faseAnim * 0.03f) * 4.0).toDouble())
+            val osc = sin(Math.toRadians((faseAnim + no.nivelRequerido * 25).toDouble())) * 3.0
+            val rad = Math.toRadians(no.anguloGraus + osc)
             val nx = cx + (minDim * no.raioOrbitaFator * cos(rad)).toFloat()
-            val ny = cy + (minDim * no.raioOrbitaFator * 0.78f * sin(rad)).toFloat()
-            posicoesNos[no.id] = PointF(nx, ny)
+            val ny = cy + (minDim * no.raioOrbitaFator * 0.84f * sin(rad)).toFloat()
+            val pt = PointF(nx, ny)
+            posicoesNos[no.id] = pt
 
             val desbloqueado = nivelAtual >= no.nivelRequerido
+            if (desbloqueado) desbloqueadosPos.add(pt)
             val corNo = if (desbloqueado) Color.parseColor(no.corHex) else Color.parseColor("#334155")
 
-            // Feixe de energia ligando o núcleo ao nó (pulsante se desbloqueado).
-            paintLinha.strokeWidth = if (desbloqueado) 3.5f else 1.5f
-            paintLinha.color = if (desbloqueado)
-                Color.argb(150 + (40 * (0.5f + 0.5f * sin(faseAnim * 0.08f))).toInt(),
-                    Color.red(corNo), Color.green(corNo), Color.blue(corNo))
-            else Color.argb(70, 148, 163, 184)
+            paintLinha.strokeWidth = if (desbloqueado) 3f else 1.2f
+            paintLinha.color = if (desbloqueado) {
+                Color.argb(175, Color.red(corNo), Color.green(corNo), Color.blue(corNo))
+            } else {
+                Color.argb(55, 148, 163, 184)
+            }
             canvas.drawLine(cx, cy, nx, ny, paintLinha)
 
-            val rNo = minDim * 0.056f
-
-            // Glow radial nos nós desbloqueados (mais forte em níveis altos).
-            if (desbloqueado) {
-                val glowRaio = rNo * (1.7f + estagio * 0.12f)
-                val glow = RadialGradient(
-                    nx, ny, glowRaio,
-                    intArrayOf(
-                        Color.argb(120, Color.red(corNo), Color.green(corNo), Color.blue(corNo)),
-                        Color.TRANSPARENT
-                    ),
-                    null, Shader.TileMode.CLAMP
-                )
-                paintNo.shader = glow
-                canvas.drawCircle(nx, ny, glowRaio, paintNo)
-                paintNo.shader = null
+            if (desbloqueado && nivelAtual >= 4) {
+                val tPulse = ((faseAnim / 60f + no.nivelRequerido * 0.17f) % 1f)
+                val px = cx + (nx - cx) * tPulse
+                val py = cy + (ny - cy) * tPulse
+                paintNo.color = Color.WHITE
+                canvas.drawCircle(px, py, 2.6f, paintNo)
             }
-
-            // Halo do nó selecionado.
-            if (no.id == noFocadoId) {
-                paintLinha.strokeWidth = 3f
-                paintLinha.color = Color.WHITE
-                canvas.drawCircle(nx, ny, rNo * 1.32f, paintLinha)
-            }
-
-            // Halo duplo nos nós desbloqueados (nível 8+).
-            if (desbloqueado && estagio >= 4) {
-                paintLinha.strokeWidth = 1.6f
-                paintLinha.color = Color.argb(170, Color.red(corNo), Color.green(corNo), Color.blue(corNo))
-                canvas.drawCircle(nx, ny, rNo * 1.55f, paintLinha)
-            }
-
-            paintNo.color = corNo
-            canvas.drawCircle(nx, ny, rNo, paintNo)
-
-            // Rótulo abaixo do nó.
-            paintTexto.textSize = minDim * 0.032f
-            paintTexto.color = if (desbloqueado) Color.WHITE else Color.parseColor("#94A3B8")
-            canvas.drawText(no.nome, nx, ny + rNo + paintTexto.textSize * 1.25f, paintTexto)
         }
 
-        faseAnim = (faseAnim + 2.2f) % 360f
-        // Só continua animando quando realmente visível: evita consumo/“pulo”.
-        if (isAttachedToWindow && isShown) postInvalidateDelayed(32L)
+        if (nivelAtual >= 8 && desbloqueadosPos.size >= 2) {
+            paintLinha.strokeWidth = 1.5f
+            paintLinha.color = Color.argb(95, 192, 132, 252)
+            for (i in 0 until desbloqueadosPos.size - 1) {
+                canvas.drawLine(
+                    desbloqueadosPos[i].x, desbloqueadosPos[i].y,
+                    desbloqueadosPos[i + 1].x, desbloqueadosPos[i + 1].y,
+                    paintLinha
+                )
+            }
+        }
+
+        for (no in nosQuanticos) {
+            val pt = posicoesNos[no.id] ?: continue
+            val desbloqueado = nivelAtual >= no.nivelRequerido
+            val corNo = if (desbloqueado) Color.parseColor(no.corHex) else Color.parseColor("#334155")
+            val rNo = minDim * (if (no.raioOrbitaFator < 0.28f) 0.036f else 0.033f)
+
+            if (desbloqueado && nivelAtual >= 7) {
+                paintLinha.strokeWidth = 1.2f
+                paintLinha.color = Color.argb(120, Color.red(corNo), Color.green(corNo), Color.blue(corNo))
+                canvas.drawCircle(pt.x, pt.y, rNo * 1.35f, paintLinha)
+            }
+            if (no.id == noFocadoId) {
+                paintLinha.strokeWidth = 2.4f
+                paintLinha.color = Color.WHITE
+                canvas.drawCircle(pt.x, pt.y, rNo * 1.28f, paintLinha)
+            }
+            paintNo.color = corNo
+            canvas.drawCircle(pt.x, pt.y, rNo, paintNo)
+
+            val focado = no.id == noFocadoId
+            paintTexto.textSize = minDim * (if (focado) 0.024f else 0.019f)
+            paintTexto.color = when {
+                focado -> Color.WHITE
+                desbloqueado -> Color.parseColor("#D6F3FF")
+                else -> Color.parseColor("#7B8BA5")
+            }
+            val nomeCurto = if (focado) {
+                when { no.nome.length <= 12 -> no.nome; no.nome.contains(" ") -> no.nome.split(" ").take(2).joinToString(" "); else -> no.nome.take(12) }
+            } else {
+                when (no.id) {
+                    "Q_CORE" -> "Núcleo"; "Q_SYNAPSE" -> "Sinapse"; "Q_SHIELD" -> "Escudo"; "Q_CHRONOS" -> "Cronos"; "Q_MALHA3D" -> "Malha 3D"
+                    "Q_OVERCLOCK" -> "Overclock"; "Q_HOLO" -> "Holos"; "Q_DOBRA4D" -> "Dobra 4D"; "Q_VORTEX" -> "Vórtice"; "Q_FUSION" -> "Fusão"
+                    "Q_OMEGA5D" -> "Omega 5D"; "Q_ASTRAL" -> "Astral"; "Q_HORIZON" -> "Horizonte"; "Q_COSMIC" -> "Cósmico"; "Q_ASCEND" -> "Ascensão"
+                    else -> no.nome.take(8)
+                }
+            }
+            val yLabel = if (pt.y < cy) pt.y - rNo - paintTexto.textSize * 0.45f else pt.y + rNo + paintTexto.textSize * 1.05f
+            canvas.drawText(nomeCurto, pt.x, yLabel, paintTexto)
+        }
+
+        val agoraNs = System.nanoTime()
+        if (ultimoFrameNs == 0L) ultimoFrameNs = agoraNs
+        val dt = ((agoraNs - ultimoFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        ultimoFrameNs = agoraNs
+        faseAnim = (faseAnim + dt * 55f) % 360f
+        if (isAttachedToWindow && isShown) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -279,7 +194,7 @@ class QuantumSkillTree3DView(
             val nivelAtual = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
             for (no in nosQuanticos) {
                 val p = posicoesNos[no.id] ?: continue
-                if (hypot(event.x - p.x, event.y - p.y) <= width * 0.09f) {
+                if (hypot(event.x - p.x, event.y - p.y) <= width * 0.085f) {
                     noFocadoId = no.id
                     onNoSelecionado(no, nivelAtual >= no.nivelRequerido)
                     invalidate()
@@ -362,34 +277,7 @@ object ArenaPs5QuantumHubBuilder {
         Triple("Nano Drone", "gear_mao_esq_id", "NANO_DRONE")
     )
 
-    /**
-     * Ligação roupa ↔ traje: evita o Arsenal e a aba Trajes mostrarem estados
-     * diferentes para a mesma peça. Equipar um item de roupa no Arsenal também
-     * veste o traje correspondente (e vice-versa).
-     */
-    private val ROUPA_PARA_TRAJE = mapOf(
-        "CYBER_ARMOR" to TrajeMascote.JAQUETA_NEON,
-        "TACTICAL" to TrajeMascote.PADRAO_NUCLEO,
-        "ARCANO_CLOAK" to TrajeMascote.MANTO_ARCANO,
-        "EXO_GOLD" to TrajeMascote.ARMADURA_SOBERANA,
-        "STEALTH" to TrajeMascote.KIMONO_CYBER,
-        "MECHA_CMD" to TrajeMascote.ARMADURA_MECHA,
-        "VOID_HUNTER" to TrajeMascote.MANTO_ARCANO,
-        "ARCTIC_SENTINEL" to TrajeMascote.TRAJE_ESPACIAL,
-        "CRIMSON_RONIN" to TrajeMascote.KIMONO_CYBER
-    )
-
-    /** Traje → id de roupa do Arsenal (usado ao equipar na aba Trajes). */
-    private val TRAJE_PARA_ROUPA = mapOf(
-        TrajeMascote.PADRAO_NUCLEO to "NONE",
-        TrajeMascote.ARMADURA_MECHA to "MECHA_CMD",
-        TrajeMascote.MANTO_ARCANO to "ARCANO_CLOAK",
-        TrajeMascote.JAQUETA_NEON to "CYBER_ARMOR",
-        TrajeMascote.TRAJE_ESPACIAL to "NONE",
-        TrajeMascote.KIMONO_CYBER to "STEALTH",
-        TrajeMascote.TERNO_TRADER to "NONE",
-        TrajeMascote.ARMADURA_SOBERANA to "EXO_GOLD"
-    )
+    // Arsenal e Trajes desacoplados: Trajes controlam vestimenta base, Arsenal controla acessórios.
 
     private val ARSENAL_DEFAULTS = mapOf(
         "gear_roupa_id" to "CYBER_ARMOR",
@@ -411,7 +299,8 @@ object ArenaPs5QuantumHubBuilder {
         context: Context,
         previewAvatarView: MascotAvatarView,
         onSincronizarOverlay: () -> Unit
-    ): LinearLayout {
+    ): View {
+        val bgView = ArenaLiveDimensionBackgroundView(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 18))
@@ -426,6 +315,9 @@ object ArenaPs5QuantumHubBuilder {
                 previewAvatarView.invalidate()
             }
         )
+
+        // Seletor de ambiente vivo 3D/4D/5D/6D
+        root.addView(ArenaLiveDimensionBackgroundView.criarSeletorFundoVivoArena(context, bgView))
 
         // =========================================================================
         // 2. ESTÚDIO PS5: ESPELHO 3D AO VIVO + INVENTÁRIO ÚNICO TABULAR
@@ -456,224 +348,15 @@ object ArenaPs5QuantumHubBuilder {
         }
         cardEstudio.addView(previewAvatarView)
 
-        // Abas internas do Inventário Único (Corpos | Trajes | Aparências | Arsenal)
-        val rowTabsInv = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(context, 6))
-        }
-        val abasInv = listOf(
-            "CORPOS" to "Corpos (12)",
-            "TRAJES" to "Trajes (8)",
-            "APARENCIAS" to "Aparências",
-            "ARSENAL" to "Arsenal"
+        // Estúdio 100% do zero: controles reais, sem duplicação Traje/Arsenal.
+        val studioView = MascotFullCustomStudio.criarEstudioPersonalizacaoZero(
+            context = context,
+            espelhoView = previewAvatarView,
+            onAplicado = {
+                onSincronizarOverlay()
+            }
         )
-        val tabBtns = mutableListOf<Pair<String, TextView>>()
-        val tabelaInvContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        fun renderizarTabelaInventario() {
-            tabelaInvContainer.removeAllViews()
-            val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
-            val itens: List<Triple<String, String, Boolean>> = when (abaInventarioAtiva) {
-                "CORPOS" -> {
-                    val nomesCorpos = listOf(
-                        "Robô", "Gata", "Dragão", "Alienígena", "Astronauta", "Anjo",
-                        "Ninja", "Ciborgue", "Fada", "Demônio", "Samurai", "Mago"
-                    )
-                    val idxAtual = CopilotSettings.tipoIndex
-                    nomesCorpos.mapIndexed { idx, nome ->
-                        Triple("CORPO_$idx", nome, idx == idxAtual)
-                    }
-                }
-                "TRAJES" -> {
-                    // Lê o traje REAL em uso (roupa_id via renderer), não um índice solto.
-                    val trajeAtual = OutfitAndArmorRenderer.obterTrajeAtivo(context)
-                    TRAJES_CANONICOS.mapIndexed { idx, (nome, traje) ->
-                        Triple("TRAJE_$idx", nome, traje == trajeAtual)
-                    }
-                }
-                "APARENCIAS" -> {
-                    // Paleta REAL em uso (CopilotSettings.paletaIndex -> MascoteArte.PALETAS).
-                    val paletaAtual = CopilotSettings.paletaIndex
-                    APARENCIAS_CANONICAS.mapIndexed { idx, (nome, indice) ->
-                        Triple("APAR_$idx", nome, indice == paletaAtual)
-                    }
-                }
-                else -> {
-                    // Arsenal REAL: a roupa é lida do TRAJE em uso (fonte única),
-                    // os demais slots comparam o valor salvo.
-                    val trajeAtual = OutfitAndArmorRenderer.obterTrajeAtivo(context)
-                    ARSENAL_CANONICO.mapIndexed { idx, (nome, chave, valor) ->
-                        val atual = if (chave == "gear_roupa_id") {
-                            TRAJE_PARA_ROUPA[trajeAtual] ?: "NONE"
-                        } else {
-                            sp.getString(chave, ARSENAL_DEFAULTS[chave]) ?: ""
-                        }
-                        Triple("ARM_$idx", nome, atual == valor)
-                    }
-                }
-            }
-            // Tabela organizada de 2 colunas estilo PS5 Inventory
-            for (r in 0 until (itens.size + 1) / 2) {
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, 0, 0, dp(context, 5))
-                }
-                for (c in 0 until 2) {
-                    val idx = r * 2 + c
-                    if (idx >= itens.size) break
-                    val (itemId, nomeItem, equipado) = itens[idx]
-                    val cell = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(context, 8).toFloat()
-                            setColor(if (equipado) Color.parseColor("#112947") else Color.parseColor("#0A101D"))
-                            setStroke(
-                                dp(context, if (equipado) 2 else 1),
-                                if (equipado) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")
-                            )
-                        }
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            setMargins(3, 0, 3, 0)
-                        }
-                        addView(TextView(context).apply {
-                            text = nomeItem
-                            textSize = 11f
-                            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (equipado) Color.WHITE else Color.parseColor("#CBD5E1"))
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        })
-                        addView(TextView(context).apply {
-                            // Todos os slots do Arsenal são toggles ON/OFF (inclui roupa):
-                            // o segundo toque desequipa e grava NONE no slot.
-                            val chaveArm = if (itemId.startsWith("ARM_")) {
-                                ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
-                            } else null
-                            val alternavel = chaveArm != null
-                            text = when {
-                                alternavel && equipado -> "ON"
-                                alternavel -> "OFF"
-                                equipado -> "ATIVO"
-                                else -> "EQUIPAR"
-                            }
-                            textSize = 9.5f
-                            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(
-                                when {
-                                    alternavel && !equipado -> Color.parseColor("#94A3B8")
-                                    equipado -> Color.parseColor("#00E676")
-                                    else -> Color.parseColor("#38BDF8")
-                                }
-                            )
-                        })
-                    }
-                    cell.setOnClickListener {
-                        // Todo item do Arsenal alterna ON/OFF; os demais slots apenas equipam.
-                        val chaveArm = if (itemId.startsWith("ARM_")) {
-                            ARSENAL_CANONICO.getOrNull(itemId.removePrefix("ARM_").toIntOrNull() ?: -1)?.second
-                        } else null
-                        val alternavel = chaveArm != null
-                        // Guarda idempotente: se já está equipado e não alterna, não reaplica.
-                        if (equipado && !alternavel) return@setOnClickListener
-                        when {
-                            itemId.startsWith("CORPO_") -> {
-                                val novoIdx = itemId.removePrefix("CORPO_").toIntOrNull() ?: 0
-                                CopilotSettings.tipoIndex = novoIdx
-                                sp.edit()
-                                    .putInt("tipo_index", novoIdx)
-                                    .putBoolean("corpo_completo_ativo", false)
-                                    .apply()
-                            }
-                            itemId.startsWith("TRAJE_") -> {
-                                val novoIdx = itemId.removePrefix("TRAJE_").toIntOrNull() ?: 0
-                                val traje = TRAJES_CANONICOS.getOrNull(novoIdx)?.second
-                                    ?: TrajeMascote.PADRAO_NUCLEO
-                                // Equipa no renderizador real (grava roupa_id + atualiza cache).
-                                OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, traje)
-                                // Mantém o Arsenal sincronizado com o traje escolhido.
-                                sp.edit()
-                                    .putInt("traje_equipado_idx", novoIdx)
-                                    .putString("gear_roupa_id", TRAJE_PARA_ROUPA[traje] ?: "NONE")
-                                    .apply()
-                            }
-                            itemId.startsWith("APAR_") -> {
-                                val novoIdx = itemId.removePrefix("APAR_").toIntOrNull() ?: 0
-                                // Aplica a paleta REAL lida por aplicarAparenciaSalva().
-                                CopilotSettings.paletaIndex = novoIdx
-                                sp.edit().putBoolean("corpo_completo_ativo", false).apply()
-                            }
-                            itemId.startsWith("ARM_") -> {
-                                val novoIdx = itemId.removePrefix("ARM_").toIntOrNull() ?: 0
-                                val item = ARSENAL_CANONICO.getOrNull(novoIdx)
-                                if (item != null && item.second == "gear_roupa_id") {
-                                    // Roupa: o traje é a fonte única. Tocar de novo volta ao núcleo.
-                                    val atualSlot = TRAJE_PARA_ROUPA[OutfitAndArmorRenderer.obterTrajeAtivo(context)] ?: "NONE"
-                                    val desequipar = atualSlot == item.third
-                                    val traje = if (desequipar) {
-                                        TrajeMascote.PADRAO_NUCLEO
-                                    } else {
-                                        ROUPA_PARA_TRAJE[item.third] ?: TrajeMascote.PADRAO_NUCLEO
-                                    }
-                                    OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, traje)
-                                    val idxTraje = TRAJES_CANONICOS.indexOfFirst { it.second == traje }
-                                    sp.edit()
-                                        .putString("gear_roupa_id", TRAJE_PARA_ROUPA[traje] ?: "NONE")
-                                        .putInt("traje_equipado_idx", idxTraje.coerceAtLeast(0))
-                                        .apply()
-                                } else if (item != null) {
-                                    // Grava na chave real do slot desenhado pelo renderer.
-                                    // Se o slot já tem este item, o segundo toque grava NONE.
-                                    val atualSlot = sp.getString(item.second, ARSENAL_DEFAULTS[item.second]) ?: ""
-                                    val desequipar = alternavel && atualSlot == item.third
-                                    sp.edit()
-                                        .putString(item.second, if (desequipar) "NONE" else item.third)
-                                        .apply()
-                                }
-                            }
-                        }
-                        previewAvatarView.aplicarAparenciaSalva()
-                        previewAvatarView.invalidate()
-                        onSincronizarOverlay()
-                        renderizarTabelaInventario()
-                    }
-                    row.addView(cell)
-                }
-                tabelaInvContainer.addView(row)
-            }
-        }
-
-        for ((id, rotulo) in abasInv) {
-            val tv = TextView(context).apply {
-                text = rotulo
-                textSize = 9.5f
-                maxLines = 1
-                gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 4), dp(context, 6), dp(context, 4), dp(context, 6))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(2, 0, 2, 0)
-                }
-                setOnClickListener {
-                    abaInventarioAtiva = id
-                    tabBtns.forEach { (k, b) ->
-                        val sel = k == abaInventarioAtiva
-                        b.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
-                        b.background = GradientDrawable().apply {
-                            cornerRadius = dp(context, 6).toFloat()
-                            setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D"))
-                        }
-                    }
-                    renderizarTabelaInventario()
-                }
-            }
-            tabBtns.add(id to tv)
-            rowTabsInv.addView(tv)
-        }
-        tabBtns.firstOrNull()?.second?.performClick()
-        cardEstudio.addView(rowTabsInv)
-
-        // Tabela organizada de 2 colunas estilo PS5 Inventory
-        cardEstudio.addView(tabelaInvContainer)
+        cardEstudio.addView(studioView)
 
         // ---- Personalização: ligar/desligar apêndices fixos do corpo ----
         val rowAcessorios = LinearLayout(context).apply {
@@ -746,17 +429,83 @@ object ArenaPs5QuantumHubBuilder {
                 setStroke(1, Color.parseColor("#253859"))
             }
         }
+        // Seletor de dimensão visual 3D/4D/5D
+        val rowDim = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0,0,0,dp(context,6)) }
+        fun btnDim(label:String, cod:String, minNv:Int): TextView = TextView(context).apply {
+            text = label; textSize = 9.5f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(context,6),dp(context,7),dp(context,6),dp(context,7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2,0,2,0) }
+            fun pintar(){
+                val nivelAtual = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
+                val dim = GamerEngine3D4D5DCore.obterDimensaoSelecionada(context, nivelAtual)
+                val sel = dim.codigo == cod
+                val locked = nivelAtual < minNv
+                setTextColor(if(sel) Color.parseColor("#04101C") else if(locked) Color.parseColor("#64748B") else Color.parseColor("#E2E8F0"))
+                background = GradientDrawable().apply { cornerRadius=dp(context,7).toFloat(); setColor(if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E")); setStroke(1, if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#253859")) }
+            }
+            pintar()
+            setOnClickListener {
+                val nv = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
+                if (nv < minNv) { android.widget.Toast.makeText(context, "Requer Nv.$minNv para $label", android.widget.Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                GamerEngine3D4D5DCore.definirDimensaoPreferida(context, cod)
+                rowDim.post { for(i in 0 until rowDim.childCount) (rowDim.getChildAt(i) as? TextView)?.performClick() }
+                previewAvatarView.invalidate()
+            }
+        }
+        val b3 = btnDim("3D Volumétrico","3D",1)
+        val b4 = btnDim("4D Tesseract","4D",5)
+        val b5 = btnDim("5D Multiverso","5D",10)
+        // simple repaint: replace listeners with proper ones
+        fun repintarDimBtns(){
+            val nv = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
+            val dim = GamerEngine3D4D5DCore.obterDimensaoSelecionada(context,nv)
+            listOf(Triple(b3,"3D",1),Triple(b4,"4D",5),Triple(b5,"5D",10)).forEach { (tv,cod,minNv)->
+                val sel = dim.codigo==cod; val locked = nv<minNv
+                tv.setTextColor(if(sel) Color.parseColor("#04101C") else if(locked) Color.parseColor("#64748B") else Color.parseColor("#E2E8F0"))
+                tv.background = GradientDrawable().apply{ cornerRadius=dp(context,7).toFloat(); setColor(if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E")); setStroke(1, if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#253859")) }
+            }
+        }
+        fun wire(tv:TextView,cod:String,minNv:Int,label:String){
+            tv.setOnClickListener {
+                val nv = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
+                if (nv < minNv) { android.widget.Toast.makeText(context, "Requer Nv.$minNv para $label", android.widget.Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                GamerEngine3D4D5DCore.definirDimensaoPreferida(context,cod); repintarDimBtns(); previewAvatarView.invalidate()
+            }
+        }
+        wire(b3,"3D",1,"3D Volumétrico"); wire(b4,"4D",5,"4D Tesseract"); wire(b5,"5D",10,"5D Multiverso")
+        repintarDimBtns()
+        rowDim.addView(b3); rowDim.addView(b4); rowDim.addView(b5)
+        cardQuantumTree.addView(rowDim)
+
+        val txtResumoQuantum = TextView(context).apply {
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, dp(context, 4))
+        }
+        fun atualizarResumoQuantum() {
+            val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
+            val nos = 15
+            val desbloq = listOf(1,2,3,4,4,5,6,7,8,9,10,12,14,17,20).count { hud.nivel >= it }
+            val faltaXp = (hud.xpMetaNivel - hud.xpAtualNoNivel).coerceAtLeast(0)
+            txtResumoQuantum.text = "Nv.${hud.nivel} • ${desbloq}/$nos nós ativos • ${hud.poderTotalFormatado} • faltam $faltaXp XP"
+        }
+        atualizarResumoQuantum()
+
         val quantumView = QuantumSkillTree3DView(context) { no, desbloqueado ->
             val st = if (desbloqueado) "DESBLOQUEADO" else "REQUER NÍVEL ${no.nivelRequerido}"
-            txtDetalheNo.text = "${no.nome} · ${no.bonusDescricao} [$st]"
+            txtDetalheNo.text = "${no.nome} • ${no.bonusDescricao} [$st]"
             txtDetalheNo.setTextColor(if (desbloqueado) Color.parseColor("#00E676") else Color.parseColor("#F59E0B"))
+            atualizarResumoQuantum()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(context, 230)
+                dp(context, 360)
             ).apply { setMargins(0, 0, 0, dp(context, 6)) }
         }
         cardQuantumTree.addView(quantumView)
+        cardQuantumTree.addView(txtResumoQuantum)
         cardQuantumTree.addView(txtDetalheNo)
         root.addView(cardQuantumTree)
 
@@ -770,18 +519,43 @@ object ArenaPs5QuantumHubBuilder {
                 onSincronizarOverlay()
             }
         )
-        return root
+
+        val frame = android.widget.FrameLayout(context)
+        frame.addView(root, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT))
+        frame.tag = bgView // bg fixo extraído pelo wrapper
+        return frame
     }
 
     private fun criarCardPs5(context: Context, corBordaHex: String): LinearLayout {
-        return LinearLayout(context).apply {
+        return object : LinearLayout(context) {
+            private val pFx = Paint(Paint.ANTI_ALIAS_FLAG)
+            private var faseFx = (Math.random() * 360).toFloat()
+            private var lastFx = 0L
+            override fun dispatchDraw(canvas: Canvas) {
+                val w = width.toFloat(); val h = height.toFloat()
+                if (w > 0f && h > 0f) {
+                    val shift = (Math.sin(Math.toRadians(faseFx.toDouble())).toFloat() * w * 0.15f)
+                    pFx.shader = LinearGradient(0f, 0f, w, h,
+                        intArrayOf(Color.argb(28, 0, 229, 255), Color.TRANSPARENT, Color.argb(22, 168, 85, 247)),
+                        floatArrayOf(0f, 0.5f + shift / (w * 2f), 1f), Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(0f, 0f, w, h, dp(context,14).toFloat(), dp(context,14).toFloat(), pFx)
+                    pFx.shader = null
+                }
+                super.dispatchDraw(canvas)
+                val now = System.currentTimeMillis()
+                if (isAttachedToWindow && isShown && now - lastFx > 66L) {
+                    lastFx = now; faseFx = (faseFx + 2.2f) % 360f
+                    postInvalidateOnAnimation()
+                } else if (isAttachedToWindow && isShown) {
+                    postInvalidateOnAnimation()
+                }
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#0E172E"), Color.parseColor("#080D1A"))
-            ).apply {
+            background = GradientDrawable().apply {
                 cornerRadius = dp(context, 14).toFloat()
+                setColor(Color.argb(175, 11, 18, 34))
                 setStroke(dp(context, 2), Color.parseColor(corBordaHex))
             }
             layoutParams = LinearLayout.LayoutParams(

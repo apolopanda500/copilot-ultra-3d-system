@@ -225,8 +225,16 @@ class AjustesTabBuilder(
         })
 
         val overlayOk = Settings.canDrawOverlays(context)
-        body.addView(statusRow("Sobrepor a outros apps (overlay)", overlayOk, "Permitir") {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+        body.addView(statusRow("Sobrepor a outros apps (overlay)", overlayOk, if (overlayOk) "Mostrar na tela" else "Permitir") {
+            if (overlayOk) {
+                try {
+                    val svc = Intent(context, MascotOverlayService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc) else context.startService(svc)
+                    onNotify("Mascote flutuante ativado na tela.")
+                } catch (_: Exception) { onNotify("Não foi possível iniciar o mascote flutuante.") }
+            } else {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+            }
         })
 
         val notifOk = if (Build.VERSION.SDK_INT >= 33)

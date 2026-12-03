@@ -104,6 +104,9 @@ class MascotAvatarView(context: Context) : View(context) {
         }
 
     private var phase = 0f
+    private var cacheNivelDim = 1
+    private var cacheDimAtiva = com.seuprojeto.copilot.ui.design.DimensaoVisualAtiva.DIM_3D
+    private var cacheDimTsMs = 0L
 
     // ------------------------------------------------------------------
     // LOOP DE VIDA (suave, sem pulos e sem repetir o mesmo movimento)
@@ -448,6 +451,25 @@ class MascotAvatarView(context: Context) : View(context) {
         expressao.bocaAbertura =
             if (agoraMs < bocaAteMs) 0.35f + 0.65f * abs(sin(expressao.tempo * 15f)) else 0f
 
+        // Campo dimensional 3D/4D/5D atrás do mascote (cacheado para não pesar no frame)
+        runCatching {
+            val agora = System.currentTimeMillis()
+            if (agora - cacheDimTsMs > 2000L) {
+                cacheNivelDim = com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
+                cacheDimAtiva = com.seuprojeto.copilot.ui.design.GamerEngine3D4D5DCore.obterDimensaoSelecionada(context, cacheNivelDim)
+                cacheDimTsMs = agora
+            }
+            com.seuprojeto.copilot.ui.design.GamerEngine3D4D5DCore.renderizarCampoDimensional(
+                canvas = canvas,
+                cx = width / 2f,
+                cy = height / 2f,
+                minDim = minOf(width, height).toFloat() * 0.52f,
+                faseDeg = Math.toDegrees(phase.toDouble()).toFloat(),
+                nivelAtual = cacheNivelDim,
+                dimensao = cacheDimAtiva
+            )
+        }
+
         if (minimalMode) {
             drawMinimalFace(canvas)
             return
@@ -564,10 +586,10 @@ class MascotAvatarView(context: Context) : View(context) {
         }
 
         // Ação cotidiana ancorada (mesmas coordenadas/fase do corpo — acompanha o mascote)
+        // Ação cotidiana ancorada (mesmas coordenadas/fase do corpo - acompanha o mascote)
         com.seuprojeto.copilot.ui.design.DailyLifeActionsFX.desenharAcaoCotidiana(
             canvas, cx, cy, r, acaoCotidianaAtual, phase
         )
-
         // O renderer Next-Gen já desenha a silhueta, rosto, acessórios e lip-sync.
         // Os elementos a seguir são mantidos para compatidade retro ou podem ser removidos
         // em uma versão clean v2.0. Desenhamos a aura simplificada por cima.
