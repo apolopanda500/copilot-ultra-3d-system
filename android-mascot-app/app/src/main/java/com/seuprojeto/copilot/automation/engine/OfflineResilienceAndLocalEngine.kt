@@ -74,16 +74,15 @@ object OfflineResilienceAndLocalEngine {
         }
 
         return """
-            MODO OFFLINE ATIVO - SEM CONEXAO COM A INTERNET
-            Seu dispositivo esta sem internet no momento, mas estes recursos continuam 100% disponiveis offline:
+            Sem internet agora, então não consigo consultar a IA online nem cotações ao vivo.
+            Ainda consigo resolver localmente:
+            • Arquivos e shell: ls, cat <arquivo>, grep <termo>, pwd, testar
+            • Criação local: /canvas <nome> <código>, criar audio <texto>, recortar <imagem>, tirar print
+            • Sistema: status, bateria, limpar sistema, /backup
+            • Cálculo: qualquer conta (ex.: 1450 * 0.12 + 85)
+            • Ajustes: lanterna, timer e calculadora da Arena
 
-            • Shell & Arquivos: ls -la, cat <arquivo>, grep <termo>, pwd, uname -a, testar
-            • Criacao Local: /canvas <nome> <codigo>, criar audio <texto>, recortar <imagem>, tirar print
-            • Sistema & Hardware: status, bateria, limpar sistema, /backup
-            • Calculadora: digite qualquer conta (ex: 1450 * 0.12 + 85)
-            • Arena & Ajustes: Mini-Games de Poder 24h, Lanterna LED, Timer 1m e Calculadora
-
-            Assim que o Wi-Fi ou dados moveis voltarem, os modelos de IA online, cotacoes ao vivo e noticias retomam automaticamente.
+            Quando a conexão voltar, repita a pergunta e eu respondo com dados atualizados.
         """.trimIndent()
     }
 

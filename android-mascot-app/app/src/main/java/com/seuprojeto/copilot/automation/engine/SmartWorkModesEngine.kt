@@ -3,6 +3,7 @@ package com.seuprojeto.copilot.automation.engine
 import android.content.Context
 import com.seuprojeto.copilot.MascotWorldSystem
 import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.MercadoFoco
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
@@ -217,14 +218,19 @@ object SmartWorkModesEngine {
         when (modo) {
             ModoTrabalhoUltra.TRADERS -> {
                 val quotes = withContext(Dispatchers.IO) {
-                    runCatching { MarketData.fetchQuotes() }.getOrNull() ?: emptyMap()
+                    runCatching { MarketData.fetchQuotes(context = context) }.getOrNull() ?: emptyMap()
                 }
-                val btc = quotes["BTCUSD"]?.let { "BTC ${"%.2f".format(it.preco)}" } ?: "BTC offline"
-                val eur = quotes["EURUSD"]?.let { "EURUSD ${"%.5f".format(it.preco)}" } ?: "EURUSD offline"
+                val ativo = MercadoFoco.simboloAtual(context)
+                val resumo = if (ativo.isNotBlank()) {
+                    quotes[ativo]?.let { "$ativo ${MercadoFoco.formatarPreco(it.preco)} (${MercadoFoco.formatarVariacao(it.variacaoPct)})" }
+                        ?: "$ativo: sem cotação agora"
+                } else {
+                    "Nenhum ativo em foco; selecione um na aba MERCADO."
+                }
                 CentralEventHub.registrar(
                     CategoriaEvento.MERCADO_MT5,
                     "Mercado Ao Vivo",
-                    "$btc | $eur • Ponte sincronizada"
+                    resumo
                 )
             }
 
@@ -296,13 +302,18 @@ object SmartWorkModesEngine {
             ModoTrabalhoUltra.AUTO_COMPLETAR -> {
                 runCatching { UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(context) }
                 val quotes = withContext(Dispatchers.IO) {
-                    runCatching { MarketData.fetchQuotes() }.getOrNull() ?: emptyMap()
+                    runCatching { MarketData.fetchQuotes(context = context) }.getOrNull() ?: emptyMap()
                 }
-                val btc = quotes["BTCUSD"]?.let { "BTC ${"%.2f".format(it.preco)}" } ?: "BTC offline"
+                val ativo = MercadoFoco.simboloAtual(context)
+                val resumo = if (ativo.isNotBlank()) {
+                    quotes[ativo]?.let { "$ativo ${MercadoFoco.formatarPreco(it.preco)}" } ?: "$ativo: sem cotação agora"
+                } else {
+                    "Sincronia concluída; nenhum ativo em foco."
+                }
                 CentralEventHub.registrar(
                     CategoriaEvento.SISTEMA,
                     "Piloto Integral 24/7",
-                    "Sincronia total concluída • $btc"
+                    "Sincronia total concluída · $resumo"
                 )
             }
 

@@ -3,6 +3,7 @@ package com.seuprojeto.copilot.automation.engine
 import android.content.Context
 import com.seuprojeto.copilot.ClimaTempo
 import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.MercadoFoco
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.services.external.SocialMultiverseBridge
@@ -133,9 +134,13 @@ class LivingCompanionCycle(
 
             novoEstado == EstadoVitalMascote.ATIVO_TRABALHO && minuto % 20 == 0 -> {
                 val clima = consultarClima(lat, lon)
-                val btc = consultarBtc()
+                val ativo = consultarAtivoFoco()
                 val dica = dicasDoDia[indiceDica % dicasDoDia.size].also { indiceDica++ }
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Assistencia Diaria", "$clima | $btc")
+                CentralEventHub.registrar(
+                    CategoriaEvento.IA_VOZ,
+                    "Assistencia Diaria",
+                    listOf(clima, ativo).filter { it.isNotBlank() }.joinToString(" | ")
+                )
                 onNotificarDono("Lembrete: $dica", false)
             }
 
@@ -163,10 +168,14 @@ class LivingCompanionCycle(
         }.getOrElse { "Clima em cache local" }
     }
 
-    private suspend fun consultarBtc(): String = withContext(Dispatchers.IO) {
+    private suspend fun consultarAtivoFoco(): String = withContext(Dispatchers.IO) {
+        val ativo = MercadoFoco.simboloAtual(context)
+        if (ativo.isBlank()) return@withContext ""
         runCatching {
-            MarketData.fetchQuotes()["BTCUSD"]?.let { "BTC: US$ ${"%.2f".format(it.preco)}" } ?: "BTC: offline"
-        }.getOrElse { "BTC: cache" }
+            MarketData.fetchQuotes(context = context)[ativo]?.let { q ->
+                "$ativo ${MercadoFoco.formatarPreco(q.preco)} (${MercadoFoco.formatarVariacao(q.variacaoPct)})"
+            } ?: "$ativo: sem cotação agora"
+        }.getOrElse { "$ativo: cache local" }
     }
 
     fun encerrar() {

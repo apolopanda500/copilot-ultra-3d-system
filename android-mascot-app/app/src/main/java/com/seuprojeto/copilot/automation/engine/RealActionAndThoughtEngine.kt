@@ -3,6 +3,7 @@ package com.seuprojeto.copilot.automation.engine
 import android.content.Context
 import android.os.BatteryManager
 import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.MercadoFoco
 import com.seuprojeto.copilot.ScreenEventLog
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
@@ -40,8 +41,10 @@ class RealActionAndThoughtEngine(
     private val ultimosPensamentos = ArrayDeque<String>(25)
 
     // 3. Rastreador de dados reais para não comentar o mesmo fato duas vezes
-    private var ultimoPrecoBtcVisto: Double = 0.0
+    // Último preço por ativo em foco (nunca assume BTC/XAU fixo).
+    private val ultimoPrecoPorAtivo = mutableMapOf<String, Double>()
     private var ultimaMensagemSocialId: String = ""
+    private var ultimoTextoTela: String = ""
     private var ciclosDesdeUltimoBackup: Int = 0
     private var ultimoXpVisto: Int = -1
     private var ultimoNivelVisto: Int = -1
@@ -87,23 +90,23 @@ class RealActionAndThoughtEngine(
             val proibidas = ultimosPensamentos.take(8).joinToString(" | ")
 
             val promptVivo = """
-                Acontecimento real agora: $fatoRealExecutado.
+                Fato real que acabou de acontecer: $fatoRealExecutado
                 $perfilDono
-                PROIBIDO repetir ou parafrasear estas frases recentes: [$proibidas].
-                Responda em 1 frase curta, direta e natural (máx. 14 palavras) reagindo a esse acontecimento real.
+                Escreva UM único pensamento em português do Brasil, em primeira pessoa, com no máximo 12 palavras.
+                Reaja apenas a esse fato real, de forma natural e específica.
+                Proibido: listas, emojis, aspas, jargão de sistema, frases de assistente
+                ("estou aqui para ajudar", "como posso ajudar", "sistemas operacionais") e repetir/parafrasear: [$proibidas].
             """.trimIndent()
 
             val pensamentoBruto = withContext(Dispatchers.IO) {
                 consultarIaReal(promptVivo, "Modo=$modo")
             }.trim()
 
-            // Filtra fallbacks genéricos de status técnico: nunca exibe balão com frase-padrão
-            val ehGenerico = pensamentoBruto.contains("operando localmente", ignoreCase = true) ||
-                pensamentoBruto.contains("modo offline", ignoreCase = true) ||
-                pensamentoBruto.contains("sigo acompanhando suas tarefas", ignoreCase = true)
+            val pensamentoLimpo = limparPensamento(pensamentoBruto)
+            val ehGenerico = padraoGenerico(pensamentoLimpo)
 
             val pensamento = when {
-                pensamentoBruto.isNotBlank() && !ehGenerico -> pensamentoBruto
+                pensamentoLimpo.isNotBlank() && !ehGenerico -> pensamentoLimpo
                 else -> gerarPensamentoContextualReal(
                     modo = modo,
                     nivel = MasterProgressionSystem.obterNivel(context),
@@ -150,21 +153,29 @@ class RealActionAndThoughtEngine(
             }
         }
 
-        // 2. Variação REAL de preço (só reage se o preço realmente mexeu)
-        val precoAtualBtc = buscarPrecoBtcReal()
-        if (precoAtualBtc > 0.0) {
-            val diff = precoAtualBtc - ultimoPrecoBtcVisto
-            if (ultimoPrecoBtcVisto > 0.0 && kotlin.math.abs(diff) >= 15.0) {
-                val direcao = if (diff > 0) "subiu US$ ${"%.0f".format(diff)}" else "caiu US$ ${"%.0f".format(-diff)}"
-                ultimoPrecoBtcVisto = precoAtualBtc
-                CentralEventHub.registrar(
-                    CategoriaEvento.MERCADO_MT5,
-                    "Movimento Real BTC",
-                    "Bitcoin $direcao -> US$ ${"%.2f".format(precoAtualBtc)}"
-                )
-                return "O Bitcoin acabou de se mover em tempo real: $direcao e agora está em US$ ${"%.2f".format(precoAtualBtc)}."
+        // 2. Variação REAL do ativo em foco (só reage se o preço realmente mexeu)
+        val ativoFoco = MercadoFoco.simboloAtual(context)
+        if (ativoFoco.isNotBlank()) {
+            val quote = buscarQuoteReal(ativoFoco)
+            if (quote != null && quote.preco > 0.0) {
+                val anterior = ultimoPrecoPorAtivo[ativoFoco] ?: 0.0
+                val variacaoPct = if (anterior > 0.0) (quote.preco - anterior) / anterior * 100.0 else 0.0
+                val limitePct = 0.12
+                if (anterior > 0.0 && kotlin.math.abs(variacaoPct) >= limitePct) {
+                    ultimoPrecoPorAtivo[ativoFoco] = quote.preco
+                    val subiu = variacaoPct > 0
+                    val direcao = if (subiu) "subiu" else "caiu"
+                    val pctFmt = MercadoFoco.formatarVariacao(kotlin.math.abs(variacaoPct))
+                    val precoFmt = MercadoFoco.formatarPreco(quote.preco)
+                    CentralEventHub.registrar(
+                        CategoriaEvento.MERCADO_MT5,
+                        "Movimento real · $ativoFoco",
+                        "$ativoFoco $direcao $pctFmt -> $precoFmt"
+                    )
+                    return "O $ativoFoco $direcao $pctFmt e agora está em $precoFmt."
+                }
+                ultimoPrecoPorAtivo[ativoFoco] = quote.preco
             }
-            ultimoPrecoBtcVisto = precoAtualBtc
         }
 
         // 3. Auto-Backup criptografado: só a cada 100 ciclos (~30 min) E quando o XP mudou
@@ -190,34 +201,84 @@ class RealActionAndThoughtEngine(
             }
         }
 
-        // 4. Reage ao conteúdo real visível na tela agora (sem repetir)
-        val trechoLimpo = textoTela.trim().take(90)
-        if (trechoLimpo.length > 15) {
-            return "Você está interagindo agora com: '$trechoLimpo'."
-        }
-
-        // 5. Bateria real fora do padrão
+        // 4. Bateria real fora do padrão (prioridade sobre conteúdo de tela)
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val batPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
         if (batPct in 1..20) {
             return "A bateria do aparelho está em $batPct%, ativei o modo de economia inteligente."
         }
 
+        // 5. Reage ao conteúdo real visível na tela — apenas quando muda de verdade.
+        val trechoLimpo = textoTela.trim().take(90)
+        if (trechoLimpo.length > 15 && trechoLimpo != ultimoTextoTela) {
+            ultimoTextoTela = trechoLimpo
+            return "Você está interagindo agora com: '$trechoLimpo'."
+        }
+
         return null
     }
 
-    /** Pensamento contextual baseado em dados vivos reais; retorna "" (silêncio) se não houver nada relevante. */
+    /** Pensamento contextual baseado em estado local real; silêncio quando nada é relevante. */
     private fun gerarPensamentoContextualReal(modo: String, nivel: Int, xp: Int): String {
         val hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val ativo = MercadoFoco.simboloAtual(context)
         return when {
-            modo == "TRADERS" -> "Monitorando cotações e escudo econômico em tempo real."
-            modo == "JOGAR_P2E" -> "Analisando botões de recompensa e turnos na tela."
-            modo == "ESTUDO" -> "Foco ativo — mantendo o ambiente livre de distrações."
-            hora in 6..11 -> "Bom ritmo matinal! Nível $nivel com $xp XP acumulados."
-            hora in 12..17 -> "Tarde produtiva — pronto para o próximo comando."
-            hora in 18..23 -> "Noite tranquila — vigilância e sistemas sincronizados."
+            modo == "TRADERS" && ativo.isNotBlank() ->
+                listOf(
+                    "De olho no $ativo e no risco da sessão.",
+                    "Leitura do $ativo aberta — sem pressa.",
+                    "Risco primeiro: o $ativo continua no radar."
+                ).random()
+            modo == "TRADERS" ->
+                listOf("Mercado no radar, sem ativo fixado ainda.", "Abrindo leitura de mercado.").random()
+            modo == "JOGAR_P2E" ->
+                listOf("Turno em andamento — de olho nas recompensas.", "Lendo a tela do jogo.").random()
+            modo == "ESTUDO" ->
+                listOf("Foco ativo — ambiente limpo.", "Concentração total no que importa agora.").random()
+            hora in 6..11 ->
+                listOf(
+                    "Bom ritmo pela manhã — Nível $nivel, $xp XP.",
+                    "Dia começando: um passo de cada vez.",
+                    "Manhã produtiva, tudo no lugar."
+                ).random()
+            hora in 12..17 ->
+                listOf(
+                    "Tarde rendendo — pronto para o próximo comando.",
+                    "Meio do dia: checando o essencial.",
+                    "Tarde estável, seguimos."
+                ).random()
+            hora in 18..23 ->
+                listOf(
+                    "Noite tranquila — sistemas estáveis.",
+                    "Fim do dia: revisando o essencial.",
+                    "Tudo em ordem por aqui."
+                ).random()
             else -> "" // Madrugada: silêncio, sem balão
         }
+    }
+
+    /** Normaliza o pensamento: remove rótulos, primeira frase, limita tamanho. */
+    private fun limparPensamento(bruto: String): String {
+        var t = bruto.replace("\r\n", "\n").trim()
+        val rotulos = listOf("Pensamento:", "pensamento:", "Resposta:", "resposta:", "Fato:", "fato:")
+        rotulos.firstOrNull { t.startsWith(it) }?.let { t = t.removePrefix(it).trim() }
+        t = t.trim('"', '\'', '`', ' ')
+        Regex("(?<=[.!?])\\s+").split(t).firstOrNull()?.let { t = it.trim() }
+        if (t.length > 140) t = t.take(137).trimEnd() + "…"
+        return t
+    }
+
+    /** Bloqueia respostas de infraestrutura/assistente genérico disfarçadas de pensamento. */
+    private fun padraoGenerico(texto: String): Boolean {
+        if (texto.isBlank()) return true
+        val low = texto.lowercase()
+        return listOf(
+            "operando localmente", "modo offline", "sigo acompanhando",
+            "estou aqui para", "como posso ajudar", "em que posso ajudar",
+            "sou seu assistente", "assistente virtual", "não tenho acesso",
+            "nao tenho acesso", "não posso ajudar", "nao posso ajudar",
+            "provedores gratuitos"
+        ).any { low.contains(it) }
     }
 
     private fun proximoMovimentoSemRepetir(): MovimentoDivertido {
@@ -251,10 +312,8 @@ class RealActionAndThoughtEngine(
         ultimosPensamentos.addFirst(frase)
     }
 
-    private suspend fun buscarPrecoBtcReal(): Double = withContext(Dispatchers.IO) {
-        runCatching {
-            MarketData.fetchQuotes()["BTCUSD"]?.preco ?: 0.0
-        }.getOrElse { 0.0 }
+    private suspend fun buscarQuoteReal(ativo: String): MarketData.Quote? = withContext(Dispatchers.IO) {
+        runCatching { MarketData.fetchQuotes(context = context)[ativo] }.getOrNull()
     }
 
     fun encerrar() {

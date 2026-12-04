@@ -7,7 +7,7 @@ import java.io.File
 object GitHubCopilotInlineEngine {
 
     private val SUGESTOES_INLINE = mapOf(
-        "vamos operar" to "Vamos operar BTCUSD com alvos curtos",
+        "vamos operar" to "Vamos analisar o ativo em foco no gráfico",
         "crie um" to "Crie um script Python para analisar tendência e volume",
         "olhe o" to "Olhe o tempo e clima da região agora",
         "concluir" to "Concluir tarefas e coletas na tela atual",

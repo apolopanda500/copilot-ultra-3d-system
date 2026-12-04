@@ -641,10 +641,6 @@ class MascotOverlayService : Service() {
         caminhando = false
         try { visualEngine.activeNode?.rotation = io.github.sceneview.math.Rotation(0f, 0f, 0f) } catch (_: Exception) {}
         visualEngine.playIdleSafely()
-        try {
-            val pensamentos = listOf("Hmm...", "Olhando ao redor 👀", "Tudo calmo", "✨", "😊")
-            showBubble(pensamentos.random())
-        } catch (_: Exception) {}
     }
 
     /** Silencio proposital — o usuário nao quer o copiloto falando sem ele acionar. */

@@ -772,8 +772,8 @@ class CopilotProAgentCore(private val context: Context) {
 
         val regrasAtivas = if (rulesFile.exists()) rulesFile.readText(Charsets.UTF_8) else "Código limpo, seguro e funcional."
         val arquivosReais = workspaceDir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.take(12)?.joinToString(", ") { it.name }?.ifBlank { "nenhum arquivo criado ainda" } ?: "nenhum arquivo criado ainda"
-        val ativoSel = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getString("simbolo_ativo_mercado", "")?.trim().orEmpty()
-        val contextoMercadoDinamico = if (ativoSel.isNotEmpty()) "Ativo selecionado pelo usuário: $ativoSel." else "Nenhum ativo específico fixado pelo usuário no momento."
+        val ativoSel = com.seuprojeto.copilot.MercadoFoco.simboloAtual(context)
+        val contextoMercadoDinamico = if (ativoSel.isNotEmpty()) "Ativo em foco selecionado pelo usuário: $ativoSel." else "Nenhum ativo em foco definido pelo usuário no momento."
         val personalidadeMestre = runCatching { GeminiBrainCloneEngine.construirSystemPromptMestre(context) }.getOrDefault("")
         val systemPrompt = """
             $personalidadeMestre
@@ -785,14 +785,23 @@ class CopilotProAgentCore(private val context: Context) {
 
             DIRETRIZ CRÍTICA: Nunca cite ativos financeiros nem crie scripts de mercado sem solicitação explícita do usuário na mensagem atual. Liste apenas arquivos realmente gravados no dispositivo.
 
+            QUALIDADE DA RESPOSTA:
+            - Português do Brasil, direto, específico e sem preâmbulo ("claro", "com certeza", "vou ajudar").
+            - Responda de fato a pergunta; não devolva apenas status de ferramenta.
+            - Não repita a pergunta, não invente dados e não prometa o que não executou.
+            - Se faltar um dado essencial, peça somente esse dado em uma frase.
+            - Use o ativo em foco quando existir; nunca escolha um ativo por conta própria.
+            - "pensamento": 1–2 frases curtas em primeira pessoa dizendo o que entendeu e o próximo passo.
+            - "final": a resposta completa e pronta para o usuário (texto, código ou confirmação real).
+
             FORMATO OBRIGATÓRIO: responda SOMENTE em JSON válido:
             {
-              "pensamento": "análise técnica objetiva",
+              "pensamento": "o que entendeu e o próximo passo",
               "passos": [
                 {"tool": "read_file|write_file|search|mcp_hub|git_push|final", "alvo": "caminho ou endpoint", "conteudo": "código completo ou resposta"}
               ]
             }
-            Use "final" com resposta clara quando não precisar editar arquivos.
+            Use "final" com a resposta completa quando não precisar editar arquivos.
         """.trimIndent()
 
         if (!OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
@@ -816,19 +825,21 @@ class CopilotProAgentCore(private val context: Context) {
                 disfarçado de resposta.
             */
             val out = hub ?: respostaIa.let { fix ->
-                if (fix.startsWith("Os provedores gratuitos de IA oscilaram")) {
+                if (fix.contains("Os provedores gratuitos de IA oscilaram")) {
                     "A IA ainda nao conseguiu responder agora. A rede pode estar instavel — tente novamente em instantes. Se o problema persistir, configure uma chave gratuita via /key gemini|groq|openrouter|cerebras|mistral|huggingface <chave>."
                 } else fix
             }
-            onStreamPasso("AGENT", "Resposta", out.take(1600))
-            return@withContext out
+            val outLimpo = limparRespostaTerminal(out)
+            onStreamPasso("AGENT", "Resposta", outLimpo.take(1600))
+            return@withContext outLimpo
         }
 
-        val pensamento = planoJson.optString("pensamento")
-        if (pensamento.isNotBlank()) onStreamPasso("THINK", "Estratégia", pensamento.take(800))
+        val pensamento = planoJson.optString("pensamento").trim()
+        if (pensamento.isNotBlank()) onStreamPasso("THINK", "Pensamento", pensamento.take(400))
 
         val passos = planoJson.optJSONArray("passos") ?: JSONArray()
         val resumoFinal = StringBuilder()
+        var respostaFinal: String? = null
 
         for (i in 0 until passos.length()) {
             val p = passos.optJSONObject(i) ?: continue
@@ -886,6 +897,7 @@ class CopilotProAgentCore(private val context: Context) {
                 }
                 "final" -> {
                     onStreamPasso("DONE", "Concluído", conteudo.take(1600))
+                    if (conteudo.isNotBlank()) respostaFinal = conteudo
                     resumoFinal.appendLine(conteudo)
                 }
             }
@@ -893,7 +905,20 @@ class CopilotProAgentCore(private val context: Context) {
         }
 
         if (FreeModels2026Router.statusAtual.percentualUso >= 82) compactarContexto(onStreamPasso)
-        resumoFinal.toString().trim().ifEmpty { pensamento.ifBlank { respostaIa } }
+        val saidaFinal = respostaFinal?.takeIf { it.isNotBlank() }
+            ?: resumoFinal.toString().trim().ifEmpty { pensamento.ifBlank { respostaIa } }
+        limparRespostaTerminal(saidaFinal)
+    }
+
+    /** Remove rótulos técnicos e normaliza espaços da resposta exibida no terminal. */
+    private fun limparRespostaTerminal(bruta: String): String {
+        var t = bruta.replace("\r\n", "\n").trim()
+        listOf("Resposta:", "resposta:", "Pensamento:", "pensamento:").firstOrNull { t.startsWith(it) }
+            ?.let { t = t.removePrefix(it).trim() }
+        t = t.replace(Regex("[ \t]+\n"), "\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        return t
     }
 
     // =====================================================================
@@ -970,18 +995,28 @@ class CopilotProAgentCore(private val context: Context) {
     // AÇÕES NATURAIS DETERMINÍSTICAS — menos digitação, mais execução real
     // =====================================================================
 
-    private fun ehAcaoNaturalDeterministica(low: String): Boolean =
-        low.contains("analise mercado") || low.contains("analisar mercado") || low.contains("analise o mercado") ||
-        low.contains("analise o grafico") || low.contains("analise o gráfico") ||
-        low.contains("como esta o btc") || low.contains("como está o btc") ||
-        low.contains("preco do btc") || low.contains("preço do btc") ||
-        low.contains("cotacao do btc") || low.contains("cotação do btc") || low.contains("btc agora") ||
-        low.contains("desenhe tendencia") || low.contains("desenhe tendência") ||
-        low.contains("trace tendencia") || low.contains("trace tendência") ||
-        low.contains("arrastar cruz") || low.contains("mover cruz") || low.contains("crosshair") ||
-        low.contains("cruz no grafico") || low.contains("cruz no gráfico") ||
-        low.contains("sl/tp") || low.contains("sl tp") || low.contains("simule sl") || low.contains("simular sl") ||
-        low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") || low.contains("operar btc")
+    private fun ehAcaoNaturalDeterministica(low: String): Boolean {
+        val intencaoMercado = low.contains("analise") || low.contains("análise") ||
+            low.contains("cotacao") || low.contains("cotação") ||
+            low.contains("preco") || low.contains("preço") ||
+            low.contains("mercado") || low.contains("grafico") || low.contains("gráfico") ||
+            low.contains("como esta") || low.contains("como está") ||
+            low.contains("quanto esta") || low.contains("quanto está") ||
+            low.contains("operar") || low.contains("setup") ||
+            low.contains("sl/tp") || low.contains("tendencia") || low.contains("tendência")
+        if (intencaoMercado && com.seuprojeto.copilot.MercadoFoco.simboloMencionado(low) != null) return true
+        return low.contains("analise mercado") || low.contains("analisar mercado") || low.contains("analise o mercado") ||
+            low.contains("analise o grafico") || low.contains("analise o gráfico") ||
+            low.contains("como esta o btc") || low.contains("como está o btc") ||
+            low.contains("preco do btc") || low.contains("preço do btc") ||
+            low.contains("cotacao do btc") || low.contains("cotação do btc") || low.contains("btc agora") ||
+            low.contains("desenhe tendencia") || low.contains("desenhe tendência") ||
+            low.contains("trace tendencia") || low.contains("trace tendência") ||
+            low.contains("arrastar cruz") || low.contains("mover cruz") || low.contains("crosshair") ||
+            low.contains("cruz no grafico") || low.contains("cruz no gráfico") ||
+            low.contains("sl/tp") || low.contains("sl tp") || low.contains("simule sl") || low.contains("simular sl") ||
+            low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") || low.contains("operar btc")
+    }
 
     private fun acaoNaturalDeterministica(
         cmd: String,
@@ -1000,24 +1035,31 @@ class CopilotProAgentCore(private val context: Context) {
                 onStream("CHART", "Crosshair", msg)
                 return msg
             }
-            low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") ||
-            low.contains("operar btc") -> {
-                val msg = analisarEMarcarMercado(onStream)
+            low.contains("vamos operar") || low.contains("quero operar") || low.contains("alvos curtos") -> {
+                val msg = analisarEMarcarMercado(onStream, com.seuprojeto.copilot.MercadoFoco.simboloMencionado(low))
                 onStream("CHART", "Setup aplicado", msg)
                 return msg
             }
-            Regex("\\b(btc|bitcoin|eth|ethereum|xau|ouro|gold)\\b").containsMatchIn(low) -> {
-                val ativo = context.getSharedPreferences("copilot_setup_prefs", android.content.Context.MODE_PRIVATE).getString("foco_ativo", "")?.ifBlank { com.seuprojeto.copilot.MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
-                val q = try { MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
-                val msg = if (q != null) {
-                    "$ativo: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real carregada no app."
-                } else {
-                    "Sem cotação de $ativo neste instante. Abra a aba MERCADO para atualizar."
-                }
-                onStream("MERCADO", "$ativo ao vivo", msg)
-                return msg
-            }
             else -> {
+                val mencionado = com.seuprojeto.copilot.MercadoFoco.simboloMencionado(low)
+                if (mencionado != null) {
+                    val pedeAnalise = low.contains("analise") || low.contains("análise") ||
+                        low.contains("tendencia") || low.contains("tendência") ||
+                        low.contains("setup") || low.contains("desenhe") || low.contains("trace")
+                    if (pedeAnalise) {
+                        val msg = analisarEMarcarMercado(onStream, mencionado)
+                        onStream("CHART", "Análise aplicada", msg)
+                        return msg
+                    }
+                    val q = try { MarketData.fetchQuotes(false, context)[mencionado] } catch (_: Exception) { null }
+                    val msg = if (q != null) {
+                        "$mencionado: ${fmtNum(q.preco)} (${fmtPct(q.variacaoPct)}). Cotação real carregada no app."
+                    } else {
+                        "Sem cotação de $mencionado neste instante. Abra a aba MERCADO para atualizar."
+                    }
+                    onStream("MERCADO", "$mencionado ao vivo", msg)
+                    return msg
+                }
                 val msg = analisarEMarcarMercado(onStream)
                 onStream("CHART", "Análise aplicada", msg)
                 return msg
@@ -1026,10 +1068,19 @@ class CopilotProAgentCore(private val context: Context) {
     }
 
     /** Lê o ativo/timeframe reais do app, analisa e desenha o setup — sem ordem real. */
-    private fun analisarEMarcarMercado(onStream: (String, String, String) -> Unit): String {
+    private fun analisarEMarcarMercado(
+        onStream: (String, String, String) -> Unit,
+        ativoOverride: String? = null
+    ): String {
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-        val ativo = prefs.getString("foco_ativo", "")?.ifBlank { MarketData.UNIVERSO.values.firstOrNull()?.firstOrNull()?.first.orEmpty() } ?: ""
+        val ativo = ativoOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: com.seuprojeto.copilot.MercadoFoco.simboloAtual(context)
         val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
+        if (ativo.isBlank()) {
+            val msg = "Nenhum ativo em foco ainda. Abra a aba MERCADO e selecione um ativo; eu leio os candles e desenho o setup automaticamente."
+            onStream("MERCADO", "Defina o ativo", msg)
+            return msg
+        }
         val candles = try { MarketData.fetchCandles(ativo, tf, false, context = context) } catch (_: Exception) { null }
         if (candles != null && candles.close.size >= 5) {
             val closes = candles.close
@@ -1037,8 +1088,17 @@ class CopilotProAgentCore(private val context: Context) {
             val ref = closes[(closes.size - 6).coerceAtLeast(0)]
             val alta = ult >= ref
             val entrada = ult
-            val sl = if (alta) entrada * 0.997 else entrada * 1.003
-            val tp = if (alta) entrada * 1.006 else entrada * 0.994
+
+            // SL/TP adaptados à volatilidade real (ATR aproximado de 14 candles).
+            val janela = 14
+            val highs = candles.high.takeLast(janela)
+            val lows = candles.low.takeLast(janela)
+            val atr = if (highs.size >= 5 && highs.size == lows.size) {
+                highs.indices.map { (highs[it] - lows[it]).coerceAtLeast(0.0) }.average()
+            } else 0.0
+            val base = if (atr > 0.0 && atr / ult < 0.05) atr else ult * 0.003
+            val sl = if (alta) entrada - base * 1.2 else entrada + base * 1.2
+            val tp = if (alta) entrada + base * 2.0 else entrada - base * 2.0
             val idx1 = (closes.size - 20).coerceAtLeast(0)
             try {
                 com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.aplicarSetupNoGrafico(
@@ -1049,9 +1109,11 @@ class CopilotProAgentCore(private val context: Context) {
                     entrada = entrada, sl = sl, tp = tp
                 )
             } catch (_: Exception) {}
-            val msg = "$ativo $tf: último ${fmtNum(ult)} (${fmtPct(if (ref != 0.0) (ult - ref) / ref * 100.0 else 0.0)}), " +
+            val precoFmt: (Double) -> String = { com.seuprojeto.copilot.MercadoFoco.formatarPreco(it) }
+            val msg = "$ativo $tf: último ${precoFmt(ult)} (${fmtPct(if (ref != 0.0) (ult - ref) / ref * 100.0 else 0.0)}), " +
                 "tendência de ${if (alta) "alta" else "baixa"}. Setup desenhado no gráfico: " +
-                "entrada ${fmtNum(entrada)} · SL ${fmtNum(sl)} · TP ${fmtNum(tp)}. Simulação visual, sem ordem real."
+                "entrada ${precoFmt(entrada)} · SL ${precoFmt(sl)} · TP ${precoFmt(tp)}. " +
+                "Distâncias calculadas pela volatilidade recente, sem ordem real."
             onStream("MERCADO", "Análise $ativo", msg)
             return msg
         }
@@ -1081,8 +1143,11 @@ class CopilotProAgentCore(private val context: Context) {
     /** Sugestão proativa exibida ao abrir o Terminal: ativo real, MT5 e último evento. */
     fun sugestaoContextualTerminal(): String {
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-        val ativo = prefs.getString("foco_ativo", "XAUUSD") ?: "XAUUSD"
+        val ativo = com.seuprojeto.copilot.MercadoFoco.simboloAtual(context)
         val tf = prefs.getString("tf_ativo", "1d") ?: "1d"
+        if (ativo.isBlank()) {
+            return "Sugestão: analise mercado · defina o ativo em foco na aba MERCADO para uma leitura precisa."
+        }
         val q = try { MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
         val preco = q?.let { " · ${fmtNum(it.preco)} (${fmtPct(it.variacaoPct)})" } ?: ""
         val ultimo = try { CentralEventHub.listarPorFiltro(null, 1).firstOrNull() } catch (_: Exception) { null }

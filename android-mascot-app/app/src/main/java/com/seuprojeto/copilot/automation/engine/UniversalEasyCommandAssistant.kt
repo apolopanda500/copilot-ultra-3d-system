@@ -22,7 +22,9 @@ object UniversalEasyCommandAssistant {
             "limpar", "faxina", "memoria" -> "/clean"
             "economia", "bateria" -> "/battery"
             "parar", "desligar", "sair", "parar tudo agora" -> "/stop"
-            "ajuda", "help", "comandos", "oi", "ola", "me ajuda", "o que voce faz" -> "/help"
+            "oi", "ola", "bom dia", "boa tarde", "boa noite" ->
+                "cumprimente o usuario em uma frase curta e pergunte o objetivo agora"
+            "ajuda", "help", "comandos", "me ajuda", "o que voce faz" -> "/help"
             "sistema", "celular", "cpu", "ram" -> "/sys"
             "modelos", "ia" -> "/models"
             "processos", "tarefas" -> "/ps"
