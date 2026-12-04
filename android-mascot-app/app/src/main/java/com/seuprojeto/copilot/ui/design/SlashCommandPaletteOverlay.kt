@@ -49,6 +49,19 @@ object SlashCommandPaletteOverlay {
             ).apply {
                 setMargins(dp(context, 8), 0, dp(context, 8), dp(context, 4))
             }
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                        var p = v.parent
+                        while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        var p = v.parent
+                        while (p != null) { p.requestDisallowInterceptTouchEvent(false); p = p.parent }
+                    }
+                }
+                false
+            }
         }
 
         val scrollLista = ScrollView(context).apply {
@@ -60,7 +73,22 @@ object SlashCommandPaletteOverlay {
                 dp(context, 220)
             )
             setOnTouchListener { v, event ->
-                v.parent?.requestDisallowInterceptTouchEvent(true)
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                        var p = v.parent
+                        while (p != null) {
+                            p.requestDisallowInterceptTouchEvent(true)
+                            p = p.parent
+                        }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        var p = v.parent
+                        while (p != null) {
+                            p.requestDisallowInterceptTouchEvent(false)
+                            p = p.parent
+                        }
+                    }
+                }
                 false
             }
         }
