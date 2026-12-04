@@ -7,7 +7,7 @@
  * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
  * ============================================================================
  * Mini balão flutuante com o texto de pensamento/fala do mascote.
- * Fica legível por ~6 s e só depois sobe + fade-out (tempo de ler).
+ * Fica legível por ~4,8 s e só depois sobe + fade-out (tempo de ler).
  * ============================================================================
  */
 

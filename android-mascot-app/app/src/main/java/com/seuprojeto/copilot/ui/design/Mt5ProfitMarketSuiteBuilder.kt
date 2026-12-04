@@ -788,60 +788,6 @@ object Mt5ProfitMarketSuiteBuilder {
         dialog.show()
     }
 
-    private fun abrirHubUnicoIndicadoresProfit(
-        context: Context,
-        chartView: MiniChartView,
-        onTrocarFormato: (String) -> Unit
-    ) {
-        val itens = arrayOf(
-            "EMA 9 / EMA 21: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9")) "ATIVO" else "OFF"}",
-            "EMA 200: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")) "ATIVO" else "OFF"}",
-            "Bandas de Bollinger (BB 20): ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")) "ATIVO" else "OFF"}",
-            "VWAP Intradiário: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")) "ATIVO" else "OFF"}",
-            "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
-            "MACD: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
-            "Fibonacci Automático: ${if (ChartProAnalyticsOverlay.mostrarFibonacciAuto) "ATIVO" else "OFF"}",
-            "Volume no Gráfico: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
-            "Tipo de Gráfico ($formatoAtual / Alternar)",
-            "Limpar Todos os Indicadores e Scripts"
-        )
-        AlertDialog.Builder(context)
-            .setTitle("Indicadores & Ferramentas (Profit / MT5)")
-            .setItems(itens) { _, idx ->
-                when (idx) {
-                    0 -> {
-                        val v = !TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9")
-                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_9" }?.ativo = v
-                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_21" }?.ativo = v
-                        ChartProAnalyticsOverlay.mostrarEma9e21 = v
-                    }
-                    1 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_200" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")
-                    2 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "BB_20" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20")
-                    3 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VWAP" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP")
-                    4 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "RSI_14" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")
-                    5 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
-                    6 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
-                    7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
-                    8 -> {
-                        val fmts = listOf("Candles", "Heikin", "Área", "Barras")
-                        formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
-                        onTrocarFormato(formatoAtual)
-                    }
-                    9 -> {
-                        listOf("EMA_9", "EMA_21", "EMA_200", "BB_20", "VWAP", "RSI_14", "MACD", "VOL").forEach {
-                            TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { ind -> ind.id == it }?.ativo = false
-                        }
-                        ChartProAnalyticsOverlay.mostrarEma9e21 = false
-                        ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
-                        IndicatorScriptEngine.limparTodosScripts()
-                    }
-                }
-                chartView.postInvalidate()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
-    }
-
     private fun abrirSimuladorRiscoPaperTrading(context: Context, simbolo: String, lado: String, precoStr: String) {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

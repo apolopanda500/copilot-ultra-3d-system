@@ -318,263 +318,410 @@ object NextGenSilhouetteRenderer {
         canvas.drawCircle(0f, -r * 0.02f, r * 0.83f, paintLinha)
     }
 
+    /** Cabeça simétrica suave — base anatômica compartilhada pelos 12 corpos. */
+    private fun caminhoCabeca(
+        r: Float,
+        topo: Float = -0.86f,
+        tempora: Float = 0.72f,
+        mandibula: Float = 0.58f,
+        queixo: Float = 0.72f
+    ): Path = Path().apply {
+        moveTo(0f, r * topo)
+        // Metade direita: testa -> têmpora -> maçã do rosto -> queixo
+        cubicTo(r * tempora * 0.55f, r * topo, r * tempora, r * topo * 0.5f, r * tempora, r * 0.02f)
+        cubicTo(r * tempora, r * 0.44f, r * mandibula, r * queixo * 0.8f, 0f, r * queixo)
+        // Metade esquerda espelhada
+        cubicTo(-r * mandibula, r * queixo * 0.8f, -r * tempora, r * 0.44f, -r * tempora, r * 0.02f)
+        cubicTo(-r * tempora, r * topo * 0.5f, -r * tempora * 0.55f, r * topo, 0f, r * topo)
+        close()
+    }
+
     private fun desenharSilhuetaRobo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo geométrico angular, painéis laterais, visor hexagonal
-        paintCorpo.color = corPrim
+        // Cabeça blindada: chanfros laterais, testa reta e maxilar reforçado.
+        paintCorpo.style = Paint.Style.FILL
         val path = Path().apply {
-            // Contorno arredondado angular
-            moveTo(-r * 0.8f, -r * 0.6f)
-            cubicTo(-r * 0.5f, -r * 0.8f, r * 0.5f, -r * 0.8f, r * 0.8f, -r * 0.6f)
-            cubicTo(r * 0.7f, -r * 0.3f, r * 0.7f, r * 0.3f, r * 0.8f, r * 0.6f)
-            cubicTo(r * 0.5f, r * 0.8f, -r * 0.5f, r * 0.8f, -r * 0.8f, r * 0.6f)
+            moveTo(-r * 0.58f, -r * 0.74f)
+            lineTo(r * 0.58f, -r * 0.74f)
+            lineTo(r * 0.78f, -r * 0.52f)
+            lineTo(r * 0.78f, r * 0.44f)
+            lineTo(r * 0.50f, r * 0.72f)
+            lineTo(-r * 0.50f, r * 0.72f)
+            lineTo(-r * 0.78f, r * 0.44f)
+            lineTo(-r * 0.78f, -r * 0.52f)
             close()
         }
         canvas.drawPath(path, paintCorpo)
 
-        // Painéis laterais do robô (retângulos verticalizados)
+        // Placas de orelha
+        paintSec.style = Paint.Style.FILL
         paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.04f
-        canvas.drawRect(-r * 0.5f, -r * 0.4f, -r * 0.45f, r * 0.4f, paintSec)
-        canvas.drawRect(r * 0.45f, -r * 0.4f, r * 0.5f, r * 0.4f, paintSec)
+        canvas.drawRoundRect(RectF(-r * 0.95f, -r * 0.26f, -r * 0.74f, r * 0.28f), r * 0.08f, r * 0.08f, paintSec)
+        canvas.drawRoundRect(RectF(r * 0.74f, -r * 0.26f, r * 0.95f, r * 0.28f), r * 0.08f, r * 0.08f, paintSec)
 
-        // Visor hexagonal central
+        // Testeira rebitada
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.035f
+        paintLinha.color = corSec
+        canvas.drawLine(-r * 0.52f, -r * 0.48f, r * 0.52f, -r * 0.48f, paintLinha)
+        canvas.drawCircle(-r * 0.42f, -r * 0.48f, r * 0.035f, paintSec)
+        canvas.drawCircle(r * 0.42f, -r * 0.48f, r * 0.035f, paintSec)
+
+        // Visor central hexagonal
+        paintFill.style = Paint.Style.FILL
         paintFill.color = corSec
-        val hexPath = Path().apply {
-            val cx = 0f
-            val cy = 0f
-            val rx = r * 0.22f
-            val ry = r * 0.28f
-            // Hexágono simplificado com 6 linhas
+        val hex = Path().apply {
+            val rx = r * 0.26f
+            val ry = r * 0.20f
             for (i in 0..5) {
                 val angle = (i * 60 - 30) * (3.14159f / 180f)
-                val x = cx + rx * cos(angle)
-                val y = cy + ry * sin(angle)
+                val x = rx * cos(angle)
+                val y = ry * sin(angle)
                 if (i == 0) moveTo(x, y) else lineTo(x, y)
             }
             close()
         }
-        canvas.drawPath(hexPath, paintFill)
+        canvas.drawPath(hex, paintFill)
+
+        // Grade de ventilação no maxilar
+        paintLinha.strokeWidth = r * 0.02f
+        for (i in -1..1) {
+            val x = r * 0.14f * i
+            canvas.drawLine(x, r * 0.34f, x, r * 0.56f, paintLinha)
+        }
     }
 
     private fun desenharSilhuetaGata(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo alongado, orelhas triangulares integradas na silhueta
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            // Corpo alongado oval
-            moveTo(-r * 0.9f, -r * 0.5f)
-            cubicTo(-r * 0.7f, -r * 0.8f, r * 0.7f, -r * 0.8f, r * 0.9f, -r * 0.5f)
-            cubicTo(r * 0.7f, r * 0.2f, -r * 0.7f, r * 0.2f, -r * 0.9f, r * 0.5f)
+        // Orelhas felinas preenchidas e integradas ao crânio; rosto suave.
+        paintCorpo.style = Paint.Style.FILL
+        val orelhaEsq = Path().apply {
+            moveTo(-r * 0.62f, -r * 0.54f)
+            cubicTo(-r * 0.72f, -r * 0.88f, -r * 0.74f, -r * 1.02f, -r * 0.66f, -r * 1.06f)
+            cubicTo(-r * 0.46f, -r * 0.98f, -r * 0.30f, -r * 0.86f, -r * 0.26f, -r * 0.80f)
             close()
         }
-        canvas.drawPath(path, paintCorpo)
+        val orelhaDir = Path().apply {
+            moveTo(r * 0.62f, -r * 0.54f)
+            cubicTo(r * 0.72f, -r * 0.88f, r * 0.74f, -r * 1.02f, r * 0.66f, -r * 1.06f)
+            cubicTo(r * 0.46f, -r * 0.98f, r * 0.30f, -r * 0.86f, r * 0.26f, -r * 0.80f)
+            close()
+        }
+        canvas.drawPath(orelhaEsq, paintCorpo)
+        canvas.drawPath(orelhaDir, paintCorpo)
+        canvas.drawPath(caminhoCabeca(r, topo = -0.86f, tempora = 0.74f, mandibula = 0.56f, queixo = 0.74f), paintCorpo)
 
-        // Orelhas integradas (pontas que fazem parte do contorno)
+        // Interiores das orelhas
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = Color.argb(150, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.60f, -r * 0.62f)
+            lineTo(-r * 0.65f, -r * 0.94f)
+            lineTo(-r * 0.42f, -r * 0.82f)
+            close()
+        }, paintFill)
+        canvas.drawPath(Path().apply {
+            moveTo(r * 0.60f, -r * 0.62f)
+            lineTo(r * 0.65f, -r * 0.94f)
+            lineTo(r * 0.42f, -r * 0.82f)
+            close()
+        }, paintFill)
+
+        // Focinho e bigodes
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.022f
         paintLinha.color = corSec
-        paintLinha.strokeWidth = r * 0.06f
-        // Orelha esquerda
-        canvas.drawLine(-r * 0.65f, -r * 0.2f, -r * 0.85f, -r * 0.9f, paintLinha)
-        // Orelha direita
-        canvas.drawLine(r * 0.65f, -r * 0.2f, r * 0.85f, -r * 0.9f, paintLinha)
+        canvas.drawArc(RectF(-r * 0.10f, r * 0.16f, r * 0.10f, r * 0.30f), 20f, 140f, false, paintLinha)
+        for (i in 0..1) {
+            val dy = r * (0.22f + i * 0.08f)
+            canvas.drawLine(-r * 0.16f, dy, -r * 0.46f, dy - r * 0.04f, paintLinha)
+            canvas.drawLine(r * 0.16f, dy, r * 0.46f, dy - r * 0.04f, paintLinha)
+        }
     }
 
     private fun desenharSilhuetaDragoon(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo com asas integradas laterais
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            // Corpo principal alongado
-            moveTo(-r * 0.7f, -r * 0.5f)
-            cubicTo(-r * 0.3f, -r * 0.8f, r * 0.3f, -r * 0.8f, r * 0.7f, -r * 0.5f)
-            cubicTo(r * 0.5f, r * 0.3f, -r * 0.5f, r * 0.3f, -r * 0.7f, r * 0.5f)
+        // Chifres curvos em segundo plano + cabeça com maxilar largo e escamas.
+        paintSec.style = Paint.Style.FILL
+        paintSec.color = corSec
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.54f, -r * 0.62f)
+            cubicTo(-r * 0.66f, -r * 0.94f, -r * 0.88f, -r * 1.08f, -r * 1.02f, -r * 1.00f)
+            cubicTo(-r * 0.90f, -r * 0.82f, -r * 0.78f, -r * 0.68f, -r * 0.60f, -r * 0.54f)
             close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        }, paintSec)
+        canvas.drawPath(Path().apply {
+            moveTo(r * 0.54f, -r * 0.62f)
+            cubicTo(r * 0.66f, -r * 0.94f, r * 0.88f, -r * 1.08f, r * 1.02f, -r * 1.00f)
+            cubicTo(r * 0.90f, -r * 0.82f, r * 0.78f, -r * 0.68f, r * 0.60f, -r * 0.54f)
+            close()
+        }, paintSec)
 
-        // Asas integradas como parte do contorno superior (desligáveis)
-        if (CopilotSettings.acessoriosCorpoAtivos) {
-            paintSec.color = corSec
-            paintSec.style = Paint.Style.STROKE
-            paintSec.strokeWidth = r * 0.05f
-            // Asa esquerda (extendendo para cima)
-            canvas.drawLine(-r * 0.7f, -r * 0.5f, -r * 1.5f, r * 0.2f, paintSec)
-            // Asa direita
-            canvas.drawLine(r * 0.7f, -r * 0.5f, r * 1.5f, r * 0.2f, paintSec)
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.82f, tempora = 0.72f, mandibula = 0.60f, queixo = 0.74f), paintCorpo)
+
+        // Sobrancelhas marcadas e narinas
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.045f
+        paintLinha.color = corSec
+        canvas.drawLine(-r * 0.44f, -r * 0.36f, -r * 0.14f, -r * 0.22f, paintLinha)
+        canvas.drawLine(r * 0.44f, -r * 0.36f, r * 0.14f, -r * 0.22f, paintLinha)
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = corSec
+        canvas.drawCircle(-r * 0.11f, r * 0.22f, r * 0.035f, paintFill)
+        canvas.drawCircle(r * 0.11f, r * 0.22f, r * 0.035f, paintFill)
+
+        // Escamas nas têmporas
+        paintLinha.strokeWidth = r * 0.02f
+        for (i in 0..2) {
+            val y = -r * (0.02f + i * 0.16f)
+            canvas.drawLine(-r * 0.60f, y, -r * 0.44f, y + r * 0.10f, paintLinha)
+            canvas.drawLine(r * 0.60f, y, r * 0.44f, y + r * 0.10f, paintLinha)
         }
     }
 
     private fun desenharSilhuetaAlien(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo oval alongado com aura espacial embutida
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(-r * 0.8f, -r * 0.6f)
-            cubicTo(-r * 0.3f, -r * 0.9f, r * 0.3f, -r * 0.9f, r * 0.8f, -r * 0.6f)
-            cubicTo(r * 0.5f, r * 0.1f, -r * 0.5f, r * 0.1f, -r * 0.8f, r * 0.6f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        // Crânio alongado, maçãs largas, queixo fino — proporção não humana.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -1.02f, tempora = 0.74f, mandibula = 0.34f, queixo = 0.92f), paintCorpo)
 
-        // Campo de força removido: sem círculo ao redor do corpo (visual limpo).
+        // Placas cranianas
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.02f
+        paintLinha.color = Color.argb(150, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawArc(RectF(-r * 0.54f, -r * 0.82f, r * 0.54f, -r * 0.10f), 200f, 140f, false, paintLinha)
+        canvas.drawArc(RectF(-r * 0.40f, -r * 0.94f, r * 0.40f, -r * 0.34f), 205f, 130f, false, paintLinha)
+
+        // Sensores nas têmporas
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = corSec
+        canvas.drawCircle(-r * 0.62f, -r * 0.16f, r * 0.05f, paintFill)
+        canvas.drawCircle(r * 0.62f, -r * 0.16f, r * 0.05f, paintFill)
     }
 
     private fun desenharSilhuetaAstronauta(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo arredondado com contorno de capacete
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(0f, -r * 0.7f)
-            cubicTo(r * 0.4f, -r * 1.0f, -r * 0.4f, -r * 1.0f, 0f, -r * 0.7f)
-            cubicTo(r * 0.3f, r * 0.5f, -r * 0.3f, r * 0.5f, 0f, r * 0.7f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        // Casco quase esférico e visor amplo.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.94f, tempora = 0.86f, mandibula = 0.80f, queixo = 0.82f), paintCorpo)
 
-        // Visor frontal do capacete (arco curto, sem oval em volta do corpo)
-        paintSec.color = corSec
+        // Visor
         paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.06f
-        canvas.drawRoundRect(
-            RectF(-r * 0.48f, -r * 0.34f, r * 0.48f, r * 0.02f),
-            r * 0.2f, r * 0.2f, paintSec
-        )
-        paintFill.color = corSec
-        canvas.drawCircle(r * 0.30f, -r * 0.16f, r * 0.07f, paintFill)
+        paintSec.strokeWidth = r * 0.055f
+        paintSec.color = corSec
+        canvas.drawRoundRect(RectF(-r * 0.56f, -r * 0.46f, r * 0.56f, r * 0.14f), r * 0.24f, r * 0.24f, paintSec)
+
+        // Reflexo diagonal do visor
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.05f
+        paintLinha.color = Color.argb(80, 255, 255, 255)
+        canvas.drawLine(-r * 0.30f, -r * 0.30f, r * 0.06f, -r * 0.06f, paintLinha)
+
+        // Colarinho pressurizado
+        paintSec.style = Paint.Style.FILL
+        canvas.drawRoundRect(RectF(-r * 0.52f, r * 0.62f, r * 0.52f, r * 0.80f), r * 0.10f, r * 0.10f, paintSec)
     }
 
     private fun desenharSilhuetaAnjo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo com asas integradas e aura embutida
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            // Corpo central
-            moveTo(-r * 0.6f, -r * 0.5f)
-            cubicTo(-r * 0.3f, -r * 0.8f, r * 0.3f, -r * 0.8f, r * 0.6f, -r * 0.5f)
-            cubicTo(r * 0.4f, r * 0.1f, -r * 0.4f, r * 0.1f, -r * 0.6f, r * 0.5f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        // Rosto suave e auréola aberta acima da cabeça.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.84f, tempora = 0.68f, mandibula = 0.50f, queixo = 0.78f), paintCorpo)
 
-        // Asas gêmeas integrais (linhas finas saindo do ombro) — desligáveis
-        if (CopilotSettings.acessoriosCorpoAtivos) {
-            paintSec.color = corSec
-            paintSec.strokeWidth = r * 0.04f
-            // Asa esquerda acima
-            canvas.drawLine(-r * 0.5f, -r * 0.2f, -r * 1.2f, r * 0.6f, paintSec)
-            // Asa direita acima
-            canvas.drawLine(r * 0.5f, -r * 0.2f, r * 1.2f, r * 0.6f, paintSec)
+        // Auréola
+        paintSec.style = Paint.Style.STROKE
+        paintSec.strokeWidth = r * 0.055f
+        paintSec.color = corSec
+        canvas.drawOval(RectF(-r * 0.42f, -r * 1.16f, r * 0.42f, -r * 0.90f), paintSec)
+
+        // Gola de penas
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.03f
+        for (i in -2..2) {
+            val x = r * 0.16f * i
+            canvas.drawArc(
+                RectF(x - r * 0.12f, r * 0.50f, x + r * 0.12f, r * 0.74f),
+                200f, 140f, false, paintLinha
+            )
         }
     }
 
     private fun desenharSilhuetaNinja(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo baixo e alongado, perfil aerodinâmico
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(-r * 0.8f, -r * 0.5f)
-            cubicTo(-r * 0.5f, -r * 0.8f, r * 0.5f, -r * 0.8f, r * 0.8f, -r * 0.5f)
-            cubicTo(r * 0.6f, r * 0.1f, -r * 0.6f, r * 0.1f, -r * 0.8f, r * 0.5f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        // Queixo afilado, faixa na testa e máscara cobrindo a parte inferior.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.88f, tempora = 0.70f, mandibula = 0.44f, queixo = 0.84f), paintCorpo)
 
-        // Máscara facial embutida (pontudos laterais)
+        // Faixa da testa com pontas soltas
+        paintSec.style = Paint.Style.FILL
         paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.05f
-        canvas.drawLine(-r * 0.7f, -r * 0.1f, -r * 0.9f, r * 0.15f, paintSec)
-        canvas.drawLine(r * 0.7f, -r * 0.1f, r * 0.9f, r * 0.15f, paintSec)
+        canvas.drawRect(-r * 0.68f, -r * 0.46f, r * 0.68f, -r * 0.30f, paintSec)
+        canvas.drawPath(Path().apply {
+            moveTo(r * 0.60f, -r * 0.40f)
+            lineTo(r * 0.95f, -r * 0.52f)
+            lineTo(r * 0.72f, -r * 0.22f)
+            close()
+        }, paintSec)
+
+        // Máscara facial inferior
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = Color.argb(120, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.62f, -r * 0.02f)
+            cubicTo(-r * 0.52f, r * 0.44f, -r * 0.24f, r * 0.78f, 0f, r * 0.84f)
+            cubicTo(r * 0.24f, r * 0.78f, r * 0.52f, r * 0.44f, r * 0.62f, -r * 0.02f)
+            close()
+        }, paintFill)
     }
 
     private fun desenharSilhueteCiborgue(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo com painéis mecânicos visíveis
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            // Corpo principal arredondado com ângulos
-            moveTo(-r * 0.75f, -r * 0.55f)
-            lineTo(r * 0.75f, -r * 0.55f)
-            lineTo(r * 0.7f, r * 0.5f)
-            lineTo(-r * 0.7f, r * 0.5f)
+        // Metade do rosto em placas metálicas, com circuitos e rebites.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.86f, tempora = 0.74f, mandibula = 0.56f, queixo = 0.74f), paintCorpo)
+
+        paintSec.style = Paint.Style.FILL
+        paintSec.color = Color.argb(215, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawPath(Path().apply {
+            moveTo(0f, -r * 0.80f)
+            lineTo(r * 0.66f, -r * 0.54f)
+            lineTo(r * 0.74f, r * 0.32f)
+            lineTo(r * 0.30f, r * 0.70f)
+            lineTo(0f, r * 0.72f)
             close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        }, paintSec)
 
-        // Painéis laterais destacados
-        paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.03f
-        canvas.drawRect(-r * 0.5f, -r * 0.5f, -r * 0.4f, r * 0.5f, paintSec)
-        canvas.drawRect(r * 0.4f, -r * 0.5f, r * 0.5f, r * 0.5f, paintSec)
+        // Circuitos
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.022f
+        paintLinha.color = clarear(corSec, 0.45f)
+        canvas.drawLine(r * 0.12f, -r * 0.42f, r * 0.52f, -r * 0.30f, paintLinha)
+        canvas.drawLine(r * 0.52f, -r * 0.30f, r * 0.52f, r * 0.10f, paintLinha)
+        canvas.drawLine(r * 0.20f, r * 0.28f, r * 0.56f, r * 0.16f, paintLinha)
 
-        // Visor frontal circular
-        paintFill.color = corSec
-        canvas.drawCircle(0f, 0f, r * 0.22f, paintFill)
+        // Rebites
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = Color.WHITE
+        canvas.drawCircle(r * 0.16f, -r * 0.34f, r * 0.03f, paintFill)
+        canvas.drawCircle(r * 0.58f, r * 0.02f, r * 0.03f, paintFill)
+        canvas.drawCircle(r * 0.30f, r * 0.54f, r * 0.03f, paintFill)
     }
 
     private fun desenharSilhuetaFada(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo esbelto com aura etérea embutida
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(-r * 0.5f, -r * 0.5f)
-            cubicTo(-r * 0.2f, -r * 0.8f, r * 0.2f, -r * 0.8f, r * 0.5f, -r * 0.5f)
-            cubicTo(r * 0.3f, r * 0.3f, -r * 0.3f, r * 0.3f, -r * 0.5f, r * 0.5f)
+        // Rosto em coração, orelhas pontudas e brilhos etéreos.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.62f, -r * 0.52f)
+            lineTo(-r * 1.00f, -r * 0.76f)
+            lineTo(-r * 0.68f, -r * 0.06f)
             close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        }, paintCorpo)
+        canvas.drawPath(Path().apply {
+            moveTo(r * 0.62f, -r * 0.52f)
+            lineTo(r * 1.00f, -r * 0.76f)
+            lineTo(r * 0.68f, -r * 0.06f)
+            close()
+        }, paintCorpo)
+        canvas.drawPath(caminhoCabeca(r, topo = -0.82f, tempora = 0.72f, mandibula = 0.40f, queixo = 0.88f), paintCorpo)
 
-        // Aura circular removida (sem oval ao redor da silhueta).
+        // Interior das orelhas
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.025f
+        paintLinha.color = Color.argb(160, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawLine(-r * 0.66f, -r * 0.54f, -r * 0.88f, -r * 0.70f, paintLinha)
+        canvas.drawLine(r * 0.66f, -r * 0.54f, r * 0.88f, -r * 0.70f, paintLinha)
+
+        // Brilhos
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = Color.argb(200, 255, 255, 255)
+        canvas.drawCircle(-r * 0.46f, -r * 0.66f, r * 0.035f, paintFill)
+        canvas.drawCircle(r * 0.46f, -r * 0.66f, r * 0.035f, paintFill)
     }
 
     private fun desenharSilhuetaSamurai(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo com capa fluida embutida e omote (capacete) sugerido
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            // Corpo com "manto" na parte inferior
-            moveTo(-r * 0.7f, -r * 0.6f)
-            cubicTo(-r * 0.3f, -r * 1.0f, r * 0.3f, -r * 1.0f, r * 0.7f, -r * 0.6f)
-            cubicTo(r * 0.5f, r * 0.5f, -r * 0.5f, r * 0.5f, -r * 0.7f, r * 0.6f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        // Rosto firme sob um kabuto com abas laterais e crista frontal.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.64f, tempora = 0.66f, mandibula = 0.56f, queixo = 0.80f), paintCorpo)
 
-        // Contorno do omote/capacete apenas no topo da cabeça (sem círculo completo)
+        // Domo do capacete
+        paintSec.style = Paint.Style.FILL
         paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.05f
-        canvas.drawArc(
-            RectF(-r * 0.78f, -r * 0.92f, r * 0.78f, r * 0.42f),
-            200f, 140f, false, paintSec
-        )
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.84f, -r * 0.24f)
+            cubicTo(-r * 0.92f, -r * 0.86f, -r * 0.30f, -r * 1.02f, 0f, -r * 1.02f)
+            cubicTo(r * 0.30f, -r * 1.02f, r * 0.92f, -r * 0.86f, r * 0.84f, -r * 0.24f)
+            cubicTo(r * 0.50f, -r * 0.40f, -r * 0.50f, -r * 0.40f, -r * 0.84f, -r * 0.24f)
+            close()
+        }, paintSec)
+
+        // Abas laterais (fukigaeshi)
+        canvas.drawRoundRect(RectF(-r * 1.00f, -r * 0.34f, -r * 0.70f, r * 0.06f), r * 0.08f, r * 0.08f, paintSec)
+        canvas.drawRoundRect(RectF(r * 0.70f, -r * 0.34f, r * 1.00f, r * 0.06f), r * 0.08f, r * 0.08f, paintSec)
+
+        // Crista frontal
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = clarear(corPrim, 0.35f)
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.10f, -r * 0.92f)
+            lineTo(0f, -r * 1.22f)
+            lineTo(r * 0.10f, -r * 0.92f)
+            close()
+        }, paintFill)
     }
 
     private fun desenharSilhuetaDemonio(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo com cauda embutida e chifres sugeridos
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(-r * 0.7f, -r * 0.5f)
-            cubicTo(-r * 0.3f, -r * 0.8f, r * 0.3f, -r * 0.8f, r * 0.7f, -r * 0.5f)
-            cubicTo(r * 0.5f, r * 0.2f, -r * 0.5f, r * 0.2f, -r * 0.7f, r * 0.5f)
-            close()
-        }
-        canvas.drawPath(path, paintCorpo)
-
-        // Cauda espiral embutida na parte inferior
+        // Chifres altos, maçãs salientes e queixo em V.
+        paintSec.style = Paint.Style.FILL
         paintSec.color = corSec
-        paintSec.style = Paint.Style.STROKE
-        paintSec.strokeWidth = r * 0.06f
-        val pathCauda = Path().apply {
-            moveTo(r * 0.6f, r * 0.1f)
-            quadTo(r * 0.8f, r * 0.5f, r * 0.5f, r * 0.8f)
-        }
-        canvas.drawPath(pathCauda, paintSec)
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.50f, -r * 0.64f)
+            cubicTo(-r * 0.62f, -r * 0.98f, -r * 0.86f, -r * 1.12f, -r * 1.00f, -r * 1.02f)
+            cubicTo(-r * 0.86f, -r * 0.84f, -r * 0.72f, -r * 0.66f, -r * 0.56f, -r * 0.54f)
+            close()
+        }, paintSec)
+        canvas.drawPath(Path().apply {
+            moveTo(r * 0.50f, -r * 0.64f)
+            cubicTo(r * 0.62f, -r * 0.98f, r * 0.86f, -r * 1.12f, r * 1.00f, -r * 1.02f)
+            cubicTo(r * 0.86f, -r * 0.84f, r * 0.72f, -r * 0.66f, r * 0.56f, -r * 0.54f)
+            close()
+        }, paintSec)
+
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.82f, tempora = 0.74f, mandibula = 0.44f, queixo = 0.84f), paintCorpo)
+
+        // Sobrancelhas em V
+        paintLinha.style = Paint.Style.STROKE
+        paintLinha.strokeWidth = r * 0.045f
+        paintLinha.color = corSec
+        canvas.drawLine(-r * 0.42f, -r * 0.36f, -r * 0.14f, -r * 0.22f, paintLinha)
+        canvas.drawLine(r * 0.42f, -r * 0.36f, r * 0.14f, -r * 0.22f, paintLinha)
     }
 
     private fun desenharSilhuetaMago(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
-        // Corpo mágico alongado com "cape" embutido e aura pontuda
-        paintCorpo.color = corPrim
-        val path = Path().apply {
-            moveTo(-r * 0.6f, -r * 0.5f)
-            cubicTo(-r * 0.2f, -r * 0.8f, r * 0.2f, -r * 0.8f, r * 0.6f, -r * 0.5f)
-            cubicTo(r * 0.4f, r * 0.2f, -r * 0.4f, r * 0.2f, -r * 0.6f, r * 0.5f)
+        // Rosto sereno, barba longa e chapéu cônico inclinado.
+        paintCorpo.style = Paint.Style.FILL
+        canvas.drawPath(caminhoCabeca(r, topo = -0.78f, tempora = 0.68f, mandibula = 0.52f, queixo = 0.80f), paintCorpo)
+
+        // Barba
+        paintSec.style = Paint.Style.FILL
+        paintSec.color = Color.argb(220, Color.red(corSec), Color.green(corSec), Color.blue(corSec))
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.48f, r * 0.34f)
+            cubicTo(-r * 0.52f, r * 0.86f, -r * 0.18f, r * 1.10f, 0f, r * 1.16f)
+            cubicTo(r * 0.18f, r * 1.10f, r * 0.52f, r * 0.86f, r * 0.48f, r * 0.34f)
+            cubicTo(r * 0.24f, r * 0.50f, -r * 0.24f, r * 0.50f, -r * 0.48f, r * 0.34f)
             close()
-        }
-        canvas.drawPath(path, paintCorpo)
+        }, paintSec)
+
+        // Chapéu cônico inclinado
+        paintSec.color = corSec
+        canvas.drawPath(Path().apply {
+            moveTo(-r * 0.88f, -r * 0.58f)
+            cubicTo(-r * 0.58f, -r * 0.74f, -r * 0.18f, -r * 0.78f, r * 0.10f, -r * 0.70f)
+            lineTo(r * 0.32f, -r * 1.58f)
+            cubicTo(r * 0.56f, -r * 1.06f, r * 0.80f, -r * 0.80f, r * 0.88f, -r * 0.58f)
+            close()
+        }, paintSec)
+
+        // Estrela no chapéu
+        paintFill.style = Paint.Style.FILL
+        paintFill.color = clarear(corPrim, 0.45f)
+        canvas.drawCircle(r * 0.04f, -r * 0.92f, r * 0.055f, paintFill)
     }
+
 
     private fun desenharSilhuetaPadrao(canvas: Canvas, r: Float, corPrim: Int) {
         // Fallback: círculo simples com contorno

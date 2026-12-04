@@ -15,7 +15,7 @@ import kotlin.math.sin
 enum class TipoHolograma3D(val id: String, val titulo: String) {
     TELEMETRIA_SISTEMA("SISTEMA", "NÚCLEO HOLOGRÁFICO 3D"),
     MERCADO_RADAR("MERCADO", "RADAR QUANTUM 3D"),
-    CRONOS_CLIMA_RJ("CRONOS_RJ", "MATRIZ TEMPORAL RJ")
+    CRONOS_CLIMA_RJ("CRONOS_RJ", "MATRIZ TEMPORAL")
 }
 
 object Hologram3DHudProjector {
@@ -45,13 +45,29 @@ object Hologram3DHudProjector {
                     try { NetworkAndVpnPilotEngine.obterDiagnosticoRedeCompleto(context) } catch (_: Exception) { "Rede indisponivel" },
                     "Estado: Ativo · Proteção de Toques OK"
                 )
-                TipoHolograma3D.MERCADO_RADAR -> listOf(
-                    "Ativo: BTCUSD · Scanner 3D Ativo",
-                    "Modo: Simulação Visual (Sem Ordem Real)",
-                    "Horário RJ: ${snap?.dataHoraFormatada ?: "--"}"
-                )
+                TipoHolograma3D.MERCADO_RADAR -> {
+                    val ativo = runCatching { com.seuprojeto.copilot.MercadoFoco.simboloAtual(context) }.getOrDefault("")
+                    if (ativo.isBlank()) {
+                        listOf(
+                            "Ativo em foco: nenhum selecionado",
+                            "Abra a aba MERCADO para escolher um ativo",
+                            "Horário de Brasília: ${snap?.dataHoraFormatada ?: "--"}"
+                        )
+                    } else {
+                        val quote = runCatching {
+                            com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[ativo]
+                        }.getOrNull()
+                        listOf(
+                            "Ativo: $ativo · " + (quote?.let {
+                                "${com.seuprojeto.copilot.MercadoFoco.formatarPreco(it.preco)} (${com.seuprojeto.copilot.MercadoFoco.formatarVariacao(it.variacaoPct)})"
+                            } ?: "sem cotação agora"),
+                            "Modo: Simulação Visual (Sem Ordem Real)",
+                            "Horário de Brasília: ${snap?.dataHoraFormatada ?: "--"}"
+                        )
+                    }
+                }
                 TipoHolograma3D.CRONOS_CLIMA_RJ -> listOf(
-                    "Rio de Janeiro · ${snap?.diaSemana ?: "--"}",
+                    "Horário de Brasília · ${snap?.diaSemana ?: "--"}",
                     snap?.dataHoraFormatada ?: "--",
                     "Faltam ${(snap?.minutosRestantesNoDia ?: 0) / 60}h ${(snap?.minutosRestantesNoDia ?: 0) % 60}m para 00:00"
                 )

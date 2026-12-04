@@ -983,7 +983,7 @@ class MascotOverlayService : Service() {
     }
 
     /**
-     * Balão de fala/pensamento acima do mascote (legível por ~6 s).
+     * Balão de fala/pensamento acima do mascote (legível por ~4,8 s).
      * Nuvem e mascote são irmãos na MESMA janela: zero descolamento e zero atraso.
      */
     fun mostrarMiniTecladoComando() {
