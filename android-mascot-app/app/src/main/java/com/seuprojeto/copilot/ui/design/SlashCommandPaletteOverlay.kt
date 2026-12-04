@@ -8,111 +8,100 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import com.seuprojeto.copilot.automation.engine.DefinicaoComandoSlash
 import com.seuprojeto.copilot.automation.engine.SlashCommandMasterRegistry
 
 /**
- * Palette interativa de comandos '/' estilo OpenCode:
- * Abre imediatamente acima do input ao digitar '/', filtra em tempo real
- * e exibe comando à esquerda + descrição à direita com destaque #E08A5E.
+ * Palette de comandos '/' estilo OpenCode, exibida como PopupWindow acima do input
+ * para evitar conflito com o ScrollView da aba.
  */
 object SlashCommandPaletteOverlay {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
-    /**
-     * Cria o painel flutuante da palette e vincula automaticamente ao EditText do Terminal.
-     * Deve ser posicionado logo acima da caixa de digitação na aba Terminal.
-     */
     fun criarEVincularPalette(
         context: Context,
         edtInput: EditText,
         onExecutarImediato: (String) -> Unit
-    ): LinearLayout {
-        val paletteContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+    ): View {
+        val anchor = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 0)
             visibility = View.GONE
-            isClickable = true
-            isFocusable = true
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#141414"))
-                setStroke(dp(context, 1), Color.parseColor("#2E2E2E"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(dp(context, 8), 0, dp(context, 8), dp(context, 4))
-            }
-            setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
-                        var p = v.parent
-                        while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
-                    }
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        var p = v.parent
-                        while (p != null) { p.requestDisallowInterceptTouchEvent(false); p = p.parent }
-                    }
-                }
-                false
-            }
-        }
-
-        val scrollLista = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(context, 220)
-            )
-            setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
-                        var p = v.parent
-                        while (p != null) {
-                            p.requestDisallowInterceptTouchEvent(true)
-                            p = p.parent
-                        }
-                    }
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        var p = v.parent
-                        while (p != null) {
-                            p.requestDisallowInterceptTouchEvent(false)
-                            p = p.parent
-                        }
-                    }
-                }
-                false
-            }
         }
 
         val listaRows = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(context, 4), 0, dp(context, 4))
         }
-        scrollLista.addView(listaRows)
-        paletteContainer.addView(scrollLista)
 
-        var indiceDestaque = 0
+        val scrollLista = object : ScrollView(context) {
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return super.onInterceptTouchEvent(ev)
+            }
+            override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(listaRows)
+        }
 
-        fun renderizarItensFiltrados(queryRaw: String, onExecutar: (String) -> Unit) {
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 8).toFloat()
+                setColor(Color.parseColor("#141414"))
+                setStroke(dp(context, 1), Color.parseColor("#2E2E2E"))
+            }
+            addView(scrollLista, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(context, 240)
+            ))
+        }
+
+        val popup = PopupWindow(
+            container,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isOutsideTouchable = true
+            isTouchable = true
+            elevation = dp(context, 8).toFloat()
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
+        }
+
+        fun dismiss() { if (popup.isShowing) popup.dismiss() }
+
+        fun mostrarOuAtualizar() {
+            if (!popup.isShowing) {
+                // mostra acima do input
+                val loc = IntArray(2)
+                edtInput.getLocationOnScreen(loc)
+                val yOffset = -(dp(context, 240) + edtInput.height + dp(context, 8))
+                popup.width = edtInput.width.coerceAtLeast(dp(context, 280))
+                popup.showAsDropDown(edtInput, 0, yOffset)
+            }
+        }
+
+        fun renderizar(queryRaw: String) {
             listaRows.removeAllViews()
             val filtro = queryRaw.trim().lowercase()
-
-            if (!filtro.startsWith("/") || filtro.contains(" ")) {
-                paletteContainer.visibility = View.GONE
-                return
-            }
+            if (!filtro.startsWith("/") || filtro.contains(" ")) { dismiss(); return }
 
             val termo = filtro.removePrefix("/")
-            val correspondencias: List<DefinicaoComandoSlash> = if (termo.isEmpty()) {
+            val matches: List<DefinicaoComandoSlash> = if (termo.isEmpty()) {
                 SlashCommandMasterRegistry.CATALOGO_COMPLETO
             } else {
                 SlashCommandMasterRegistry.CATALOGO_COMPLETO.filter { item ->
@@ -121,49 +110,35 @@ object SlashCommandPaletteOverlay {
                         item.descricaoReal.lowercase().contains(termo)
                 }
             }
+            if (matches.isEmpty()) { dismiss(); return }
 
-            if (correspondencias.isEmpty()) {
-                paletteContainer.visibility = View.GONE
-                return
-            }
-
-            if (indiceDestaque >= correspondencias.size) indiceDestaque = 0
-            paletteContainer.visibility = View.VISIBLE
-
-            correspondencias.forEachIndexed { idx, def ->
-                val focado = (idx == indiceDestaque)
-
+            matches.forEachIndexed { idx, def ->
+                val focado = idx == 0
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     isClickable = true
                     isFocusable = true
-                    setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+                    setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
                     setBackgroundColor(if (focado) Color.parseColor("#E08A5E") else Color.TRANSPARENT)
                 }
-
-                val txtCmd = TextView(context).apply {
+                row.addView(TextView(context).apply {
                     text = def.comando
-                    textSize = 12f
+                    textSize = 13f
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                     setTextColor(if (focado) Color.parseColor("#121212") else Color.parseColor("#F1F5F9"))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.36f)
-                }
-
-                val txtDesc = TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.38f)
+                })
+                row.addView(TextView(context).apply {
                     text = def.descricaoReal
                     textSize = 11.5f
                     maxLines = 1
                     typeface = Typeface.MONOSPACE
                     setTextColor(if (focado) Color.parseColor("#1E1E1E") else Color.parseColor("#9CA3AF"))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.64f)
-                }
-
-                row.addView(txtCmd)
-                row.addView(txtDesc)
-
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.62f)
+                })
                 row.setOnClickListener {
-                    paletteContainer.visibility = View.GONE
+                    dismiss()
                     val precisaArgumento = def.sintaxe.contains("<")
                     if (precisaArgumento) {
                         val preenchido = "${def.comando} "
@@ -172,23 +147,25 @@ object SlashCommandPaletteOverlay {
                         edtInput.requestFocus()
                     } else {
                         edtInput.setText("")
-                        onExecutar(def.comando)
+                        onExecutarImediato(def.comando)
                     }
                 }
-
                 listaRows.addView(row)
             }
+
+            mostrarOuAtualizar()
         }
 
         edtInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                indiceDestaque = 0
-                renderizarItensFiltrados(s?.toString().orEmpty(), onExecutarImediato)
+                renderizar(s?.toString().orEmpty())
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        return paletteContainer
+        edtInput.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) dismiss() }
+
+        return anchor
     }
 }
