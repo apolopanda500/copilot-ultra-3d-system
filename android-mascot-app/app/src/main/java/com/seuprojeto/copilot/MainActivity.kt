@@ -1362,6 +1362,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val chipsRapidos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipsRapidos.addView(CopilotDesignSystem.createButton(this, "🗑️ Limpar", CopilotDesignSystem.Tone.NEUTRAL, false, true) {
+            try { clearTerminalLog(); refreshOut() } catch (_: Exception) {}
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = CopilotDesignSystem.dp(this@MainActivity, 8)
+            }
+        })
         listOf(
             "/ajuda" to "/ajuda",
             "💡 Ideias" to "ideias",
