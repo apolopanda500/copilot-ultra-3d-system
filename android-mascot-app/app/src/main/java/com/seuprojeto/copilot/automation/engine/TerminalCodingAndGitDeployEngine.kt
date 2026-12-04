@@ -328,7 +328,7 @@ object TerminalCodingAndGitDeployEngine {
                 }
                 if (getConn.responseCode == 200) {
                     val existingJson = JSONObject(getConn.inputStream.bufferedReader().use { it.readText() })
-                    shaExistente = existingJson.optString("sha", null)
+                    shaExistente = existingJson.optString("sha", "")
                 }
                 getConn.disconnect()
 

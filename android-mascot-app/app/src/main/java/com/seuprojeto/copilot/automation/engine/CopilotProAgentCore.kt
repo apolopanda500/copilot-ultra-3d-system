@@ -69,6 +69,19 @@ class CopilotProAgentCore(private val context: Context) {
             return brainstorm
         }
 
+        // Comandos '/' determinísticos (registry central)
+        if (cmdTrim.startsWith("/")) {
+            SlashCommandMasterRegistry.executarComandoSlash(
+                context = context,
+                entradaRaw = cmdTrim,
+                onStatusProgresso = { msg -> onStreamPasso("CMD", "Progresso", msg) },
+                chamarIa = { sys, usr -> FreeModels2026Router.gerarCodigoOuResposta(context, sys, usr) }
+            )?.let { resSlash ->
+                LivingAiBrainAndProactiveEngine.registrarTurno("assistant", resSlash)
+                return resSlash
+            }
+        }
+
         // Ações reais no Android/abas/hardware (antes de qualquer IA)
         RealSystemActionExecutor.tentarExecutarAcaoReal(context, cmdTrim)?.let { resultadoAcaoReal ->
             LivingAiBrainAndProactiveEngine.registrarTurno("assistant", resultadoAcaoReal)
@@ -225,11 +238,11 @@ class CopilotProAgentCore(private val context: Context) {
         TerminalCodingAndGitDeployEngine.processarComandoDev(
             context = context,
             entradaRaw = cmd,
-            gerarCodigoComIa = { promptCodigo ->
+            gerarCodigoComIa = { sys, usr ->
                 FreeModels2026Router.gerarCodigoOuResposta(
                     context = context,
                     systemPrompt = "Você é um compilador/gerador de código limpo. Retorne apenas código-fonte válido.",
-                    userPrompt = promptCodigo
+                    userPrompt = usr
                 )
             }
         )?.let { return@withContext it }

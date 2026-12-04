@@ -234,6 +234,13 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             ?: "Sem resposta dos provedores gratuitos no momento. Verifique sua conexão."
     }
 
+    /**
+     * Fronteira unificada do roteador: qualquer consumidor do Terminal chama esta funcao.
+     * Delega para o pipeline completo de provedores gratuitos + BYOK com fallback honesto.
+     */
+    suspend fun gerarRespostaComFallback(context: Context, userPrompt: String, systemPrompt: String): String =
+        gerarCodigoOuResposta(context, systemPrompt, userPrompt)
+
     /** Uma nova tentativa automática quando a chamada gratuita oscila (timeout/rede). */
     private fun <T> comRetry(bloco: () -> T?): T? {
         bloco()?.let { return it }
