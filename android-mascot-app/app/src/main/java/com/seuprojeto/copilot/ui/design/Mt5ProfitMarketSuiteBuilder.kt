@@ -114,8 +114,8 @@ object Mt5ProfitMarketSuiteBuilder {
         val chart = refChartView?.get() ?: return
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val simbolo = prefs.getString("foco_ativo", null).orEmpty().ifBlank { return }
-        // Se o WebSocket já está transmitindo este ativo, não faz polling redundante.
-        if (com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.estaTransmitindo(simbolo)) return
+        // Se o stream em milissegundos já está transmitindo este ativo, não faz polling redundante.
+        if (com.seuprojeto.copilot.automation.engine.MultiAssetRealtimeStreamEngine.estaTransmitindo(simbolo)) return
         lastFastPriceMs = agora
         fastPriceEmAndamento = true
         Thread {
@@ -155,6 +155,51 @@ object Mt5ProfitMarketSuiteBuilder {
                 fastPriceEmAndamento = false
             }
         }.start()
+    }
+
+    /**
+     * Reativa o stream em milissegundos do ativo em foco ao voltar do background.
+     * (O onPause encerra o stream para economizar bateria.)
+     */
+    fun retomarStreamFocado(context: Context) {
+        if (refChartView?.get() == null) return
+        val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+        val simbolo = prefs.getString("foco_ativo", null).orEmpty().ifBlank { return }
+        val custom = runCatching {
+            val arr = org.json.JSONArray(prefs.getString("mercado_custom_ativos_v1", "[]") ?: "[]")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val s = o.optString("simbolo", "").trim().uppercase()
+                val y = o.optString("yahoo", "").trim()
+                if (s.isBlank()) null else s to y
+            }
+        }.getOrElse { emptyList() }
+        val yahooOverride = custom.firstOrNull { it.first.equals(simbolo, true) }?.second.orEmpty()
+        runCatching {
+            com.seuprojeto.copilot.automation.engine.MultiAssetRealtimeStreamEngine
+                .iniciarStreamAtivo(context, simbolo, yahooOverride) { tick ->
+                    val preco = tick.preco
+                    val varStr = "%+.2f%%".format(tick.variacaoPct)
+                    val txt = when {
+                        preco >= 10_000 -> "%,.0f".format(preco)
+                        preco >= 1000 -> "%,.1f".format(preco)
+                        preco >= 100 -> "%,.2f".format(preco)
+                        else -> "%.5f".format(preco)
+                    }
+                    refTituloAtivo?.get()?.text =
+                        "${tick.simbolo} · $timeframeAtual ($varStr) · ${tick.horaFormatadaMs} · ${tick.fonte}"
+                    refPrecoBid?.get()?.text = "VENDA (Sim)\n$txt"
+                    refPrecoAsk?.get()?.text = "COMPRA (Sim)\n$txt"
+                    celulasPrecoMap[tick.simbolo.uppercase()]?.let { (refP, refV) ->
+                        refP.get()?.text = txt
+                        refV.get()?.text = varStr
+                    }
+                    runCatching {
+                        refChartView?.get()?.atualizarPrecoAoVivo(preco)
+                        refChartView?.get()?.postInvalidate()
+                    }
+                }
+        }
     }
 
     fun atualizarGraficoTempoReal(context: Context, force: Boolean = false) {
@@ -222,8 +267,8 @@ object Mt5ProfitMarketSuiteBuilder {
 
     private fun atualizarCabecalhoProfit(ativo: AtivoGridLinha) {
         refTituloAtivo?.get()?.text = "${ativo.simbolo} · $timeframeAtual (${ativo.variacaoPct})"
-        refPrecoBid?.get()?.text = "VENDA (Sim)\\n${ativo.precoFormatado}"
-        refPrecoAsk?.get()?.text = "COMPRA (Sim)\\n${ativo.precoFormatado}"
+        refPrecoBid?.get()?.text = "VENDA (Sim)\n${ativo.precoFormatado}"
+        refPrecoAsk?.get()?.text = "COMPRA (Sim)\n${ativo.precoFormatado}"
 
         val alta = !ativo.variacaoPct.startsWith("-") && ativo.variacaoPct != "--"
         val pctCompra = if (alta) 64 else 36
@@ -257,25 +302,40 @@ object Mt5ProfitMarketSuiteBuilder {
 
         val listaUnica = ativosDinamicos.distinctBy { it.simbolo.trim().uppercase() }
         val simbolo = obterAtivoFocado(context, listaUnica.firstOrNull()?.simbolo ?: "")
-        // Streaming tick-a-tick (cripto) para a linha de preço sem atraso de polling.
+        // Streaming em milissegundos (cripto via WS; forex/índices/ações via fast-poll 1,2s).
+        val yahooOverrideInicial = runCatching {
+            val p = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+            val arr = org.json.JSONArray(p.getString("mercado_custom_ativos_v1", "[]") ?: "[]")
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val s = o.optString("simbolo", "").trim().uppercase()
+                s to o.optString("yahoo", "").trim()
+            }.firstOrNull { it.first.equals(simbolo, true) }?.second.orEmpty()
+        }.getOrElse { "" }
         runCatching {
-            com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.definirListener { _simbolo, preco ->
-                chartView.post {
-                    runCatching { chartView.atualizarPrecoAoVivo(preco) }
-                    // Mantém a boleta/etiqueta acompanhando o tick mesmo sem refetch.
+            com.seuprojeto.copilot.automation.engine.MultiAssetRealtimeStreamEngine
+                .iniciarStreamAtivo(context, simbolo, yahooOverrideInicial) { tick ->
+                    val preco = tick.preco
+                    val varStr = "%+.2f%%".format(tick.variacaoPct)
+                    val txt = when {
+                        preco >= 10_000 -> "%,.0f".format(preco)
+                        preco >= 1000 -> "%,.1f".format(preco)
+                        preco >= 100 -> "%,.2f".format(preco)
+                        else -> "%.5f".format(preco)
+                    }
+                    refTituloAtivo?.get()?.text =
+                        "${tick.simbolo} · $timeframeAtual ($varStr) · ${tick.horaFormatadaMs} · ${tick.fonte}"
+                    refPrecoBid?.get()?.text = "VENDA (Sim)\n$txt"
+                    refPrecoAsk?.get()?.text = "COMPRA (Sim)\n$txt"
+                    celulasPrecoMap[tick.simbolo.uppercase()]?.let { (refP, refV) ->
+                        refP.get()?.text = txt
+                        refV.get()?.text = varStr
+                    }
                     runCatching {
-                        val txt = when {
-                            preco >= 10_000 -> "%,.0f".format(preco)
-                            preco >= 1000 -> "%,.1f".format(preco)
-                            preco >= 100 -> "%,.2f".format(preco)
-                            else -> "%.4f".format(preco)
-                        }
-                        refPrecoBid?.get()?.text = "VENDA (Sim)\n$txt"
-                        refPrecoAsk?.get()?.text = "COMPRA (Sim)\n$txt"
+                        chartView.atualizarPrecoAoVivo(preco)
+                        chartView.postInvalidate()
                     }
                 }
-            }
-            com.seuprojeto.copilot.automation.engine.RealtimeWebSocketPriceEngine.iniciar(simbolo)
         }
         val ativoAtual = listaUnica.firstOrNull { it.simbolo.equals(simbolo, true) } ?: listaUnica.firstOrNull()
 
@@ -871,7 +931,31 @@ object Mt5ProfitMarketSuiteBuilder {
                 setColor(Color.parseColor("#182032"))
             }
         }
+        val txtTtl = TextView(context).apply {
+            text = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine.obterStatusCacheTtl(context)
+            textSize = 8.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#7DD3FC"))
+            setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.END
+        }
+        val btnRefreshCal = TextView(context).apply {
+            text = "↻"
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#00E5FF"))
+            gravity = Gravity.CENTER
+            setPadding(dp(context, 8), dp(context, 3), dp(context, 8), dp(context, 3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#132238"))
+                setStroke(1, Color.parseColor("#1E3254"))
+            }
+        }
         rowHead.addView(txtTitle)
+        rowHead.addView(txtTtl)
+        rowHead.addView(btnRefreshCal)
         rowHead.addView(btnImp)
         card.addView(rowHead)
 
@@ -1080,14 +1164,16 @@ object Mt5ProfitMarketSuiteBuilder {
             }
         }
 
-        fun carregar() {
+        fun carregar(forcarRefresh: Boolean = false) {
             carregando = true
             renderizarEventos()
             scope.launch(Dispatchers.IO) {
-                val evs = buscarFeedMacroCronologico(calDiaOffset)
+                val evs = buscarFeedMacroCronologico(context, calDiaOffset, forcarRefresh)
                 withContext(Dispatchers.Main) {
                     cacheEventos = evs
                     carregando = false
+                    txtTtl.text = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine
+                        .obterStatusCacheTtl(context, calDiaOffset)
                     renderizarEventos()
                 }
             }
@@ -1131,6 +1217,7 @@ object Mt5ProfitMarketSuiteBuilder {
         btnPrev.setOnClickListener { calDiaOffset -= 1; carregar() }
         btnNext.setOnClickListener { calDiaOffset += 1; carregar() }
         btnHoje.setOnClickListener { calDiaOffset = 0; calFiltroTempo = "TODOS"; carregar() }
+        btnRefreshCal.setOnClickListener { carregar(forcarRefresh = true) }
         btnImp.setOnClickListener {
             impactoFiltro = when (impactoFiltro) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }
             btnImp.text = "Imp: $impactoFiltro"
@@ -1142,7 +1229,7 @@ object Mt5ProfitMarketSuiteBuilder {
         return card
     }
 
-    private fun buscarFeedMacroCronologico(diaOffset: Int = 0): List<EventoMacro3Em1> {
+    private fun buscarFeedMacroCronologico(context: Context, diaOffset: Int = 0, forcarRefresh: Boolean = false): List<EventoMacro3Em1> {
         val tzRj = TimeZone.getTimeZone("America/Sao_Paulo")
         val localePt = Locale("pt", "BR")
         val fmtDiaChave = SimpleDateFormat("yyyy-MM-dd", localePt).apply { timeZone = tzRj }
@@ -1192,30 +1279,12 @@ object Mt5ProfitMarketSuiteBuilder {
             )
         }
 
-        // Fonte principal: TradingView Economic Calendar (janela navegável por dia: passado/atual/futuro).
+        // Fonte principal: TradingView Economic Calendar com Cache TTL Diário (v13).
         try {
-            val fmtUtc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val calBase = java.util.Calendar.getInstance(TimeZone.getTimeZone("America/Sao_Paulo")).apply {
-                add(java.util.Calendar.DAY_OF_YEAR, diaOffset)
-                set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-            }
-            val de = fmtUtc.format(calBase.time)
-            calBase.add(java.util.Calendar.DAY_OF_YEAR, 1)
-            val ate = fmtUtc.format(calBase.time)
-            val urlTv = "https://economic-calendar.tradingview.com/events?from=$de&to=$ate&countries=US,EU,GB,JP,BR,AU,CA,CH,NZ"
-            val conn = (URL(urlTv).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) CopilotUltra3D")
-                setRequestProperty("Origin", "https://www.tradingview.com")
-                setRequestProperty("Referer", "https://www.tradingview.com/")
-                setRequestProperty("Accept", "application/json")
-                connectTimeout = 8_000
-                readTimeout = 12_000
-            }
-            if (conn.responseCode == 200) {
-                val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val rawTv = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine
+                .obterCalendarioDiaJson(context, diaOffset, forcarRefresh)
+            if (rawTv.isNotBlank()) {
+                val root = JSONObject(rawTv)
                 val arr = root.optJSONArray("result") ?: JSONArray()
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -1245,16 +1314,13 @@ object Mt5ProfitMarketSuiteBuilder {
             }
         } catch (_: Exception) {}
 
-        // 2) Reserva: ForexFactory (semana atual) caso a fonte principal falhe.
+        // 2) Reserva: ForexFactory (semana atual) com Cache TTL, caso a fonte principal falhe.
         if (listaOrdenada.isEmpty()) {
             try {
-                val conn = (URL("https://nfs.faireconomy.media/ff_calendar_thisweek.json").openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("User-Agent", "CopilotUltra3D/12.5")
-                    connectTimeout = 8_000
-                    readTimeout = 10_000
-                }
-                if (conn.responseCode == 200) {
-                    val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+                val rawFf = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine
+                    .obterFallbackSemanalJson(context, forcarRefresh)
+                if (rawFf.isNotBlank()) {
+                    val arr = JSONArray(rawFf)
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val impRaw = obj.optString("impact", "").lowercase()

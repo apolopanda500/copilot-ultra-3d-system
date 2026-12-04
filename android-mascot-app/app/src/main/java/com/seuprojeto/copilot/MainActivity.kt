@@ -340,6 +340,8 @@ class MainActivity : AppCompatActivity() {
             MascotOverlayService.instance?.atualizarVisibilidadePorAba(mostrar)
         } catch (_: Exception) {}
         atualizarStatusPainel()
+        // Retoma o stream em milissegundos do ativo em foco após voltar do background.
+        runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.retomarStreamFocado(this) }
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
         runCatching {
             com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackPrecoRapido {
@@ -377,6 +379,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.pausarPulsoTempoReal() }
+        // Encerra o stream em milissegundos ao minimizar (bateria/dados).
+        runCatching { com.seuprojeto.copilot.automation.engine.MultiAssetRealtimeStreamEngine.pararStream() }
         try {
             val tm = terminalTabManager
             if (tm != null) {

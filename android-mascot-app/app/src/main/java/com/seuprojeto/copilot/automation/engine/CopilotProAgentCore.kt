@@ -59,6 +59,46 @@ class CopilotProAgentCore(private val context: Context) {
             return MultiBotAndPoeStyleHub.formatarListaBots(context)
         }
 
+        // 🔔 Alertas de preço em tempo real (v13)
+        if (cmdLow == "/alertas" || cmdLow == "@alertas") {
+            return MultiAssetRealtimeStreamEngine.listarAlertas(context)
+        }
+        if (cmdLow == "/alerta" || cmdLow == "@alerta") {
+            return "Uso: /alerta <ATIVO> <PREÇO_ALVO> [acima|abaixo]\n" +
+                "Ex.: /alerta BTCUSD 98500  ·  /alerta EURUSD abaixo 1.0850\n" +
+                "Também: /alerta limpar  ·  /alerta remover <ATIVO>  ·  /alertas"
+        }
+        if (cmdLow.startsWith("/alerta ") || cmdLow.startsWith("@alerta ")) {
+            val args = cmdTrim.substringAfter(" ").trim()
+            val partes = args.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val sub = partes.firstOrNull()?.lowercase().orEmpty()
+            if (sub == "limpar" || sub == "remover" || sub == "lista" || sub == "listar") {
+                return when (sub) {
+                    "limpar" -> MultiAssetRealtimeStreamEngine.limparAlertas(context)
+                    "remover" -> {
+                        val alvo = partes.getOrNull(1).orEmpty()
+                        if (alvo.isBlank()) "Uso: /alerta remover <ATIVO>"
+                        else MultiAssetRealtimeStreamEngine.removerAlerta(context, alvo)
+                    }
+                    else -> MultiAssetRealtimeStreamEngine.listarAlertas(context)
+                }
+            }
+            val simbolo = partes.firstOrNull()?.uppercase().orEmpty()
+            var direcaoAcima = true
+            var alvoStr = partes.getOrNull(1).orEmpty()
+            if (alvoStr.equals("acima", true) || alvoStr.equals("abaixo", true)) {
+                direcaoAcima = alvoStr.equals("acima", true)
+                alvoStr = partes.getOrNull(2).orEmpty()
+            } else if (partes.getOrNull(2).equals("acima", true) || partes.getOrNull(2).equals("abaixo", true)) {
+                direcaoAcima = partes.getOrNull(2).equals("acima", true)
+            }
+            val alvo = alvoStr.replace(",", ".").toDoubleOrNull()
+            if (simbolo.isBlank() || alvo == null || alvo <= 0.0) {
+                return "Uso: /alerta <ATIVO> <PREÇO_ALVO> [acima|abaixo] — ex.: /alerta BTCUSD 98500"
+            }
+            return MultiAssetRealtimeStreamEngine.definirAlertaPreco(context, simbolo, alvo, direcaoAcima)
+        }
+
         if (cmdLow.startsWith("@criarbot ") || cmdLow.startsWith("/criarbot ")) {
             val args = cmdTrim.substringAfter(" ").trim()
             val handle = args.substringBefore(" ")
