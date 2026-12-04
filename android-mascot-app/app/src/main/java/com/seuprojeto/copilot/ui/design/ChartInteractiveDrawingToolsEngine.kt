@@ -17,12 +17,14 @@ enum class FerramentaEstudoGrafico(val id: String, val nome: String, val exigeDo
 
 data class EstudoDesenhado(
     val tipo: FerramentaEstudoGrafico,
-    val idx1: Int,
-    val preco1: Double,
-    val idx2: Int,
-    val preco2: Double,
-    val corHex: String = "#00E5FF"
+    var idx1: Int,
+    var preco1: Double,
+    var idx2: Int,
+    var preco2: Double,
+    var corHex: String = "#00E5FF"
 )
+
+private enum class HandleEstudo { NENHUM, P1, P2, CORPO }
 
 object ChartInteractiveDrawingToolsEngine {
 
@@ -35,23 +37,197 @@ object ChartInteractiveDrawingToolsEngine {
     private var miraIdx: Int = -1
     private var miraPreco: Double = 0.0
 
+    private var selecionadoSimbolo: String = ""
+    private var selecionadoIndex: Int = -1
+    private var handleAtivo: HandleEstudo = HandleEstudo.NENHUM
+    private var dragUltimoIdx: Int = 0
+    private var dragUltimoPreco: Double = 0.0
+
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.6f; strokeCap = Paint.Cap.ROUND }
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintAlca = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 24f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+    private val paintSel = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = Color.WHITE; pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f) }
 
     fun isModoEstudoTravado(): Boolean = ferramentaAtiva != FerramentaEstudoGrafico.NAVEGAR
+    fun temSelecao(): Boolean = selecionadoIndex >= 0
+    fun limparSelecao() { selecionadoIndex = -1; handleAtivo = HandleEstudo.NENHUM }
 
     fun desfazerUltimoEstudo(simbolo: String) {
         val lista = estudosPorAtivo[simbolo.uppercase()] ?: return
         if (lista.isNotEmpty()) lista.removeAt(lista.lastIndex)
         rascunhoAtual = null
+        limparSelecao()
     }
 
     fun limparEstudosDoAtivo(simbolo: String) {
         estudosPorAtivo[simbolo.uppercase()]?.clear()
         rascunhoAtual = null
         miraIdx = -1
+        limparSelecao()
+    }
+
+    fun excluirSelecionado(simbolo: String) {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return
+        if (selecionadoIndex in lista.indices) lista.removeAt(selecionadoIndex)
+        limparSelecao()
+    }
+
+    fun ciclarCorSelecionado(simbolo: String) {
+        val lista = estudosPorAtivo[simbolo.uppercase()] ?: return
+        val est = lista.getOrNull(selecionadoIndex) ?: return
+        val cores = listOf("#00E5FF", "#FF5252", "#00E676", "#FACC15", "#A855F7", "#FFFFFF")
+        val idx = (cores.indexOf(est.corHex.uppercase()).let { if (it < 0) 0 else it } + 1) % cores.size
+        est.corHex = cores[idx]
+    }
+
+    /** Estudo atualmente selecionado para edição (cor/exclusão) na barra do gráfico. */
+    fun obterEstudoSelecionado(simbolo: String): EstudoDesenhado? =
+        estudosPorAtivo[simbolo.uppercase()]?.getOrNull(selecionadoIndex)
+
+    private fun mapTouch(
+        event: MotionEvent,
+        startIdx: Int,
+        endIdx: Int,
+        minPreco: Double,
+        maxPreco: Double,
+        highs: List<Double>,
+        lows: List<Double>,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float
+    ): Pair<Int, Double> {
+        val chartW = (right - left).coerceAtLeast(1f)
+        val chartH = (bottom - top).coerceAtLeast(1f)
+        val visCount = (endIdx - startIdx).coerceAtLeast(1)
+        val xClamped = event.x.coerceIn(left, right)
+        val yClamped = event.y.coerceIn(top, bottom)
+        val idxCandle = (startIdx + (((xClamped - left) / chartW) * visCount).toInt())
+            .coerceIn(0, (highs.size - 1).coerceAtLeast(0))
+        var precoTocado = maxPreco - (((yClamped - top) / chartH) * (maxPreco - minPreco))
+        if (snapMagneticoAtivo && idxCandle in highs.indices && idxCandle in lows.indices) {
+            val yHigh = bottom - (((highs[idxCandle] - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
+            val yLow = bottom - (((lows[idxCandle] - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
+            if (abs(yClamped - yHigh) < 26f) precoTocado = highs[idxCandle]
+            else if (abs(yClamped - yLow) < 26f) precoTocado = lows[idxCandle]
+        }
+        return idxCandle to precoTocado
+    }
+
+    private fun idxParaX(idx: Int, startIdx: Int, visCount: Int, left: Float, chartW: Float): Float =
+        left + ((idx - startIdx + 0.5f) / visCount) * chartW
+    private fun precoParaY(p: Double, minPreco: Double, maxPreco: Double, top: Float, chartH: Float): Float =
+        (top + chartH) - (((p - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
+
+    private fun hitHandle(x: Float, y: Float, hx: Float, hy: Float, r: Float = 28f): Boolean =
+        abs(x - hx) <= r && abs(y - hy) <= r
+
+    private fun distSegmento(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = bx - ax; val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0f) 0f else (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
+        val cx = ax + t * dx; val cy = ay + t * dy
+        return kotlin.math.hypot((px - cx).toDouble(), (py - cy).toDouble()).toFloat()
+    }
+
+    private fun encontrarHit(
+        lista: List<EstudoDesenhado>, x: Float, y: Float,
+        startIdx: Int, visCount: Int, minPreco: Double, maxPreco: Double,
+        left: Float, top: Float, chartW: Float, chartH: Float
+    ): Pair<Int, HandleEstudo> {
+        for (i in lista.indices.reversed()) {
+            val e = lista[i]
+            val x1 = idxParaX(e.idx1, startIdx, visCount, left, chartW)
+            val y1 = precoParaY(e.preco1, minPreco, maxPreco, top, chartH)
+            val x2 = idxParaX(e.idx2, startIdx, visCount, left, chartW)
+            val y2 = precoParaY(e.preco2, minPreco, maxPreco, top, chartH)
+            when (e.tipo) {
+                FerramentaEstudoGrafico.LINHA_HORIZONTAL -> {
+                    if (abs(y - y1) <= 24f) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.LINHA_TENDENCIA, FerramentaEstudoGrafico.FIBONACCI -> {
+                    if (hitHandle(x, y, x1, y1)) return i to HandleEstudo.P1
+                    if (hitHandle(x, y, x2, y2)) return i to HandleEstudo.P2
+                    if (distSegmento(x, y, x1, y1, x2, y2) <= 24f) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.RETANGULO_ZONA -> {
+                    if (hitHandle(x, y, x1, y1)) return i to HandleEstudo.P1
+                    if (hitHandle(x, y, x2, y2)) return i to HandleEstudo.P2
+                    val l = min(x1, x2); val r = max(x1, x2); val t = min(y1, y2); val b = max(y1, y2)
+                    if (x in (l - 18f)..(r + 18f) && y in (t - 18f)..(b + 18f)) return i to HandleEstudo.CORPO
+                }
+                else -> {}
+            }
+        }
+        return -1 to HandleEstudo.NENHUM
+    }
+
+    /** Tenta selecionar/arrastar estudo existente em modo NAVEGAR. Retorna true se consumiu o toque. */
+    fun processarToqueSelecaoOuEdicao(
+        event: MotionEvent,
+        simbolo: String,
+        startIdx: Int,
+        endIdx: Int,
+        minPreco: Double,
+        maxPreco: Double,
+        highs: List<Double>,
+        lows: List<Double>,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        onEstadoMudou: () -> Unit
+    ): Boolean {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return false
+        if (maxPreco <= minPreco || endIdx <= startIdx) return false
+        val chartW = (right - left).coerceAtLeast(1f)
+        val chartH = (bottom - top).coerceAtLeast(1f)
+        val visCount = (endIdx - startIdx).coerceAtLeast(1)
+        val (idxCandle, precoTocado) = mapTouch(event, startIdx, endIdx, minPreco, maxPreco, highs, lows, left, top, right, bottom)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val (hitIdx, hitHandle) = encontrarHit(lista, event.x, event.y, startIdx, visCount, minPreco, maxPreco, left, top, chartW, chartH)
+                if (hitIdx >= 0) {
+                    selecionadoSimbolo = chave
+                    selecionadoIndex = hitIdx
+                    handleAtivo = hitHandle
+                    dragUltimoIdx = idxCandle
+                    dragUltimoPreco = precoTocado
+                    onEstadoMudou()
+                    return true
+                } else {
+                    if (selecionadoIndex >= 0) { limparSelecao(); onEstadoMudou() }
+                    return false
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val est = lista.getOrNull(selecionadoIndex) ?: return false
+                if (handleAtivo == HandleEstudo.NENHUM) return false
+                val dIdx = idxCandle - dragUltimoIdx
+                val dPreco = precoTocado - dragUltimoPreco
+                when (handleAtivo) {
+                    HandleEstudo.P1 -> { est.idx1 = idxCandle; est.preco1 = precoTocado }
+                    HandleEstudo.P2 -> { est.idx2 = idxCandle; est.preco2 = precoTocado }
+                    HandleEstudo.CORPO -> {
+                        est.idx1 += dIdx; est.idx2 += dIdx
+                        est.preco1 += dPreco; est.preco2 += dPreco
+                    }
+                    HandleEstudo.NENHUM -> {}
+                }
+                dragUltimoIdx = idxCandle
+                dragUltimoPreco = precoTocado
+                onEstadoMudou()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (handleAtivo != HandleEstudo.NENHUM) { handleAtivo = HandleEstudo.NENHUM; onEstadoMudou(); return true }
+            }
+        }
+        return false
     }
 
     fun processarToqueEstudo(
@@ -69,29 +245,15 @@ object ChartInteractiveDrawingToolsEngine {
         bottom: Float,
         onEstadoMudou: () -> Unit
     ): Boolean {
-        if (ferramentaAtiva == FerramentaEstudoGrafico.NAVEGAR) return false
-        val chartW = (right - left).coerceAtLeast(1f)
-        val chartH = (bottom - top).coerceAtLeast(1f)
-        val visCount = (endIdx - startIdx).coerceAtLeast(1)
-
-        val xClamped = event.x.coerceIn(left, right)
-        val yClamped = event.y.coerceIn(top, bottom)
-        val idxCandle = (startIdx + (((xClamped - left) / chartW) * visCount).toInt())
-            .coerceIn(0, (highs.size - 1).coerceAtLeast(0))
-        var precoTocado = maxPreco - (((yClamped - top) / chartH) * (maxPreco - minPreco))
-
-        if (snapMagneticoAtivo && idxCandle in highs.indices && idxCandle in lows.indices) {
-            val yHigh = bottom - (((highs[idxCandle] - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
-            val yLow = bottom - (((lows[idxCandle] - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
-            if (abs(yClamped - yHigh) < 26f) precoTocado = highs[idxCandle]
-            else if (abs(yClamped - yLow) < 26f) precoTocado = lows[idxCandle]
+        if (ferramentaAtiva == FerramentaEstudoGrafico.NAVEGAR) {
+            return processarToqueSelecaoOuEdicao(event, simbolo, startIdx, endIdx, minPreco, maxPreco, highs, lows, left, top, right, bottom, onEstadoMudou)
         }
+        if (maxPreco <= minPreco || endIdx <= startIdx) return false
+        val (idxCandle, precoTocado) = mapTouch(event, startIdx, endIdx, minPreco, maxPreco, highs, lows, left, top, right, bottom)
 
         if (ferramentaAtiva == FerramentaEstudoGrafico.MIRA_OHLC) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    miraIdx = idxCandle; miraPreco = precoTocado; onEstadoMudou()
-                }
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { miraIdx = idxCandle; miraPreco = precoTocado; onEstadoMudou() }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onEstadoMudou() }
             }
             return true
@@ -104,6 +266,7 @@ object ChartInteractiveDrawingToolsEngine {
             MotionEvent.ACTION_DOWN -> {
                 if (!ferramentaAtiva.exigeDoisPontos) {
                     lista.add(EstudoDesenhado(FerramentaEstudoGrafico.LINHA_HORIZONTAL, idxCandle, precoTocado, idxCandle, precoTocado, corDesenhoAtual))
+                    selecionadoSimbolo = chave; selecionadoIndex = lista.lastIndex
                     ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
                     onEstadoMudou()
                 } else {
@@ -113,12 +276,14 @@ object ChartInteractiveDrawingToolsEngine {
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                rascunhoAtual?.let { r -> rascunhoAtual = r.copy(idx2 = idxCandle, preco2 = precoTocado); onEstadoMudou() }
+                rascunhoAtual?.let { r -> r.idx2 = idxCandle; r.preco2 = precoTocado; onEstadoMudou() }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 rascunhoAtual?.let { r ->
-                    lista.add(r.copy(idx2 = idxCandle, preco2 = precoTocado))
+                    r.idx2 = idxCandle; r.preco2 = precoTocado
+                    lista.add(r)
+                    selecionadoSimbolo = chave; selecionadoIndex = lista.lastIndex
                     rascunhoAtual = null
                     ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
                     onEstadoMudou()
@@ -150,38 +315,41 @@ object ChartInteractiveDrawingToolsEngine {
         val chartH = bottom - top
         val visCount = (endIdx - startIdx).coerceAtLeast(1)
 
-        fun idxParaX(idx: Int): Float = left + ((idx - startIdx + 0.5f) / visCount) * chartW
-        fun precoParaY(p: Double): Float = bottom - (((p - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
+        fun xOf(idx: Int): Float = idxParaX(idx, startIdx, visCount, left, chartW)
+        fun yOf(p: Double): Float = precoParaY(p, minPreco, maxPreco, top, chartH).coerceIn(top, bottom)
 
-        val todos = (estudosPorAtivo[simbolo.uppercase()].orEmpty()) + listOfNotNull(rascunhoAtual)
-        for (est in todos) {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave].orEmpty()
+        val todos = lista + listOfNotNull(rascunhoAtual)
+        for ((i, est) in todos.withIndex()) {
             val cor = try { Color.parseColor(est.corHex) } catch (_: Exception) { Color.CYAN }
+            val sel = (est !== rascunhoAtual && i == selecionadoIndex && selecionadoSimbolo == chave)
             paintLinha.color = cor
-            paintLinha.strokeWidth = 2.6f
+            paintLinha.strokeWidth = if (sel) 3.2f else 2.6f
             paintLinha.pathEffect = null
 
-            val x1 = idxParaX(est.idx1)
-            val y1 = precoParaY(est.preco1).coerceIn(top, bottom)
-            val x2 = idxParaX(est.idx2)
-            val y2 = precoParaY(est.preco2).coerceIn(top, bottom)
+            val x1 = xOf(est.idx1); val y1 = yOf(est.preco1)
+            val x2 = xOf(est.idx2); val y2 = yOf(est.preco2)
 
             when (est.tipo) {
                 FerramentaEstudoGrafico.LINHA_HORIZONTAL -> {
                     canvas.drawLine(left, y1, right, y1, paintLinha)
                     paintTexto.textSize = 22f; paintTexto.color = cor
                     canvas.drawText(formatPreco(est.preco1), right - 130f, y1 - 6f, paintTexto)
+                    if (sel) { desenharAlca(canvas, left + 18f, y1, cor); desenharAlca(canvas, right - 18f, y1, cor) }
                 }
                 FerramentaEstudoGrafico.LINHA_TENDENCIA -> {
                     canvas.drawLine(x1, y1, x2, y2, paintLinha)
-                    desenharAlca(canvas, x1, y1, cor)
-                    desenharAlca(canvas, x2, y2, cor)
+                    if (sel) { canvas.drawLine(x1, y1, x2, y2, paintSel) }
+                    desenharAlca(canvas, x1, y1, cor); desenharAlca(canvas, x2, y2, cor)
                 }
                 FerramentaEstudoGrafico.RETANGULO_ZONA -> {
                     val rLeft = min(x1, x2); val rRight = max(x1, x2)
                     val rTop = min(y1, y2); val rBot = max(y1, y2)
-                    paintFill.color = Color.argb(42, Color.red(cor), Color.green(cor), Color.blue(cor))
+                    paintFill.color = Color.argb(if (sel) 58 else 42, Color.red(cor), Color.green(cor), Color.blue(cor))
                     canvas.drawRect(rLeft, rTop, rRight, rBot, paintFill)
                     canvas.drawRect(rLeft, rTop, rRight, rBot, paintLinha)
+                    if (sel) canvas.drawRect(rLeft, rTop, rRight, rBot, paintSel)
                     desenharAlca(canvas, x1, y1, cor); desenharAlca(canvas, x2, y2, cor)
                 }
                 FerramentaEstudoGrafico.FIBONACCI -> {
@@ -191,21 +359,27 @@ object ChartInteractiveDrawingToolsEngine {
                     val diff = est.preco2 - est.preco1
                     for (nv in niveis) {
                         val pNv = est.preco1 + diff * nv
-                        val yNv = precoParaY(pNv).coerceIn(top, bottom)
+                        val yNv = yOf(pNv)
+                        paintLinha.color = cor
                         paintLinha.strokeWidth = if (nv == 0.5 || nv == 0.618) 2.6f else 1.5f
                         canvas.drawLine(xMin, yNv, xMax, yNv, paintLinha)
                         paintTexto.textSize = 20f; paintTexto.color = cor
                         canvas.drawText("${"%.1f".format(nv * 100)}%", xMin + 6f, yNv - 4f, paintTexto)
                     }
-                    paintLinha.strokeWidth = 2.6f
+                    paintLinha.strokeWidth = if (sel) 3.2f else 2.6f
+                    if (sel) {
+                        paintSel.color = Color.WHITE
+                        canvas.drawRect(xMin, min(y1, y2), xMax, max(y1, y2), paintSel)
+                    }
+                    desenharAlca(canvas, x1, y1, cor); desenharAlca(canvas, x2, y2, cor)
                 }
                 else -> {}
             }
         }
 
         if (ferramentaAtiva == FerramentaEstudoGrafico.MIRA_OHLC && miraIdx in closes.indices) {
-            val mx = idxParaX(miraIdx).coerceIn(left, right)
-            val my = precoParaY(miraPreco).coerceIn(top, bottom)
+            val mx = xOf(miraIdx).coerceIn(left, right)
+            val my = yOf(miraPreco)
             paintLinha.color = Color.argb(170, 226, 232, 240)
             paintLinha.strokeWidth = 1.6f
             paintLinha.pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)

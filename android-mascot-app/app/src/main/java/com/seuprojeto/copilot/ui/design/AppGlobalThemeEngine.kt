@@ -1,8 +1,11 @@
 package com.seuprojeto.copilot.ui.design
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -14,6 +17,7 @@ enum class TemaGlobalApp(
     val bgRootHex: String,
     val bgCardHex: String,
     val bgInputHex: String,
+    val bgBarHex: String,
     val borderCardHex: String,
     val accentHex: String,
     val accentAltHex: String,
@@ -27,6 +31,7 @@ enum class TemaGlobalApp(
         bgRootHex = "#070B14",
         bgCardHex = "#0C1324",
         bgInputHex = "#0A101D",
+        bgBarHex = "#090E1A",
         borderCardHex = "#1E3254",
         accentHex = "#00E5FF",
         accentAltHex = "#38BDF8",
@@ -40,6 +45,7 @@ enum class TemaGlobalApp(
         bgRootHex = "#000000",
         bgCardHex = "#0A0A0D",
         bgInputHex = "#141418",
+        bgBarHex = "#050507",
         borderCardHex = "#27272A",
         accentHex = "#A855F7",
         accentAltHex = "#EC4899",
@@ -53,6 +59,7 @@ enum class TemaGlobalApp(
         bgRootHex = "#080C07",
         bgCardHex = "#10170E",
         bgInputHex = "#0C120B",
+        bgBarHex = "#0A0F09",
         borderCardHex = "#253D1E",
         accentHex = "#FACC15",
         accentAltHex = "#00E676",
@@ -63,12 +70,13 @@ enum class TemaGlobalApp(
     CLARO_LIGHT(
         id = "THEME_LIGHT",
         nomeExibicao = "Claro (Light)",
-        bgRootHex = "#F1F5F9",
+        bgRootHex = "#EEF2F6",
         bgCardHex = "#FFFFFF",
         bgInputHex = "#E2E8F0",
+        bgBarHex = "#FFFFFF",
         borderCardHex = "#CBD5E1",
         accentHex = "#0284C7",
-        accentAltHex = "#0D9488",
+        accentAltHex = "#0F766E",
         textPrimaryHex = "#0F172A",
         textSecondaryHex = "#475569",
         isLight = true
@@ -77,6 +85,7 @@ enum class TemaGlobalApp(
     fun bgRoot(): Int = Color.parseColor(bgRootHex)
     fun bgCard(): Int = Color.parseColor(bgCardHex)
     fun bgInput(): Int = Color.parseColor(bgInputHex)
+    fun bgBar(): Int = Color.parseColor(bgBarHex)
     fun borderCard(): Int = Color.parseColor(borderCardHex)
     fun accent(): Int = Color.parseColor(accentHex)
     fun accentAlt(): Int = Color.parseColor(accentAltHex)
@@ -84,10 +93,6 @@ enum class TemaGlobalApp(
     fun textSecondary(): Int = Color.parseColor(textSecondaryHex)
 }
 
-/**
- * Motor Central de Tema Global do Aplicativo.
- * Aplica cores consistentes em todas as 5 abas, cards, inputs, gráficos e barras de rolagem.
- */
 object AppGlobalThemeEngine {
 
     private const val PREFS = "copilot_prefs"
@@ -106,39 +111,61 @@ object AppGlobalThemeEngine {
             .apply()
     }
 
-    /**
-     * Aplica o tema global recursivamente sobre qualquer hierarquia de Views,
-     * ajustando fundos, bordas de cards, textos e campos de entrada sem perder contraste.
-     */
     fun aplicarTemaNaHierarquia(context: Context, rootView: View) {
         val tema = obterTemaAtual(context)
         try { rootView.setBackgroundColor(tema.bgRoot()) } catch (_: Exception) {}
-        percorrerEAplicar(rootView, tema)
+        percorrerEAplicar(rootView, tema, fundoPaiClaro = tema.isLight)
     }
 
-    private fun corSemantica(cor: Int): Boolean {
-        return cor == Color.parseColor("#00E676") ||
-            cor == Color.parseColor("#FF5252") ||
-            cor == Color.parseColor("#EF4444") ||
-            cor == Color.parseColor("#15803D") ||
-            cor == Color.parseColor("#B91C1C") ||
-            cor == Color.parseColor("#F59E0B") ||
-            cor == Color.parseColor("#FF9100") ||
-            cor == Color.parseColor("#F97316") ||
-            cor == Color.parseColor("#EF4444")
+    private fun luminancia(color: Int): Double {
+        return (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
     }
 
-    private fun percorrerEAplicar(view: View, tema: TemaGlobalApp) {
+    private fun extrairCorFundo(view: View): Int? {
+        val bg = view.background ?: return null
+        if (bg is ColorDrawable) return bg.color
+        if (bg is GradientDrawable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try { bg.color?.defaultColor?.let { return it } } catch (_: Exception) {}
+            try { bg.colors?.firstOrNull()?.let { return it } } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun percorrerEAplicar(view: View, tema: TemaGlobalApp, fundoPaiClaro: Boolean) {
+        var fundoAtualEhClaro = fundoPaiClaro
+        val corFundoOriginal = extrairCorFundo(view)
+
         if (view is ViewGroup) {
             val bg = view.background
             if (bg is GradientDrawable) {
-                try {
-                    bg.setColor(tema.bgCard())
-                    bg.setStroke(2, tema.borderCard())
-                } catch (_: Exception) {}
+                val lumOrig = corFundoOriginal?.let { luminancia(it) } ?: 0.0
+                if (lumOrig < 0.25 || lumOrig > 0.78 || corFundoOriginal == null) {
+                    try {
+                        bg.setColor(tema.bgCard())
+                        bg.setStroke(2, tema.borderCard())
+                        fundoAtualEhClaro = tema.isLight
+                    } catch (_: Exception) {}
+                } else {
+                    fundoAtualEhClaro = lumOrig > 0.52
+                }
+            } else if (bg is ColorDrawable) {
+                val c = bg.color
+                if (Color.alpha(c) > 180) {
+                    val lum = luminancia(c)
+                    if (tema.isLight && lum < 0.25) {
+                        view.setBackgroundColor(tema.bgBar())
+                        fundoAtualEhClaro = true
+                    } else if (!tema.isLight && lum > 0.75) {
+                        view.setBackgroundColor(tema.bgRoot())
+                        fundoAtualEhClaro = false
+                    } else {
+                        fundoAtualEhClaro = lum > 0.52
+                    }
+                }
             }
+
             for (i in 0 until view.childCount) {
-                percorrerEAplicar(view.getChildAt(i), tema)
+                percorrerEAplicar(view.getChildAt(i), tema, fundoAtualEhClaro)
             }
         } else if (view is EditText) {
             try {
@@ -146,38 +173,56 @@ object AppGlobalThemeEngine {
                 view.setHintTextColor(tema.textSecondary())
                 (view.background as? GradientDrawable)?.apply {
                     setColor(tema.bgInput())
-                    setStroke(1, tema.borderCard())
+                    setStroke(2, tema.borderCard())
                 }
             } catch (_: Exception) {}
         } else if (view is TextView) {
             try {
-                val corAtual = view.currentTextColor
-                if (corSemantica(corAtual)) return
-                if (tema.isLight) {
-                    val claros = setOf(
-                        Color.WHITE, Color.parseColor("#E2E8F0"), Color.parseColor("#F1F5F9"),
-                        Color.parseColor("#CBD5E1"), Color.parseColor("#FAFAFA"), Color.parseColor("#ECFCCB")
-                    )
-                    val medios = setOf(Color.parseColor("#94A3B8"), Color.parseColor("#A1A1AA"), Color.parseColor("#64748B"))
-                    when (corAtual) {
-                        in claros -> view.setTextColor(tema.textPrimary())
-                        in medios -> view.setTextColor(tema.textSecondary())
-                        else -> {
-                            // Preserve accent-like colors if already dark enough? keep readable
-                            val r = Color.red(corAtual); val g = Color.green(corAtual); val b = Color.blue(corAtual)
-                            val lum = (0.299 * r + 0.587 * g + 0.114 * b)
-                            if (lum > 180) view.setTextColor(tema.textPrimary())
-                        }
+                val corTexto = view.currentTextColor
+                val bg = view.background
+
+                if (bg is GradientDrawable && corFundoOriginal != null) {
+                    val lumBg = luminancia(corFundoOriginal)
+                    if (tema.isLight && lumBg < 0.24) {
+                        bg.setColor(tema.bgInput())
+                        bg.setStroke(2, tema.borderCard())
+                        fundoAtualEhClaro = true
+                    } else {
+                        fundoAtualEhClaro = lumBg > 0.52
+                    }
+                } else if (bg is ColorDrawable && Color.alpha(bg.color) > 180) {
+                    val lumBg = luminancia(bg.color)
+                    if (tema.isLight && lumBg < 0.24) {
+                        view.setBackgroundColor(tema.bgBar())
+                        fundoAtualEhClaro = true
+                    } else {
+                        fundoAtualEhClaro = lumBg > 0.52
+                    }
+                }
+
+                if (fundoAtualEhClaro) {
+                    when (corTexto) {
+                        Color.WHITE, Color.parseColor("#F1F5F9"), Color.parseColor("#E2E8F0"),
+                        Color.parseColor("#FAFAFA"), Color.parseColor("#ECFCCB") ->
+                            view.setTextColor(tema.textPrimary())
+
+                        Color.parseColor("#CBD5E1"), Color.parseColor("#94A3B8"),
+                        Color.parseColor("#787B86"), Color.parseColor("#64748B") ->
+                            view.setTextColor(tema.textSecondary())
+
+                        Color.parseColor("#00E5FF"), Color.parseColor("#38BDF8"), Color.parseColor("#22D3EE") ->
+                            view.setTextColor(Color.parseColor("#0284C7"))
+
+                        Color.parseColor("#00E676"), Color.parseColor("#10B981") ->
+                            view.setTextColor(Color.parseColor("#15803D"))
+
+                        Color.parseColor("#FACC15"), Color.parseColor("#FF9100") ->
+                            view.setTextColor(Color.parseColor("#B45309"))
                     }
                 } else {
-                    val escuros = setOf(
-                        Color.parseColor("#0F172A"), Color.parseColor("#04101C"), Color.parseColor("#111827"),
-                        Color.BLACK
-                    )
-                    when (corAtual) {
-                        in escuros -> view.setTextColor(tema.textPrimary())
-                        Color.WHITE, Color.parseColor("#FAFAFA"), Color.parseColor("#ECFCCB"), Color.parseColor("#F1F5F9") -> view.setTextColor(tema.textPrimary())
-                        Color.parseColor("#94A3B8"), Color.parseColor("#A1A1AA"), Color.parseColor("#64748B") -> view.setTextColor(tema.textSecondary())
+                    val lumTexto = luminancia(corTexto)
+                    if (lumTexto < 0.25) {
+                        view.setTextColor(Color.WHITE)
                     }
                 }
             } catch (_: Exception) {}

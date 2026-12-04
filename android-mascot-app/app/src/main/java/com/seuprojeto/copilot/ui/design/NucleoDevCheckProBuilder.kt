@@ -544,13 +544,13 @@ object NucleoDevCheckProBuilder {
         card.addView(txtResultadoBench)
 
         var benchEmAndamento = false
-        card.addView(criarBotaoDc(context, "Executar Benchmark Real", "#2962FF") {
+        card.addView(criarBotaoDc(context, "Executar Benchmark Real 10/10 (CPU+Disco+RAM)", "#2962FF") {
             if (benchEmAndamento) {
                 android.widget.Toast.makeText(context, "Benchmark ja em execucao...", android.widget.Toast.LENGTH_SHORT).show()
                 return@criarBotaoDc
             }
             benchEmAndamento = true
-            txtResultadoBench.text = "⏳ Executando benchmark real..."
+            txtResultadoBench.text = "Executando benchmark real 10/10 (CPU+Disco+RAM)..."
             txtResultadoBench.setTextColor(Color.parseColor("#FCD34D"))
             Thread {
                 val linhas = StringBuilder()

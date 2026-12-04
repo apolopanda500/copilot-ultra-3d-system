@@ -82,6 +82,58 @@ object EconomicCalendarTtlCacheEngine {
         )
     }
 
+    /**
+     * Busca Esta Semana + Próxima Semana e mescla em um único array cronológico.
+     * Permite ver eventos futuros mesmo offline (último JSON íntegro salvo).
+     */
+    fun obterCalendarioCompletoComFuturo(context: Context, forcarRefresh: Boolean = false): String {
+        val chave = "ff_futuro_${diaBrasilia()}"
+        return obterJsonMescladoComTtl(
+            context = context,
+            chave = chave,
+            urls = listOf(
+                "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
+                "https://nfs.faireconomy.media/ff_calendar_nextweek.json"
+            ),
+            forcarRefresh = forcarRefresh
+        )
+    }
+
+    private fun obterJsonMescladoComTtl(
+        context: Context,
+        chave: String,
+        urls: List<String>,
+        forcarRefresh: Boolean
+    ): String {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val jsonSalvo = sp.getString("json_$chave", "") ?: ""
+        val tsSalvo = sp.getLong("ts_$chave", 0L)
+        val agora = System.currentTimeMillis()
+
+        if (!forcarRefresh && jsonSalvo.isNotEmpty() && (agora - tsSalvo) in 0 until TTL_MS) {
+            return jsonSalvo
+        }
+
+        val combinado = JSONArray()
+        for (url in urls) {
+            val baixado = baixarJson(url, mapOf("User-Agent" to "CopilotUltra3D/13.0")) ?: continue
+            try {
+                val arr = JSONArray(baixado)
+                for (i in 0 until arr.length()) combinado.put(arr.getJSONObject(i))
+            } catch (_: Exception) {}
+        }
+
+        if (combinado.length() > 0) {
+            val finalStr = combinado.toString()
+            sp.edit()
+                .putString("json_$chave", finalStr)
+                .putLong("ts_$chave", agora)
+                .apply()
+            return finalStr
+        }
+        return jsonSalvo
+    }
+
     private fun obterJsonComTtl(
         context: Context,
         chave: String,

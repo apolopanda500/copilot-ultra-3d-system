@@ -303,8 +303,8 @@ private fun sp(v: Float) = v * d * 0.96f
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
-            // Modo estudo/desenho: trava pan/zoom e roteia toque para ferramentas graficas
-            if (com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.isModoEstudoTravado()) {
+            // Modo estudo/desenho ou seleção/edição de objetos no gráfico
+            run {
                 val rightChart = (width - axisW).toFloat()
                 val bottomChart = lastTopo + lastPrecoH
                 val consumido = com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.processarToqueEstudo(
@@ -733,9 +733,10 @@ private fun sp(v: Float) = v * d * 0.96f
         if (w <= 0f || h <= 0f) return
 
         val tema = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual }.getOrNull()
-        val corFundo = tema?.corFundo ?: Color.parseColor("#0B1220")
-        val corGrade = tema?.corGrade ?: Color.parseColor("#16202F")
-        val corEixo = tema?.corEixo ?: Color.parseColor("#070D17")
+        val isLightTheme = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
+        val corFundo = tema?.corFundo ?: if (isLightTheme) Color.WHITE else Color.parseColor("#0B1220")
+        val corGrade = tema?.corGrade ?: if (isLightTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#16202F")
+        val corEixo = tema?.corEixo ?: if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#070D17")
         gridPaint.color = corGrade
         gridVerticalPaint.color = Color.argb(180, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
         separadorPaint.color = corGrade
@@ -792,12 +793,13 @@ private fun sp(v: Float) = v * d * 0.96f
         val corpoW = max(dp(2f), slot * 0.62f)
 
         // ---------------- Coluna de preço (fundo) + chip AUTO ----------------
+        val isLightAxis = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         val axisBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#090F1D"); style = Paint.Style.FILL
+            color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D"); style = Paint.Style.FILL
         }
         canvas.drawRect(right, topo, w, baseTotal, axisBg)
         val bordaEixoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#233862"); strokeWidth = dp(1.2f); style = Paint.Style.STROKE
+            color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#233862"); strokeWidth = dp(1.2f); style = Paint.Style.STROKE
         }
         canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
@@ -805,7 +807,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val yPrecoAtualTag = yOf(closes[fimDados - 1]).toFloat()
             .coerceIn(topo + dp(10f), precoBottom - dp(10f))
         val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8"); strokeWidth = dp(1f)
+            color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"); strokeWidth = dp(1f)
         }
         for (i in 0..5) {
             val y = topo + precoH * i / 5f

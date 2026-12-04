@@ -177,6 +177,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instancia = this
+        // Watchdog v13: intercepta exceções não tratadas e grava diagnóstico em PT-BR.
+        runCatching { com.seuprojeto.copilot.automation.engine.CrashRecoveryAndWatchdogEngine.instalarWatchdogGlobal(this) }
         // VSYNC 60–144 Hz + aceleração de GPU na janela principal.
         runCatching { com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.habilitarAltaTaxaAtualizacao(this) }
         // Governador autônomo: eco real de bateria, auto-regeneração e permissões.
@@ -1467,8 +1469,8 @@ class MainActivity : AppCompatActivity() {
     fun aplicarTemaGlobalEmTodoApp() {
         val tema = com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(this)
         try {
-            window.statusBarColor = tema.bgRoot()
-            window.navigationBarColor = tema.bgRoot()
+            window.statusBarColor = tema.bgBar()
+            window.navigationBarColor = tema.bgBar()
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS

@@ -89,6 +89,7 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
 
         val cx = w * 0.5f
         val cy = h * 0.35f
@@ -110,28 +111,31 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
     }
 
     private fun desenharNebulosaPs5(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
+        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         paintFill.shader = LinearGradient(0f, 0f, w, h,
-            intArrayOf(Color.parseColor("#050914"), Color.parseColor("#0B1936"), Color.parseColor("#060B16")),
+            if (isLightBg) intArrayOf(Color.parseColor("#F8FAFC"), Color.parseColor("#E0F2FE"), Color.parseColor("#DBEAFE"))
+            else intArrayOf(Color.parseColor("#050914"), Color.parseColor("#0B1936"), Color.parseColor("#060B16")),
             null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         val shift = sin(Math.toRadians(fase * 0.5)).toFloat() * (w * 0.12f)
         paintFill.shader = RadialGradient(cx + shift, cy, w * 0.65f,
-            intArrayOf(Color.argb(65, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(if (isLightBg) Color.argb(55, 2, 132, 199) else Color.argb(65, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx + shift, cy, w * 0.65f, paintFill)
         paintFill.shader = null
-        desenharParticulasFlutuantes(canvas, w, h, Color.parseColor("#38BDF8"))
+        desenharParticulasFlutuantes(canvas, w, h, if (isLightBg) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
     }
 
     private fun desenharGradeCyber4D(canvas: Canvas, w: Float, h: Float, cx: Float) {
-        canvas.drawColor(Color.parseColor("#040812"))
+        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
+        canvas.drawColor(if (isLightBg) Color.parseColor("#EEF4FB") else Color.parseColor("#040812"))
         val horizonteY = h * 0.28f
         paintFill.shader = LinearGradient(0f, horizonteY - 80f, 0f, horizonteY + 140f,
-            intArrayOf(Color.TRANSPARENT, Color.argb(75, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.TRANSPARENT, if (isLightBg) Color.argb(55, 2, 132, 199) else Color.argb(75, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, horizonteY - 80f, w, horizonteY + 140f, paintFill)
         paintFill.shader = null
         paintStroke.strokeWidth = 1.4f
-        paintStroke.color = Color.argb(70, 0, 229, 255)
+        paintStroke.color = if (isLightBg) Color.argb(70, 2, 132, 199) else Color.argb(70, 0, 229, 255)
         for (i in -6..6) {
             val topX = cx + i * (w * 0.045f)
             val botX = cx + i * (w * 0.18f)
@@ -141,32 +145,36 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         for (row in 0..12) {
             val t = ((row + offsetProg) / 12f)
             val y = horizonteY + (t * t) * (h - horizonteY)
-            paintStroke.color = Color.argb((t * 110).toInt().coerceIn(15, 110), 56, 189, 248)
+            paintStroke.color = if (runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)) Color.argb((t * 90).toInt().coerceIn(15, 90), 2, 132, 199) else Color.argb((t * 110).toInt().coerceIn(15, 110), 56, 189, 248)
             canvas.drawLine(0f, y, w, y, paintStroke)
         }
     }
 
     private fun desenharPortalAstral5D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
+        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         paintFill.shader = RadialGradient(cx, cy, h * 0.75f,
-            intArrayOf(Color.parseColor("#1B1038"), Color.parseColor("#050812")), null, Shader.TileMode.CLAMP)
+            if (isLightBg) intArrayOf(Color.parseColor("#EDE9FE"), Color.parseColor("#F8FAFC"))
+            else intArrayOf(Color.parseColor("#1B1038"), Color.parseColor("#050812")), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         for (ring in 1..5) {
             val rx = w * (0.14f + ring * 0.09f)
             val ry = rx * 0.65f
             paintStroke.strokeWidth = 1.8f
-            paintStroke.color = if (ring % 2 == 0) Color.argb(85, 168, 85, 247) else Color.argb(80, 0, 229, 255)
+            paintStroke.color = if (isLightBg) (if (ring % 2 == 0) Color.argb(80, 124, 58, 237) else Color.argb(80, 2, 132, 199)) else (if (ring % 2 == 0) Color.argb(85, 168, 85, 247) else Color.argb(80, 0, 229, 255))
             canvas.save()
             canvas.rotate(fase * (if (ring % 2 == 0) 0.4f else -0.35f) + ring * 30f, cx, cy)
             canvas.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), paintStroke)
             canvas.restore()
         }
-        desenharParticulasFlutuantes(canvas, w, h, Color.parseColor("#C084FC"))
+        desenharParticulasFlutuantes(canvas, w, h, if (isLightBg) Color.parseColor("#7C3AED") else Color.parseColor("#C084FC"))
     }
 
     private fun desenharSingularidade6D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
+        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         paintFill.shader = RadialGradient(cx, cy, h * 0.8f,
-            intArrayOf(Color.parseColor("#261136"), Color.parseColor("#0A1024"), Color.parseColor("#04060D")), null, Shader.TileMode.CLAMP)
+            if (isLightBg) intArrayOf(Color.parseColor("#E0F2FE"), Color.parseColor("#F8FAFC"), Color.parseColor("#EEF2FF"))
+            else intArrayOf(Color.parseColor("#261136"), Color.parseColor("#0A1024"), Color.parseColor("#04060D")), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         val eixos = 6

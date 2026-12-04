@@ -431,7 +431,9 @@ object Mt5ProfitMarketSuiteBuilder {
                 context = context,
                 chartView = chartView,
                 simboloAtual = obterAtivoFocado(context),
-                onTrocarTimeframe = onTrocarTimeframe
+                onTrocarTimeframe = onTrocarTimeframe,
+                onAbrirIndicadores = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } },
+                onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } }
             )
         })
         cardChart.addView(rowTopTools)
@@ -539,8 +541,16 @@ object Mt5ProfitMarketSuiteBuilder {
                     pintarDraw(); chartView.invalidate()
                 }
             }
-            drawBtns.add(btnDesfazer); drawBtns.add(btnLimpar)
-            rowDraw.addView(btnDesfazer); rowDraw.addView(btnLimpar)
+            val btnCor = mkBtn("Cor", null).apply {
+                setTextColor(Color.parseColor("#00E5FF"))
+                setOnClickListener { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(obterAtivoFocado(context)); chartView.invalidate() }
+            }
+            val btnExcluirSel = mkBtn("Excluir", null).apply {
+                setTextColor(Color.parseColor("#FF5252"))
+                setOnClickListener { ChartInteractiveDrawingToolsEngine.excluirSelecionado(obterAtivoFocado(context)); chartView.invalidate() }
+            }
+            drawBtns.add(btnDesfazer); drawBtns.add(btnLimpar); drawBtns.add(btnCor); drawBtns.add(btnExcluirSel)
+            rowDraw.addView(btnDesfazer); rowDraw.addView(btnLimpar); rowDraw.addView(btnCor); rowDraw.addView(btnExcluirSel)
             pintarDraw()
             cardChart.addView(rowDraw)
         }
@@ -1250,7 +1260,17 @@ object Mt5ProfitMarketSuiteBuilder {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.75f)
                         addView(TextView(context).apply {
-                            text = ev.titulo
+                            val tituloPt = com.seuprojeto.copilot.automation.engine.AutoLanguageDetectorAndTranslator
+                                .traduzirAutomaticamenteParaPtBr(ev.titulo)
+                            val countdown = if (tsEv != null && tsEv > agoraMs) {
+                                val min = (tsEv - agoraMs) / 60_000L
+                                when {
+                                    min < 60 -> "em ${min.coerceAtLeast(1)}m"
+                                    min < 1440 -> "em ${min / 60}h ${min % 60}m"
+                                    else -> "em ${min / 1440}d"
+                                }
+                            } else ""
+                            text = if (countdown.isEmpty()) tituloPt else "$tituloPt  ·  ⏳ $countdown"
                             textSize = 10.5f
                             setTextColor(if (passado) Color.parseColor("#94A3B8") else Color.parseColor("#E2E8F0"))
                         })
@@ -1354,7 +1374,8 @@ object Mt5ProfitMarketSuiteBuilder {
         }
 
         fun adicionar(dataIso: String, moedaBruta: String, impacto: String, titulo: String, atual: String, previsao: String, anterior: String) {
-            val title = titulo.trim()
+            val title = com.seuprojeto.copilot.automation.engine.AutoLanguageDetectorAndTranslator
+                .traduzirAutomaticamenteParaPtBr(titulo.trim())
             if (title.isEmpty()) return
             val moeda = moedaBruta.trim().uppercase()
             val chave = "$dataIso|$moeda|$title"
@@ -1420,11 +1441,12 @@ object Mt5ProfitMarketSuiteBuilder {
             }
         } catch (_: Exception) {}
 
-        // 2) Reserva: ForexFactory (semana atual) com Cache TTL, caso a fonte principal falhe.
-        if (listaOrdenada.isEmpty()) {
+        // 2) Reserva: ForexFactory (semana atual + próxima) com Cache TTL, caso a fonte principal falhe
+        //    ou para complementar a janela de dias futuros navegada.
+        if (listaOrdenada.isEmpty() || diaOffset > 0) {
             try {
                 val rawFf = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine
-                    .obterFallbackSemanalJson(context, forcarRefresh)
+                    .obterCalendarioCompletoComFuturo(context, forcarRefresh)
                 if (rawFf.isNotBlank()) {
                     val arr = JSONArray(rawFf)
                     for (i in 0 until arr.length()) {

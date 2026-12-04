@@ -1,241 +1,307 @@
 package com.seuprojeto.copilot.ui.design
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.seuprojeto.copilot.MarketData
 import com.seuprojeto.copilot.MiniChartView
-import com.seuprojeto.copilot.automation.engine.AndroidExternalExecutionBridge
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
-import java.io.StringReader
-import java.net.HttpURLConnection
-import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
-
-data class NoticiaMercadoItem(val titulo: String, val fonte: String, val link: String, val dataHora: String = "")
 
 object ChartFullscreenAndLiveNewsAddon {
+
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
-    fun abrirGraficoEmTelaCheia(context: Context, chartView: MiniChartView, simboloAtual: String, onTrocarTimeframe: (String) -> Unit) {
+    /** Card de notícias reais (RSS de economia) — sem fabricar manchetes. */
+    fun criarCardNoticiasTempoReal(
+        context: Context,
+        scope: kotlinx.coroutines.CoroutineScope
+    ): LinearLayout {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 12).toFloat()
+                setColor(Color.parseColor("#0C1324"))
+                setStroke(dp(context, 2), Color.parseColor("#1E3254"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(context, 8)) }
+        }
+        card.addView(TextView(context).apply {
+            text = "Notícias do Mercado"
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+        })
+        val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(lista)
+
+        fun carregar() {
+            lista.removeAllViews()
+            lista.addView(TextView(context).apply {
+                text = "Buscando manchetes..."
+                textSize = 10.5f
+                setTextColor(Color.parseColor("#94A3B8"))
+            })
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val itens = mutableListOf<Pair<String, String>>()
+                try {
+                    val url = java.net.URL("https://news.google.com/rss/search?q=economia+mercado+financeiro&hl=pt-BR&gl=BR&ceid=BR:pt-419")
+                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
+                        connectTimeout = 7000
+                        readTimeout = 9000
+                    }
+                    if (conn.responseCode == 200) {
+                        val xml = conn.inputStream.bufferedReader().use { it.readText() }
+                        val parser = org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser()
+                        parser.setInput(java.io.StringReader(xml))
+                        var dentro = false
+                        var titulo = ""
+                        var link = ""
+                        var ev = parser.eventType
+                        while (ev != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && itens.size < 6) {
+                            val tag = parser.name ?: ""
+                            when (ev) {
+                                org.xmlpull.v1.XmlPullParser.START_TAG -> {
+                                    if (tag == "item") dentro = true
+                                    else if (dentro && tag == "title") titulo = runCatching { parser.nextText().trim() }.getOrDefault("")
+                                    else if (dentro && tag == "link") link = runCatching { parser.nextText().trim() }.getOrDefault("")
+                                }
+                                org.xmlpull.v1.XmlPullParser.END_TAG -> {
+                                    if (tag == "item" && titulo.isNotBlank() && link.isNotBlank()) {
+                                        itens.add(titulo to link)
+                                        dentro = false; titulo = ""; link = ""
+                                    }
+                                }
+                            }
+                            ev = parser.next()
+                        }
+                    }
+                } catch (_: Exception) {}
+                withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    lista.removeAllViews()
+                    if (itens.isEmpty()) {
+                        lista.addView(TextView(context).apply {
+                            text = "Sem manchetes no momento (offline)."
+                            textSize = 10.5f
+                            setTextColor(Color.parseColor("#94A3B8"))
+                        })
+                    } else {
+                        itens.forEach { (titulo, link) ->
+                            lista.addView(TextView(context).apply {
+                                text = com.seuprojeto.copilot.automation.engine.AutoLanguageDetectorAndTranslator
+                                    .traduzirAutomaticamenteParaPtBr(titulo)
+                                textSize = 10.5f
+                                setTextColor(Color.parseColor("#E2E8F0"))
+                                setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
+                                setOnClickListener {
+                                    runCatching {
+                                        com.seuprojeto.copilot.automation.engine.AndroidExternalExecutionBridge
+                                            .abrirNoNavegadorReal(context, link)
+                                    }
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        carregar()
+        return card
+    }
+
+    fun abrirGraficoEmTelaCheia(
+        context: Context,
+        chartView: MiniChartView,
+        simboloAtual: String,
+        onTrocarTimeframe: (String) -> Unit,
+        onAbrirIndicadores: () -> Unit = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } },
+        onAbrirScripts: () -> Unit = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } }
+    ) {
         val parentOriginal = chartView.parent as? ViewGroup ?: return
         val indexOriginal = parentOriginal.indexOfChild(chartView)
         val paramsOriginais = chartView.layoutParams
+        val activity = context as? Activity
+        val orientacaoOriginal = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
         parentOriginal.removeView(chartView)
 
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val fsRoot = LinearLayout(context).apply {
+
+        val root = FrameLayout(context).apply { setBackgroundColor(tema.bgRoot()) }
+        val main = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#060A13"))
-            setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+
+        fun pill(rotulo: String, corTexto: Int, corFundo: Int, onClick: () -> Unit): TextView {
+            return TextView(context).apply {
+                text = rotulo
+                textSize = 10f
+                maxLines = 1
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(corTexto)
+                setPadding(dp(context, 9), dp(context, 5), dp(context, 9), dp(context, 5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 6).toFloat()
+                    setColor(corFundo)
+                    setStroke(1, tema.borderCard())
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(0, 0, dp(context, 5), 0)
+                }
+                setOnClickListener { onClick() }
+            }
         }
 
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 10).toFloat()
-                setColor(Color.parseColor("#0C1324"))
-            }
+            setBackgroundColor(tema.bgBar())
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        topBar.addView(TextView(context).apply {
-            text = "$simboloAtual · TELA CHEIA"
-            textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        fun pill(rotulo: String, cor: Int, onClick: () -> Unit) = TextView(context).apply {
-            text = rotulo; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor)
-            setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")); setStroke(1, Color.parseColor("#2A3958")) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) }
-            setOnClickListener { onClick() }
-        }
-        topBar.addView(pill("fx", Color.parseColor("#38BDF8")) { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } })
-        topBar.addView(pill("Fibo", Color.parseColor("#FFD600")) { ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto; chartView.postInvalidate(); chartView.invalidate() })
-        topBar.addView(pill("Sair", Color.parseColor("#04101C")) { dialog.dismiss() })
-        // fix: last pill had background override after creation above; rebuild Sair properly
-        // (remove the last added and add clean)
-        topBar.removeViewAt(topBar.childCount - 1)
-        topBar.addView(TextView(context).apply {
-            text = "Sair"
-            textSize = 10.5f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#04101C"))
-            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E5FF")) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 6), 0, 0, 0) }
-            setOnClickListener { dialog.dismiss() }
-        })
-        fsRoot.addView(topBar)
 
-        val scrollTfs = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(context, 6), 0, dp(context, 6)) }
-        val rowTfs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        for (tf in MarketData.TIMEFRAMES) {
-            rowTfs.addView(TextView(context).apply {
-                text = tf.rotulo; textSize = 10.5f; gravity = Gravity.CENTER; maxLines = 1
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#CBD5E1"))
-                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
-                background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#131A2A")); setStroke(1, Color.parseColor("#1E3254")) }
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
-                setOnClickListener { onTrocarTimeframe(tf.id); chartView.postInvalidate(); chartView.invalidate() }
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+
+        row.addView(TextView(context).apply {
+            text = simboloAtual
+            textSize = 11.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.accent())
+            setPadding(dp(context, 4), 0, dp(context, 10), 0)
+        })
+
+        var emPaisagem = false
+        row.addView(pill("Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {
+            emPaisagem = !emPaisagem
+            activity?.requestedOrientation = if (emPaisagem) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        })
+
+        val tfs = listOf("1m", "5m", "10m", "15m", "30m", "1H", "2H", "4H", "12H", "1D", "1S", "1M")
+        for (tf in tfs) {
+            row.addView(pill(tf, Color.parseColor("#CBD5E1"), Color.parseColor("#131C2E")) {
+                onTrocarTimeframe(tf)
+                chartView.postInvalidate(); chartView.invalidate()
             })
         }
-        scrollTfs.addView(rowTfs)
-        fsRoot.addView(scrollTfs)
+
+        row.addView(pill("Indicadores", Color.parseColor("#04101C"), Color.parseColor("#00E5FF")) { onAbrirIndicadores() })
+        row.addView(pill("Scripts", Color.parseColor("#04101C"), Color.parseColor("#38BDF8")) { onAbrirScripts() })
+
+        val ferramentas = listOf(
+            FerramentaEstudoGrafico.MIRA_OHLC to "Mira",
+            FerramentaEstudoGrafico.LINHA_TENDENCIA to "Tendencia",
+            FerramentaEstudoGrafico.LINHA_HORIZONTAL to "Linha",
+            FerramentaEstudoGrafico.RETANGULO_ZONA to "Caixa",
+            FerramentaEstudoGrafico.FIBONACCI to "Fibo"
+        )
+        for ((f, nome) in ferramentas) {
+            row.addView(pill(nome, Color.parseColor("#F1F5F9"), Color.parseColor("#1E293B")) {
+                ChartInteractiveDrawingToolsEngine.ferramentaAtiva = f
+                chartView.postInvalidate(); chartView.invalidate()
+            })
+        }
+        row.addView(pill("Desfazer", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.desfazerUltimoEstudo(simboloAtual)
+            chartView.postInvalidate(); chartView.invalidate()
+        })
+
+        scroll.addView(row)
+        topBar.addView(scroll)
+
+        val barraEdicao = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            setBackgroundColor(Color.argb(235, 15, 23, 42))
+            visibility = View.GONE
+        }
+        fun atualizarBarraEdicao() {
+            val sel = ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual)
+            barraEdicao.visibility = if (sel != null) View.VISIBLE else View.GONE
+        }
+        barraEdicao.addView(pill("Cor", Color.parseColor("#00E5FF"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
+        })
+        barraEdicao.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) {
+            ChartInteractiveDrawingToolsEngine.excluirSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
+        })
+        barraEdicao.addView(pill("Limpar", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
+        })
+
+        val btnSair = pill("X Sair", Color.parseColor("#04101C"), Color.parseColor("#00E676")) { dialog.dismiss() }
+        topBar.addView(btnSair)
+        main.addView(topBar)
+        main.addView(barraEdicao)
 
         chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        fsRoot.addView(chartView)
+        main.addView(chartView)
+        root.addView(main)
+
+        val sync = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                atualizarBarraEdicao()
+                chartView.postDelayed(this, 220L)
+            }
+        }
+        chartView.postDelayed(sync, 220L)
+
+        dialog.setContentView(root)
+        dialog.window?.let { win ->
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                win.insetsController?.let { ctrl ->
+                    ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                win.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+            }
+        }
 
         dialog.setOnDismissListener {
-            try { (chartView.parent as? ViewGroup)?.removeView(chartView) } catch (_: Exception) {}
+            chartView.removeCallbacks(sync)
+            activity?.requestedOrientation = orientacaoOriginal
+            (chartView.parent as? ViewGroup)?.removeView(chartView)
             chartView.layoutParams = paramsOriginais
-            if (indexOriginal in 0..parentOriginal.childCount) parentOriginal.addView(chartView, indexOriginal)
-            else parentOriginal.addView(chartView)
+            if (indexOriginal in 0..parentOriginal.childCount) parentOriginal.addView(chartView, indexOriginal) else parentOriginal.addView(chartView)
             chartView.postInvalidate(); chartView.invalidate()
         }
-        dialog.setContentView(fsRoot)
         dialog.show()
-    }
-
-    fun criarCardNoticiasTempoReal(context: Context, scope: CoroutineScope): LinearLayout {
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context, 2), Color.parseColor("#1E3254")) }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
-        }
-        val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 4)) }
-        header.addView(TextView(context).apply {
-            text = "Notícias do Mercado"; textSize = 12f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val txtAtualizado = TextView(context).apply { text = ""; textSize = 9f; setTextColor(Color.parseColor("#64748B")); setPadding(0, 0, dp(context, 8), 0) }
-        val btn = TextView(context).apply {
-            text = "Atualizar"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF"))
-            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132038")) }
-        }
-        header.addView(txtAtualizado); header.addView(btn); card.addView(header)
-        val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }; card.addView(lista)
-
-        fun carregar() {
-            lista.removeAllViews()
-            lista.addView(TextView(context).apply { text = "Buscando manchetes..."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")) })
-            scope.launch(Dispatchers.IO) {
-                val itens = buscarManchetesReaisEconomia()
-                val agora = SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).format(java.util.Date())
-                withContext(Dispatchers.Main) {
-                    txtAtualizado.text = "Atualizado: $agora"
-                    lista.removeAllViews()
-                    if (itens.isEmpty()) {
-                        lista.addView(TextView(context).apply { text = "Sem manchetes no momento."; textSize = 10.5f; setTextColor(Color.parseColor("#94A3B8")) })
-                    } else {
-                        itens.take(8).forEachIndexed { idx, n ->
-                            val row = LinearLayout(context).apply {
-                                orientation = LinearLayout.VERTICAL
-                                setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-                                background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) }
-                                addView(TextView(context).apply { text = n.titulo; textSize = 11f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#E2E8F0")) })
-                                val meta = buildString {
-                                    if (n.dataHora.isNotBlank()) append(n.dataHora)
-                                    if (n.fonte.isNotBlank()) { if (isNotEmpty()) append(" • "); append(n.fonte) }
-                                    append(" • Toque para ler")
-                                }
-                                addView(TextView(context).apply { text = meta; textSize = 9.5f; setTextColor(Color.parseColor("#38BDF8")); setPadding(0, dp(context, 2), 0, 0) })
-                                setOnClickListener { if (n.link.startsWith("http")) AndroidExternalExecutionBridge.abrirNoNavegadorReal(context, n.link) }
-                            }
-                            lista.addView(row)
-                        }
-                    }
-                }
-            }
-        }
-        btn.setOnClickListener { carregar() }
-        carregar()
-        return card
-    }
-
-    private fun formatarDataHoraRss(raw: String): String {
-        val entrada = raw.trim()
-        if (entrada.isBlank()) return ""
-        val formatos = listOf(
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd HH:mm:ss"
-        )
-        for (pat in formatos) {
-            try {
-                val sdf = SimpleDateFormat(pat, Locale.US)
-                if (pat.contains("'Z'") && !pat.contains("X")) sdf.timeZone = TimeZone.getTimeZone("UTC")
-                val dt = sdf.parse(entrada) ?: continue
-                val out = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
-                out.timeZone = TimeZone.getDefault()
-                return out.format(dt)
-            } catch (_: Exception) {}
-        }
-        return entrada.take(16)
-    }
-
-    private fun buscarManchetesReaisEconomia(): List<NoticiaMercadoItem> {
-        val lista = mutableListOf<NoticiaMercadoItem>()
-        try {
-            val url = URL("https://news.google.com/rss/search?q=economia+mercado+financeiro&hl=pt-BR&gl=BR&ceid=BR:pt-419")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "CopilotUltra3D/12.3")
-                connectTimeout = 8000; readTimeout = 10000
-            }
-            if (conn.responseCode == 200) {
-                val xml = conn.inputStream.bufferedReader().use { it.readText() }
-                val parser = XmlPullParserFactory.newInstance().newPullParser()
-                parser.setInput(StringReader(xml))
-                var dentro = false; var titulo = ""; var link = ""; var pubDate = ""
-                var event = parser.eventType
-                while (event != XmlPullParser.END_DOCUMENT && lista.size < 10) {
-                    val tag = parser.name ?: ""
-                    when (event) {
-                        XmlPullParser.START_TAG -> {
-                            if (tag == "item") dentro = true
-                            else if (dentro && tag == "title") titulo = runCatching { parser.nextText().trim() }.getOrDefault("")
-                            else if (dentro && tag == "link") link = runCatching { parser.nextText().trim() }.getOrDefault("")
-                            else if (dentro && (tag == "pubDate" || tag == "published" || tag == "updated")) pubDate = runCatching { parser.nextText().trim() }.getOrDefault("")
-                        }
-                        XmlPullParser.END_TAG -> {
-                            if (tag == "item") {
-                                if (titulo.isNotEmpty() && link.isNotEmpty()) {
-                                    val partes = titulo.split(" - ")
-                                    val fonte = if (partes.size > 1) partes.last() else "Mercado & Economia"
-                                    val tituloLimpo = if (partes.size > 1) partes.dropLast(1).joinToString(" - ").ifEmpty { titulo } else titulo
-                                    lista.add(NoticiaMercadoItem(tituloLimpo, fonte, link, formatarDataHoraRss(pubDate)))
-                                }
-                                dentro = false; titulo = ""; link = ""; pubDate = ""
-                            }
-                        }
-                    }
-                    event = parser.next()
-                }
-            }
-        } catch (_: Exception) {}
-        return lista
     }
 }

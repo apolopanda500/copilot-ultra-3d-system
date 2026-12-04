@@ -19,7 +19,18 @@ object LivingAiBrainAndProactiveEngine {
             }
             historicoConversa.add(role to mensagem.take(1200))
         }
+        try {
+            contextoApp?.let { ctx ->
+                SemanticVectorMemoryEngine.indexarDocumento(
+                    ctx,
+                    if (role == "user") "CONVERSA" else "RESPOSTA_IA",
+                    mensagem
+                )
+            }
+        } catch (_: Exception) {}
     }
+
+    private var contextoApp: android.content.Context? = null
 
     fun limparMemoriaSessao() {
         synchronized(historicoConversa) {
@@ -32,6 +43,7 @@ object LivingAiBrainAndProactiveEngine {
      * histórico recente da conversa e instrução para sempre trazer ideias úteis e próximos passos.
      */
     fun montarPromptSistemaVivo(context: Context, diretrizExtra: String = ""): String {
+        contextoApp = context.applicationContext
         val perfil = MascotCustomProfileAndPowerHub.obterPerfilAtual(context)
         val horaBr = BrazilianTemporalChronosEngine.obterSnapshotTemporalAtual().dataHoraFormatada
         val ativoFocado = Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context)
@@ -59,8 +71,22 @@ object LivingAiBrainAndProactiveEngine {
             }
         }
 
-        return if (memoriaStr.isEmpty()) contextoVivo
-        else "$contextoVivo\n\n[HISTÓRICO RECENTE DA CONVERSA]\n$memoriaStr"
+        val memoriaSemantica = try {
+            val ultimaPergunta = synchronized(historicoConversa) {
+                historicoConversa.lastOrNull { it.first == "user" }?.second.orEmpty()
+            }
+            if (ultimaPergunta.isNotBlank()) {
+                SemanticVectorMemoryEngine.buscarContextoRelevante(context, ultimaPergunta, 3)
+                    .joinToString("\n") { "• [${it.categoria}] ${it.conteudo.take(220)}" }
+            } else ""
+        } catch (_: Exception) { "" }
+
+        return when {
+            memoriaSemantica.isEmpty() && memoriaStr.isEmpty() -> contextoVivo
+            memoriaSemantica.isEmpty() -> "$contextoVivo\n\n[HISTÓRICO RECENTE DA CONVERSA]\n$memoriaStr"
+            memoriaStr.isEmpty() -> "$contextoVivo\n\n[MEMÓRIA SEMÂNTICA DE SESSÕES ANTERIORES]\n$memoriaSemantica"
+            else -> "$contextoVivo\n\n[HISTÓRICO RECENTE DA CONVERSA]\n$memoriaStr\n\n[MEMÓRIA SEMÂNTICA DE SESSÕES ANTERIORES]\n$memoriaSemantica"
+        }
     }
 
     /**

@@ -64,7 +64,10 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/json", "Utilitários", "/json <objeto_json>", "Valida e formata JSON com indentação"),
         DefinicaoComandoSlash("/rm", "Utilitários", "/rm <arquivo>", "Remove um arquivo específico do projeto ativo"),
         DefinicaoComandoSlash("/ajuda", "Utilitários", "/ajuda [filtro]", "Lista todos os comandos '/' disponíveis com sintaxe exata"),
-        DefinicaoComandoSlash("/script", "Dev & IA", "/script <indicador>", "Compila e aplica script real no gráfico (ema, sma, bb, hline)")
+        DefinicaoComandoSlash("/script", "Dev & IA", "/script <indicador>", "Compila e aplica script real no gráfico (ema, sma, bb, hline)"),
+        DefinicaoComandoSlash("/backup", "Utilitários", "/backup", "Cria snapshot atômico do estado do app (sem chaves privadas)"),
+        DefinicaoComandoSlash("/restaurar", "Utilitários", "/restaurar", "Restaura o snapshot mais recente do workspace"),
+        DefinicaoComandoSlash("/watchdog", "Utilitários", "/watchdog", "Mostra o último diagnóstico de falha recuperada")
     )
 
     suspend fun executarComandoSlash(
@@ -172,6 +175,15 @@ object SlashCommandMasterRegistry {
                 val res = ChartRealScriptEngine.compilarEAdicionarScript(context, arg)
                 return "${res}\n(Abra a aba Mercado ou digite '/aba mercado' para visualizar no gráfico ao vivo.)"
             }
+            "/backup" -> return AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(
+                WorkspaceSnapshotBackupEngine.criarSnapshotCompleto(context)
+            )
+            "/restaurar" -> return AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(
+                WorkspaceSnapshotBackupEngine.restaurarUltimoSnapshot(context)
+            )
+            "/watchdog" -> return AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(
+                CrashRecoveryAndWatchdogEngine.obterUltimoDiagnosticoRecuperacao(context)
+            )
         }
 
         // 5. ENCAMINHA PARA RUNTIME / PREVIEW / SWARM
@@ -188,10 +200,14 @@ object SlashCommandMasterRegistry {
         // 8. SUGESTÃO INTELIGENTE SE O USUÁRIO DIGITOU UM '/' DESCONHECIDO
         val parecidos = CATALOGO_COMPLETO.filter { it.comando.contains(token.removePrefix("/")) }
         return if (parecidos.isNotEmpty()) {
-            "Comando '$token' não reconhecido. Você quis dizer:\n" +
-                parecidos.joinToString("\n") { "  • ${it.sintaxe} — ${it.descricaoReal}" }
+            AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(
+                "Comando '$token' não reconhecido. Você quis dizer:\n" +
+                    parecidos.joinToString("\n") { "  • ${it.sintaxe} — ${it.descricaoReal}" }
+            )
         } else {
-            "Comando '$token' desconhecido. Digite '/ajuda' para listar todos os ${CATALOGO_COMPLETO.size} comandos '/' reais."
+            AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(
+                "Comando '$token' desconhecido. Digite '/ajuda' para listar todos os ${CATALOGO_COMPLETO.size} comandos '/' reais."
+            )
         }
     }
 
