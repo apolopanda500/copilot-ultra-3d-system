@@ -350,6 +350,16 @@ object ArenaPs5QuantumHubBuilder {
             setStroke(1, Color.parseColor("#254E7A"))
         }
         cardEstudio.addView(previewAvatarView)
+        cardEstudio.addView(
+            ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
+                context = context,
+                chaveLayout = "arena_espelho_3d",
+                targetView = previewAvatarView,
+                padraoDp = 215,
+                minDp = 150,
+                maxDp = 420
+            ) { previewAvatarView.postInvalidate() }
+        )
 
         // Estúdio 100% do zero: controles reais, sem duplicação Traje/Arsenal.
         val studioView = MascotFullCustomStudio.criarEstudioPersonalizacaoZero(
@@ -508,6 +518,16 @@ object ArenaPs5QuantumHubBuilder {
             ).apply { setMargins(0, 0, 0, dp(context, 6)) }
         }
         cardQuantumTree.addView(quantumView)
+        cardQuantumTree.addView(
+            ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
+                context = context,
+                chaveLayout = "arena_quantum_tree",
+                targetView = quantumView,
+                padraoDp = 360,
+                minDp = 200,
+                maxDp = 520
+            ) { quantumView.postInvalidate() }
+        )
         cardQuantumTree.addView(txtResumoQuantum)
         cardQuantumTree.addView(txtDetalheNo)
         root.addView(cardQuantumTree)

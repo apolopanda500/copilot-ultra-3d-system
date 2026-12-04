@@ -1,11 +1,13 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import android.content.Intent
 import com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
 import com.seuprojeto.copilot.ui.design.ArenaLiveDimensionBackgroundView
 import com.seuprojeto.copilot.ui.design.MascotCustomProfileAndPowerHub
 import com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder
 import com.seuprojeto.copilot.ui.design.TemaFundoArena
+import com.seuprojeto.copilot.ui.design.ChartRealScriptEngine
 import java.io.File
 
 data class DefinicaoComandoSlash(
@@ -18,39 +20,51 @@ data class DefinicaoComandoSlash(
 object SlashCommandMasterRegistry {
 
     val CATALOGO_COMPLETO = listOf(
-        DefinicaoComandoSlash("/build", "Dev & IA", "/build <objetivo>", "Cria projeto multi-arquivo completo com agentes"),
-        DefinicaoComandoSlash("/projeto", "Dev & IA", "/projeto <nome> <web|python|kotlin|mql5>", "Gera estrutura inicial de projeto no workspace"),
-        DefinicaoComandoSlash("/editar", "Dev & IA", "/editar <arquivo> <instrucao>", "Cria ou modifica codigo em arquivo do projeto"),
-        DefinicaoComandoSlash("/refatorar", "Dev & IA", "/refatorar <melhoria>", "Aplica refatoracao coordenada no projeto ativo"),
-        DefinicaoComandoSlash("/ver", "Dev & IA", "/ver <arquivo>", "Exibe o codigo-fonte numerado linha por linha"),
-        DefinicaoComandoSlash("/preview", "Dev & IA", "/preview", "Abre Live Preview (WebView) do index.html do projeto"),
-        DefinicaoComandoSlash("/tree", "Dev & IA", "/tree", "Mostra arvore de arquivos do projeto ativo"),
-        DefinicaoComandoSlash("/projetos", "Dev & IA", "/projetos", "Lista projetos do workspace"),
-        DefinicaoComandoSlash("/cd", "Dev & IA", "/cd <nome>", "Alterna projeto ativo"),
-        DefinicaoComandoSlash("/exportar", "Dev & IA", "/exportar", "Exporta projeto em ZIP para Downloads"),
-        DefinicaoComandoSlash("/git", "Git & Deploy", "/git <status|log|commit|push>", "Versionamento e push via API REST GitHub"),
-        DefinicaoComandoSlash("/deploy", "Git & Deploy", "/deploy <url_ou_repo>", "Dispara deploy (webhook ou GitHub Actions)"),
-        DefinicaoComandoSlash("/key", "Git & Deploy", "/key <provedor> <chave>", "Salva chave de API (github, openrouter...)"),
-        DefinicaoComandoSlash("/swarm", "Agentes IA", "/swarm <desafio>", "Conselho multi-agente (Arquiteto+Engenheiro+Auditor)"),
-        DefinicaoComandoSlash("/ideias", "Agentes IA", "/ideias", "Sugestoes proativas com contexto atual"),
-        DefinicaoComandoSlash("/limparmem", "Agentes IA", "/limparmem", "Reinicia memoria conversacional da sessao"),
-        DefinicaoComandoSlash("/mercado", "Mercado", "/mercado <ATIVO>", "Ativa streaming do ativo e abre aba Mercado"),
-        DefinicaoComandoSlash("/alerta", "Mercado", "/alerta <ATIVO> <PRECO>", "Cria alerta de preco na notificacao"),
-        DefinicaoComandoSlash("/abrir", "Android", "/abrir <app_ou_config>", "Abre app instalado ou configuracoes"),
-        DefinicaoComandoSlash("/lanterna", "Android", "/lanterna <on|off>", "Liga/desliga flash LED"),
-        DefinicaoComandoSlash("/timer", "Android", "/timer <segundos>", "Cria temporizador no relogio"),
-        DefinicaoComandoSlash("/alarme", "Android", "/alarme <HH:MM>", "Configura alarme no relogio"),
-        DefinicaoComandoSlash("/aba", "Android", "/aba <nucleo|arena|terminal|mercado|ajustes>", "Navega para aba do app"),
-        DefinicaoComandoSlash("/mascote", "Android", "/mascote <on|off>", "Ativa/oculta mascote flutuante"),
-        DefinicaoComandoSlash("/fundo", "Android", "/fundo <3d|4d|5d|6d>", "Altera fundo da Arena"),
-        DefinicaoComandoSlash("/limpar", "Android", "/limpar", "Limpa caches temporarios seguros"),
-        DefinicaoComandoSlash("/status", "Android", "/status", "Telemetria (bateria, eco, rede, workspace)"),
-        DefinicaoComandoSlash("/hash", "Utilitarios", "/hash <texto>", "SHA-256 offline"),
-        DefinicaoComandoSlash("/base64", "Utilitarios", "/base64 <texto>", "Base64 offline"),
-        DefinicaoComandoSlash("/json", "Utilitarios", "/json <json>", "Valida/formata JSON"),
-        DefinicaoComandoSlash("/calc", "Utilitarios", "/calc <expressao>", "Calculadora offline simples"),
-        DefinicaoComandoSlash("/rm", "Utilitarios", "/rm <arquivo>", "Remove arquivo do projeto ativo"),
-        DefinicaoComandoSlash("/ajuda", "Utilitarios", "/ajuda [filtro]", "Lista comandos slash disponiveis")
+        // 1. ENGENHARIA, PROJETOS & CÓDIGO
+        DefinicaoComandoSlash("/build", "Dev & IA", "/build <objetivo>", "Cria projeto multi-arquivo completo com agentes Arquiteto e Construtor"),
+        DefinicaoComandoSlash("/projeto", "Dev & IA", "/projeto <nome> <web|python|kotlin|mql5>", "Gera estrutura inicial limpa de projeto no workspace"),
+        DefinicaoComandoSlash("/editar", "Dev & IA", "/editar <arquivo> <instrução>", "Cria ou modifica código real em qualquer arquivo do projeto"),
+        DefinicaoComandoSlash("/refatorar", "Dev & IA", "/refatorar <melhoria>", "Aplica refatoração coordenada nos arquivos do projeto ativo"),
+        DefinicaoComandoSlash("/ver", "Dev & IA", "/ver <arquivo>", "Exibe o código-fonte numerado linha por linha"),
+        DefinicaoComandoSlash("/preview", "Dev & IA", "/preview", "Abre Live Preview interativo (WebView) do index.html gerado"),
+        DefinicaoComandoSlash("/tree", "Dev & IA", "/tree", "Mostra a árvore completa de diretórios e tamanhos do projeto"),
+        DefinicaoComandoSlash("/projetos", "Dev & IA", "/projetos", "Lista todos os projetos salvos no workspace"),
+        DefinicaoComandoSlash("/cd", "Dev & IA", "/cd <nome_projeto>", "Alterna o projeto ativo no workspace"),
+        DefinicaoComandoSlash("/exportar", "Dev & IA", "/exportar", "Compacta o projeto ativo em .ZIP na pasta Downloads do Android"),
+
+        // 2. GIT, GITHUB & DEPLOY CI/CD
+        DefinicaoComandoSlash("/git", "Git & Deploy", "/git <status|log|commit|push>", "Versionamento real e envio via API REST para o GitHub"),
+        DefinicaoComandoSlash("/deploy", "Git & Deploy", "/deploy <webhook_ou_usuario/repo>", "Dispara deploy remoto (Render/Vercel) ou GitHub Actions"),
+        DefinicaoComandoSlash("/key", "Git & Deploy", "/key <provedor> <chave>", "Salva chave de API (github, openrouter, groq, gemini, openai)"),
+
+        // 3. INTELIGÊNCIA ARTIFICIAL & MULTI-AGENTE
+        DefinicaoComandoSlash("/swarm", "Agentes IA", "/swarm <desafio>", "Conselho paralelo de 3 agentes (Arquiteto + Engenheiro + Auditor)"),
+        DefinicaoComandoSlash("/ideias", "Agentes IA", "/ideias", "Gera sugestões proativas contextualizadas com seu ambiente atual"),
+        DefinicaoComandoSlash("/limparmem", "Agentes IA", "/limparmem", "Reinicia a janela de memória conversacional da sessão"),
+
+        // 4. MERCADO AO VIVO & ALERTAS
+        DefinicaoComandoSlash("/mercado", "Mercado", "/mercado <ATIVO>", "Ativa streaming em tempo real do ativo e abre a aba Mercado"),
+        DefinicaoComandoSlash("/alerta", "Mercado", "/alerta <ATIVO> <PRECO>", "Cria alerta instantâneo na notificação ao atingir o preço"),
+
+        // 5. SISTEMA ANDROID, HARDWARE & ABAS
+        DefinicaoComandoSlash("/abrir", "Android", "/abrir <app_ou_config>", "Abre aplicativo instalado (whatsapp, chrome, etc.) ou ajustes do Android"),
+        DefinicaoComandoSlash("/lanterna", "Android", "/lanterna <on|off>", "Liga ou desliga o flash LED físico do celular"),
+        DefinicaoComandoSlash("/timer", "Android", "/timer <segundos>", "Cria temporizador real no Relógio do sistema Android"),
+        DefinicaoComandoSlash("/alarme", "Android", "/alarme <HH:MM>", "Configura alarme real no Relógio do Android"),
+        DefinicaoComandoSlash("/aba", "Android", "/aba <nucleo|arena|terminal|mercado|ajustes>", "Navega imediatamente para qualquer aba do Copilot"),
+        DefinicaoComandoSlash("/mascote", "Android", "/mascote <on|off>", "Ativa ou oculta o mascote flutuante na tela"),
+        DefinicaoComandoSlash("/fundo", "Android", "/fundo <3d|4d|5d|6d>", "Altera o ambiente interativo vivo da aba Arena"),
+        DefinicaoComandoSlash("/limpar", "Android", "/limpar", "Limpa caches temporários seguros preservando workspace e backups"),
+        DefinicaoComandoSlash("/status", "Android", "/status", "Exibe telemetria completa (Bateria, Eco-Mode, Rede, Nível, Poder e Workspace)"),
+
+        // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
+        DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
+        DefinicaoComandoSlash("/hash", "Utilitários", "/hash <texto>", "Gera assinatura SHA-256 instantânea offline"),
+        DefinicaoComandoSlash("/base64", "Utilitários", "/base64 <texto>", "Codifica texto em Base64 offline"),
+        DefinicaoComandoSlash("/json", "Utilitários", "/json <objeto_json>", "Valida e formata JSON com indentação"),
+        DefinicaoComandoSlash("/rm", "Utilitários", "/rm <arquivo>", "Remove um arquivo específico do projeto ativo"),
+        DefinicaoComandoSlash("/ajuda", "Utilitários", "/ajuda [filtro]", "Lista todos os comandos '/' disponíveis com sintaxe exata"),
+        DefinicaoComandoSlash("/script", "Dev & IA", "/script <indicador>", "Compila e aplica script real no gráfico (ema, sma, bb, hline)")
     )
 
     suspend fun executarComandoSlash(
@@ -65,47 +79,53 @@ object SlashCommandMasterRegistry {
         val token = cmd.substringBefore(" ").lowercase()
         val arg = cmd.substringAfter(" ", "").trim()
 
+        // 1. MENU / AJUDA / AUTOCOMPLETAR DE COMANDOS '/'
         if (token == "/" || token == "/ajuda" || token == "/help" || token == "/comandos") {
             return renderizarCatalogoSlash(arg)
         }
 
+        // 2. STATUS COMPLETO DO ECOSSISTEMA (/status)
         if (token == "/status" || token == "/diag") {
             val perfil = MascotCustomProfileAndPowerHub.obterPerfilAtual(context)
-            val hud = try { RollerCoinStyleRackAndXpEngine.obterEstadoHud(context) } catch (_: Exception) { null }
-            val eco = try { AutonomousSelfHealingAndEcoGovernor.avaliarEstadoTermicoEBateria(context) } catch (_: Exception) { "N/D" }
-            val online = try { OfflineResilienceAndLocalEngine.temInternetAtiva(context) } catch (_: Exception) { false }
-            val proj = try { AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context) } catch (_: Exception) { null }
+            val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
+            val eco = AutonomousSelfHealingAndEcoGovernor.avaliarEstadoTermicoEBateria(context)
+            val perms = AutonomousSelfHealingAndEcoGovernor.auditarPermissoesMaximasAndroid(context)
+            val online = OfflineResilienceAndLocalEngine.temInternetAtiva(context)
+            val proj = AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context)
             val arqs = proj?.walkTopDown()?.count { it.isFile } ?: 0
-            val ativo = try { Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifEmpty { "Nenhum" } } catch (_: Exception) { "N/D" }
-            return buildString {
-                appendLine("STATUS OPERACIONAL (${perfil.nome})")
-                appendLine("- Rede: ${if (online) "ONLINE" else "OFFLINE"}")
-                appendLine("- Energia/Eco: $eco")
-                if (hud != null) appendLine("- Nivel ${hud.nivel} (${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP)")
-                appendLine("- Workspace: ${proj?.name ?: "N/D"} ($arqs arquivos)")
-                appendLine("- Mercado focado: $ativo")
-            }.trim()
+            val ativo = Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifEmpty { "Nenhum" }
+
+            return """
+                ⚡ [STATUS OPERACIONAL 2026 · ${perfil.nome}]
+                • Rede & Motor: ${if (online) "ONLINE (Tempo Real)" else "OFFLINE (Cache & Local Ativos)"}
+                • Energia & FPS: $eco
+                • Permissões Android: ${perms.totalConcedidas}/${perms.totalPossiveis} concedidas
+                • Evolução & Poder: Nível ${hud.nivel} (${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP) · ${hud.poderTotalFormatado}
+                • Workspace Ativo: ${proj.name} ($arqs arquivo(s))
+                • Mercado Focado: $ativo
+            """.trimIndent()
         }
 
-        if (token == "/limparmem" || token == "/limpamem") {
-            LivingAiBrainAndProactiveEngine.limparMemoriaSessao()
-            return "Memoria conversacional da sessao reiniciada."
-        }
-
+        // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)
         if (token == "/aba") {
-            val alvo = arg.lowercase()
-            val mapa = mapOf(
-                "nucleo" to 0, "nucleo" to 0, "arena" to 1, "terminal" to 3, "mercado" to 2, "ajustes" to 4
+            val mapaAbas = mapOf(
+                "nucleo" to "ir para nucleo",
+                "núcleo" to "ir para nucleo",
+                "arena" to "ir para arena",
+                "terminal" to "ir para terminal",
+                "mercado" to "ir para mercado",
+                "ajustes" to "ir para ajustes"
             )
-            val idx = mapa[alvo] ?: return "Uso: /aba <nucleo|arena|terminal|mercado|ajustes>"
-            val intent = android.content.Intent(context, com.seuprojeto.copilot.MainActivity::class.java).apply {
-                putExtra("abrir_aba_index", idx)
-                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val acao = mapaAbas[arg.lowercase()]
+                ?: return "Uso: /aba <nucleo | arena | terminal | mercado | ajustes>"
+            if (arg.lowercase() == "mercado") {
+                val ativo = Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifEmpty { "BTCUSD" }
+                return RealSystemActionExecutor.tentarExecutarAcaoReal(context, "mercado $ativo")
             }
-            context.startActivity(intent)
-            return "Navegando para aba solicitada."
+            return RealSystemActionExecutor.tentarExecutarAcaoReal(context, acao)
         }
 
+        // 4. ATALHOS '/' PARA AÇÕES REAIS DO ANDROID & AMBIENTE
         when (token) {
             "/abrir" -> return RealSystemActionExecutor.tentarExecutarAcaoReal(context, "abrir $arg")
             "/lanterna" -> {
@@ -127,41 +147,51 @@ object SlashCommandMasterRegistry {
                     else -> TemaFundoArena.NEBULOSA_PS5
                 }
                 ArenaLiveDimensionBackgroundView.salvarTema(context, tema)
-                return "Fundo da Arena alterado para: ${tema.nomeExato}."
+                return "🌌 Fundo da Arena alterado para: ${tema.nomeExato}."
             }
             "/limpar" -> return RealSystemActionExecutor.tentarExecutarAcaoReal(context, "limpar cache")
+            "/limparmem" -> {
+                LivingAiBrainAndProactiveEngine.limparMemoriaSessao()
+                return "🧹 Memória conversacional da sessão reiniciada."
+            }
             "/calc" -> {
-                if (arg.isBlank()) return "Uso: /calc (1450 * 0.15) + 85"
-                return try {
-                    val expr = arg.replace(",", ".").replace(" ", "")
-                    val r = avaliarExpressaoSimples(expr)
-                    if (r != null) "Resultado: $arg = ${if (r % 1.0 == 0.0) r.toLong().toString() else "%.6f".format(r).trimEnd('0').trimEnd('.')}" else "Uso: /calc 10+20*3"
-                } catch (_: Exception) { "Nao foi possivel calcular. Uso: /calc 10+20*3" }
+                val exprLimpa = arg.replace(",", ".").replace("\\s+".toRegex(), "")
+                val r = avaliarExpressaoSimples(exprLimpa)
+                return if (r != null) "⚡ Resultado: $exprLimpa = $r" else "Uso: /calc (1450 * 0.15) + 85"
             }
             "/rm" -> {
                 if (arg.isEmpty() || arg.contains("..")) return "Uso: /rm <caminho_arquivo_no_projeto>"
                 val alvo = File(AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context), arg)
-                return if (alvo.exists() && alvo.isFile && alvo.delete()) "Arquivo removido: $arg" else "Arquivo '$arg' nao encontrado."
+                return if (alvo.exists() && alvo.isFile && alvo.delete()) {
+                    "🗑️ Arquivo removido: $arg"
+                } else {
+                    "⚠️ Arquivo '$arg' não encontrado."
+                }
+            }
+            "/script" -> {
+                val res = ChartRealScriptEngine.compilarEAdicionarScript(context, arg)
+                return "${res}\n(Abra a aba Mercado ou digite '/aba mercado' para visualizar no gráfico ao vivo.)"
             }
         }
 
-        // Runtime preview/swarm/hash/base64/json/run
+        // 5. ENCAMINHA PARA RUNTIME / PREVIEW / SWARM
         TerminalLocalRuntimeAndPreviewEngine.processarRuntimeESwarm(context, cmd, chamarIa)?.let { return it }
 
-        // Workspace multi-arquivo
-        AutonomousAgenticWorkspaceEngine.processarWorkspaceAutonomo(context, cmd, onStatusProgresso, chamarIa)?.let { return it }
+        // 6. ENCAMINHA PARA WORKSPACE MULTI-ARQUIVO (/build, /criar, /refatorar, /tree, /projetos, /cd, /exportar)
+        AutonomousAgenticWorkspaceEngine.processarWorkspaceAutonomo(
+            context, cmd, onStatusProgresso, chamarIa
+        )?.let { return it }
 
-        // Dev/git/deploy
-        TerminalCodingAndGitDeployEngine.processarComandoDev(context, cmd) { sys, usr ->
-            chamarIa(sys, usr)
-        }?.let { return it }
+        // 7. ENCAMINHA PARA MOBILE DEV STUDIO & GIT (/projeto, /editar, /ver, /git, /deploy)
+        TerminalCodingAndGitDeployEngine.processarComandoDev(context, cmd) { sys, usr -> chamarIa(sys, usr) }?.let { return it }
 
+        // 8. SUGESTÃO INTELIGENTE SE O USUÁRIO DIGITOU UM '/' DESCONHECIDO
         val parecidos = CATALOGO_COMPLETO.filter { it.comando.contains(token.removePrefix("/")) }
         return if (parecidos.isNotEmpty()) {
-            "Comando '$token' nao reconhecido. Voce quis dizer:\n" +
-                parecidos.joinToString("\n") { "  - ${it.sintaxe} — ${it.descricaoReal}" }
+            "Comando '$token' não reconhecido. Você quis dizer:\n" +
+                parecidos.joinToString("\n") { "  • ${it.sintaxe} — ${it.descricaoReal}" }
         } else {
-            "Comando '$token' desconhecido. Digite '/ajuda' para listar comandos."
+            "Comando '$token' desconhecido. Digite '/ajuda' para listar todos os ${CATALOGO_COMPLETO.size} comandos '/' reais."
         }
     }
 
@@ -175,54 +205,36 @@ object SlashCommandMasterRegistry {
             }
         }
         if (filtrados.isEmpty()) return "Nenhum comando encontrado para '$filtroRaw'. Digite '/ajuda'."
+
         return buildString {
-            appendLine("CENTRAL DE COMANDOS '/' (${filtrados.size}):")
+            appendLine("⚡ CENTRAL DE COMANDOS '/' (${filtrados.size} comandos reais ativos):")
             filtrados.groupBy { it.categoria }.forEach { (cat, lista) ->
                 appendLine("\n[$cat]")
                 lista.forEach { def ->
-                    appendLine("  - ${def.sintaxe} -> ${def.descricaoReal}")
+                    appendLine("  - ${def.sintaxe} → ${def.descricaoReal}")
                 }
             }
         }.trim()
     }
 
     private fun avaliarExpressaoSimples(expr: String): Double? {
-        // Parser simples: suporta + - * / e parenteses
         return try {
-            object {
-                var i = 0
-                fun peek() = expr.getOrNull(i)
-                fun consume() = expr[i++]
-                fun parseExpr(): Double {
-                    var v = parseTerm()
-                    while (peek() == '+' || peek() == '-') {
-                        val op = consume()
-                        val r = parseTerm()
-                        v = if (op == '+') v + r else v - r
-                    }
-                    return v
+            val clean = expr.replace(",", ".").replace("\\s+".toRegex(), "")
+            val tokens = Regex("(?<=[+\\-*/()])|(?=[+\\-*/()])").split(clean).filter { it.isNotEmpty() }
+            if (tokens.size == 3) {
+                val a = tokens[0].toDoubleOrNull() ?: return null
+                val op = tokens[1]
+                val b = tokens[2].toDoubleOrNull() ?: return null
+                when (op) {
+                    "+" -> a + b
+                    "-" -> a - b
+                    "*" -> a * b
+                    "/" -> if (b != 0.0) a / b else null
+                    else -> null
                 }
-                fun parseTerm(): Double {
-                    var v = parseFactor()
-                    while (peek() == '*' || peek() == '/') {
-                        val op = consume()
-                        val r = parseFactor()
-                        v = if (op == '*') v * r else v / r
-                    }
-                    return v
-                }
-                fun parseFactor(): Double {
-                    if (peek() == '-') { consume(); return -parseFactor() }
-                    if (peek() == '+') { consume(); return parseFactor() }
-                    if (peek() == '(') {
-                        consume(); val v = parseExpr(); if (peek() == ')') consume(); return v
-                    }
-                    val start = i
-                    while (peek()?.isDigit() == true || peek() == '.') consume()
-                    if (start == i) throw IllegalArgumentException("num")
-                    return expr.substring(start, i).toDouble()
-                }
-            }.parseExpr()
-        } catch (_: Exception) { null }
+            } else null
+        } catch (_: Exception) {
+            null
+        }
     }
 }

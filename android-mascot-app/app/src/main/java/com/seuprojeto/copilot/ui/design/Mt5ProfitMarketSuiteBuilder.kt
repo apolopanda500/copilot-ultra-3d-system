@@ -34,11 +34,30 @@ object Mt5ProfitMarketSuiteBuilder {
 
     private var timeframeAtual = "15m"
 
-    private fun tfIdCanonico(tf: String): String = when (tf.trim().lowercase()) {
-        "1m" -> "1m"; "5m" -> "5m"; "15m" -> "15m"; "1h" -> "1h"; "4h" -> "4h"; "1d" -> "1d"; "1s", "1sem", "1w" -> "1w"; else -> tf.trim().lowercase()
+    private fun tfIdCanonico(tf: String): String {
+        val raw = tf.trim()
+        val low = raw.lowercase()
+        return when {
+            low == "1mo" || raw == "1M" || low == "mensal" -> "1mo"
+            low == "1s" || low == "1sem" || low == "1w" -> "1w"
+            low == "12h" -> "12h"
+            low == "4h" -> "4h"
+            low == "2h" -> "2h"
+            low == "1h" || low == "60m" -> "1h"
+            low == "30m" -> "30m"
+            low == "15m" -> "15m"
+            low == "10m" -> "10m"
+            low == "5m" -> "5m"
+            low == "1m" -> "1m"
+            low == "1d" -> "1d"
+            else -> low
+        }
     }
     private fun tfLabel(tfId: String): String = when (tfIdCanonico(tfId)) {
-        "1m" -> "1m"; "5m" -> "5m"; "15m" -> "15m"; "1h" -> "1H"; "4h" -> "4H"; "1d" -> "1D"; "1w" -> "1S"; else -> tfId
+        "1m" -> "1m"; "5m" -> "5m"; "10m" -> "10m"; "15m" -> "15m"; "30m" -> "30m"
+        "1h" -> "1H"; "2h" -> "2H"; "4h" -> "4H"; "12h" -> "12H"
+        "1d" -> "1D"; "1w" -> "1S"; "1mo" -> "1M"
+        else -> tfId
     }
     private var formatoAtual = "Candles"
     private var categoriaAtiva = "Todos"
@@ -390,7 +409,7 @@ object Mt5ProfitMarketSuiteBuilder {
             abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
         })
         rowTopTools.addView(pillAcao("Script", "#38BDF8") {
-            IndicatorScriptEngine.abrirEditorScript(context) { msg ->
+            ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { msg ->
                 chartView.postInvalidate()
                 onFeedbackStatus(msg)
             }
@@ -418,31 +437,39 @@ object Mt5ProfitMarketSuiteBuilder {
         cardChart.addView(rowTopTools)
 
 
+        val scrollTfs = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, 0, 0, dp(context, 6))
+        }
         val rowTfs = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(context, 6))
         }
         val tfViews = mutableListOf<TextView>()
         fun pintarTfs() {
             tfViews.forEach { tv ->
-                val sel = (tv.tag as? String) == timeframeAtual
-                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#787B86"))
+                val sel = tfIdCanonico(tv.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
+                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#94A3B8"))
                 tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 5).toFloat()
+                    cornerRadius = dp(context, 6).toFloat()
                     setColor(if (sel) Color.parseColor("#2563EB") else Color.parseColor("#0F172A"))
+                    setStroke(1, if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#1E3254"))
                 }
             }
         }
-        for (tfId in listOf("1m", "5m", "15m", "1h", "4h", "1d", "1w")) {
+        for (tfId in listOf("1m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "12h", "1d", "1w", "1mo")) {
             val lbl = tfLabel(tfId)
             val tv = TextView(context).apply {
                 text = lbl
                 tag = tfId
-                textSize = 10f
+                textSize = 10.5f
                 gravity = Gravity.CENTER
+                maxLines = 1
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(context, 4), 0) }
                 setOnClickListener {
                     timeframeAtual = tfId
                     pintarTfs()
@@ -454,13 +481,92 @@ object Mt5ProfitMarketSuiteBuilder {
             rowTfs.addView(tv)
         }
         pintarTfs()
-        cardChart.addView(rowTfs)
+        scrollTfs.addView(rowTfs)
+        cardChart.addView(scrollTfs)
+
+        // Barra de ferramentas de estudo grafico (Mira, Tendencia, Linha, Caixa, Fibo)
+        run {
+            val rowDraw = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(context, 4))
+            }
+            val drawBtns = mutableListOf<TextView>()
+            fun pintarDraw() {
+                drawBtns.forEach { b ->
+                    val f = b.tag as? FerramentaEstudoGrafico
+                    val ativo = f != null && ChartInteractiveDrawingToolsEngine.ferramentaAtiva == f
+                    b.setTextColor(if (ativo) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
+                    b.background = GradientDrawable().apply {
+                        cornerRadius = dp(context, 6).toFloat()
+                        setColor(if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#101827"))
+                        setStroke(1, if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#24324D"))
+                    }
+                }
+            }
+            fun mkBtn(label: String, f: FerramentaEstudoGrafico?): TextView = TextView(context).apply {
+                text = label; tag = f; textSize = 9.5f; maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
+            }
+            val ferramentas = listOf(
+                "Mira" to FerramentaEstudoGrafico.MIRA_OHLC,
+                "Tendencia" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
+                "Linha" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
+                "Caixa" to FerramentaEstudoGrafico.RETANGULO_ZONA,
+                "Fibo" to FerramentaEstudoGrafico.FIBONACCI
+            )
+            for ((lbl, f) in ferramentas) {
+                val b = mkBtn(lbl, f)
+                b.setOnClickListener {
+                    ChartInteractiveDrawingToolsEngine.ferramentaAtiva =
+                        if (ChartInteractiveDrawingToolsEngine.ferramentaAtiva == f) FerramentaEstudoGrafico.NAVEGAR else f
+                    pintarDraw(); chartView.invalidate()
+                }
+                drawBtns.add(b); rowDraw.addView(b)
+            }
+            val btnDesfazer = mkBtn("Desfazer", null).apply {
+                setOnClickListener {
+                    ChartInteractiveDrawingToolsEngine.desfazerUltimoEstudo(obterAtivoFocado(context))
+                    chartView.invalidate()
+                }
+            }
+            val btnLimpar = mkBtn("Limpar", null).apply {
+                setOnClickListener {
+                    ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(obterAtivoFocado(context))
+                    ChartInteractiveDrawingToolsEngine.ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
+                    pintarDraw(); chartView.invalidate()
+                }
+            }
+            drawBtns.add(btnDesfazer); drawBtns.add(btnLimpar)
+            rowDraw.addView(btnDesfazer); rowDraw.addView(btnLimpar)
+            pintarDraw()
+            cardChart.addView(rowDraw)
+        }
 
         chartView.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(context, 295)
         )
         cardChart.addView(chartView)
+        cardChart.addView(
+            ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
+                context = context,
+                chaveLayout = "mercado_chart_principal",
+                targetView = chartView,
+                padraoDp = 295,
+                minDp = 180,
+                maxDp = 620
+            ) { chartView.postInvalidate() }
+        )
+        cardChart.addView(
+            ResizablePaneAndSubIndicatorEngine.criarBarraControleDimensoesGrafico(
+                context = context,
+                chartView = chartView,
+                chaveGrafico = "mercado_chart_principal"
+            ) { chartView.postInvalidate() }
+        )
 
         val txtPressao = TextView(context).apply {
             text = "Fluxo Profit: 55% Comprador · 45% Vendedor"

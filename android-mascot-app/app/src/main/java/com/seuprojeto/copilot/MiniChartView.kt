@@ -115,6 +115,8 @@ class MiniChartView(
     private var lastMinVal = 0.0
     private var lastTopo = 0f
     private var lastPrecoH = 1f
+    private var lastInicio = 0
+    private var lastFimDados = 0
 
     // Inércia do pan (rolagem "solta", como terminal/TradingView)
     private var velocityTracker: VelocityTracker? = null
@@ -301,6 +303,29 @@ private fun sp(v: Float) = v * d * 0.96f
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
+            // Modo estudo/desenho: trava pan/zoom e roteia toque para ferramentas graficas
+            if (com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.isModoEstudoTravado()) {
+                val rightChart = (width - axisW).toFloat()
+                val bottomChart = lastTopo + lastPrecoH
+                val consumido = com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.processarToqueEstudo(
+                    event = event,
+                    simbolo = symbol.ifBlank { "ATIVO" },
+                    startIdx = lastInicio,
+                    endIdx = lastFimDados,
+                    minPreco = lastMinVal,
+                    maxPreco = lastMaxVal,
+                    highs = highs,
+                    lows = lows,
+                    left = padLeft,
+                    top = lastTopo,
+                    right = rightChart,
+                    bottom = bottomChart
+                ) { invalidate() }
+                if (consumido) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return@setOnTouchListener true
+                }
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     pararFling()
@@ -630,7 +655,8 @@ private fun sp(v: Float) = v * d * 0.96f
         val topo = headerH
         val volAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
         val temVolume = volAtivo && volumes.isNotEmpty() && volumes.any { it > 0 }
-        val volH = if (temVolume) (h - topo - timeAxisH) * 0.20f else 0f
+        val ratioSub = com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context)
+        val volH = if (temVolume) (h - topo - timeAxisH) * ratioSub else 0f
         val precoBottom = h - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         return max(dp(40f), precoBottom - topo)
     }
@@ -744,7 +770,8 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val volAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
         val temVolume = volAtivo && volumes.size >= closes.size && volumes.subList(inicioDados, fimDados).any { it > 0 }
-        val volH = if (temVolume) (baseTotal - topo - timeAxisH) * 0.20f else 0f
+        val ratioSub = com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context)
+        val volH = if (temVolume) (baseTotal - topo - timeAxisH) * ratioSub else 0f
         val precoBottom = baseTotal - timeAxisH - (if (temVolume) volH + dp(4f) else 0f)
         val precoH = max(dp(40f), precoBottom - topo)
         val volumeTop = precoBottom + dp(4f)
@@ -757,6 +784,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val minVal = centro - range / 2.0
 
         lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
+        lastInicio = inicio; lastFimDados = fimDados
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
         val n = (fim - inicio).coerceAtLeast(1) // inclui espaço futuro
@@ -765,20 +793,25 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // ---------------- Coluna de preço (fundo) + chip AUTO ----------------
         val axisBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0B1220"); style = Paint.Style.FILL
+            color = Color.parseColor("#090F1D"); style = Paint.Style.FILL
         }
         canvas.drawRect(right, topo, w, baseTotal, axisBg)
-        canvas.drawLine(right, topo, right, baseTotal, separadorPaint)
+        val bordaEixoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#233862"); strokeWidth = dp(1.2f); style = Paint.Style.STROKE
+        }
+        canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
-        // Y da etiqueta viva do último preço: os rótulos do eixo que ficarem a
-        // menos de 14dp dela são omitidos para nunca haver texto sobreposto.
         val yPrecoAtualTag = yOf(closes[fimDados - 1]).toFloat()
             .coerceIn(topo + dp(10f), precoBottom - dp(10f))
-        for (i in 0..4) {
-            val y = topo + precoH * i / 4f
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#38BDF8"); strokeWidth = dp(1f)
+        }
+        for (i in 0..5) {
+            val y = topo + precoH * i / 5f
             canvas.drawLine(padLeft, y, right, y, gridPaint)
-            val preco = maxVal - range * i / 4.0
+            canvas.drawLine(right, y, right + dp(5f), y, tickPaint)
+            val preco = maxVal - range * i / 5.0
             if (kotlin.math.abs(y - yPrecoAtualTag) >= dp(14f)) {
                 canvas.drawText(fmtPrice(preco), w - dp(4f), y + dp(3f), axisPaint)
             }
@@ -975,6 +1008,21 @@ private fun sp(v: Float) = v * d * 0.96f
                 offsetX = padLeft + slot / 2f
             )
             canvas.restore()
+
+            // Scripts reais (/script, EMA/SMA/BB/HLINE) desenhados sobre a area de preco
+            com.seuprojeto.copilot.ui.design.ChartRealScriptEngine.renderizarScriptsSobreCandles(
+                context = context,
+                canvas = canvas,
+                closes = closes,
+                startIdx = inicio,
+                endIdx = fimDados,
+                minPreco = lastMinVal,
+                maxPreco = lastMaxVal,
+                left = padLeft,
+                top = topo,
+                right = right,
+                bottom = precoBottom
+            )
         } catch (_: Exception) {}
 
         var idxFocoCross = -1
@@ -1016,6 +1064,26 @@ private fun sp(v: Float) = v * d * 0.96f
                 stepX = slot,
                 larguraAreaGrafico = right,
                 paintTexto = smallPaint
+            )
+        } catch (_: Exception) {}
+
+        // Ferramentas interativas de estudo (Mira, Tendencia, Linha, Caixa, Fibo)
+        try {
+            com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.desenharEstudosNoCanvas(
+                canvas = canvas,
+                simbolo = symbol.ifBlank { "ATIVO" },
+                startIdx = inicio,
+                endIdx = fimDados,
+                minPreco = lastMinVal,
+                maxPreco = lastMaxVal,
+                opens = opens,
+                highs = highs,
+                lows = lows,
+                closes = closes,
+                left = padLeft,
+                top = topo,
+                right = right,
+                bottom = precoBottom
             )
         } catch (_: Exception) {}
 

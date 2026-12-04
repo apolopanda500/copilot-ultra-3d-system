@@ -16,12 +16,18 @@ import com.seuprojeto.copilot.automation.engine.DefinicaoComandoSlash
 import com.seuprojeto.copilot.automation.engine.SlashCommandMasterRegistry
 
 /**
- * Palette interativa de comandos '/' estilo OpenCode.
+ * Palette interativa de comandos '/' estilo OpenCode:
+ * Abre imediatamente acima do input ao digitar '/', filtra em tempo real
+ * e exibe comando à esquerda + descrição à direita com destaque #E08A5E.
  */
 object SlashCommandPaletteOverlay {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
+    /**
+     * Cria o painel flutuante da palette e vincula automaticamente ao EditText do Terminal.
+     * Deve ser posicionado logo acima da caixa de digitação na aba Terminal.
+     */
     fun criarEVincularPalette(
         context: Context,
         edtInput: EditText,
@@ -38,12 +44,17 @@ object SlashCommandPaletteOverlay {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(context, 8), 0, dp(context, 8), dp(context, 4)) }
+            ).apply {
+                setMargins(dp(context, 8), 0, dp(context, 8), dp(context, 4))
+            }
         }
 
         val scrollLista = ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 210))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(context, 210)
+            )
         }
 
         val listaRows = LinearLayout(context).apply {
@@ -55,7 +66,7 @@ object SlashCommandPaletteOverlay {
 
         var indiceDestaque = 0
 
-        fun renderizarItensFiltrados(queryRaw: String) {
+        fun renderizarItensFiltrados(queryRaw: String, onExecutar: (String) -> Unit) {
             listaRows.removeAllViews()
             val filtro = queryRaw.trim().lowercase()
 
@@ -85,6 +96,7 @@ object SlashCommandPaletteOverlay {
 
             correspondencias.forEachIndexed { idx, def ->
                 val focado = (idx == indiceDestaque)
+
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -122,7 +134,7 @@ object SlashCommandPaletteOverlay {
                         edtInput.requestFocus()
                     } else {
                         edtInput.setText("")
-                        onExecutarImediato(def.comando)
+                        onExecutar(def.comando)
                     }
                 }
 
@@ -134,7 +146,7 @@ object SlashCommandPaletteOverlay {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 indiceDestaque = 0
-                renderizarItensFiltrados(s?.toString().orEmpty())
+                renderizarItensFiltrados(s?.toString().orEmpty(), onExecutarImediato)
             }
             override fun afterTextChanged(s: Editable?) {}
         })

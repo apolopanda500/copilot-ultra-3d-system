@@ -35,16 +35,33 @@ object ChartFullscreenAndLiveNewsAddon {
         val parentOriginal = chartView.parent as? ViewGroup ?: return
         val indexOriginal = parentOriginal.indexOfChild(chartView)
         val paramsOriginais = chartView.layoutParams
+
         parentOriginal.removeView(chartView)
+
         val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val fsRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setBackgroundColor(Color.parseColor("#060A13"))
             setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
         }
-        val topBar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 6)) }
-        topBar.addView(TextView(context).apply { text = simboloAtual; textSize = 13f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+
+        val topBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 10).toFloat()
+                setColor(Color.parseColor("#0C1324"))
+            }
+        }
+        topBar.addView(TextView(context).apply {
+            text = "$simboloAtual · TELA CHEIA"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
         fun pill(rotulo: String, cor: Int, onClick: () -> Unit) = TextView(context).apply {
             text = rotulo; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor)
             setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
@@ -54,25 +71,45 @@ object ChartFullscreenAndLiveNewsAddon {
         }
         topBar.addView(pill("fx", Color.parseColor("#38BDF8")) { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } })
         topBar.addView(pill("Fibo", Color.parseColor("#FFD600")) { ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto; chartView.postInvalidate(); chartView.invalidate() })
-        topBar.addView(pill("Sair", Color.parseColor("#FF5252")) { dialog.dismiss() })
+        topBar.addView(pill("Sair", Color.parseColor("#04101C")) { dialog.dismiss() })
+        // fix: last pill had background override after creation above; rebuild Sair properly
+        // (remove the last added and add clean)
+        topBar.removeViewAt(topBar.childCount - 1)
+        topBar.addView(TextView(context).apply {
+            text = "Sair"
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#04101C"))
+            setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E5FF")) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 6), 0, 0, 0) }
+            setOnClickListener { dialog.dismiss() }
+        })
         fsRoot.addView(topBar)
-        val rowTfs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(context, 6)) }
+
+        val scrollTfs = android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(context, 6), 0, dp(context, 6)) }
+        val rowTfs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         for (tf in MarketData.TIMEFRAMES) {
             rowTfs.addView(TextView(context).apply {
-                text = tf.rotulo; textSize = 10.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#CBD5E1"))
-                setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
-                background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#131A2A")) }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
+                text = tf.rotulo; textSize = 10.5f; gravity = Gravity.CENTER; maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#CBD5E1"))
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#131A2A")); setStroke(1, Color.parseColor("#1E3254")) }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
                 setOnClickListener { onTrocarTimeframe(tf.id); chartView.postInvalidate(); chartView.invalidate() }
             })
         }
-        fsRoot.addView(rowTfs)
+        scrollTfs.addView(rowTfs)
+        fsRoot.addView(scrollTfs)
+
         chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         fsRoot.addView(chartView)
+
         dialog.setOnDismissListener {
-            fsRoot.removeView(chartView)
+            try { (chartView.parent as? ViewGroup)?.removeView(chartView) } catch (_: Exception) {}
             chartView.layoutParams = paramsOriginais
-            parentOriginal.addView(chartView, indexOriginal.coerceIn(0, parentOriginal.childCount))
+            if (indexOriginal in 0..parentOriginal.childCount) parentOriginal.addView(chartView, indexOriginal)
+            else parentOriginal.addView(chartView)
             chartView.postInvalidate(); chartView.invalidate()
         }
         dialog.setContentView(fsRoot)
