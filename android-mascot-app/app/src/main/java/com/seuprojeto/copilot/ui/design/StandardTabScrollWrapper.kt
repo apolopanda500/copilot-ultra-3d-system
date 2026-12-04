@@ -73,8 +73,9 @@ object StandardTabScrollWrapper {
         corFundo: Int = Color.parseColor("#070B14"),
         viewFundoFixa: View? = null
     ): FrameLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val frame = FrameLayout(context).apply {
-            setBackgroundColor(corFundo)
+            setBackgroundColor(tema.bgRoot())
         }
         if (viewFundoFixa != null) {
             frame.addView(viewFundoFixa, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -109,14 +110,14 @@ object StandardTabScrollWrapper {
         val trilhaVisual = FrameLayout(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 4).toFloat()
-                setColor(Color.argb(175, 24, 38, 68))
+                setColor(tema.borderCard())
             }
         }
 
         val thumbCursor = View(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 4).toFloat()
-                setColor(Color.parseColor("#00E5FF"))
+                setColor(tema.accent())
             }
         }
         trilhaVisual.addView(thumbCursor, FrameLayout.LayoutParams(larguraVisual, alturaThumb))
@@ -140,11 +141,11 @@ object StandardTabScrollWrapper {
                 textSize = 11f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.parseColor("#04101C"))
+                setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
                 setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 16).toFloat()
-                    setColor(Color.parseColor("#00E5FF"))
+                    setColor(tema.accent())
                 }
                 setOnClickListener {
                     if (noFim) {
@@ -201,7 +202,7 @@ object StandardTabScrollWrapper {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    (thumbCursor.background as? GradientDrawable)?.setColor(Color.parseColor("#00E5FF"))
+                    (thumbCursor.background as? GradientDrawable)?.setColor(tema.accent())
                     v.parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }

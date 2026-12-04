@@ -69,12 +69,17 @@ object MestreUnificadoToggleCard {
         onExportarBackup: () -> Unit,
         onRestaurarBackup: () -> Unit,
         onAbrirPrivacidade: () -> Unit,
-        onExibirMensagem: (String) -> Unit = {}
+        onExibirMensagem: (String) -> Unit = {},
+        onTemaAlterado: ((TemaGlobalApp) -> Unit)? = null
     ): LinearLayout {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 18))
         }
+
+        root.addView(criarCardSeletorTemaGlobal(context) { novoTema ->
+            onTemaAlterado?.invoke(novoTema)
+        })
 
         val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         val tudoAtivo = sp.getBoolean("modo_mestre_unificado_ativo", true)
@@ -245,6 +250,95 @@ object MestreUnificadoToggleCard {
         root.addView(rowConta)
 
         return root
+    }
+
+    private fun criarCardSeletorTemaGlobal(
+        context: Context,
+        onTemaAlterado: (TemaGlobalApp) -> Unit
+    ): LinearLayout {
+        val temaAtual = AppGlobalThemeEngine.obterTemaAtual(context)
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(temaAtual.bgCard())
+                setStroke(dp(2), temaAtual.accent())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(10)) }
+        }
+
+        card.addView(TextView(context).apply {
+            text = "TEMA GLOBAL DO APLICATIVO (TODAS AS ABAS)"
+            textSize = 11.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(temaAtual.textPrimary())
+            setPadding(0, 0, 0, dp(4))
+        })
+
+        val txtSub = TextView(context).apply {
+            text = "Ativo: ${temaAtual.nomeExibicao} · Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
+            textSize = 10f
+            setTextColor(temaAtual.textSecondary())
+            setPadding(0, 0, 0, dp(8))
+        }
+        card.addView(txtSub)
+
+        val rowTemas = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val btns = mutableListOf<Pair<TemaGlobalApp, TextView>>()
+
+        fun pintarBotoes(selecionado: TemaGlobalApp) {
+            btns.forEach { (t, tv) ->
+                val ativo = (t == selecionado)
+                tv.setTextColor(
+                    when {
+                        ativo && t == TemaGlobalApp.CLARO_LIGHT -> Color.WHITE
+                        ativo -> Color.parseColor("#04101C")
+                        else -> selecionado.textPrimary()
+                    }
+                )
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(if (ativo) t.accent() else selecionado.bgInput())
+                    setStroke(if (ativo) 2 else 1, if (ativo) t.accentAlt() else selecionado.borderCard())
+                }
+            }
+        }
+
+        for (t in TemaGlobalApp.entries) {
+            val btn = TextView(context).apply {
+                text = t.nomeExibicao
+                textSize = 9.5f
+                maxLines = 1
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(2, 0, 2, 0)
+                }
+                setOnClickListener {
+                    if (AppGlobalThemeEngine.obterTemaAtual(context) == t) return@setOnClickListener
+                    AppGlobalThemeEngine.salvarTemaAtual(context, t)
+                    txtSub.text = "Ativo: ${t.nomeExibicao} · Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
+                    pintarBotoes(t)
+                    onTemaAlterado(t)
+                }
+            }
+            btns.add(t to btn)
+            rowTemas.addView(btn)
+        }
+        pintarBotoes(temaAtual)
+        card.addView(rowTemas)
+
+        return card
     }
 
     private fun alternarLanternaReal(context: Context, onFeedback: (String) -> Unit) {

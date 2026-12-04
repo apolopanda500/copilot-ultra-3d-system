@@ -39,7 +39,8 @@ class AjustesTabBuilder(
     private val onAjustesChanged: () -> Unit,
     private val onNotify: (String) -> Unit,
     private val onShowAlterarSenha: () -> Unit,
-    private val onToggleUltraMode: () -> Unit
+    private val onToggleUltraMode: () -> Unit,
+    private val onTemaAlterado: () -> Unit = {}
 ) {
     private val collapsibles = mutableListOf<Pair<LinearLayout, TextView>>()
 
@@ -78,7 +79,8 @@ class AjustesTabBuilder(
                     context.startActivity(intent)
                 } catch (_: Exception) { onNotify("Não foi possível abrir a política.") }
             },
-            onExibirMensagem = { msg -> onNotify(msg) }
+            onExibirMensagem = { msg -> onNotify(msg) },
+            onTemaAlterado = { onTemaAlterado() }
         )
         v.addView(master)
 

@@ -344,6 +344,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        try { aplicarTemaGlobalEmTodoApp() } catch (_: Exception) {}
         enableImmersiveFullscreen()
         garantirOverlayFlutuante()
         // Volta do background: oculta só na Arena, mostra nas demais abas.
@@ -873,6 +874,10 @@ class MainActivity : AppCompatActivity() {
             val aba = mgr.obterAbaAtiva()
             aba.bufferSaida.append(txt)
             if (aba.bufferSaida.length > 12000) aba.bufferSaida.delete(0, aba.bufferSaida.length - 9000)
+            try {
+                val abas = mgr.listarAbas(); val nomes = abas.toMap()
+                com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.salvarEstadoAutomatico(this, mgr.abaAtivaId, mgr.mapearLogs(), nomes)
+            } catch (_: Exception) {}
         }
     }
     private fun terminalLogText(): String {
@@ -916,9 +921,11 @@ class MainActivity : AppCompatActivity() {
 
         val ide = card()
         var outRef: TextView? = null
-        val tabMgr = com.seuprojeto.copilot.ui.design.MultiTabTerminalManager(this) { aba ->
+        var registrarEstadoTerminalFn: (() -> Unit)? = null
+        val tabMgr = com.seuprojeto.copilot.ui.design.MultiTabTerminalManager(this, { aba ->
             try { outRef?.text = if (aba.bufferSaida.isEmpty()) "Pronto. Envie sua pergunta ou comando." else aba.bufferSaida.toString().takeLast(12000) } catch (_: Exception) {}
-        }
+            registrarEstadoTerminalFn?.invoke()
+        }, { registrarEstadoTerminalFn?.invoke() })
         terminalTabManager = tabMgr
         ide.addView(tabMgr.viewBarraAbas)
         val tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,2) } }
@@ -958,13 +965,14 @@ class MainActivity : AppCompatActivity() {
         if (terminalLogText().isEmpty()) {
             out.text = ""
         }
+        var ultimoSalvoTerminal = ""
         fun refreshOut() {
             val tl = terminalLogText()
             val abaAtiva = tabMgr.obterAbaAtiva()
-            val sufixo = if (abaAtiva.ocupada) "\n▌ trabalhando..." else ""
+            val sufixo = if (abaAtiva.ocupada) "\n⌛ trabalhando..." else ""
             val texto = if (tl.isEmpty()) "Pronto. Envie sua pergunta ou comando." else (tl.takeLast(12000) + sufixo)
             out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(texto), android.widget.TextView.BufferType.SPANNABLE)
-            terminalHeaderHandles?.atualizarDadosReais?.invoke(1, tl.length)
+            terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, tl.length, ultimoSalvoTerminal)
             com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = abaAtiva.ocupada)
         }
         com.seuprojeto.copilot.ui.design.TerminalSmoothScrollController.vincularAncoraComTeclado(outScroll, out)
@@ -979,8 +987,11 @@ class MainActivity : AppCompatActivity() {
                 val abas = tabMgr.listarAbas()
                 val nomes = abas.toMap()
                 com.seuprojeto.copilot.automation.engine.AutoSessionResumeAndEasyCommands.salvarEstadoAutomatico(this@MainActivity, tabMgr.abaAtivaId, tabMgr.mapearLogs(), nomes)
+                ultimoSalvoTerminal = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
             } catch (_: Exception) {}
         }
+        registrarEstadoTerminalFn = { registrarEstadoTerminal() }
         registrarEstadoTerminal()
 
         // Live refresh enquanto ocupado: mostra progresso em tempo real
@@ -988,10 +999,8 @@ class MainActivity : AppCompatActivity() {
         val tickLive = object : Runnable {
             override fun run() {
                 try {
-                    if (tabMgr.obterAbaAtiva().ocupada) {
-                        refreshOut()
-                        registrarEstadoTerminal()
-                    }
+                    if (tabMgr.obterAbaAtiva().ocupada) refreshOut()
+                    registrarEstadoTerminal()
                 } catch (_: Exception) {}
                 handlerLive.postDelayed(this, 350L)
             }
@@ -1258,7 +1267,7 @@ class MainActivity : AppCompatActivity() {
                                 tabMgr.adicionarLinhaNaAba(abaExecId, line)
                                 registrarEstadoTerminal()
                                 if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true) }
-                                terminalHeaderHandles?.atualizarDadosReais?.invoke(1, terminalLogText().length)
+                                terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
                             }
                         }
                     }
@@ -1294,7 +1303,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     tabMgr.marcarStatusOcupada(abaExecId, false)
                     if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true) }
-                    terminalHeaderHandles?.atualizarDadosReais?.invoke(1, terminalLogText().length)
+                    terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
                     registrarEstadoTerminal()
                 }
             }.start()
@@ -1350,8 +1359,7 @@ class MainActivity : AppCompatActivity() {
             onLimparVisorAba = { clearTerminalLog(); refreshOut() },
             onNotificarStatus = { msg -> try { android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Exception) {} }
         )
-        val barraTermux = com.seuprojeto.copilot.ui.design.TermuxStyleExtraKeysAndShell.criarBarraTeclasExtrasTermux(this, input) { }
-        ide.addView(barraTermux)
+        // barras fixas removidas (termux/dock extra)
         ide.addView(dock)
 
         // Chips rápidos do Terminal (agente vivo + workspace + git/deploy)
@@ -1421,7 +1429,8 @@ class MainActivity : AppCompatActivity() {
             onAjustesChanged = ::recarregarAbaAjustes,
             onNotify = ::aviso,
             onShowAlterarSenha = ::mostrarDialogoAlterarSenha,
-            onToggleUltraMode = ::toggleUltraMode
+            onToggleUltraMode = ::toggleUltraMode,
+            onTemaAlterado = { aplicarTemaGlobalEmTodoApp() }
         ).build()
 
     // buildVoiceButton REMOVIDO — agora usa createPillButton padronizado
@@ -1455,6 +1464,35 @@ class MainActivity : AppCompatActivity() {
 
     /** Troca a aba Ajustes por uma versão atualizada (reflete o estado salvo). */
     /** Diálogo de alteração de senha (atual → nova → confirmar). */
+    fun aplicarTemaGlobalEmTodoApp() {
+        val tema = com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(this)
+        try {
+            window.statusBarColor = tema.bgRoot()
+            window.navigationBarColor = tema.bgRoot()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (tema.isLight) mask else 0, mask)
+            }
+        } catch (_: Exception) {}
+
+        try {
+            val tvEnum = com.seuprojeto.copilot.ui.design.TemaGraficoTv.entries
+            com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual = if (tema.isLight) {
+                tvEnum.firstOrNull { it.name.contains("LIGHT", true) } ?: tvEnum.last()
+            } else {
+                tvEnum.firstOrNull { it.name.contains("DARK", true) } ?: tvEnum.first()
+            }
+        } catch (_: Exception) {}
+
+        try { recarregarAbaAjustes() } catch (_: Exception) {}
+        try {
+            val root = window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content)
+            com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.aplicarTemaNaHierarquia(this, root)
+        } catch (_: Exception) {}
+        try { selectTab(currentTab) } catch (_: Exception) {}
+    }
+
     private fun mostrarDialogoAlterarSenha() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

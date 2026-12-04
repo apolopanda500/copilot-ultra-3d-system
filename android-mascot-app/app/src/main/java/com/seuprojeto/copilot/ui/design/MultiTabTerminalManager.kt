@@ -21,7 +21,8 @@ data class SessaoAbaTerminal(
 
 class MultiTabTerminalManager(
     private val context: Context,
-    private val onAbaSelecionada: (SessaoAbaTerminal) -> Unit
+    private val onAbaSelecionada: (SessaoAbaTerminal) -> Unit,
+    private val onEstadoMutado: (() -> Unit)? = null
 ) {
     private val abas = mutableListOf<SessaoAbaTerminal>()
     private var proximoId = 1
@@ -49,6 +50,7 @@ class MultiTabTerminalManager(
     fun listarAbas(): List<Pair<Int, String>> = abas.map { it.id to it.titulo }
     fun mapearLogs(): Map<Int, String> = abas.associate { it.id to it.bufferSaida.toString() }
     fun obterLogAba(id: Int): String = abas.firstOrNull { it.id == id }?.bufferSaida?.toString().orEmpty()
+    private fun notificarMutacao() { try { onEstadoMutado?.invoke() } catch (_: Exception) {} }
 
     /** Recria uma aba vinda de uma sessao salva, preservando id/titulo/conteudo. */
     fun restaurarAba(id: Int, titulo: String, conteudoLog: String, ativa: Boolean) {
@@ -63,7 +65,7 @@ class MultiTabTerminalManager(
             aba.bufferSaida.append(conteudoLog)
             abas.add(aba)
         }
-        if (ativa) selecionarAba(id) else renderizarBarraAbas()
+        if (ativa) selecionarAba(id) else { renderizarBarraAbas(); notificarMutacao() }
     }
 
     fun criarNovaAba(nomeOpcional: String? = null): SessaoAbaTerminal {
@@ -82,6 +84,7 @@ class MultiTabTerminalManager(
         abaAtivaId = alvo.id
         renderizarBarraAbas()
         onAbaSelecionada(alvo)
+        notificarMutacao()
     }
 
     fun fecharAba(id: Int) {
@@ -93,6 +96,7 @@ class MultiTabTerminalManager(
             if (abaAtivaId == id) abaAtivaId = abas.last().id
             renderizarBarraAbas()
             onAbaSelecionada(obterAbaAtiva())
+            notificarMutacao()
         }
     }
 
@@ -100,13 +104,14 @@ class MultiTabTerminalManager(
         val aba = abas.firstOrNull { it.id == id } ?: return
         aba.ocupada = ocupada
         if (!novoTitulo.isNullOrBlank()) aba.titulo = novoTitulo.take(14)
-        barraContainer.post { renderizarBarraAbas() }
+        barraContainer.post { renderizarBarraAbas(); notificarMutacao() }
     }
 
     fun adicionarLinhaNaAba(id: Int, texto: CharSequence) {
         val aba = abas.firstOrNull { it.id == id } ?: return
         aba.bufferSaida.append(texto).append("\n")
         if (aba.id == abaAtivaId) barraContainer.post { onAbaSelecionada(aba) }
+        barraContainer.post { notificarMutacao() }
     }
 
     fun renderizarBarraAbas() {

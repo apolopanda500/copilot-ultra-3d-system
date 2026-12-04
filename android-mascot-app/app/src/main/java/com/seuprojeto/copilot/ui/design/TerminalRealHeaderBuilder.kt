@@ -14,7 +14,7 @@ import java.io.File
 
 data class TerminalHeaderHandles(
     val container: LinearLayout,
-    val atualizarDadosReais: (abaAtiva: Int, tamanhoBufferChars: Int) -> Unit
+    val atualizarDadosReais: (abaAtiva: Int, tamanhoBufferChars: Int, salvoEm: String) -> Unit
 )
 
 object TerminalRealHeaderBuilder {
@@ -76,7 +76,7 @@ object TerminalRealHeaderBuilder {
         (barraModelos.layoutParams as? LinearLayout.LayoutParams)?.setMargins(0, 0, 0, 0)
         card.addView(barraModelos)
 
-        val atualizar: (Int, Int) -> Unit = { abaAtiva, bufferChars ->
+        val atualizar: (Int, Int, String) -> Unit = { abaAtiva, bufferChars, salvoEm ->
             val wsDir = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
             val totalArquivos = wsDir.walkTopDown().count { it.isFile && !it.path.contains(".lixeira") }
 
@@ -86,13 +86,14 @@ object TerminalRealHeaderBuilder {
             val pctContexto = ((bufferChars.toFloat() / 16000f) * 100f).toInt().coerceIn(0, 100)
             val processosVivos = try { PersistentTerminalDaemon.listarSubProcessosVivos() } catch (_: Exception) { "0 proc" }
             val guardaToque = if (CopilotInteractionGuard.podeCapturarToques(context)) "Toques: ON" else "Toques: Bloqueados"
+            val salvoTxt = if (salvoEm.isNotBlank()) " • Salvo $salvoEm" else ""
 
-            txtWorkspacePath.text = "~/copilot_workspace · Aba $abaAtiva/5"
+            txtWorkspacePath.text = "~/copilot_workspace • Sessão $abaAtiva/5$salvoTxt"
             txtContextoReal.text = "Buffer: $pctContexto% (${bufferChars}c)"
-            txtTelemetriaReal.text = "Arqs: $totalArquivos · $processosVivos · Livre: ${livreGb}GB · $guardaToque"
+            txtTelemetriaReal.text = "Arqs: $totalArquivos • $processosVivos • Livre: ${livreGb}GB • $guardaToque"
         }
 
-        atualizar(1, 0)
+        atualizar(1, 0, "")
 
         return TerminalHeaderHandles(
             container = card,

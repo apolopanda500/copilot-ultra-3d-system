@@ -14,7 +14,8 @@ import android.widget.TextView
 enum class TemaGraficoTv(val id: String, val nome: String, val corFundo: Int, val corGrade: Int, val corEixo: Int) {
     TRADINGVIEW_DARK("TV_DARK", "Terminal Gráfico Escuro", Color.parseColor("#131722"), Color.parseColor("#1E222D"), Color.parseColor("#181C27")),
     AMOLED_CYBER("AMOLED", "AMOLED Profundo", Color.parseColor("#060911"), Color.parseColor("#141E33"), Color.parseColor("#0A101D")),
-    NAVY_QUANT("NAVY", "Institutional Navy", Color.parseColor("#091224"), Color.parseColor("#1A2947"), Color.parseColor("#0D182E"))
+    NAVY_QUANT("NAVY", "Institutional Navy", Color.parseColor("#091224"), Color.parseColor("#1A2947"), Color.parseColor("#0D182E")),
+    LIGHT("LIGHT", "Terminal Grafico Claro", Color.parseColor("#FFFFFF"), Color.parseColor("#E2E8F0"), Color.parseColor("#CBD5E1"))
 }
 
 enum class FerramentaDesenhoTv(val id: String, val icone: String, val nome: String) {
