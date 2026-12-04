@@ -52,7 +52,20 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             invalidate()
         }
 
-    init { registrarInstancia(this) }
+    init {
+        registrarInstancia(this)
+        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.otimizarViewParaGpu(this)
+        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.vincularLoopVsync(this) { dt ->
+            // Avanço de fase e decaimento do toque movidos para o loop VSYNC
+            // (60–144 Hz reais), com deltaTime — sem depender de FPS fixo.
+            fase = (fase + dt * 58.3f) % 3600f
+            if (intensidadeToque > 0.02f) {
+                intensidadeToque = (intensidadeToque * (1f - 3.5f * dt)).coerceAtLeast(0f)
+            } else if (intensidadeToque != 0f) {
+                intensidadeToque = 0f
+            }
+        }
+    }
 
     override fun onDetachedFromWindow() {
         removerInstancia(this)
@@ -92,11 +105,8 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             paintStroke.strokeWidth = 2.5f * intensidadeToque
             paintStroke.color = Color.argb((intensidadeToque * 150).toInt(), 0, 229, 255)
             canvas.drawCircle(toqueX, toqueY, raioOnda, paintStroke)
-            intensidadeToque *= 0.92f
         }
-
-        fase = (fase + 1.4f) % 3600f
-        if (isAttachedToWindow && isShown) postInvalidateDelayed(24L)
+        // Fase e decaimento são avançados pelo loop VSYNC (ver init).
     }
 
     private fun desenharNebulosaPs5(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {

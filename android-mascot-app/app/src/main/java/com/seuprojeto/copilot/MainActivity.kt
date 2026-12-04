@@ -177,6 +177,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instancia = this
+        // VSYNC 60–144 Hz + aceleração de GPU na janela principal.
+        runCatching { com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.habilitarAltaTaxaAtualizacao(this) }
+        // Governador autônomo: eco real de bateria, auto-regeneração e permissões.
+        runCatching { com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.iniciarObservadorAutonomo(this) }
         enableImmersiveFullscreen()
         RealTimeSelfHealing.installGlobalCrashShield(this)
         CopilotSettings.init(this)
@@ -340,6 +344,8 @@ class MainActivity : AppCompatActivity() {
             MascotOverlayService.instance?.atualizarVisibilidadePorAba(mostrar)
         } catch (_: Exception) {}
         atualizarStatusPainel()
+        // Reavalia bateria/temperatura (eco real) ao voltar para o app.
+        runCatching { com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.avaliarEstadoTermicoEBateria(this) }
         // Retoma o stream em milissegundos do ativo em foco após voltar do background.
         runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.retomarStreamFocado(this) }
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }

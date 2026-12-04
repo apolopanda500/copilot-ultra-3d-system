@@ -110,7 +110,17 @@ object RealtimeNotificationCommandCenter {
     fun atualizarNotificacaoAgora(context: Context) {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Fonte única: cancela qualquer outra notificação do app (canal/ID duplicado).
             IDS_LEGADOS.forEach { runCatching { nm.cancel(it) } }
+            runCatching {
+                nm.activeNotifications?.forEach { sbn ->
+                    if (sbn.id != NOTIFICATION_ID &&
+                        sbn.packageName == context.packageName
+                    ) {
+                        runCatching { nm.cancel(sbn.tag, sbn.id) }
+                    }
+                }
+            }
             nm.notify(NOTIFICATION_ID, construirNotificacao(context))
             try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.atualizarConteudoPill(context) } catch (_: Exception) {}
         } catch (_: SecurityException) { }

@@ -69,6 +69,14 @@ class QuantumSkillTree3DView(
     private val posicoesNos = mutableMapOf<String, PointF>()
     private var noFocadoId = "Q_CORE"
 
+    init {
+        // GPU dedicada + loop acoplado ao VSYNC real (60–144 Hz, 30 FPS em eco).
+        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.otimizarViewParaGpu(this)
+        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.vincularLoopVsync(this) { dt ->
+            faseAnim = (faseAnim + dt * 55f) % 360f
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -181,12 +189,7 @@ class QuantumSkillTree3DView(
             canvas.drawText(nomeCurto, pt.x, yLabel, paintTexto)
         }
 
-        val agoraNs = System.nanoTime()
-        if (ultimoFrameNs == 0L) ultimoFrameNs = agoraNs
-        val dt = ((agoraNs - ultimoFrameNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-        ultimoFrameNs = agoraNs
-        faseAnim = (faseAnim + dt * 55f) % 360f
-        if (isAttachedToWindow && isShown) postInvalidateOnAnimation()
+        // Fase e repintura avançadas pelo loop VSYNC (ver init).
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

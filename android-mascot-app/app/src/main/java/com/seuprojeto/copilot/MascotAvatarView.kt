@@ -116,6 +116,7 @@ class MascotAvatarView(context: Context) : View(context) {
     // avança pelo delta real de tempo (limitado a 50 ms) — assim a animação
     // nunca "reseta" quando a janela é reanexada ou o frame atrasa.
     private var ultimoFrameNs = 0L
+    private var ultimoDesenhoNs = 0L
     private var faseMovimento = 0f
     private var gestoAtual = -1
     private var gestoAteNs = 0L
@@ -178,7 +179,13 @@ class MascotAvatarView(context: Context) : View(context) {
                 }
             }
 
-            invalidate()
+            com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.registrarFrame(agora)
+            // Modo Eco: desenha a ~30 FPS sem parar a lógica (fase continua avançando).
+            val eco = com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.modoEcoAtivo
+            if (!eco || agora - ultimoDesenhoNs >= 33_000_000L) {
+                ultimoDesenhoNs = agora
+                invalidate()
+            }
             postOnAnimation(this)
         }
     }

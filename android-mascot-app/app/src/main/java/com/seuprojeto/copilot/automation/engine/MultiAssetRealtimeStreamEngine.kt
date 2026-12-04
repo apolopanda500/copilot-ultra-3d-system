@@ -87,6 +87,12 @@ object MultiAssetRealtimeStreamEngine {
     private val alertas = ConcurrentHashMap<String, AlertaPreco>()
     @Volatile private var alertasCarregados = false
 
+    /** Intervalo do fast-poll não-cripto (1,2 s normal · 15 s em eco real). */
+    @Volatile var intervaloFastPollMs: Long = 1_200L
+
+    /** Intervalo do monitor de alertas fora do ativo em streaming (2 s normal · 15 s em eco). */
+    @Volatile var intervaloAlertaMs: Long = 2_000L
+
     private val basesCripto = setOf(
         "BTC", "ETH", "BNB", "XRP", "SOL", "ADA", "DOGE", "AVAX", "DOT", "LINK",
         "LTC", "TRX", "MATIC", "POL", "SHIB", "ATOM", "ETC", "XLM", "BCH", "FIL",
@@ -211,7 +217,7 @@ object MultiAssetRealtimeStreamEngine {
                         emitir(tick)
                     }
                 }
-                delay(1_200L)
+                delay(intervaloFastPollMs)
             }
         }
     }
@@ -292,7 +298,7 @@ object MultiAssetRealtimeStreamEngine {
                         )
                     }
                 }
-                delay(2_000L)
+                delay(intervaloAlertaMs)
             }
         }
     }

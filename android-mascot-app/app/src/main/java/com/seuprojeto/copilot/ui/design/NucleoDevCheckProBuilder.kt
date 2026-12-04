@@ -326,6 +326,38 @@ object NucleoDevCheckProBuilder {
             "Densidade (DPI)" to "${dm.densityDpi} dpi (${dm.density}x)"
         )
         specs.forEach { (k, v) -> card.addView(criarLinhaSpec(context, k, v)) }
+
+        // Telemetria viva de fluidez: taxa do display x FPS real entregue à tela.
+        DisplayRefreshRateAndVsyncEngine.detectarTaxaDisplay(context)
+        val tvFluidez = TextView(context).apply {
+            text = DisplayRefreshRateAndVsyncEngine.resumoTelemetria()
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#00E676"))
+            setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(170, 8, 20, 16))
+                setStroke(1, Color.parseColor("#1E3254"))
+            }
+        }
+        card.addView(tvFluidez)
+        val handlerFluidez = Handler(Looper.getMainLooper())
+        val tickFluidez = object : Runnable {
+            override fun run() {
+                tvFluidez.text = DisplayRefreshRateAndVsyncEngine.resumoTelemetria()
+                handlerFluidez.postDelayed(this, 1_000L)
+            }
+        }
+        tvFluidez.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) {
+                handlerFluidez.removeCallbacks(tickFluidez)
+                handlerFluidez.post(tickFluidez)
+            }
+
+            override fun onViewDetachedFromWindow(v: android.view.View) {
+                handlerFluidez.removeCallbacks(tickFluidez)
+            }
+        })
         host.addView(card)
     }
 
@@ -346,7 +378,15 @@ object NucleoDevCheckProBuilder {
             "Patch de Segurança" to patch,
             "Kernel Linux" to (System.getProperty("os.version") ?: "N/D"),
             "Bootloader" to Build.BOOTLOADER,
-            "Sobreposição Tela" to if (Settings.canDrawOverlays(context)) "Liberada" else "Pendente"
+            "Sobreposição Tela" to if (Settings.canDrawOverlays(context)) "Liberada" else "Pendente",
+            "Permissões Máximas" to runCatching {
+                val d = com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor
+                    .auditarPermissoesMaximasAndroid(context)
+                "${d.totalConcedidas}/${d.totalPossiveis}"
+            }.getOrDefault("N/D"),
+            "Modo Eco Real" to runCatching {
+                com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.ultimoStatusTermico
+            }.getOrDefault("N/D")
         )
         specs.forEach { (k, v) -> card.addView(criarLinhaSpec(context, k, v)) }
 
