@@ -243,6 +243,8 @@ class MainActivity : AppCompatActivity() {
         try {
             val abaForcada = intent.getIntExtra("aba_inicial_forcada", -1)
             if (abaForcada in 0..4) selectTab(abaForcada)
+            val abrirAba = intent.getIntExtra("abrir_aba_index", -1)
+            if (abrirAba in 0..4) selectTab(abrirAba)
         } catch (_: Exception) {}
 
         // Android 15 (targetSdk=35) força edge-to-edge: setDecorFitsSystemWindows é ignorado.
@@ -314,6 +316,15 @@ class MainActivity : AppCompatActivity() {
                 MascotOverlayService.instance?.showBubble("▶️ tarefas de hoje iniciadas")
             }
         }, 4000L)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val abaDestino = intent.getIntExtra("abrir_aba_index", -1)
+        if (abaDestino in 0..4) {
+            selectTab(abaDestino)
+        }
     }
 
     override fun onDestroy() {
@@ -1321,6 +1332,34 @@ class MainActivity : AppCompatActivity() {
         val barraTermux = com.seuprojeto.copilot.ui.design.TermuxStyleExtraKeysAndShell.criarBarraTeclasExtrasTermux(this, input) { }
         ide.addView(barraTermux)
         ide.addView(dock)
+
+        // Chips rápidos do Terminal (agente vivo + workspace + git/deploy)
+        val chipsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = CopilotDesignSystem.dp(this@MainActivity, 6)
+            }
+        }
+        val chipsRapidos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "💡 Ideias" to "ideias",
+            "/build" to "/build ",
+            "/editar" to "/editar ",
+            "/tree" to "/tree",
+            "/git push" to "/git push ",
+            "/exportar" to "/exportar"
+        ).forEach { (label, cmd) ->
+            chipsRapidos.addView(CopilotDesignSystem.createButton(this, label, CopilotDesignSystem.Tone.NEUTRAL, false, true) {
+                input.setText(cmd); runCmd(cmd)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = CopilotDesignSystem.dp(this@MainActivity, 8)
+                }
+            })
+        }
+        chipsScroll.addView(chipsRapidos)
+        ide.addView(chipsScroll)
+
         v.addView(ide)
         bOut.performClick()
 

@@ -55,8 +55,30 @@ class CopilotProAgentCore(private val context: Context) {
         val cmdTrim = entrada.trim()
         val cmdLow = cmdTrim.lowercase()
 
+        if (cmdTrim.isNotEmpty()) {
+            LivingAiBrainAndProactiveEngine.registrarTurno("user", cmdTrim)
+        }
+
+        // Brainstorm vivo / ideias proativas
+        if (cmdLow == "ideias" || cmdLow == "/ideias" || cmdLow == "sugestoes" ||
+            cmdLow == "sugestões" || cmdLow == "o que fazer" || cmdLow == "me de ideias" ||
+            cmdLow == "me dê ideias" || cmdLow == "brainstorm"
+        ) {
+            val brainstorm = LivingAiBrainAndProactiveEngine.gerarBrainstormVivo(context)
+            LivingAiBrainAndProactiveEngine.registrarTurno("assistant", brainstorm)
+            return brainstorm
+        }
+
+        // Ações reais no Android/abas/hardware (antes de qualquer IA)
+        RealSystemActionExecutor.tentarExecutarAcaoReal(context, cmdTrim)?.let { resultadoAcaoReal ->
+            LivingAiBrainAndProactiveEngine.registrarTurno("assistant", resultadoAcaoReal)
+            return resultadoAcaoReal
+        }
+
         if (cmdLow == "@bots" || cmdLow == "/bots" || cmdLow == "bots") {
-            return MultiBotAndPoeStyleHub.formatarListaBots(context)
+            val out = MultiBotAndPoeStyleHub.formatarListaBots(context)
+            LivingAiBrainAndProactiveEngine.registrarTurno("assistant", out)
+            return out
         }
 
         // 🔔 Alertas de preço em tempo real (v13)
@@ -141,7 +163,7 @@ class CopilotProAgentCore(private val context: Context) {
             return if (hud.isNotBlank()) "$shell\n\n$hud" else shell
         }
         val resultado = processarEntradaUnificadaInterno(entrada, onStreamPasso)
-        return try {
+        val saida = try {
             val low = entrada.trim().lowercase()
             val semRecompensa = setOf("oi", "ola", "olá", "bom dia", "boa tarde", "boa noite", "obrigado", "ok", "teste")
             if (resultado.isBlank() || low.length < 8 || semRecompensa.contains(low)) {
@@ -161,6 +183,8 @@ class CopilotProAgentCore(private val context: Context) {
         } catch (_: Exception) {
             resultado
         }
+        LivingAiBrainAndProactiveEngine.registrarTurno("assistant", saida)
+        return saida
     }
 
     private suspend fun processarEntradaUnificadaInterno(
@@ -186,6 +210,30 @@ class CopilotProAgentCore(private val context: Context) {
         try { cmd = GitHubCopilotInlineEngine.expandirContextoMencoes(context, cmd, "") } catch (_: Exception) {}
 
         val lowCmd = cmd.lowercase().trim()
+
+        // Workspace agêntico multi-arquivo (/build, /criar, /refatorar, /tree, /projetos, /cd, /exportar)
+        AutonomousAgenticWorkspaceEngine.processarWorkspaceAutonomo(
+            context = context,
+            entradaRaw = cmd,
+            onProgressoAoVivo = { msg -> onStreamPasso("WORKSPACE", "Agente", msg) },
+            chamarIa = { sys, usr ->
+                FreeModels2026Router.gerarCodigoOuResposta(context, sys, usr)
+            }
+        )?.let { return@withContext it }
+
+        // Mobile Dev Studio & Git/Deploy (/projeto, /editar, /ver, /git ..., /deploy)
+        TerminalCodingAndGitDeployEngine.processarComandoDev(
+            context = context,
+            entradaRaw = cmd,
+            gerarCodigoComIa = { promptCodigo ->
+                FreeModels2026Router.gerarCodigoOuResposta(
+                    context = context,
+                    systemPrompt = "Você é um compilador/gerador de código limpo. Retorne apenas código-fonte válido.",
+                    userPrompt = promptCodigo
+                )
+            }
+        )?.let { return@withContext it }
+
         when {
             // CreativeMediaAndRepoForge: artefatos reais verificados, não texto simulado.
             lowCmd.startsWith("/img") || lowCmd.startsWith("/foto") ||
@@ -850,7 +898,8 @@ class CopilotProAgentCore(private val context: Context) {
             return@withContext offline
         }
         onStreamPasso("PLAN", "Analisando tarefa...", cmd)
-        val respostaIa = FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, cmd)
+        val promptVivo = LivingAiBrainAndProactiveEngine.montarPromptSistemaVivo(context, systemPrompt)
+        val respostaIa = FreeModels2026Router.gerarCodigoOuResposta(context, promptVivo, cmd)
         val planoJson = extrairJson(respostaIa)
 
         if (planoJson == null) {
