@@ -941,6 +941,19 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
                 topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
             }
+            setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                        var p = v.parent
+                        while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        var p = v.parent
+                        while (p != null) { p.requestDisallowInterceptTouchEvent(false); p = p.parent }
+                    }
+                }
+                false
+            }
         }
         if (terminalLogText().isEmpty()) {
             out.text = ""
