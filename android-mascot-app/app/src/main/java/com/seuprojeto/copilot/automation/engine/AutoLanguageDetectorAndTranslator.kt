@@ -48,7 +48,25 @@ object AutoLanguageDetectorAndTranslator {
         "Average Hourly Earnings m/m" to "Ganho Médio por Hora (Mensal)",
         "Industrial Production m/m" to "Produção Industrial (Mensal)",
         "Manufacturing Production m/m" to "Produção Manufatureira (Mensal)",
-        "Rate Statement" to "Comunicado da Taxa de Juros"
+        "Rate Statement" to "Comunicado da Taxa de Juros",
+        "Non Farm Payrolls" to "Folha de Pagamento Não-Agrícola (Payroll)",
+        "Nonfarm Payrolls Private" to "Folha de Pagamento Privada (ADP/NFP)",
+        "Government Payrolls" to "Folha de Pagamento do Setor Público",
+        "Manufacturing Payrolls" to "Folha de Pagamento Industrial",
+        "Participation Rate" to "Taxa de Participação no Mercado de Trabalho",
+        "Average Weekly Hours" to "Média de Horas Trabalhadas Semanais",
+        "Average Hourly Earnings YoY" to "Ganho Médio por Hora (Anual)",
+        "Average Hourly Earnings MoM" to "Ganho Médio por Hora (Mensal)",
+        "Retail Sales YoY" to "Vendas no Varejo (Anual)",
+        "Balance of Trade" to "Balança Comercial",
+        "Michigan Consumer Sentiment Prel" to "Sentimento do Consumidor Michigan (Prévia)",
+        "Michigan Consumer Expectations Prel" to "Expectativas do Consumidor Michigan (Prévia)",
+        "Michigan Current Conditions Prel" to "Condições Atuais Michigan (Prévia)",
+        "Michigan Inflation Expectations Prel" to "Expectativa de Inflação Michigan (1 Ano)",
+        "Michigan 5 Year Inflation Expectations Prel" to "Expectativa de Inflação Michigan (5 Anos)",
+        "Baker Hughes Oil Rig Count" to "Contagem de Sondas de Petróleo (Baker Hughes)",
+        "Baker Hughes Gas Rig Count" to "Contagem de Sondas de Gás (Baker Hughes)",
+        "U6 Taxa de Desemprego" to "Taxa de Desemprego Ampla (U6)"
     )
 
     private val MARCADORES_INGLES = setOf(

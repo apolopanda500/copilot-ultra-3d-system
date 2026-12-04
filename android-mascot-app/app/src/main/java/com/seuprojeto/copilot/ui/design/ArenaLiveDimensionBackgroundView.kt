@@ -6,7 +6,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.cos
@@ -20,26 +19,23 @@ enum class TemaFundoArena(val id: String, val nomeExato: String) {
 }
 
 /**
- * Fundo Interativo Vivo (60 FPS Zero-GC) para a aba Arena.
- * Reage ao toque do usuário e renderiza cenários procedurais PS5 / 4D / 5D / 6D.
+ * Fundo Interativo Vivo (60-144 FPS Zero-GC) sincronizado com os 4 Temas Globais do App.
  */
 class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
-
-    private var fase = 0f
-    private var toqueX = -1f
-    private var toqueY = -1f
-    private var intensidadeToque = 0f
 
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-
-    // Pool fixo de 60 estrelas/partículas (Zero alocação de memória por frame)
     private val starX = FloatArray(60) { ((it * 73) % 100) / 100f }
     private val starY = FloatArray(60) { ((it * 41) % 100) / 100f }
-    private val starSpeed = FloatArray(60) { 0.0012f + ((it * 19) % 15) * 0.0002f }
+    private val starSpeed = FloatArray(60) { 0.0008f + ((it % 7) * 0.00025f) }
+
+    private var fase = 0f
+    private var toqueX = -1f
+    private var toqueY = -1f
+    private var intensidadeToque = 0f
 
     private var _temaAtual: TemaFundoArena = obterTemaSalvo(context)
     var temaAtual: TemaFundoArena
@@ -48,34 +44,36 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             if (_temaAtual == value) return
             _temaAtual = value
             salvarTema(context, value)
+            postInvalidateOnAnimation()
             notificarTema(value, this)
-            invalidate()
         }
+
+    private fun aplicarTemaExterno(novo: TemaFundoArena) {
+        if (_temaAtual == novo) return
+        _temaAtual = novo
+        postInvalidateOnAnimation()
+    }
 
     init {
         registrarInstancia(this)
-        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.otimizarViewParaGpu(this)
-        com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine.vincularLoopVsync(this) { dt ->
-            // Avanço de fase e decaimento do toque movidos para o loop VSYNC
-            // (60–144 Hz reais), com deltaTime — sem depender de FPS fixo.
-            fase = (fase + dt * 58.3f) % 3600f
-            if (intensidadeToque > 0.02f) {
-                intensidadeToque = (intensidadeToque * (1f - 3.5f * dt)).coerceAtLeast(0f)
-            } else if (intensidadeToque != 0f) {
-                intensidadeToque = 0f
+        DisplayRefreshRateAndVsyncEngine.otimizarViewParaGpu(this)
+        DisplayRefreshRateAndVsyncEngine.vincularLoopVsync(this) { dt ->
+            val fatorEco = com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.fatorFpsEco
+            fase = (fase + 48f * dt * fatorEco) % 3600f
+            if (intensidadeToque > 0.01f) {
+                intensidadeToque = (intensidadeToque - 1.8f * dt).coerceAtLeast(0f)
             }
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        registrarInstancia(this)
     }
 
     override fun onDetachedFromWindow() {
         removerInstancia(this)
         super.onDetachedFromWindow()
-    }
-
-    fun aplicarTemaExterno(tema: TemaFundoArena) {
-        if (_temaAtual == tema) return
-        _temaAtual = tema
-        invalidate()
     }
 
     fun registrarPulsoToque(x: Float, y: Float) {
@@ -84,58 +82,83 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         intensidadeToque = 1.0f
     }
 
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> registrarPulsoToque(event.x, event.y)
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private data class Paleta(
+        val isLight: Boolean,
+        val bg1: Int, val bg2: Int, val bg3: Int,
+        val prim: Int, val sec: Int
+    )
+
+    private fun paleta(): Paleta {
+        val t = runCatching { AppGlobalThemeEngine.obterTemaAtual(context) }.getOrDefault(TemaGlobalApp.PADRAO_CYBER)
+        return when (t) {
+            TemaGlobalApp.CLARO_LIGHT -> Paleta(true,
+                Color.parseColor("#F8FAFC"), Color.parseColor("#E0F2FE"), Color.parseColor("#F1F5F9"),
+                Color.parseColor("#0284C7"), Color.parseColor("#0D9488"))
+            TemaGlobalApp.ULTRA_DARK -> Paleta(false,
+                Color.parseColor("#000000"), Color.parseColor("#0C0518"), Color.parseColor("#000000"),
+                Color.parseColor("#A855F7"), Color.parseColor("#EC4899"))
+            TemaGlobalApp.ROBOTICO_TACTICAL -> Paleta(false,
+                Color.parseColor("#060A05"), Color.parseColor("#0F1C0C"), Color.parseColor("#070B06"),
+                Color.parseColor("#00E676"), Color.parseColor("#FACC15"))
+            TemaGlobalApp.PADRAO_CYBER -> Paleta(false,
+                Color.parseColor("#050914"), Color.parseColor("#0B1936"), Color.parseColor("#060B16"),
+                Color.parseColor("#00E5FF"), Color.parseColor("#38BDF8"))
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-
+        val p = paleta()
         val cx = w * 0.5f
         val cy = h * 0.35f
 
         when (temaAtual) {
-            TemaFundoArena.NEBULOSA_PS5 -> desenharNebulosaPs5(canvas, w, h, cx, cy)
-            TemaFundoArena.GRADE_CYBER_4D -> desenharGradeCyber4D(canvas, w, h, cx)
-            TemaFundoArena.PORTAL_ASTRAL_5D -> desenharPortalAstral5D(canvas, w, h, cx, cy)
-            TemaFundoArena.SINGULARIDADE_6D -> desenharSingularidade6D(canvas, w, h, cx, cy)
+            TemaFundoArena.NEBULOSA_PS5 -> desenharNebulosaPs5(canvas, w, h, cx, cy, p)
+            TemaFundoArena.GRADE_CYBER_4D -> desenharGradeCyber4D(canvas, w, h, cx, p)
+            TemaFundoArena.PORTAL_ASTRAL_5D -> desenharPortalAstral5D(canvas, w, h, cx, cy, p)
+            TemaFundoArena.SINGULARIDADE_6D -> desenharSingularidade6D(canvas, w, h, cx, cy, p)
         }
 
         if (intensidadeToque > 0.02f && toqueX >= 0f && toqueY >= 0f) {
             val raioOnda = (1f - intensidadeToque) * (w * 0.45f) + 24f
             paintStroke.strokeWidth = 2.5f * intensidadeToque
-            paintStroke.color = Color.argb((intensidadeToque * 150).toInt(), 0, 229, 255)
+            paintStroke.color = Color.argb((intensidadeToque * (if (p.isLight) 110 else 150)).toInt(), Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim))
             canvas.drawCircle(toqueX, toqueY, raioOnda, paintStroke)
         }
-        // Fase e decaimento são avançados pelo loop VSYNC (ver init).
     }
 
-    private fun desenharNebulosaPs5(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
-        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-        paintFill.shader = LinearGradient(0f, 0f, w, h,
-            if (isLightBg) intArrayOf(Color.parseColor("#F8FAFC"), Color.parseColor("#E0F2FE"), Color.parseColor("#DBEAFE"))
-            else intArrayOf(Color.parseColor("#050914"), Color.parseColor("#0B1936"), Color.parseColor("#060B16")),
-            null, Shader.TileMode.CLAMP)
+    private fun desenharNebulosaPs5(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, p: Paleta) {
+        paintFill.shader = LinearGradient(0f, 0f, w, h, intArrayOf(p.bg1, p.bg2, p.bg3), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         val shift = sin(Math.toRadians(fase * 0.5)).toFloat() * (w * 0.12f)
+        val a = if (p.isLight) 45 else 65
         paintFill.shader = RadialGradient(cx + shift, cy, w * 0.65f,
-            intArrayOf(if (isLightBg) Color.argb(55, 2, 132, 199) else Color.argb(65, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.argb(a, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx + shift, cy, w * 0.65f, paintFill)
         paintFill.shader = null
-        desenharParticulasFlutuantes(canvas, w, h, if (isLightBg) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+        desenharParticulasFlutuantes(canvas, w, h, p)
     }
 
-    private fun desenharGradeCyber4D(canvas: Canvas, w: Float, h: Float, cx: Float) {
-        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-        canvas.drawColor(if (isLightBg) Color.parseColor("#EEF4FB") else Color.parseColor("#040812"))
+    private fun desenharGradeCyber4D(canvas: Canvas, w: Float, h: Float, cx: Float, p: Paleta) {
+        canvas.drawColor(p.bg1)
         val horizonteY = h * 0.28f
         paintFill.shader = LinearGradient(0f, horizonteY - 80f, 0f, horizonteY + 140f,
-            intArrayOf(Color.TRANSPARENT, if (isLightBg) Color.argb(55, 2, 132, 199) else Color.argb(75, 0, 229, 255), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.TRANSPARENT, Color.argb(if (p.isLight) 45 else 75, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, horizonteY - 80f, w, horizonteY + 140f, paintFill)
         paintFill.shader = null
         paintStroke.strokeWidth = 1.4f
-        paintStroke.color = if (isLightBg) Color.argb(70, 2, 132, 199) else Color.argb(70, 0, 229, 255)
+        paintStroke.color = Color.argb(if (p.isLight) 55 else 70, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim))
         for (i in -6..6) {
             val topX = cx + i * (w * 0.045f)
             val botX = cx + i * (w * 0.18f)
@@ -145,36 +168,31 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         for (row in 0..12) {
             val t = ((row + offsetProg) / 12f)
             val y = horizonteY + (t * t) * (h - horizonteY)
-            paintStroke.color = if (runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)) Color.argb((t * 90).toInt().coerceIn(15, 90), 2, 132, 199) else Color.argb((t * 110).toInt().coerceIn(15, 110), 56, 189, 248)
+            paintStroke.color = Color.argb((t * (if (p.isLight) 75 else 110)).toInt().coerceIn(15, 110), Color.red(p.sec), Color.green(p.sec), Color.blue(p.sec))
             canvas.drawLine(0f, y, w, y, paintStroke)
         }
     }
 
-    private fun desenharPortalAstral5D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
-        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-        paintFill.shader = RadialGradient(cx, cy, h * 0.75f,
-            if (isLightBg) intArrayOf(Color.parseColor("#EDE9FE"), Color.parseColor("#F8FAFC"))
-            else intArrayOf(Color.parseColor("#1B1038"), Color.parseColor("#050812")), null, Shader.TileMode.CLAMP)
+    private fun desenharPortalAstral5D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, p: Paleta) {
+        paintFill.shader = RadialGradient(cx, cy, h * 0.75f, intArrayOf(p.bg2, p.bg1), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         for (ring in 1..5) {
             val rx = w * (0.14f + ring * 0.09f)
             val ry = rx * 0.65f
             paintStroke.strokeWidth = 1.8f
-            paintStroke.color = if (isLightBg) (if (ring % 2 == 0) Color.argb(80, 124, 58, 237) else Color.argb(80, 2, 132, 199)) else (if (ring % 2 == 0) Color.argb(85, 168, 85, 247) else Color.argb(80, 0, 229, 255))
+            val c = if (ring % 2 == 0) p.sec else p.prim
+            paintStroke.color = Color.argb(if (p.isLight) 70 else 85, Color.red(c), Color.green(c), Color.blue(c))
             canvas.save()
             canvas.rotate(fase * (if (ring % 2 == 0) 0.4f else -0.35f) + ring * 30f, cx, cy)
             canvas.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), paintStroke)
             canvas.restore()
         }
-        desenharParticulasFlutuantes(canvas, w, h, if (isLightBg) Color.parseColor("#7C3AED") else Color.parseColor("#C084FC"))
+        desenharParticulasFlutuantes(canvas, w, h, p)
     }
 
-    private fun desenharSingularidade6D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float) {
-        val isLightBg = runCatching { AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-        paintFill.shader = RadialGradient(cx, cy, h * 0.8f,
-            if (isLightBg) intArrayOf(Color.parseColor("#E0F2FE"), Color.parseColor("#F8FAFC"), Color.parseColor("#EEF2FF"))
-            else intArrayOf(Color.parseColor("#261136"), Color.parseColor("#0A1024"), Color.parseColor("#04060D")), null, Shader.TileMode.CLAMP)
+    private fun desenharSingularidade6D(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, p: Paleta) {
+        paintFill.shader = RadialGradient(cx, cy, h * 0.8f, intArrayOf(p.bg2, p.bg3, p.bg1), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         val eixos = 6
@@ -183,11 +201,8 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             val r = raioMax * (layer / 3f)
             val rotBase = Math.toRadians((fase * (if (layer % 2 == 0) 0.5f else -0.4f) + layer * 20f).toDouble())
             paintStroke.strokeWidth = 1.6f
-            paintStroke.color = when (layer) {
-                1 -> Color.argb(110, 250, 204, 21)
-                2 -> Color.argb(95, 236, 72, 153)
-                else -> Color.argb(85, 0, 229, 255)
-            }
+            val c = when (layer) { 1 -> p.sec; 2 -> p.prim; else -> p.sec }
+            paintStroke.color = Color.argb(if (p.isLight) 70 else 100, Color.red(c), Color.green(c), Color.blue(c))
             var prevX = 0f; var prevY = 0f
             for (k in 0..eixos) {
                 val ang = rotBase + k * (2.0 * Math.PI / eixos)
@@ -200,17 +215,19 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
                 prevX = px; prevY = py
             }
         }
-        desenharParticulasFlutuantes(canvas, w, h, Color.parseColor("#FACC15"))
+        desenharParticulasFlutuantes(canvas, w, h, p)
     }
 
-    private fun desenharParticulasFlutuantes(canvas: Canvas, w: Float, h: Float, corBase: Int) {
+    private fun desenharParticulasFlutuantes(canvas: Canvas, w: Float, h: Float, p: Paleta) {
+        val maxA = if (p.isLight) 110 else 190
         for (i in 0 until 60) {
             starY[i] -= starSpeed[i]
             if (starY[i] < 0f) starY[i] = 1f
             val px = starX[i] * w
             val py = starY[i] * h
-            val alpha = (70 + ((i * 23) % 140))
-            paintFill.color = Color.argb(alpha, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
+            val c = if (i % 3 == 0) p.sec else p.prim
+            val alpha = (55 + ((i * 23) % 130)).coerceAtMost(maxA)
+            paintFill.color = Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
             canvas.drawCircle(px, py, if (i % 4 == 0) 2.2f else 1.3f, paintFill)
         }
     }
@@ -229,8 +246,7 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         }
 
         fun obterTemaSalvo(context: Context): TemaFundoArena {
-            val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_BG, TemaFundoArena.NEBULOSA_PS5.id)
+            val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BG, TemaFundoArena.NEBULOSA_PS5.id)
             return TemaFundoArena.values().firstOrNull { it.id == id } ?: TemaFundoArena.NEBULOSA_PS5
         }
 
@@ -242,35 +258,41 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             context: Context,
             bgView: ArenaLiveDimensionBackgroundView
         ): LinearLayout {
+            val temaGlobal = AppGlobalThemeEngine.obterTemaAtual(context)
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(12, 10, 12, 10)
                 background = GradientDrawable().apply {
                     cornerRadius = 12f
-                    setColor(Color.argb(215, 10, 16, 29))
-                    setStroke(1, Color.parseColor("#254E7A"))
+                    setColor(temaGlobal.bgCard())
+                    setStroke(1, temaGlobal.borderCard())
                 }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, 0, 8)
                 }
             }
             card.addView(TextView(context).apply {
-                text = "AMBIENTE INTERATIVO DA ARENA (3D · 4D · 5D · 6D)"
+                text = "AMBIENTE INTERATIVO DA ARENA (3D - 4D - 5D - 6D)"
                 textSize = 10.5f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(temaGlobal.accent())
                 setPadding(0, 0, 0, 6)
             })
             val rowBtns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val btns = mutableListOf<Pair<TemaFundoArena, TextView>>()
             fun pintar() {
+                val tAtual = AppGlobalThemeEngine.obterTemaAtual(context)
                 btns.forEach { (tema, tv) ->
                     val sel = tema == bgView.temaAtual
-                    tv.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#E2E8F0"))
+                    tv.setTextColor(when {
+                        sel && tAtual.isLight -> Color.WHITE
+                        sel -> Color.parseColor("#04101C")
+                        else -> tAtual.textPrimary()
+                    })
                     tv.background = GradientDrawable().apply {
                         cornerRadius = 7f
-                        setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E"))
-                        setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#253859"))
+                        setColor(if (sel) tAtual.accent() else tAtual.bgInput())
+                        setStroke(1, if (sel) tAtual.accentAlt() else tAtual.borderCard())
                     }
                 }
             }
@@ -283,11 +305,17 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setPadding(4, 7, 4, 7)
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
-                    setOnClickListener { if (bgView.temaAtual == tema) return@setOnClickListener; bgView.temaAtual = tema; pintar() }
+                    setOnClickListener {
+                        if (bgView.temaAtual == tema) return@setOnClickListener
+                        bgView.temaAtual = tema
+                        pintar()
+                    }
                 }
-                btns.add(tema to tv); rowBtns.addView(tv)
+                btns.add(tema to tv)
+                rowBtns.addView(tv)
             }
-            pintar(); card.addView(rowBtns)
+            pintar()
+            card.addView(rowBtns)
             return card
         }
     }

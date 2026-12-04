@@ -1491,6 +1491,13 @@ class MainActivity : AppCompatActivity() {
         try {
             val root = window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content)
             com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.aplicarTemaNaHierarquia(this, root)
+            fun fixTituloCopilot(v: android.view.View) {
+                if (v is android.widget.TextView && v.text?.toString()?.trim().equals("Copilot", true)) {
+                    v.setTextColor(tema.textPrimary())
+                }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) fixTituloCopilot(v.getChildAt(i))
+            }
+            fixTituloCopilot(root)
         } catch (_: Exception) {}
         try { selectTab(currentTab) } catch (_: Exception) {}
     }

@@ -83,6 +83,12 @@ class QuantumSkillTree3DView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        val isLightQ = AppGlobalThemeEngine.obterTemaAtual(context).isLight
+        val corFeixeAtivo = if (isLightQ) Color.parseColor("#0284C7") else Color.parseColor("#00E5FF")
+        val corFeixeInativo = if (isLightQ) Color.argb(70, 71, 85, 105) else Color.argb(55, 148, 163, 184)
+        val corTextoNo = if (isLightQ) Color.parseColor("#0F172A") else Color.WHITE
+        val corFundoCentro = if (isLightQ) Color.parseColor("#E2E8F0") else Color.parseColor("#111D38")
+
         val cx = w / 2f
         val cy = h / 2f
         val minDim = minOf(w, h)
@@ -97,12 +103,12 @@ class QuantumSkillTree3DView(
         // Núcleo central com nível
         val pulso = 1f + 0.08f * sin(Math.toRadians(faseAnim.toDouble())).toFloat()
         val rCore = minDim * (0.072f + (nivelAtual.coerceAtMost(15) * 0.0012f)) * pulso
-        paintNo.color = Color.argb(65, 0, 229, 255)
+        paintNo.color = if (isLightQ) Color.argb(60, 2, 132, 199) else Color.argb(65, 0, 229, 255)
         canvas.drawCircle(cx, cy, rCore * 1.55f, paintNo)
-        paintNo.color = if (nivelAtual >= 10) Color.parseColor("#FACC15") else Color.parseColor("#00E5FF")
+        paintNo.color = if (isLightQ) corFeixeAtivo else (if (nivelAtual >= 10) Color.parseColor("#FACC15") else Color.parseColor("#00E5FF"))
         canvas.drawCircle(cx, cy, rCore, paintNo)
         paintTexto.textSize = minDim * 0.032f
-        paintTexto.color = Color.parseColor("#04101C")
+        paintTexto.color = corTextoNo
         canvas.drawText("NV.$nivelAtual", cx, cy + (paintTexto.textSize * 0.35f), paintTexto)
 
         posicoesNos.clear()
@@ -118,13 +124,15 @@ class QuantumSkillTree3DView(
 
             val desbloqueado = nivelAtual >= no.nivelRequerido
             if (desbloqueado) desbloqueadosPos.add(pt)
-            val corNo = if (desbloqueado) Color.parseColor(no.corHex) else Color.parseColor("#334155")
+            val corNo = if (desbloqueado) {
+                if (isLightQ && no.corHex.equals("#00E5FF", true)) corFeixeAtivo else Color.parseColor(no.corHex)
+            } else Color.parseColor(if (isLightQ) "#94A3B8" else "#334155")
 
             paintLinha.strokeWidth = if (desbloqueado) 3f else 1.2f
             paintLinha.color = if (desbloqueado) {
                 Color.argb(175, Color.red(corNo), Color.green(corNo), Color.blue(corNo))
             } else {
-                Color.argb(55, 148, 163, 184)
+                corFeixeInativo
             }
             canvas.drawLine(cx, cy, nx, ny, paintLinha)
 

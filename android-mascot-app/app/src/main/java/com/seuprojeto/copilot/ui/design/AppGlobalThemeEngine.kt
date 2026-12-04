@@ -216,7 +216,7 @@ object AppGlobalThemeEngine {
                         Color.parseColor("#00E676"), Color.parseColor("#10B981") ->
                             view.setTextColor(Color.parseColor("#15803D"))
 
-                        Color.parseColor("#FACC15"), Color.parseColor("#FF9100") ->
+                        Color.parseColor("#FACC15"), Color.parseColor("#FDE047"), Color.parseColor("#FEF08A"), Color.parseColor("#FF9100") ->
                             view.setTextColor(Color.parseColor("#B45309"))
                     }
                 } else {
@@ -229,3 +229,4 @@ object AppGlobalThemeEngine {
         }
     }
 }
+

@@ -48,11 +48,12 @@ object CopilotProPolishSystem {
         val padH = dp(context, 14)
         val padV = dp(context, 6)
 
+        val temaGlobal = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padH, padV, padH, padV)
-            setBackgroundColor(Color.parseColor(COR_FUNDO))
+            setBackgroundColor(temaGlobal.bgRoot())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(context, ALTURA_CABECALHO_DP)
@@ -70,7 +71,7 @@ object CopilotProPolishSystem {
                 textSize = 15f
                 typeface = FONTE_UI_BOLD
                 includeFontPadding = false
-                setTextColor(Color.parseColor(COR_TEXTO))
+                setTextColor(temaGlobal.textPrimary())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
 
@@ -110,7 +111,7 @@ object CopilotProPolishSystem {
         val barra = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor(COR_BARRA))
+            setBackgroundColor(AppGlobalThemeEngine.obterTemaAtual(context).bgCard())
             setPadding(dp(context, 4), 0, dp(context, 4), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

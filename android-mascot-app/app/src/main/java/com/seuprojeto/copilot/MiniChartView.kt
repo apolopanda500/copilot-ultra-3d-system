@@ -786,9 +786,16 @@ private fun sp(v: Float) = v * d * 0.96f
         val inicioDados = inicio.coerceAtLeast(0).coerceAtMost((closes.size - 2).coerceAtLeast(0))
         if (fimDados - inicioDados < 2) return
 
+        // Auto-fit vertical: calcula min/max APENAS sobre as velas visíveis para que
+        // o pan horizontal nunca faça os candles fugirem da tela.
         val autoMin = lows.subList(inicioDados, fimDados).min()
         val autoMax = highs.subList(inicioDados, fimDados).max()
-                val autoRange = max(0.0000001, autoMax - autoMin)
+        val autoRange = max(0.0000001, autoMax - autoMin)
+        val visMid = (autoMax + autoMin) * 0.5
+        val visHalf = (autoRange * 0.56) /
+            com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY.toDouble()
+        val autoMaxFit = visMid + visHalf
+        val autoMinFit = visMid - visHalf
         val topo = headerH
         val baseTotal = h
 
@@ -802,8 +809,8 @@ private fun sp(v: Float) = v * d * 0.96f
         val volumeBottom = baseTotal - timeAxisH
 
         // Escala de preço livre: zoom vertical + deslocamento (arrasto no eixo direito)
-        val rangeBase = max(0.0000001, autoRange / zoomVertical)
-        val centro = (autoMax + autoMin) / 2.0 + offsetYPreco * autoRange
+        val rangeBase = max(0.0000001, (autoMaxFit - autoMinFit) / zoomVertical)
+        val centro = visMid + offsetYPreco * (autoMaxFit - autoMinFit)
         val (maxAjustado, minAjustado) = com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026
             .aplicarZoomVertical(centro + rangeBase / 2.0, centro - rangeBase / 2.0)
         val maxVal = maxAjustado
@@ -820,6 +827,21 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // ---------------- Coluna de preço (fundo) + chip AUTO ----------------
         val isLightAxis = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
+        if (isLightAxis) {
+            altaPaint.color = Color.parseColor("#15803D")
+            baixaPaint.color = Color.parseColor("#B91C1C")
+            pavioAlta.color = Color.parseColor("#15803D")
+            pavioBaixa.color = Color.parseColor("#B91C1C")
+            pavioAlta.strokeWidth = 2.6f
+            pavioBaixa.strokeWidth = 2.6f
+        } else {
+            altaPaint.color = Color.parseColor("#22C55E")
+            baixaPaint.color = Color.parseColor("#EF4444")
+            pavioAlta.color = Color.parseColor("#22C55E")
+            pavioBaixa.color = Color.parseColor("#EF4444")
+            pavioAlta.strokeWidth = max(1f, d * 0.9f)
+            pavioBaixa.strokeWidth = max(1f, d * 0.9f)
+        }
         val axisBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D"); style = Paint.Style.FILL
         }
