@@ -1,5 +1,6 @@
 package com.seuprojeto.copilot.ui.design
 
+import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
 import kotlin.math.abs
@@ -12,16 +13,20 @@ enum class FerramentaEstudoGrafico(val id: String, val nome: String, val exigeDo
     LINHA_TENDENCIA("TREND", "Tendencia", true),
     LINHA_HORIZONTAL("HLINE", "Linha", false),
     RETANGULO_ZONA("RECT", "Caixa", true),
-    FIBONACCI("FIBO", "Fibo", true)
+    FIBONACCI("FIBO", "Fibo", true),
+    CANAL_PARALELO("CHANNEL", "Canal", true),
+    REGUA("RULER", "Régua", true)
 }
 
 data class EstudoDesenhado(
+    val id: String = "EST_${System.nanoTime()}",
     val tipo: FerramentaEstudoGrafico,
     var idx1: Int,
     var preco1: Double,
     var idx2: Int,
     var preco2: Double,
-    var corHex: String = "#00E5FF"
+    var corHex: String = "#00E5FF",
+    var espessura: Float = 2.8f
 )
 
 private enum class HandleEstudo { NENHUM, P1, P2, CORPO }
@@ -85,6 +90,69 @@ object ChartInteractiveDrawingToolsEngine {
     /** Estudo atualmente selecionado para edição (cor/exclusão) na barra do gráfico. */
     fun obterEstudoSelecionado(simbolo: String): EstudoDesenhado? =
         estudosPorAtivo[simbolo.uppercase()]?.getOrNull(selecionadoIndex)
+
+    fun selecionadoId(simbolo: String): String? = obterEstudoSelecionado(simbolo)?.id
+
+    fun alternarEspessuraEstudoSelecionado(simbolo: String): Boolean {
+        val est = obterEstudoSelecionado(simbolo) ?: return false
+        est.espessura = when {
+            est.espessura < 2.2f -> 2.8f
+            est.espessura < 3.8f -> 4.5f
+            else -> 1.6f
+        }
+        return true
+    }
+
+    fun clonarEstudoSelecionado(simbolo: String, offsetPreco: Double): Boolean {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return false
+        val atual = obterEstudoSelecionado(simbolo) ?: return false
+        val clone = atual.copy(
+            id = "EST_${System.nanoTime()}",
+            preco1 = atual.preco1 - offsetPreco,
+            preco2 = atual.preco2 - offsetPreco
+        )
+        lista.add(clone)
+        selecionadoIndex = lista.lastIndex
+        return true
+    }
+
+    fun excluirEstudoSelecionado(simbolo: String): Boolean {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return false
+        if (selecionadoIndex !in lista.indices) return false
+        lista.removeAt(selecionadoIndex)
+        limparSelecao()
+        return true
+    }
+
+    /** Diálogo numérico para digitar o preço exato do estudo selecionado. */
+    fun abrirEditorPrecoExato(context: Context, simbolo: String, onAtualizado: () -> Unit) {
+        val est = obterEstudoSelecionado(simbolo) ?: return
+        val edt = android.widget.EditText(context).apply {
+            setText(if (est.preco1 >= 100.0) "%.2f".format(est.preco1) else "%.5f".format(est.preco1))
+            hint = "Preço exato (ex: 98500.00)"
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("Editar Preço Exato · ${est.tipo.nome}")
+            .setView(edt)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val novo = edt.text.toString().replace(",", ".").toDoubleOrNull()
+                if (novo != null && novo > 0.0) {
+                    val delta = novo - est.preco1
+                    est.preco1 = novo
+                    est.preco2 += delta
+                    onAtualizado()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Ponto de toque atual (para lupa de precisão durante arraste). */
+    var ultimoToqueX: Float = -1f
+    var ultimoToqueY: Float = -1f
+    var arrastandoEstudo: Boolean = false
 
     private fun mapTouch(
         event: MotionEvent,
@@ -187,6 +255,8 @@ object ChartInteractiveDrawingToolsEngine {
         val chartH = (bottom - top).coerceAtLeast(1f)
         val visCount = (endIdx - startIdx).coerceAtLeast(1)
         val (idxCandle, precoTocado) = mapTouch(event, startIdx, endIdx, minPreco, maxPreco, highs, lows, left, top, right, bottom)
+        ultimoToqueX = event.x
+        ultimoToqueY = event.y
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -195,6 +265,7 @@ object ChartInteractiveDrawingToolsEngine {
                     selecionadoSimbolo = chave
                     selecionadoIndex = hitIdx
                     handleAtivo = hitHandle
+                    arrastandoEstudo = hitHandle != HandleEstudo.NENHUM
                     dragUltimoIdx = idxCandle
                     dragUltimoPreco = precoTocado
                     onEstadoMudou()
@@ -224,7 +295,12 @@ object ChartInteractiveDrawingToolsEngine {
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (handleAtivo != HandleEstudo.NENHUM) { handleAtivo = HandleEstudo.NENHUM; onEstadoMudou(); return true }
+                if (handleAtivo != HandleEstudo.NENHUM) {
+                    handleAtivo = HandleEstudo.NENHUM
+                    arrastandoEstudo = false
+                    onEstadoMudou()
+                    return true
+                }
             }
         }
         return false
@@ -265,12 +341,12 @@ object ChartInteractiveDrawingToolsEngine {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (!ferramentaAtiva.exigeDoisPontos) {
-                    lista.add(EstudoDesenhado(FerramentaEstudoGrafico.LINHA_HORIZONTAL, idxCandle, precoTocado, idxCandle, precoTocado, corDesenhoAtual))
+                    lista.add(EstudoDesenhado(tipo = FerramentaEstudoGrafico.LINHA_HORIZONTAL, idx1 = idxCandle, preco1 = precoTocado, idx2 = idxCandle, preco2 = precoTocado, corHex = corDesenhoAtual))
                     selecionadoSimbolo = chave; selecionadoIndex = lista.lastIndex
                     ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
                     onEstadoMudou()
                 } else {
-                    rascunhoAtual = EstudoDesenhado(ferramentaAtiva, idxCandle, precoTocado, idxCandle, precoTocado, corDesenhoAtual)
+                    rascunhoAtual = EstudoDesenhado(tipo = ferramentaAtiva, idx1 = idxCandle, preco1 = precoTocado, idx2 = idxCandle, preco2 = precoTocado, corHex = corDesenhoAtual)
                     onEstadoMudou()
                 }
                 return true
@@ -373,6 +449,37 @@ object ChartInteractiveDrawingToolsEngine {
                     }
                     desenharAlca(canvas, x1, y1, cor); desenharAlca(canvas, x2, y2, cor)
                 }
+                FerramentaEstudoGrafico.CANAL_PARALELO -> {
+                    val offset = 48f
+                    canvas.drawLine(x1, y1, x2, y2, paintLinha)
+                    canvas.drawLine(x1, (y1 + offset).coerceIn(top, bottom), x2, (y2 + offset).coerceIn(top, bottom), paintLinha)
+                    paintFill.color = Color.argb(30, Color.red(cor), Color.green(cor), Color.blue(cor))
+                    val path = Path().apply {
+                        moveTo(x1, y1); lineTo(x2, y2)
+                        lineTo(x2, (y2 + offset).coerceIn(top, bottom))
+                        lineTo(x1, (y1 + offset).coerceIn(top, bottom)); close()
+                    }
+                    canvas.drawPath(path, paintFill)
+                    if (sel) {
+                        desenharAlcaGrande(canvas, x1, y1, cor)
+                        desenharAlcaGrande(canvas, x2, y2, cor)
+                    }
+                }
+                FerramentaEstudoGrafico.REGUA -> {
+                    paintFill.color = Color.argb(48, Color.red(cor), Color.green(cor), Color.blue(cor))
+                    canvas.drawRect(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2), paintFill)
+                    paintSel.color = cor
+                    canvas.drawRect(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2), paintSel)
+                    val delta = est.preco2 - est.preco1
+                    val pct = if (est.preco1 != 0.0) (delta / est.preco1) * 100.0 else 0.0
+                    val velas = kotlin.math.abs(est.idx2 - est.idx1) + 1
+                    val info = "${if (delta >= 0) "+" else ""}%.2f (%.2f%%) · ${velas}v".format(delta, pct)
+                    paintFill.color = Color.argb(215, 10, 16, 29)
+                    canvas.drawRoundRect(RectF(min(x1, x2) + 4f, min(y1, y2) - 34f, min(x1, x2) + 300f, min(y1, y2) - 4f), 6f, 6f, paintFill)
+                    paintTexto.textSize = 19f; paintTexto.color = Color.WHITE
+                    canvas.drawText(info, min(x1, x2) + 12f, min(y1, y2) - 11f, paintTexto)
+                    desenharAlca(canvas, x1, y1, cor); desenharAlca(canvas, x2, y2, cor)
+                }
                 else -> {}
             }
         }
@@ -399,6 +506,13 @@ object ChartInteractiveDrawingToolsEngine {
             paintTexto.color = Color.parseColor("#00E5FF")
             canvas.drawText(info, left + 14f, top + 32f, paintTexto)
         }
+    }
+
+    private fun desenharAlcaGrande(canvas: Canvas, x: Float, y: Float, cor: Int) {
+        paintAlca.color = Color.argb(70, Color.red(cor), Color.green(cor), Color.blue(cor))
+        canvas.drawCircle(x, y, 22f, paintAlca)
+        paintAlca.color = Color.WHITE; canvas.drawCircle(x, y, 12f, paintAlca)
+        paintAlca.color = cor; canvas.drawCircle(x, y, 8f, paintAlca)
     }
 
     private fun desenharAlca(canvas: Canvas, x: Float, y: Float, cor: Int) {

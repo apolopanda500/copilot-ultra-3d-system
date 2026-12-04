@@ -214,13 +214,19 @@ object ChartFullscreenAndLiveNewsAddon {
 
         row.addView(pill("Indicadores", Color.parseColor("#04101C"), Color.parseColor("#00E5FF")) { onAbrirIndicadores() })
         row.addView(pill("Scripts", Color.parseColor("#04101C"), Color.parseColor("#38BDF8")) { onAbrirScripts() })
+        row.addView(pill("VPVR", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
+            chartView.postInvalidate(); chartView.invalidate()
+        })
 
         val ferramentas = listOf(
             FerramentaEstudoGrafico.MIRA_OHLC to "Mira",
             FerramentaEstudoGrafico.LINHA_TENDENCIA to "Tendencia",
             FerramentaEstudoGrafico.LINHA_HORIZONTAL to "Linha",
             FerramentaEstudoGrafico.RETANGULO_ZONA to "Caixa",
-            FerramentaEstudoGrafico.FIBONACCI to "Fibo"
+            FerramentaEstudoGrafico.FIBONACCI to "Fibo",
+            FerramentaEstudoGrafico.CANAL_PARALELO to "Canal",
+            FerramentaEstudoGrafico.REGUA to "Régua"
         )
         for ((f, nome) in ferramentas) {
             row.addView(pill(nome, Color.parseColor("#F1F5F9"), Color.parseColor("#1E293B")) {
@@ -250,8 +256,17 @@ object ChartFullscreenAndLiveNewsAddon {
         barraEdicao.addView(pill("Cor", Color.parseColor("#00E5FF"), Color.parseColor("#1E293B")) {
             ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
         })
+        barraEdicao.addView(pill("Espessura", Color.parseColor("#F1F5F9"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloAtual); chartView.postInvalidate(); chartView.invalidate()
+        })
+        barraEdicao.addView(pill("Preço Exato", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) { chartView.postInvalidate(); chartView.invalidate() }
+        })
+        barraEdicao.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0); chartView.postInvalidate(); chartView.invalidate()
+        })
         barraEdicao.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) {
-            ChartInteractiveDrawingToolsEngine.excluirSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
+            ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
         })
         barraEdicao.addView(pill("Limpar", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
             ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()

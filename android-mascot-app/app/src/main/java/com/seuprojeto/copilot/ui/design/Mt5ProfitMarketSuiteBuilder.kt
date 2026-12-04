@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -405,6 +406,10 @@ object Mt5ProfitMarketSuiteBuilder {
         rowTopTools.addView(pillAcao("Ferramentas", "#00E676") {
             abrirPainelDesenhoAvancado(context, chartView)
         })
+        rowTopTools.addView(pillAcao("VPVR", "#FACC15") {
+            ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
+            chartView.postInvalidate(); chartView.invalidate()
+        })
         rowTopTools.addView(pillAcao("Indicadores", "#FACC15") {
             abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
         })
@@ -517,7 +522,9 @@ object Mt5ProfitMarketSuiteBuilder {
                 "Tendencia" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
                 "Linha" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
                 "Caixa" to FerramentaEstudoGrafico.RETANGULO_ZONA,
-                "Fibo" to FerramentaEstudoGrafico.FIBONACCI
+                "Fibo" to FerramentaEstudoGrafico.FIBONACCI,
+                "Canal" to FerramentaEstudoGrafico.CANAL_PARALELO,
+                "Régua" to FerramentaEstudoGrafico.REGUA
             )
             for ((lbl, f) in ferramentas) {
                 val b = mkBtn(lbl, f)
@@ -541,18 +548,46 @@ object Mt5ProfitMarketSuiteBuilder {
                     pintarDraw(); chartView.invalidate()
                 }
             }
-            val btnCor = mkBtn("Cor", null).apply {
-                setTextColor(Color.parseColor("#00E5FF"))
-                setOnClickListener { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(obterAtivoFocado(context)); chartView.invalidate() }
+            val rowEdicao = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = View.GONE
+                setPadding(0, dp(context, 3), 0, dp(context, 2))
             }
-            val btnExcluirSel = mkBtn("Excluir", null).apply {
-                setTextColor(Color.parseColor("#FF5252"))
-                setOnClickListener { ChartInteractiveDrawingToolsEngine.excluirSelecionado(obterAtivoFocado(context)); chartView.invalidate() }
+            fun btnEdit(rotulo: String, cor: String, acao: () -> Unit): TextView = TextView(context).apply {
+                text = rotulo; textSize = 9.5f; maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.parseColor(cor))
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 6).toFloat()
+                    setColor(Color.parseColor("#0F1A30"))
+                    setStroke(1, Color.parseColor("#00E5FF"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(context, 4), 0) }
+                setOnClickListener { acao(); chartView.postInvalidate() }
             }
-            drawBtns.add(btnDesfazer); drawBtns.add(btnLimpar); drawBtns.add(btnCor); drawBtns.add(btnExcluirSel)
-            rowDraw.addView(btnDesfazer); rowDraw.addView(btnLimpar); rowDraw.addView(btnCor); rowDraw.addView(btnExcluirSel)
+            val ativoSel = { obterAtivoFocado(context) }
+            rowEdicao.addView(btnEdit("Cor", "#00E5FF") { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(ativoSel()) })
+            rowEdicao.addView(btnEdit("Espessura", "#F1F5F9") { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(ativoSel()) })
+            rowEdicao.addView(btnEdit("Preço Exato", "#FACC15") { ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, ativoSel()) { chartView.postInvalidate() } })
+            rowEdicao.addView(btnEdit("Duplicar", "#38BDF8") { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(ativoSel(), 0.0) })
+            rowEdicao.addView(btnEdit("Excluir", "#FF5252") {
+                ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(ativoSel())
+                rowEdicao.visibility = View.GONE
+            })
+            val syncEdicao = object : Runnable {
+                override fun run() {
+                    rowEdicao.visibility = if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(ativoSel()) != null) View.VISIBLE else View.GONE
+                    chartView.postDelayed(this, 200L)
+                }
+            }
+            chartView.postDelayed(syncEdicao, 200L)
             pintarDraw()
             cardChart.addView(rowDraw)
+            cardChart.addView(rowEdicao)
         }
 
         chartView.layoutParams = LinearLayout.LayoutParams(

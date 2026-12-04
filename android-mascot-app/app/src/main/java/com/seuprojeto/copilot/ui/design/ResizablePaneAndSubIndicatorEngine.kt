@@ -2,7 +2,10 @@ package com.seuprojeto.copilot.ui.design
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -10,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.abs
 
 object ResizablePaneAndSubIndicatorEngine {
 
@@ -30,6 +34,132 @@ object ResizablePaneAndSubIndicatorEngine {
 
     fun salvarProporcaoSubIndicadores(context: Context, ratio: Float) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putFloat("sub_indicadores_ratio", ratio.coerceIn(0.15f, 0.50f)).apply()
+    }
+
+    // ---- Multi-Pane: pesos individuais VOL / RSI / MACD e divisórias arrastáveis ----
+    private var divisorArrastandoId: String? = null
+    private var dragStartYLocal: Float = 0f
+    private var ratioInicialDrag: Float = 0.28f
+    private var pesoAInicial: Float = 1f
+    private var pesoBInicial: Float = 1f
+
+    private val paintDivisor = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val paintPilula = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    fun obterPesoIndicador(context: Context, id: String): Float =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getFloat("peso_ind_${id.uppercase()}", 1.0f).coerceIn(0.35f, 3.0f)
+
+    fun salvarPesoIndicador(context: Context, id: String, peso: Float) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putFloat("peso_ind_${id.uppercase()}", peso.coerceIn(0.35f, 3.0f)).apply()
+    }
+
+    fun calcularFaixasSubIndicadores(
+        context: Context,
+        ativosIds: List<String>,
+        yTopoSubBloco: Float,
+        yFundoSubBloco: Float
+    ): List<Triple<String, Float, Float>> {
+        if (ativosIds.isEmpty() || yFundoSubBloco <= yTopoSubBloco) return emptyList()
+        val altura = yFundoSubBloco - yTopoSubBloco
+        val pesos = ativosIds.map { obterPesoIndicador(context, it) }
+        val soma = pesos.sum().coerceAtLeast(0.1f)
+        val out = mutableListOf<Triple<String, Float, Float>>()
+        var y = yTopoSubBloco
+        for (i in ativosIds.indices) {
+            val yFim = if (i == ativosIds.lastIndex) yFundoSubBloco else y + (pesos[i] / soma) * altura
+            out.add(Triple(ativosIds[i], y, yFim))
+            y = yFim
+        }
+        return out
+    }
+
+    fun processarArrasteDivisorInterno(
+        context: Context,
+        event: MotionEvent,
+        ativosIds: List<String>,
+        chartTop: Float,
+        chartBottom: Float,
+        onAtualizarCanvas: () -> Unit
+    ): Boolean {
+        if (ativosIds.isEmpty()) return false
+        val alturaTotal = (chartBottom - chartTop).coerceAtLeast(1f)
+        val ratio = obterProporcaoSubIndicadores(context)
+        val yMain = chartBottom - alturaTotal * ratio
+        val faixas = calcularFaixasSubIndicadores(context, ativosIds, yMain, chartBottom)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (abs(event.y - yMain) <= 30f) {
+                    divisorArrastandoId = "MAIN_SUB"; dragStartYLocal = event.y
+                    ratioInicialDrag = ratio; onAtualizarCanvas(); return true
+                }
+                for (i in 0 until faixas.size - 1) {
+                    if (abs(event.y - faixas[i].third) <= 26f) {
+                        divisorArrastandoId = "SUB_$i"; dragStartYLocal = event.y
+                        pesoAInicial = obterPesoIndicador(context, faixas[i].first)
+                        pesoBInicial = obterPesoIndicador(context, faixas[i + 1].first)
+                        onAtualizarCanvas(); return true
+                    }
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val id = divisorArrastandoId ?: return false
+                val dy = event.y - dragStartYLocal
+                if (id == "MAIN_SUB") {
+                    salvarProporcaoSubIndicadores(context, ratioInicialDrag - dy / alturaTotal)
+                    onAtualizarCanvas(); return true
+                }
+                val idx = id.removePrefix("SUB_").toIntOrNull() ?: return false
+                if (idx in 0 until faixas.size - 1) {
+                    val alturaSub = (chartBottom - yMain).coerceAtLeast(40f)
+                    val soma = pesoAInicial + pesoBInicial
+                    val delta = (dy / alturaSub) * soma
+                    val novoA = (pesoAInicial + delta).coerceIn(0.35f, soma - 0.35f)
+                    salvarPesoIndicador(context, faixas[idx].first, novoA)
+                    salvarPesoIndicador(context, faixas[idx + 1].first, soma - novoA)
+                    onAtualizarCanvas(); return true
+                }
+                return false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (divisorArrastandoId != null) {
+                    divisorArrastandoId = null; onAtualizarCanvas(); return true
+                }
+                return false
+            }
+        }
+        return false
+    }
+
+    fun desenharDivisoresArrastaveis(
+        canvas: Canvas,
+        faixasSub: List<Triple<String, Float, Float>>,
+        left: Float,
+        right: Float,
+        isLight: Boolean
+    ) {
+        if (faixasSub.isEmpty()) return
+        val cx = (left + right) * 0.5f
+        faixasSub.forEachIndexed { idx, (_, yTopo, _) ->
+            val id = if (idx == 0) "MAIN_SUB" else "SUB_${idx - 1}"
+            val ativo = divisorArrastandoId == id
+            paintDivisor.color = when {
+                ativo -> Color.parseColor("#00E676")
+                isLight -> Color.parseColor("#94A3B8")
+                else -> Color.parseColor("#254E7A")
+            }
+            paintDivisor.strokeWidth = if (ativo) 3.5f else 2f
+            canvas.drawLine(left, yTopo, right, yTopo, paintDivisor)
+            paintPilula.color = when {
+                ativo -> Color.parseColor("#00E676")
+                isLight -> Color.parseColor("#0284C7")
+                else -> Color.parseColor("#00E5FF")
+            }
+            canvas.drawRoundRect(RectF(cx - 34f, yTopo - 4f, cx + 34f, yTopo + 4f), 4f, 4f, paintPilula)
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")

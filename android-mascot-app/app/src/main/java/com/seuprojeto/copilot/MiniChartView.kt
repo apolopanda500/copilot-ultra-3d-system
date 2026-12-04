@@ -303,6 +303,23 @@ private fun sp(v: Float) = v * d * 0.96f
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
+            // Divisórias internas arrastáveis (Velas ↔ Indicadores, VOL ↔ RSI ↔ MACD)
+            run {
+                val bottomChart = lastTopo + lastPrecoH
+                val subs = buildList {
+                    if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)) add("VOL")
+                    if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI") }.getOrDefault(false)) add("RSI")
+                    if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)) add("MACD")
+                }
+                if (com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.processarArrasteDivisorInterno(
+                        context, event, subs, lastTopo, bottomChart
+                    ) { invalidate() }
+                ) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return@setOnTouchListener true
+                }
+            }
+
             // Modo estudo/desenho ou seleção/edição de objetos no gráfico
             run {
                 val rightChart = (width - axisW).toFloat()
@@ -369,6 +386,12 @@ private fun sp(v: Float) = v * d * 0.96f
                         else return@setOnTouchListener true
                     }
                     val dxPasso = event.x - lastPanX; val dyPasso = event.y - lastPanY
+                    if (arrastandoEixoPreco) {
+                        val dyEixo = event.y - lastPanY
+                        com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY =
+                            (com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY * (1f + dyEixo * 0.004f))
+                                .coerceIn(0.45f, 2.6f)
+                    }
                     if (arrastandoEixoPreco) {
                         if (abs(dxPasso) > 0f) { aplicarPanPixels(dxPasso); usuarioNavegandoPassado = true }
                         if (abs(dyPasso) > 0f) { zoomVertical = (zoomVertical * (1f - dyPasso * 0.004f)).coerceIn(0.2f, 25f); precoAuto = false }
@@ -779,10 +802,13 @@ private fun sp(v: Float) = v * d * 0.96f
         val volumeBottom = baseTotal - timeAxisH
 
         // Escala de preço livre: zoom vertical + deslocamento (arrasto no eixo direito)
-        val range = max(0.0000001, autoRange / zoomVertical)
+        val rangeBase = max(0.0000001, autoRange / zoomVertical)
         val centro = (autoMax + autoMin) / 2.0 + offsetYPreco * autoRange
-        val maxVal = centro + range / 2.0
-        val minVal = centro - range / 2.0
+        val (maxAjustado, minAjustado) = com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026
+            .aplicarZoomVertical(centro + rangeBase / 2.0, centro - rangeBase / 2.0)
+        val maxVal = maxAjustado
+        val minVal = minAjustado
+        val range = max(0.0000001, maxVal - minVal)
 
         lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
         lastInicio = inicio; lastFimDados = fimDados
@@ -1012,6 +1038,20 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.restore()
 
             // Scripts reais (/script, EMA/SMA/BB/HLINE) desenhados sobre a area de preco
+            com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
+                canvas = canvas,
+                closes = closes,
+                volumes = volumes,
+                startIdx = inicio,
+                endIdx = fimDados,
+                minPreco = lastMinVal,
+                maxPreco = lastMaxVal,
+                left = padLeft,
+                top = topo,
+                right = right,
+                bottom = precoBottom
+            )
+
             com.seuprojeto.copilot.ui.design.ChartRealScriptEngine.renderizarScriptsSobreCandles(
                 context = context,
                 canvas = canvas,
@@ -1087,6 +1127,45 @@ private fun sp(v: Float) = v * d * 0.96f
                 right = right,
                 bottom = precoBottom
             )
+        } catch (_: Exception) {}
+
+        // Volume Profile (VPVR + linha POC dourada) sobre a área de candles
+        try {
+            com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
+                canvas, closes, volumes, inicio, fimDados, lastMinVal, lastMaxVal,
+                padLeft, topo, right, precoBottom
+            )
+        } catch (_: Exception) {}
+
+        // Divisórias arrastáveis entre Velas ↔ Indicadores e VOL ↔ RSI ↔ MACD
+        try {
+            val subs = buildList {
+                if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)) add("VOL")
+                if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI") }.getOrDefault(false)) add("RSI")
+                if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)) add("MACD")
+            }
+            val ratioAtual = com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context)
+            val yMain = precoBottom  // divisória principal fica no fim da área de candles
+            val faixas = com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.calcularFaixasSubIndicadores(
+                context, subs, yMain, baseTotal - timeAxisH
+            )
+            com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.desenharDivisoresArrastaveis(
+                canvas, faixas, padLeft, right, isLightAxis
+            )
+        } catch (_: Exception) {}
+
+        // Lupa de precisão enquanto arrasta uma alça de estudo
+        try {
+            if (com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.arrastandoEstudo) {
+                val addon = com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026
+                val precoToque = lastMaxVal - ((com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.ultimoToqueY - topo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
+                addon.desenharLupaPrecisaoToque(
+                    canvas,
+                    com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.ultimoToqueX,
+                    com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine.ultimoToqueY,
+                    precoToque, isLightAxis, padLeft, topo, right
+                )
+            }
         } catch (_: Exception) {}
 
         val foco = if (idxFocoCross >= 0) idxFocoCross else fimDados - 1
