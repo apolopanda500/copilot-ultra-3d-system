@@ -36,6 +36,8 @@ object SlashCommandPaletteOverlay {
         val paletteContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
+            isClickable = true
+            isFocusable = true
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
                 setColor(Color.parseColor("#141414"))
@@ -51,10 +53,16 @@ object SlashCommandPaletteOverlay {
 
         val scrollLista = ScrollView(context).apply {
             isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(context, 210)
+                dp(context, 220)
             )
+            setOnTouchListener { v, event ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
         }
 
         val listaRows = LinearLayout(context).apply {
@@ -100,7 +108,9 @@ object SlashCommandPaletteOverlay {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7))
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
                     setBackgroundColor(if (focado) Color.parseColor("#E08A5E") else Color.TRANSPARENT)
                 }
 
