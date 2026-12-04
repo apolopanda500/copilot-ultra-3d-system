@@ -36,13 +36,13 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
         clipToPadding = false
 
         textoView.text = texto
-        textoView.textSize = 14.5f
+        textoView.textSize = 15f
         textoView.setTextColor(Color.WHITE)
         textoView.typeface = Typeface.DEFAULT_BOLD
         textoView.setPadding((d * 18).toInt(), (d * 12).toInt(), (d * 18).toInt(), (d * 12).toInt())
-        textoView.maxLines = 4
-        textoView.maxWidth = (context.resources.displayMetrics.widthPixels * 0.82f).toInt()
-        textoView.setLineSpacing(0f, 1.18f)
+        textoView.maxLines = 5
+        textoView.maxWidth = (context.resources.displayMetrics.widthPixels * 0.86f).toInt()
+        textoView.setLineSpacing(0f, 1.22f)
         textoView.gravity = Gravity.CENTER
         textoView.elevation = (d * 6).toFloat()
         textoView.background = GradientDrawable().apply {
@@ -58,8 +58,8 @@ class MascotBubbleView(context: Context, texto: String) : FrameLayout(context) {
      * O tempo é controlado por Handler (postDelayed) para funcionar mesmo com
      * "escala de animação = 0" no aparelho — antes o balão sumia na hora.
      */
-    private val duracaoVisivelMs = 3_000L
-    private val duracaoFadeSaidaMs = 350L
+    private val duracaoVisivelMs = 4_800L
+    private val duracaoFadeSaidaMs = 380L
 
     fun animarEDesaparecer(aoFim: (() -> Unit)? = null) {
         postDelayed({

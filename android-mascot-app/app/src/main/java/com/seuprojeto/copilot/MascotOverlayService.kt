@@ -1181,7 +1181,7 @@ class MascotOverlayService : Service() {
             removerBolha()
 
             val dm = resources.displayMetrics
-            val larguraMax = (realScreenWidth() * 0.82f).toInt().coerceAtMost((520f * dm.density).toInt())
+            val larguraMax = (realScreenWidth() * 0.86f).toInt().coerceAtMost((560f * dm.density).toInt())
             val bolha = MascotBubbleView(this, texto)
             bolha.alpha = 0f
 
