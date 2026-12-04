@@ -1320,6 +1320,14 @@ class MainActivity : AppCompatActivity() {
             refreshOut()
         })
         ide.addView(planRow)
+
+        val slashPaletteView = com.seuprojeto.copilot.ui.design.SlashCommandPaletteOverlay.criarEVincularPalette(
+            context = this,
+            edtInput = input,
+            onExecutarImediato = { comandoDireto -> runCmd(comandoDireto) }
+        )
+        ide.addView(slashPaletteView)
+
         val dock = com.seuprojeto.copilot.ui.design.TerminalFullSpaceDockBuilder.criarDockCompletoTerminal(
             context = this,
             campoInput = input,
@@ -1342,12 +1350,17 @@ class MainActivity : AppCompatActivity() {
         }
         val chipsRapidos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
+            "/ajuda" to "/ajuda",
             "💡 Ideias" to "ideias",
             "/build" to "/build ",
+            "/swarm" to "/swarm ",
+            "/preview" to "/preview",
             "/editar" to "/editar ",
             "/tree" to "/tree",
+            "/exportar" to "/exportar",
             "/git push" to "/git push ",
-            "/exportar" to "/exportar"
+            "/status" to "/status",
+            "/mercado" to "/mercado "
         ).forEach { (label, cmd) ->
             chipsRapidos.addView(CopilotDesignSystem.createButton(this, label, CopilotDesignSystem.Tone.NEUTRAL, false, true) {
                 input.setText(cmd); runCmd(cmd)
