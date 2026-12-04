@@ -111,6 +111,16 @@ object AppGlobalThemeEngine {
             .apply()
     }
 
+    fun vincularAutoTemaEmContainerDinamico(context: Context, container: ViewGroup) {
+        container.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) {
+                if (child != null) aplicarTemaNaHierarquia(context, child)
+            }
+            override fun onChildViewRemoved(parent: View?, child: View?) {}
+        })
+        aplicarTemaNaHierarquia(context, container)
+    }
+
     fun aplicarTemaNaHierarquia(context: Context, rootView: View) {
         val tema = obterTemaAtual(context)
         try { rootView.setBackgroundColor(tema.bgRoot()) } catch (_: Exception) {}

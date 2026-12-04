@@ -675,7 +675,15 @@ object Mt5ProfitMarketSuiteBuilder {
                 setColor(Color.parseColor("#132238"))
                 setStroke(1, Color.parseColor("#254E7A"))
             }
-            setOnClickListener { onAtualizarMercado() }
+            setOnClickListener {
+                onAtualizarMercado()
+                postDelayed({
+                    runCatching {
+                        val root = (context as? android.app.Activity)?.window?.decorView?.findViewById<android.view.ViewGroup>(android.R.id.content)
+                        if (root != null) AppGlobalThemeEngine.aplicarTemaNaHierarquia(context, root)
+                    }
+                }, 350)
+            }
         }
         rowHeadQuotes.addView(txtQuotesTitle)
         rowHeadQuotes.addView(btnAddAtivo)
@@ -708,6 +716,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val rowCats = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val catBtns = mutableListOf<TextView>()
         val tabelaQuotes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(context, tabelaQuotes)
 
         fun renderizarQuotes() {
             tabelaQuotes.removeAllViews()
@@ -1177,6 +1186,7 @@ object Mt5ProfitMarketSuiteBuilder {
         }
         val rowMoedas = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val listaContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(context, listaContainer)
         var cacheEventos: List<EventoMacro3Em1> = emptyList()
         var carregando = false
 
