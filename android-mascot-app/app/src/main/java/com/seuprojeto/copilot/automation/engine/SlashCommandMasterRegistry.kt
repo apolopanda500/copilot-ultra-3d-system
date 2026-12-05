@@ -208,6 +208,11 @@ object SlashCommandMasterRegistry {
             return "⚠️ Ordem preparada: $lado $ativo lote $loteSeguro. Confirme no diálogo para enviar."
         }
 
+        // 2g. CHAVES DE API (/key) - mesma lógica do agente, agora acessível no Terminal
+        if (token == "/key") {
+            return CopilotProAgentCore(context).configurarChaveDoTerminal(cmd)
+        }
+
         // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)
         if (token == "/aba") {
             val mapaAbas = mapOf(

@@ -1324,6 +1324,12 @@ class CopilotProAgentCore(private val context: Context) {
         return msg
     }
 
+    /**
+     * Entrada pública do /key para o Terminal: usa exatamente a mesma lógica
+     * de salvamento de chaves do agente (sem streaming de passos).
+     */
+    fun configurarChaveDoTerminal(cmd: String): String = configurarChaveIaGratuita(cmd) { _, _, _ -> }
+
     private fun configurarChaveIaGratuita(cmd: String, onStream: (String, String, String) -> Unit): String {
         val parts = cmd.trim().split(Regex("\\s+"), limit = 3)
         val provider = parts.getOrNull(1)?.lowercase()?.trim().orEmpty()
