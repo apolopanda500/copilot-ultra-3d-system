@@ -52,9 +52,14 @@ object ChartProAnalyticsOverlay {
         passoX: Float,
         offsetX: Float,
         toqueX: Float?,
-        toqueY: Float?
+        toqueY: Float?,
+        isLight: Boolean = false
     ) {
         if (candles.size < 3 || maxPreco <= minPreco) return
+        // Contraste adaptativo das linhas douradas no tema claro.
+        paintEma200.color = if (isLight) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
+        paintFibo.color = if (isLight) Color.argb(150, 180, 83, 9) else Color.argb(140, 255, 214, 0)
+        paintFiboTxt.color = if (isLight) Color.parseColor("#92400E") else Color.parseColor("#FFE082")
         val range = maxPreco - minPreco
         fun precoParaY(p: Float): Float = alturaGrafico - ((p - minPreco) / range) * alturaGrafico
 

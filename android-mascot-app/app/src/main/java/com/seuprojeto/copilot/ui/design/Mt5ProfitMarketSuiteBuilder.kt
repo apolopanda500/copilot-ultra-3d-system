@@ -869,6 +869,7 @@ object Mt5ProfitMarketSuiteBuilder {
             "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
             "MACD 12,26,9: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
             "Volume: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
+            "Volume Profile / POC: ${if (ProTradingChartAddons2026.mostrarVolumeProfile) "ATIVO" else "OFF"}",
             "Tipo Gráfico ($formatoAtual / Alternar)",
             "Resetar Visualização do Gráfico",
             "Limpar Indicadores e Scripts"
@@ -891,13 +892,14 @@ object Mt5ProfitMarketSuiteBuilder {
                     6 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "RSI_14" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")
                     7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
                     8 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
-                    9 -> {
+                    9 -> ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
+                    10 -> {
                         val fmts = listOf("Candles", "Heikin", "Área", "Barras")
                         formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
                         onTrocarFormato(formatoAtual)
                     }
-                    10 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
-                    11 -> {
+                    11 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
+                    12 -> {
                         listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","RSI_14","MACD","VOL").forEach { id ->
                             TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo = false
                         }

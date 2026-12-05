@@ -23,9 +23,14 @@ object ProTradingChartAddons2026 {
     private val paintVpvr = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintPoc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.2f
-        pathEffect = DashPathEffect(floatArrayOf(14f, 8f), 0f)
+        strokeWidth = 1.6f
+        pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
     }
+    private val paintPocTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 18f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+    private val paintPocBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintLupaBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintLupaBorda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
     private val paintTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,7 +48,8 @@ object ProTradingChartAddons2026 {
         left: Float,
         top: Float,
         right: Float,
-        bottom: Float
+        bottom: Float,
+        isLight: Boolean = false
     ) {
         if (!mostrarVolumeProfile || closes.isEmpty() || volumes.isEmpty()) return
         if (maxPreco <= minPreco || endIdx <= startIdx) return
@@ -63,17 +69,31 @@ object ProTradingChartAddons2026 {
         val barH = (chartH / bins) * 0.78f
         val maxBarW = (right - left) * 0.22f
 
+        // Contraste adaptativo: âmbar escuro no tema claro, dourado nítido no escuro.
+        val corPoc = if (isLight) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
+        val corPocBarra = if (isLight) Color.argb(70, 180, 83, 9) else Color.argb(95, 250, 204, 21)
+        val corBarra = if (isLight) Color.argb(50, 2, 132, 199) else Color.argb(45, 56, 189, 248)
+
         for (b in 0 until bins) {
             val fracVol = (hist[b] / maxVolBin).toFloat()
             if (fracVol <= 0.01f) continue
             val yCenter = bottom - (((b + 0.5f) / bins) * chartH)
             val barW = fracVol * maxBarW
             val isPoc = b == pocBin
-            paintVpvr.color = if (isPoc) Color.argb(95, 250, 204, 21) else Color.argb(45, 56, 189, 248)
+            paintVpvr.color = if (isPoc) corPocBarra else corBarra
             canvas.drawRect(right - barW, yCenter - barH / 2f, right, yCenter + barH / 2f, paintVpvr)
             if (isPoc) {
-                paintPoc.color = Color.argb(180, 250, 204, 21)
+                // Linha fina pontilhada em toda a largura do gráfico.
+                paintPoc.color = if (isLight) Color.argb(190, 180, 83, 9) else Color.argb(190, 250, 204, 21)
                 canvas.drawLine(left, yCenter, right, yCenter, paintPoc)
+                // Etiqueta discreta alinhada à borda direita (não cobre candles nem o eixo de preços).
+                paintPocTexto.color = corPoc
+                paintPocBg.color = if (isLight) Color.argb(225, 255, 255, 255) else Color.argb(205, 12, 19, 36)
+                val tw = paintPocTexto.measureText("POC")
+                val bx = right - 4f
+                val by = (yCenter - 5f).coerceIn(top + 14f, bottom - 8f)
+                canvas.drawRoundRect(RectF(bx - tw - 8f, by - 12f, bx + 2f, by + 3f), 3f, 3f, paintPocBg)
+                canvas.drawText("POC", bx - tw - 3f, by, paintPocTexto)
             }
         }
     }

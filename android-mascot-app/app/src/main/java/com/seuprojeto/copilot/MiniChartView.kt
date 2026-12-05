@@ -834,6 +834,9 @@ private fun sp(v: Float) = v * d * 0.96f
             pavioBaixa.color = Color.parseColor("#B91C1C")
             pavioAlta.strokeWidth = 2.6f
             pavioBaixa.strokeWidth = 2.6f
+            // Âmbar escuro para manter contraste no fundo claro.
+            volMediaPaint.color = Color.parseColor("#B45309")
+            ema9Paint.color = Color.parseColor("#B45309")
         } else {
             altaPaint.color = Color.parseColor("#22C55E")
             baixaPaint.color = Color.parseColor("#EF4444")
@@ -841,6 +844,8 @@ private fun sp(v: Float) = v * d * 0.96f
             pavioBaixa.color = Color.parseColor("#EF4444")
             pavioAlta.strokeWidth = max(1f, d * 0.9f)
             pavioBaixa.strokeWidth = max(1f, d * 0.9f)
+            volMediaPaint.color = Color.parseColor("#F59E0B")
+            ema9Paint.color = Color.parseColor("#F59E0B")
         }
         val axisBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D"); style = Paint.Style.FILL
@@ -1045,7 +1050,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 passoX = slot,
                 offsetX = padLeft + slot / 2f,
                 toqueX = toqueOverlayX,
-                toqueY = toqueOverlayY
+                toqueY = toqueOverlayY,
+                isLight = isLightAxis
             )
             com.seuprojeto.copilot.ui.design.IndicatorScriptEngine.desenharScriptsNoCanvas(
                 canvas = canvas,
@@ -1071,7 +1077,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 left = padLeft,
                 top = topo,
                 right = right,
-                bottom = precoBottom
+                bottom = precoBottom,
+                isLight = isLightAxis
             )
 
             com.seuprojeto.copilot.ui.design.ChartRealScriptEngine.renderizarScriptsSobreCandles(
@@ -1155,7 +1162,7 @@ private fun sp(v: Float) = v * d * 0.96f
         try {
             com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
                 canvas, closes, volumes, inicio, fimDados, lastMinVal, lastMaxVal,
-                padLeft, topo, right, precoBottom
+                padLeft, topo, right, precoBottom, isLightAxis
             )
         } catch (_: Exception) {}
 
@@ -1247,7 +1254,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val emaAtivaUi = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(mostrarMedias)
         smallPaint.color = if (emaAtivaUi) Color.parseColor("#9FB0C7") else Color.parseColor("#475569")
-        marcaEma(legendaX, if (emaAtivaUi) Color.parseColor("#F59E0B") else Color.parseColor("#6B5A34"))
+        marcaEma(legendaX, if (emaAtivaUi) (if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#F59E0B")) else Color.parseColor("#6B5A34"))
         canvas.drawText(label9, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
         val x21 = legendaX + marcaW + gapMarca + w20 + gapEntre
