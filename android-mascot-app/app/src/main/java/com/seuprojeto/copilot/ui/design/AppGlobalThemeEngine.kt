@@ -134,7 +134,9 @@ object AppGlobalThemeEngine {
     fun aplicarTemaNaHierarquia(context: Context, rootView: View) {
         val tema = obterTemaAtual(context)
         try { rootView.setBackgroundColor(tema.bgRoot()) } catch (_: Exception) {}
-        percorrerEAplicar(rootView, tema, fundoPaiClaro = tema.isLight)
+        try {
+            percorrerEAplicar(rootView, tema, fundoPaiClaro = tema.isLight)
+        } catch (_: Exception) {}
     }
 
     private fun luminancia(color: Int): Double {
@@ -159,7 +161,16 @@ object AppGlobalThemeEngine {
             val bg = view.background
             if (bg is GradientDrawable) {
                 val lumOrig = corFundoOriginal?.let { luminancia(it) } ?: 0.0
-                if (lumOrig < 0.25 || lumOrig > 0.78 || corFundoOriginal == null) {
+                val satOrig = corFundoOriginal?.let {
+                    maxOf(Color.red(it), Color.green(it), Color.blue(it)) -
+                        minOf(Color.red(it), Color.green(it), Color.blue(it))
+                } ?: 0
+                val botaoDeDestaque = tema.isLight && corFundoOriginal != null &&
+                    Color.alpha(corFundoOriginal) > 200 && satOrig > 60 && lumOrig < 0.45
+                if (botaoDeDestaque) {
+                    // Preserva botões de marca (verde/azul/âmbar) em vez de deixá-los cinza.
+                    fundoAtualEhClaro = lumOrig > 0.52
+                } else if (lumOrig < 0.25 || lumOrig > 0.78 || corFundoOriginal == null) {
                     try {
                         bg.setColor(tema.bgCard())
                         bg.setStroke(2, tema.borderCard())
@@ -238,6 +249,13 @@ object AppGlobalThemeEngine {
 
                         Color.parseColor("#FACC15"), Color.parseColor("#FDE047"), Color.parseColor("#FEF08A"), Color.parseColor("#FF9100") ->
                             view.setTextColor(Color.parseColor("#B45309"))
+
+                        else -> {
+                            // Qualquer cor hardcoded restante: garante contraste no fundo claro.
+                            val lumTextoGenerico = luminancia(corTexto)
+                            if (lumTextoGenerico > 0.72) view.setTextColor(tema.textPrimary())
+                            else if (lumTextoGenerico > 0.48) view.setTextColor(tema.textSecondary())
+                        }
                     }
                 } else {
                     val lumTexto = luminancia(corTexto)

@@ -1491,6 +1491,9 @@ class MainActivity : AppCompatActivity() {
         try {
             val root = window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content)
             com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.aplicarTemaNaHierarquia(this, root)
+            // Garantia global: qualquer View adicionada depois (refresh de rede, rebuild de
+            // subpagina, resposta assincrona) ja nasce/recebe o tema ativo no mesmo instante.
+            com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(this, root)
             fun fixTituloCopilot(v: android.view.View) {
                 if (v is android.widget.TextView && v.text?.toString()?.trim().equals("Copilot", true)) {
                     v.setTextColor(tema.textPrimary())

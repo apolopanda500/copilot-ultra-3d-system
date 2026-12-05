@@ -285,33 +285,56 @@ class AjustesTabBuilder(
                 CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
         }
 
-        body.addView(TextView(context).apply {
-            text = "Tamanho do copilot na tela"
+        val tamanhos = MascotSize.values()
+        val txtTamanho = TextView(context).apply {
+            text = "Tamanho do copilot na tela: ${CopilotSettings.mascotSize.rotulo}"
             textSize = 12f
             setTextColor(CopilotDesignSystem.COLOR_TEXT)
             setPadding(0, 0, 0, 8)
-        })
-
-        val sizeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            weightSum = MascotSize.values().size.toFloat()
         }
-        MascotSize.values().forEach { tamanho ->
-            val selected = CopilotSettings.mascotSize == tamanho
-            val chip = CopilotDesignSystem.createChoiceChip(
-                context, tamanho.rotulo, selected, CopilotDesignSystem.COLOR_PRIMARY
-            ) {
-                CopilotSettings.mascotSize = tamanho
-                MascotOverlayService.instance?.aplicarConfiguracoes()
-                MascotOverlayService.instance?.reanimarCorpo()
+        body.addView(txtTamanho)
+
+        val seekTamanho = android.widget.SeekBar(context).apply {
+            max = (tamanhos.size - 1).coerceAtLeast(0)
+            progress = tamanhos.indexOf(CopilotSettings.mascotSize).coerceAtLeast(0)
+            setPadding(0, CopilotDesignSystem.dp(context, 6), 0, CopilotDesignSystem.dp(context, 6))
+        }
+        val rowMinMax = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        rowMinMax.addView(TextView(context).apply {
+            text = tamanhos.firstOrNull()?.rotulo ?: "Min"
+            textSize = 10f
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        rowMinMax.addView(TextView(context).apply {
+            text = tamanhos.lastOrNull()?.rotulo ?: "Max"
+            textSize = 10f
+            gravity = android.view.Gravity.END
+            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        seekTamanho.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val tamanho = tamanhos[progress.coerceIn(0, tamanhos.lastIndex)]
+                txtTamanho.text = "Tamanho do copilot na tela: ${tamanho.rotulo}"
+                if (fromUser) {
+                    CopilotSettings.mascotSize = tamanho
+                    MascotOverlayService.instance?.aplicarConfiguracoes()
+                    MascotOverlayService.instance?.reanimarCorpo()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
+                val tamanho = tamanhos[(seekBar?.progress ?: 0).coerceIn(0, tamanhos.lastIndex)]
                 onNotify("Tamanho: ${tamanho.rotulo}")
                 onAjustesChanged()
             }
-            sizeRow.addView(chip, LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(context, 44), 1f).apply {
-                setMargins(3, 0, 3, 0)
-            })
-        }
-        body.addView(sizeRow)
+        })
+        body.addView(seekTamanho)
+        body.addView(rowMinMax)
 
         body.addView(CopilotDesignSystem.createButton(
             context, "Aplicar tamanho / reanimar", CopilotDesignSystem.Tone.PRIMARY, true, true

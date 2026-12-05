@@ -133,40 +133,6 @@ object MestreUnificadoToggleCard {
         }
         root.addView(cardMestre)
 
-        // 2. PERFIS RÁPIDOS
-        val cardPerfis = criarCardBase(context, destaqueCiano = false)
-        cardPerfis.addView(TextView(context).apply { text = "PERFIS RÁPIDOS DE OPERAÇÃO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#38BDF8")); setPadding(0, 0, 0, dp(context, 6)) })
-        val rowPerfis = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val perfis = listOf("Trabalho", "Casa", "Foco")
-        var perfilAtivo = sp.getString("perfil_shortcutter_ativo", "Trabalho") ?: "Trabalho"
-        val perfilBtns = mutableListOf<TextView>()
-        fun pintarPerfis() {
-            perfilBtns.forEach { tv ->
-                val sel = tv.text.toString().equals(perfilAtivo, true)
-                tv.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
-                tv.background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }
-            }
-        }
-        for (p in perfis) {
-            val tv = TextView(context).apply {
-                text = p; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 6), dp(context, 8), dp(context, 6), dp(context, 8))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
-                setOnClickListener {
-                    perfilAtivo = p
-                    sp.edit().putString("perfil_shortcutter_ativo", p).apply()
-                    pintarPerfis()
-                    when (p) {
-                        "Trabalho" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Trabalho ativo: Auto-Resume e monitor prontos.") }
-                        "Casa" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Casa ativo: voz e comandos rápidos prontos.") }
-                        "Foco" -> { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false); onExibirMensagem("Perfil Foco ativo: tela limpa e sem distrações.") }
-                    }
-                }
-            }
-            perfilBtns.add(tv); rowPerfis.addView(tv)
-        }
-        pintarPerfis(); cardPerfis.addView(rowPerfis); root.addView(cardPerfis)
-
         // 3. GRADE DE BLOCOS RÁPIDOS 3x3
         val cardTiles = criarCardBase(context, destaqueCiano = false)
         cardTiles.addView(TextView(context).apply { text = "BLOCOS RÁPIDOS & FERRAMENTAS DO SISTEMA"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(context, 8)) })

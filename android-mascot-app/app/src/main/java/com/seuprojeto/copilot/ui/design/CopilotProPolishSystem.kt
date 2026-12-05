@@ -136,16 +136,18 @@ object CopilotProPolishSystem {
         return barra
     }
 
-    /** Repinta uma aba (ativa = texto ciano + fundo sutil + barra inferior 2dp). */
+    /** Repinta uma aba (ativa = destaque + barra inferior), respeitando o tema global. */
     fun aplicarEstadoAba(context: Context, view: TextView, ativa: Boolean) {
+        val tema = runCatching { AppGlobalThemeEngine.obterTemaAtual(context) }.getOrNull()
+        val corPrimaria = tema?.accent() ?: Color.parseColor(COR_PRIMARIA)
+        val corInativa = tema?.textSecondary() ?: Color.parseColor("#64748B")
+        val corFundoAtivo = if (tema?.isLight == true) Color.parseColor("#E0F2FE") else Color.parseColor(COR_ATIVO_FUNDO)
         view.typeface = if (ativa) FONTE_UI_BOLD else FONTE_UI_LIMPA
-        view.setTextColor(
-            if (ativa) Color.parseColor(COR_PRIMARIA) else Color.parseColor("#64748B")
-        )
+        view.setTextColor(if (ativa) corPrimaria else corInativa)
         view.background = if (ativa) {
             val altura = dp(context, ALTURA_ABAS_DP)
-            val fundo = GradientDrawable().apply { setColor(Color.parseColor(COR_ATIVO_FUNDO)) }
-            val linha = GradientDrawable().apply { setColor(Color.parseColor(COR_PRIMARIA)) }
+            val fundo = GradientDrawable().apply { setColor(corFundoAtivo) }
+            val linha = GradientDrawable().apply { setColor(corPrimaria) }
             LayerDrawable(arrayOf(fundo, linha)).apply {
                 setLayerInset(1, dp(context, 10), (altura - dp(context, 3)).coerceAtLeast(0), dp(context, 10), 0)
             }

@@ -65,6 +65,7 @@ object NucleoDevCheckProBuilder {
                 "Sensores" -> montarSubAbaSensores(context, contentHost)
                 "Benchmarks" -> montarSubAbaBenchmarks(context, contentHost)
             }
+            runCatching { AppGlobalThemeEngine.aplicarTemaNaHierarquia(context, contentHost) }
         }
 
         for (nome in subAbas) {
@@ -81,13 +82,14 @@ object NucleoDevCheckProBuilder {
 
                 setOnClickListener {
                     subAbaAtiva = nome
+                    val tema = AppGlobalThemeEngine.obterTemaAtual(context)
                     tabViews.forEach { item ->
                         val sel = item.text.toString().equals(subAbaAtiva, ignoreCase = true)
-                        item.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#94A3B8"))
+                        item.setTextColor(if (sel) (if (tema.isLight) android.graphics.Color.WHITE else Color.parseColor("#04101C")) else tema.textSecondary())
                         item.background = GradientDrawable().apply {
                             cornerRadius = dp(context, 8).toFloat()
-                            setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#0C1324"))
-                            setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
+                            setColor(if (sel) tema.accent() else tema.bgInput())
+                            setStroke(1, if (sel) tema.accent() else tema.borderCard())
                         }
                     }
                     renderizarSubAba(nome)
@@ -133,6 +135,7 @@ object NucleoDevCheckProBuilder {
         rowBtns.addView(criarBotaoDc(context, "Atualizar", "#0F2922") {
             host.removeAllViews()
             montarSubAbaPainel(context, host, onAlternarMascote, onFalarAgora)
+            runCatching { AppGlobalThemeEngine.aplicarTemaNaHierarquia(context, host) }
         })
         cardCopilot.addView(rowBtns)
 
@@ -544,7 +547,7 @@ object NucleoDevCheckProBuilder {
         card.addView(txtResultadoBench)
 
         var benchEmAndamento = false
-        card.addView(criarBotaoDc(context, "Executar Benchmark Real 10/10 (CPU+Disco+RAM)", "#2962FF") {
+        val btnBench = criarBotaoDc(context, "Executar Benchmark Real 10/10 (CPU+Disco+RAM)", "#2962FF") {
             if (benchEmAndamento) {
                 android.widget.Toast.makeText(context, "Benchmark ja em execucao...", android.widget.Toast.LENGTH_SHORT).show()
                 return@criarBotaoDc
@@ -589,11 +592,90 @@ object NucleoDevCheckProBuilder {
                 }
                 txtResultadoBench.post {
                     txtResultadoBench.text = linhas.toString()
-                    txtResultadoBench.setTextColor(Color.parseColor("#00E676"))
+                    val temaAgora = AppGlobalThemeEngine.obterTemaAtual(context)
+                    txtResultadoBench.setTextColor(if (temaAgora.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676"))
                     benchEmAndamento = false
                 }
             }.start()
-        })
+        }
+        // Antes o botão nascia com width=0 (peso 1 dentro de card vertical) e ficava invisível.
+        btnBench.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, dp(context, 8)) }
+        card.addView(btnBench)
+
+        // ---- Teste real de rede: latência (ping HTTP) + download medido ----
+        val txtResultadoRede = TextView(context).apply {
+            text = "Pronto para medir a rede real: latência HTTP e velocidade de download (Cloudflare)."
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, dp(context, 8))
+        }
+        card.addView(txtResultadoRede)
+
+        var redeEmAndamento = false
+        val btnRede = criarBotaoDc(context, "Executar Teste Real de Rede (Latência + Download)", "#00A86B") {
+            if (redeEmAndamento) {
+                android.widget.Toast.makeText(context, "Teste de rede ja em execucao...", android.widget.Toast.LENGTH_SHORT).show()
+                return@criarBotaoDc
+            }
+            redeEmAndamento = true
+            txtResultadoRede.text = "Executando teste real de rede..."
+            txtResultadoRede.setTextColor(Color.parseColor("#FCD34D"))
+            Thread {
+                val sb = StringBuilder()
+                try {
+                    val tPing = SystemClock.elapsedRealtime()
+                    val connPing = (java.net.URL("https://www.google.com/generate_204").openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        requestMethod = "GET"
+                    }
+                    connPing.inputStream.use { it.readBytes() }
+                    connPing.disconnect()
+                    val pingMs = (SystemClock.elapsedRealtime() - tPing).coerceAtLeast(1L)
+
+                    val bytesAlvo = 1_000_000
+                    val tDown = SystemClock.elapsedRealtime()
+                    val connDown = (java.net.URL("https://speed.cloudflare.com/__down?bytes=$bytesAlvo").openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 15000
+                        requestMethod = "GET"
+                    }
+                    var baixados = 0L
+                    connDown.inputStream.use { input ->
+                        val buf = ByteArray(32 * 1024)
+                        var n: Int
+                        while (true) {
+                            n = input.read(buf)
+                            if (n <= 0) break
+                            baixados += n
+                        }
+                    }
+                    connDown.disconnect()
+                    val downMs = (SystemClock.elapsedRealtime() - tDown).coerceAtLeast(1L)
+                    val mbps = "%.2f".format((baixados / (1024.0 * 1024.0)) / (downMs / 1000.0))
+                    sb.append("Lat\u00EAncia HTTP: $pingMs ms\n")
+                    sb.append("Download: $mbps MB/s (${baixados / 1024} KB em $downMs ms)\n")
+                    sb.append("Status: rede operacional \u2705")
+                } catch (e: Exception) {
+                    sb.append("Falha no teste de rede: ${e.message}")
+                }
+                txtResultadoRede.post {
+                    txtResultadoRede.text = sb.toString()
+                    val temaAgora = AppGlobalThemeEngine.obterTemaAtual(context)
+                    txtResultadoRede.setTextColor(if (temaAgora.isLight) Color.parseColor("#0F766E") else Color.parseColor("#22D3EE"))
+                    redeEmAndamento = false
+                }
+            }.start()
+        }
+        btnRede.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        card.addView(btnRede)
 
         host.addView(card)
     }
