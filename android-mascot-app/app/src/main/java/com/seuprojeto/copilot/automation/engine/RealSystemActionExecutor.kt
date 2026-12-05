@@ -69,8 +69,17 @@ object RealSystemActionExecutor {
 
         // 2. ABRIR APLICATIVOS EXTERNOS E CONFIGURAÇÕES REAIS DO CELULAR
         if (low.startsWith("abrir ")) {
-            val alvo = low.removePrefix("abrir ").trim()
-            return abrirAppOuConfiguracaoReal(context, alvo)
+            val alvo = cmd.removePrefix("abrir ").removePrefix("Abrir ").trim()
+            // App instalado? Resolve dinamicamente pelo PackageManager (sem mapa fixo).
+            val porPacote = DynamicInstalledAppsEngine.listarAppsInstaladosDinamicamente(context, alvo)
+            if (porPacote.isNotEmpty()) {
+                return DynamicInstalledAppsEngine.abrirAppPorBuscaDinamica(context, alvo)
+            }
+            return abrirAppOuConfiguracaoReal(context, alvo.lowercase())
+        }
+        if (low.startsWith("fechar ")) {
+            val alvo = cmd.removePrefix("fechar ").removePrefix("Fechar ").trim()
+            return DynamicInstalledAppsEngine.encerrarOuGerenciarApp(context, alvo, abrirTelaSistema = false)
         }
 
         // 3. PESQUISA REAL NO NAVEGADOR / YOUTUBE / GOOGLE

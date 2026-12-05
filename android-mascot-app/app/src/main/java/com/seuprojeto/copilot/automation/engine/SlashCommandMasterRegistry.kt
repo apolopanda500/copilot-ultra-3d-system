@@ -67,6 +67,13 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/cron", "Sistema Real", "/cron [seg] <comando> | /cron stop", "Agenda um comando real em loop (ex.: /cron 10 uptime) ou lista os alarmes"),
         DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
         DefinicaoComandoSlash("/operar", "Mercado", "/operar <ativo> <compra|venda> <lote>", "Prepara ordem real com diálogo de confirmação antes de enviar"),
+        DefinicaoComandoSlash("/apps", "Android", "/apps [filtro]", "Lista dinamicamente todos os aplicativos instalados no aparelho"),
+        DefinicaoComandoSlash("/appinfo", "Android", "/appinfo <nome_ou_pacote>", "Mostra pacote, versão e tipo do aplicativo instalado"),
+        DefinicaoComandoSlash("/fechar", "Android", "/fechar <nome_ou_pacote>", "Encerra processos em segundo plano do aplicativo alvo"),
+        DefinicaoComandoSlash("/appcfg", "Android", "/appcfg <nome_ou_pacote>", "Abre a tela de configurações/parada forçada do app no Android"),
+        DefinicaoComandoSlash("/foto", "Multimídia", "/foto <descrição>", "Gera uma arte PNG 1080x1080 real no aparelho"),
+        DefinicaoComandoSlash("/audio", "Multimídia", "/audio <texto>", "Sintetiza voz PT-BR em arquivo WAV real"),
+        DefinicaoComandoSlash("/video", "Multimídia", "/video <título>", "Renderiza um vídeo MP4 H.264 real (720x1280, 30 FPS)"),
 
         // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
         DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
@@ -227,6 +234,38 @@ object SlashCommandMasterRegistry {
             return CopilotProAgentCore(context).configurarChaveDoTerminal(cmd)
         }
 
+        // 2h. GERENCIADOR DINÂMICO DE APPS INSTALADOS (/apps, /appinfo, /fechar, /appcfg)
+        when (token) {
+            "/apps" -> {
+                val lista = DynamicInstalledAppsEngine.listarAppsInstaladosDinamicamente(context, arg)
+                if (lista.isEmpty()) return "Nenhum aplicativo encontrado para '$arg'."
+                return "📱 Aplicativos Instalados (${lista.size}):\n" +
+                    lista.take(45).joinToString("\n") { "  • ${it.nomeExibicao} (${it.pacote})" }
+            }
+            "/appinfo" -> return DynamicInstalledAppsEngine.inspecionarAppDinamico(context, arg)
+            "/fechar" -> return DynamicInstalledAppsEngine.encerrarOuGerenciarApp(context, arg, abrirTelaSistema = false)
+            "/appcfg" -> return DynamicInstalledAppsEngine.encerrarOuGerenciarApp(context, arg, abrirTelaSistema = true)
+        }
+
+        // 2i. ESTÚDIO MULTIMÍDIA REAL (/foto, /audio, /video)
+        when (token) {
+            "/foto", "/imagem" -> return MultimediaStudioGeneratorEngine.gerarFotoRealPng(
+                context, arg.ifEmpty { "Cyber Core 2026" }
+            ) { pct, etapa ->
+                com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor.atualizarSessao(sessaoIdx, pct, etapa)
+            }
+            "/audio", "/voz_arquivo" -> return MultimediaStudioGeneratorEngine.gerarAudioRealWav(
+                context, arg.ifEmpty { "Sistemas operando em tempo real no Copilot Ultra 3D." }
+            ) { pct, etapa ->
+                com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor.atualizarSessao(sessaoIdx, pct, etapa)
+            }
+            "/video", "/mp4" -> return MultimediaStudioGeneratorEngine.gerarVideoRealMp4(
+                context, arg.ifEmpty { "Render 3D Studio 2026" }
+            ) { pct, etapa ->
+                com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor.atualizarSessao(sessaoIdx, pct, etapa)
+            }
+        }
+
         // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)
         if (token == "/aba") {
             val mapaAbas = mapOf(
@@ -248,7 +287,7 @@ object SlashCommandMasterRegistry {
 
         // 4. ATALHOS '/' PARA AÇÕES REAIS DO ANDROID & AMBIENTE
         when (token) {
-            "/abrir" -> return RealSystemActionExecutor.tentarExecutarAcaoReal(context, "abrir $arg")
+            "/abrir" -> return DynamicInstalledAppsEngine.abrirAppPorBuscaDinamica(context, arg)
             "/lanterna" -> {
                 val ligar = arg.lowercase() in listOf("on", "1", "ligar", "sim", "true")
                 return RealSystemActionExecutor.tentarExecutarAcaoReal(context, if (ligar) "ligar lanterna" else "desligar lanterna")
