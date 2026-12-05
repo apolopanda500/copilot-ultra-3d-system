@@ -591,8 +591,9 @@ class MascotOverlayService : Service() {
         // celular, o mascote passeia sozinho pela tela e comenta o ambiente.
         CopilotSettings.init(this)
         HumanIdleWatcher.configure(packageName)
-        // Restaura o modo Ultra (persistente) ao subir o servico
-        if (CopilotSettings.modoUltra) CopilotCoreState.currentMode = CopilotMode.ULTRA_SECRET
+        // Modo Ultra removido: o app sempre sobe em modo único (NORMAL).
+        CopilotCoreState.currentMode = CopilotMode.NORMAL
+        CopilotSettings.modoUltra = false
         audioEngine.aplicarPersona()
         iniciarPasseioOcioso()
         agendarEmojiPensamento()

@@ -73,24 +73,13 @@ class SecretUnlockController(
                 taps = 0
                 vibrate(500L)
                 val wasUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-                CopilotCoreState.currentMode = if (wasUltra) CopilotMode.NORMAL else CopilotMode.ULTRA_SECRET
-
-                // Ao selar de volta para o Modo Normal: limpa ordens pendentes na nuvem
-                if (wasUltra) {
-                    clearMt5PendingQueue()
-                }
-
+                // Modo Ultra removido: o app opera em modo único (NORMAL).
+                CopilotCoreState.currentMode = CopilotMode.NORMAL
+                if (wasUltra) clearMt5PendingQueue()
                 visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
                 visualEngine.activeNode?.scale = visualEngine.scaled(1f)
-                // TRANSFORMAÇÃO REAL: sequência épica de 3 atos ao ligar/desligar o Ultra
-                if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) {
-                    visualEngine.playTransformUltra()
-                } else {
-                    visualEngine.playBow()
-                }
-                visualEngine.spawnEmojiReaction(
-                    if (CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET) "8️⃣ 👑🚀" else "8️⃣ 🛡️"
-                )
+                visualEngine.playBow()
+                visualEngine.spawnEmojiReaction("8️⃣ 🛡️")
                 onModeUnlocked(CopilotCoreState.currentMode)
             }
         }
