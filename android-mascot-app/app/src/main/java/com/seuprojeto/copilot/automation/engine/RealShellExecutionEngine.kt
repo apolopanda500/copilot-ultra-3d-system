@@ -64,6 +64,26 @@ object RealShellExecutionEngine {
         }
     }
 
+    /**
+     * Atalhos de alto poder: mapeiam comandos curtos para consultas reais do
+     * sistema Android. Retorna null quando o token não é um atalho conhecido.
+     */
+    fun executarAtalhoDeSistema(context: Context, token: String, arg: String): String? {
+        val cmd = when (token) {
+            "/top" -> "top -b -n 1 -o PID,USER,%CPU,%MEM,ARGS 2>/dev/null | head -n 28"
+            "/rede" -> "ip -brief addr 2>/dev/null; echo; ip route 2>/dev/null"
+            "/ping" -> {
+                val host = arg.ifBlank { "8.8.8.8" }
+                "ping -c 4 -W 3 $host"
+            }
+            "/sensores" -> "dumpsys sensorservice 2>/dev/null | head -n 45"
+            "/disco" -> "df -h 2>/dev/null; echo; du -sh /data/user/0/${context.packageName}/files 2>/dev/null"
+            "/cron" -> "dumpsys alarm 2>/dev/null | grep ${context.packageName} | head -n 20"
+            else -> return null
+        }
+        return executar(context, cmd)
+    }
+
     fun executarCurl(context: Context, urlRaw: String): String {
         val url = urlRaw.trim().let { if (it.startsWith("http")) it else "https://$it" }
         val inicio = System.currentTimeMillis()

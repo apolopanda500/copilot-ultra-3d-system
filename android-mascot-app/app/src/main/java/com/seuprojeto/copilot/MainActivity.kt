@@ -403,6 +403,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Entra no modo Picture-in-Picture: a janela vira a mini tela flutuante
+     * (estilo YouTube Premium) e continua exibindo o Terminal ao vivo.
+     */
+    fun entrarModoPip(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return false
+        return try {
+            val params = android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) { false }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        // Na mini tela o conteúdo já é reduzido pelo sistema; mantém o Terminal legível.
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,

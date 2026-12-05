@@ -59,6 +59,13 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/permissoes", "Android", "/permissoes", "Abre o assistente guiado de permissões com confirmação explícita do usuário"),
         DefinicaoComandoSlash("/sh", "Dev & IA", "/sh <comando>", "Executa um comando real no shell Android (/system/bin/sh)"),
         DefinicaoComandoSlash("/curl", "Dev & IA", "/curl <url>", "Faz uma requisição HTTP real e mostra status e corpo"),
+        DefinicaoComandoSlash("/top", "Sistema Real", "/top", "Processos mais pesados do aparelho (CPU/RAM) lidos do kernel"),
+        DefinicaoComandoSlash("/rede", "Sistema Real", "/rede", "Interfaces de rede e rotas reais do Android"),
+        DefinicaoComandoSlash("/ping", "Sistema Real", "/ping <host>", "Pinga um host (padrão 8.8.8.8) e mostra a latência real"),
+        DefinicaoComandoSlash("/sensores", "Sistema Real", "/sensores", "Lista os sensores de hardware ativos no aparelho"),
+        DefinicaoComandoSlash("/disco", "Sistema Real", "/disco", "Espaço em disco real e tamanho do workspace do app"),
+        DefinicaoComandoSlash("/cron", "Sistema Real", "/cron", "Mostra os alarmes/agendamentos reais registrados para o app"),
+        DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
 
         // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
         DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
@@ -154,6 +161,19 @@ object SlashCommandMasterRegistry {
         if (token == "/curl") {
             if (arg.isEmpty()) return "Uso: /curl <url>"
             return RealShellExecutionEngine.executarCurl(context, arg)
+        }
+
+        // 2d. COMANDOS PESADOS DO SISTEMA (/top, /rede, /ping, /sensores, /disco, /cron)
+        if (token in listOf("/top", "/rede", "/ping", "/sensores", "/disco", "/cron")) {
+            RealShellExecutionEngine.executarAtalhoDeSistema(context, token, arg)?.let { return it }
+        }
+
+        // 2e. MINI TELA FLUTUANTE / PICTURE-IN-PICTURE (/pip)
+        if (token == "/pip" || token == "/flutuante") {
+            val act = context as? com.seuprojeto.copilot.MainActivity
+                ?: return "📺 PiP é um recurso de janela: abra o app e use /pip no Terminal."
+            android.os.Handler(android.os.Looper.getMainLooper()).post { act.entrarModoPip() }
+            return "📺 Mini Tela Flutuante (PiP) ativada. Toque na miniatura para expandir."
         }
 
         // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)
