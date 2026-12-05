@@ -112,12 +112,22 @@ object AppGlobalThemeEngine {
     }
 
     fun vincularAutoTemaEmContainerDinamico(context: Context, container: ViewGroup) {
-        container.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                if (child != null) aplicarTemaNaHierarquia(context, child)
+        fun observarRecursivo(group: ViewGroup) {
+            group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View?, child: View?) {
+                    if (child == null) return
+                    aplicarTemaNaHierarquia(context, child)
+                    child.post { aplicarTemaNaHierarquia(context, child) }
+                    if (child is ViewGroup) observarRecursivo(child)
+                }
+                override fun onChildViewRemoved(parent: View?, child: View?) {}
+            })
+            for (i in 0 until group.childCount) {
+                val c = group.getChildAt(i)
+                if (c is ViewGroup) observarRecursivo(c)
             }
-            override fun onChildViewRemoved(parent: View?, child: View?) {}
-        })
+        }
+        observarRecursivo(container)
         aplicarTemaNaHierarquia(context, container)
     }
 
