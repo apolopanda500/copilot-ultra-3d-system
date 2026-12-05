@@ -34,16 +34,20 @@ object RecurringShellScheduler {
         parar()
         val ctx = context.applicationContext
         val intervalo = intervaloSeg.coerceIn(1, 3600)
+        // Aceita "/sh uptime" ou "uptime": dentro do agendador roda no shell nativo.
+        val comandoLimpo = comando.trim()
+            .removePrefix("/sh ").removePrefix("/shell ")
+            .ifBlank { comando.trim() }
         ativo = true
         intervaloAtual = intervalo
-        comandoAtual = comando
+        comandoAtual = comandoLimpo
         ciclos = 0
         job = scope.launch {
             var n = 0
             while (isActive && ativo) {
                 n++
                 ciclos = n
-                val saida = RealShellExecutionEngine.executar(ctx, comando)
+                val saida = RealShellExecutionEngine.executar(ctx, comandoLimpo)
                 // Primeiras linhas úteis da saída (sem o cabeçalho longo).
                 val corpo = saida.lines()
                     .dropWhile { !it.startsWith("────") && !it.startsWith("⚡") }
