@@ -64,7 +64,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/ping", "Sistema Real", "/ping <host>", "Pinga um host (padrão 8.8.8.8) e mostra a latência real"),
         DefinicaoComandoSlash("/sensores", "Sistema Real", "/sensores", "Lista os sensores de hardware ativos no aparelho"),
         DefinicaoComandoSlash("/disco", "Sistema Real", "/disco", "Espaço em disco real e tamanho do workspace do app"),
-        DefinicaoComandoSlash("/cron", "Sistema Real", "/cron", "Mostra os alarmes/agendamentos reais registrados para o app"),
+        DefinicaoComandoSlash("/cron", "Sistema Real", "/cron [seg] <comando> | /cron stop", "Agenda um comando real em loop (ex.: /cron 10 uptime) ou lista os alarmes"),
         DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
         DefinicaoComandoSlash("/operar", "Mercado", "/operar <ativo> <compra|venda> <lote>", "Prepara ordem real com diálogo de confirmação antes de enviar"),
 
@@ -85,6 +85,7 @@ object SlashCommandMasterRegistry {
     suspend fun executarComandoSlash(
         context: Context,
         entradaRaw: String,
+        sessaoIdx: Int = 0,
         onStatusProgresso: (String) -> Unit,
         chamarIa: suspend (systemPrompt: String, userPrompt: String) -> String
     ): String? {
@@ -165,6 +166,19 @@ object SlashCommandMasterRegistry {
         }
 
         // 2d. COMANDOS PESADOS DO SISTEMA (/top, /rede, /ping, /sensores, /disco, /cron)
+        if (token == "/cron") {
+            if (arg.startsWith("stop") || arg.startsWith("parar")) {
+                val estava = RecurringShellScheduler.parar()
+                return if (estava) "⏹️ Agendador recorrente parado." else "Nenhum agendador recorrente ativo."
+            }
+            val m = Regex("^(\\d+)\\s+(.+)$").find(arg)
+            if (m != null) {
+                val seg = m.groupValues[1].toIntOrNull() ?: 10
+                val comando = m.groupValues[2].trim()
+                RecurringShellScheduler.iniciar(context, seg, comando) { linha -> onStatusProgresso(linha) }
+                return "⏱️ Agendador iniciado: a cada ${seg.coerceIn(1, 3600)}s → $comando\nUse /cron stop para parar."
+            }
+        }
         if (token in listOf("/top", "/rede", "/ping", "/sensores", "/disco", "/cron")) {
             RealShellExecutionEngine.executarAtalhoDeSistema(context, token, arg)?.let { return it }
         }
@@ -295,7 +309,7 @@ object SlashCommandMasterRegistry {
 
         // 6. ENCAMINHA PARA WORKSPACE MULTI-ARQUIVO (/build, /criar, /refatorar, /tree, /projetos, /cd, /exportar)
         AutonomousAgenticWorkspaceEngine.processarWorkspaceAutonomo(
-            context, cmd, onStatusProgresso, chamarIa
+            context, cmd, onStatusProgresso, chamarIa, sessaoIdx
         )?.let { return it }
 
         // 7. ENCAMINHA PARA MOBILE DEV STUDIO & GIT (/projeto, /editar, /ver, /git, /deploy)

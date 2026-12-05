@@ -33,7 +33,8 @@ object AutonomousAgenticWorkspaceEngine {
         context: Context,
         entradaRaw: String,
         onProgressoAoVivo: (String) -> Unit,
-        chamarIa: suspend (systemPrompt: String, userPrompt: String) -> String
+        chamarIa: suspend (systemPrompt: String, userPrompt: String) -> String,
+        sessaoIdx: Int = 0
     ): String? {
         val cmd = entradaRaw.trim()
         val low = cmd.lowercase()
@@ -44,7 +45,7 @@ object AutonomousAgenticWorkspaceEngine {
             if (objetivo.isEmpty()) {
                 return "Uso: /build <descreva o sistema, app, site ou automação completa que deseja criar>"
             }
-            return executarPipelineMultiAgente(context, objetivo, onProgressoAoVivo, chamarIa)
+            return executarPipelineMultiAgente(context, objetivo, onProgressoAoVivo, chamarIa, sessaoIdx)
         }
 
         // 2. ÁRVORE COMPLETA DO WORKSPACE (/tree ou tree)
@@ -93,7 +94,8 @@ object AutonomousAgenticWorkspaceEngine {
         context: Context,
         objetivo: String,
         onProgressoAoVivo: (String) -> Unit,
-        chamarIa: suspend (String, String) -> String
+        chamarIa: suspend (String, String) -> String,
+        sessaoIdx: Int = 0
     ): String = withContext(Dispatchers.IO) {
         onProgressoAoVivo("🧠 [Agente Arquiteto] Planejando estrutura de arquivos para: \"$objetivo\"...")
         com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
@@ -108,7 +110,9 @@ object AutonomousAgenticWorkspaceEngine {
         val planoBruto = chamarIa(sysArquiteto, "Objetivo do projeto: $objetivo")
         val listaArquivos = extrairListaArquivosJson(planoBruto)
 
-        val nomeProjeto = objetivo
+        // Isolamento por sessão do Terminal: builds paralelos não escrevem na mesma pasta.
+        val prefixoSessao = if (sessaoIdx > 0) "s${sessaoIdx + 1}_" else ""
+        val nomeProjeto = prefixoSessao + objetivo
             .lowercase()
             .replace(Regex("[^a-z0-9]+"), "_")
             .trim('_')

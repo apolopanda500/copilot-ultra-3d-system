@@ -48,6 +48,10 @@ class MultiTabTerminalManager(
 
     /** Estado completo para o cofre de sessoes e para o daemon de segundo plano. */
     fun listarAbas(): List<Pair<Int, String>> = abas.map { it.id to it.titulo }
+
+    /** Índice 0..4 da sessão ativa (para telemetria paralela do Terminal). */
+    fun obterIndiceSessaoAtiva(): Int =
+        abas.indexOfFirst { it.id == abaAtivaId }.coerceIn(0, 4)
     fun mapearLogs(): Map<Int, String> = abas.associate { it.id to it.bufferSaida.toString() }
     fun obterLogAba(id: Int): String = abas.firstOrNull { it.id == id }?.bufferSaida?.toString().orEmpty()
     private fun notificarMutacao() { try { onEstadoMutado?.invoke() } catch (_: Exception) {} }

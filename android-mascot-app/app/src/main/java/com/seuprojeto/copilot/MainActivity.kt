@@ -1323,7 +1323,7 @@ class MainActivity : AppCompatActivity() {
                         cmdParaAgente
                     )
                     val retornoAgente = kotlinx.coroutines.runBlocking {
-                        agent.processarEntradaUnificada(cmdParaAgente) { badge, titulo, detalhe ->
+                        agent.processarEntradaUnificada(cmdParaAgente, sessaoIdx = tabMgr.obterIndiceSessaoAtiva()) { badge, titulo, detalhe ->
                             val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
                             respostaAcumulada.appendLine(line)
                             runOnUiThread {
@@ -1432,6 +1432,10 @@ class MainActivity : AppCompatActivity() {
 
         val painelProgressoTerminal = com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine.criarPainelProgressoAoVivo(this)
         ide.addView(painelProgressoTerminal)
+
+        // Painel paralelo das 5 sessões do Terminal (%, ETA e carga real do aparelho).
+        val painelMultiSessaoTerminal = com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor.criarPainelMultiSessaoAoVivo(this)
+        ide.addView(painelMultiSessaoTerminal)
 
         val dock = com.seuprojeto.copilot.ui.design.TerminalFullSpaceDockBuilder.criarDockCompletoTerminal(
             context = this,

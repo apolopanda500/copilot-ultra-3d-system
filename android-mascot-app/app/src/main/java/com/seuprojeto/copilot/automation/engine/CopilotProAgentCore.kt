@@ -50,6 +50,7 @@ class CopilotProAgentCore(private val context: Context) {
      */
     suspend fun processarEntradaUnificada(
         entrada: String,
+        sessaoIdx: Int = 0,
         onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
     ): String {
         val cmdTrim = entrada.trim()
@@ -67,6 +68,8 @@ class CopilotProAgentCore(private val context: Context) {
         }
         com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
             .iniciarTarefa(tituloTelemetria, "Analisando solicitação...")
+        com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor
+            .iniciarSessao(sessaoIdx, tituloTelemetria, "Analisando solicitação...")
 
         try {
 
@@ -87,8 +90,24 @@ class CopilotProAgentCore(private val context: Context) {
             SlashCommandMasterRegistry.executarComandoSlash(
                 context = context,
                 entradaRaw = cmdTrim,
-                onStatusProgresso = { msg -> onStreamPasso("CMD", "Progresso", msg) },
-                chamarIa = { sys, usr -> FreeModels2026Router.gerarCodigoOuResposta(context, sys, usr) }
+                sessaoIdx = sessaoIdx,
+                onStatusProgresso = { msg ->
+                    val pct = when {
+                        msg.contains("1/4") || msg.contains("1/3") -> 35
+                        msg.contains("2/4") || msg.contains("2/3") -> 58
+                        msg.contains("3/4") || msg.contains("3/3") -> 80
+                        msg.contains("4/4") -> 94
+                        else -> 50
+                    }
+                    com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor
+                        .atualizarSessao(sessaoIdx, pct, msg.take(48))
+                    onStreamPasso("CMD", "Progresso", msg)
+                },
+                chamarIa = { sys, usr ->
+                    com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor
+                        .atualizarSessao(sessaoIdx, 62, "Gerando com IA...")
+                    FreeModels2026Router.gerarCodigoOuResposta(context, sys, usr)
+                }
             )?.let { resSlash ->
                 LivingAiBrainAndProactiveEngine.registrarTurno("assistant", resSlash)
                 return resSlash
@@ -188,7 +207,7 @@ class CopilotProAgentCore(private val context: Context) {
             } catch (_: Exception) { "" }
             return if (hud.isNotBlank()) "$shell\n\n$hud" else shell
         }
-        val resultado = processarEntradaUnificadaInterno(entrada, onStreamPasso)
+        val resultado = processarEntradaUnificadaInterno(entrada, sessaoIdx, onStreamPasso)
         com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
             .atualizarProgresso(70, "Consolidando resposta...")
         val saida = try {
@@ -216,11 +235,14 @@ class CopilotProAgentCore(private val context: Context) {
         } finally {
             com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
                 .concluirTarefa("Concluído")
+            com.seuprojeto.copilot.ui.design.MultiSessionWorkloadMonitor
+                .concluirSessao(sessaoIdx, "Concluído")
         }
     }
 
     private suspend fun processarEntradaUnificadaInterno(
         entrada: String,
+        sessaoIdx: Int = 0,
         onStreamPasso: (badge: String, titulo: String, detalhe: String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         var cmd = entrada.trim()
@@ -250,7 +272,8 @@ class CopilotProAgentCore(private val context: Context) {
             onProgressoAoVivo = { msg -> onStreamPasso("WORKSPACE", "Agente", msg) },
             chamarIa = { sys, usr ->
                 FreeModels2026Router.gerarCodigoOuResposta(context, sys, usr)
-            }
+            },
+            sessaoIdx = sessaoIdx
         )?.let { return@withContext it }
 
         // Mobile Dev Studio & Git/Deploy (/projeto, /editar, /ver, /git ..., /deploy)
