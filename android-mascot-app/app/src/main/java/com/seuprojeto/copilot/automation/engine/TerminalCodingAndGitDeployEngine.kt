@@ -299,8 +299,10 @@ object TerminalCodingAndGitDeployEngine {
     private fun executarGitPushApiReal(context: Context, repoArg: String): String {
         val sp = context.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
         val spKeys = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val spModelos = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         val tokenGithub = spKeys.getString("byok_github", "")?.trim().orEmpty()
             .ifBlank { spKeys.getString("key_github", "")?.trim().orEmpty() }
+            .ifBlank { spModelos.getString("key_github", "")?.trim().orEmpty() }
         val repo = repoArg.ifBlank { sp.getString("ultimo_repo_github", "") ?: "" }.trim()
         if (repo.isEmpty() || !repo.contains("/")) {
             return "Informe o repositório no formato usuario/repositorio.\nEx: /git push apolopanda500/meu-projeto"
@@ -393,8 +395,10 @@ object TerminalCodingAndGitDeployEngine {
                 }
             } else if (alvo.contains("/")) {
                 val spKeys = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                val spModelos = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
                 val tokenGithub = spKeys.getString("byok_github", "")?.trim().orEmpty()
                     .ifBlank { spKeys.getString("key_github", "")?.trim().orEmpty() }
+                    .ifBlank { spModelos.getString("key_github", "")?.trim().orEmpty() }
                 if (tokenGithub.isEmpty()) return "Configure o token GitHub com: /key github ghp_..."
 
                 val wfUrl = URL("https://api.github.com/repos/$alvo/actions/workflows")
