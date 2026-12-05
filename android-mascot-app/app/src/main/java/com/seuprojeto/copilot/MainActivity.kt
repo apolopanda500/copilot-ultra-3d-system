@@ -1148,13 +1148,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
         fun setMode(m: String) { if (m == "LOGS") renderLogs() else if (m == "ARQUIVOS") renderArquivosReais() else refreshOut() }
+        // Cores adaptativas ao tema (claro/escuro) para os botões de modo do Terminal.
+        val corBtnFundo = if (temaTerminal.isLight) temaTerminal.bgInput() else Color.parseColor("#111B2A")
+        val corBtnBorda = if (temaTerminal.isLight) temaTerminal.borderCard() else Color.parseColor("#24364D")
+        val corBtnTexto = if (temaTerminal.isLight) temaTerminal.textPrimary() else Color.parseColor("#B6C7DD")
+        val corBtnSel = temaTerminal.accent()
+        val corBtnSelTexto = if (temaTerminal.isLight) Color.WHITE else Color.WHITE
         fun modeBtn(t:String): Button = Button(this).apply {
             text=t; isAllCaps=false; textSize=11f; setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.parseColor("#111B2A")); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,10).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#24364D")) }
-            setTextColor(Color.parseColor("#B6C7DD"))
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(corBtnFundo); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,10).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), corBtnBorda) }
+            setTextColor(corBtnTexto)
             layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@MainActivity,36), 1f).apply { marginEnd = CopilotDesignSystem.dp(this@MainActivity,6) }
             setOnClickListener {
-                for (i in 0 until tabsRow.childCount) { val b=tabsRow.getChildAt(i) as? Button ?: continue; val sel=b.text.toString()==t; b.setTextColor(if(sel) Color.WHITE else Color.parseColor("#B6C7DD")); (b.background as? android.graphics.drawable.GradientDrawable)?.setColor(if(sel) Color.parseColor("#1D4ED8") else Color.parseColor("#111B2A")) }
+                for (i in 0 until tabsRow.childCount) { val b=tabsRow.getChildAt(i) as? Button ?: continue; val sel=b.text.toString()==t; b.setTextColor(if(sel) corBtnSelTexto else corBtnTexto); (b.background as? android.graphics.drawable.GradientDrawable)?.setColor(if(sel) corBtnSel else corBtnFundo) }
                 setMode(t)
             }
         }
@@ -1171,10 +1177,15 @@ class MainActivity : AppCompatActivity() {
             isFocusable = true
             isFocusableInTouchMode = true
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            setTextColor(Color.parseColor("#E6EDF7")); setHintTextColor(Color.parseColor("#6B829E"))
+            setTextColor(if (temaTerminal.isLight) temaTerminal.textPrimary() else Color.parseColor("#E6EDF7"))
+            setHintTextColor(if (temaTerminal.isLight) Color.parseColor("#64748B") else Color.parseColor("#6B829E"))
             textSize = 14f; typeface = android.graphics.Typeface.MONOSPACE; minLines = 2; maxLines = 5
             setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,12))
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.parseColor("#0B1624")); cornerRadius = CopilotDesignSystem.dp(this@MainActivity,12).toFloat(); setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#24415F")) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (temaTerminal.isLight) temaTerminal.bgInput() else Color.parseColor("#0B1624"))
+                cornerRadius = CopilotDesignSystem.dp(this@MainActivity,12).toFloat()
+                setStroke(CopilotDesignSystem.dp(this@MainActivity,1), if (temaTerminal.isLight) temaTerminal.borderCard() else Color.parseColor("#24415F"))
+            }
             layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,6) }
         }
         val agent = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
