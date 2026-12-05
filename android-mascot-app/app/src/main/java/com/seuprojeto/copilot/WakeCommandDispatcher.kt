@@ -19,6 +19,9 @@ object WakeCommandDispatcher {
     @Volatile @JvmStatic var VOZ_ULTIMO_CATALOGO: String = ""
         private set
 
+    /** Ordem preparada por voz aguardando "confirmar ordem" (modo único, sem Modo Ultra). */
+    @Volatile private var ordemPendente: String? = null
+
     fun ultimoCatalogoVoz(): String = VOZ_ULTIMO_CATALOGO
 
     /** Acha e aperta um botão PLAY/REPRODUZIR/ASSISTIR visível na tela (ação real). */
@@ -773,7 +776,7 @@ object WakeCommandDispatcher {
             return
         }
 
-        // 8. TRADING: só no Modo Ultra (NUNCA no Normal) - comprar, vender, fechar tudo
+        // 8. TRADING (modo único): toda ordem passa por confirmação por voz
         fun parseAtivo(txt: String): String {
             val raw = txt.uppercase(java.util.Locale("pt", "BR"))
             val conhecidos = listOf("XAUUSD","BTCUSD","ETHUSD","EURUSD","GBPUSD","USDJPY","US30","NAS100","US500","WTI","XAGUSD")
@@ -804,32 +807,48 @@ object WakeCommandDispatcher {
             else -> kotlin.math.round(l * 100.0) / 100.0
         }
 
+        // Confirmação da ordem preparada por voz (substitui o antigo Modo Ultra).
+        if (cmd.contains("confirmar ordem") || cmd.contains("confirma ordem") || cmd.contains("confirmar a ordem")) {
+            val pendente = ordemPendente
+            ordemPendente = null
+            if (pendente == null) {
+                voiceEngine.speak("Não há ordem pendente para confirmar.")
+                return
+            }
+            voiceEngine.speak("Ordem confirmada. Enviando agora.")
+            MascotOverlayService.instance?.showBubble("✅ ENVIANDO ORDEM")
+            onSendToCloud(pendente, false)
+            return
+        }
+        if (cmd.contains("cancelar ordem") || cmd.contains("cancela ordem")) {
+            ordemPendente = null
+            voiceEngine.speak("Ordem cancelada. Nada foi enviado.")
+            MascotOverlayService.instance?.showBubble("✖ Ordem cancelada")
+            return
+        }
+
         val pedeFecharTudo = cmd.contains("fechar tudo") || cmd.contains("fechar todas") ||
             cmd.contains("zerar posições") || cmd.contains("zerar posicoes") || cmd.contains("zerar tudo") ||
             cmd.contains("close all") || cmd.contains("encerrar posições") || cmd.contains("encerrar posicoes")
         if (pedeFecharTudo) {
-            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-            if (!ultra) { voiceEngine.speak("Operação exige Modo Ultra. Ative com 8 toques no canto."); return }
-            voiceEngine.speak("Fechando todas as posições e limpando ordens pendentes.")
-            MascotOverlayService.instance?.showBubble("🛑 CLOSE_ALL")
-            onSendToCloud("CLOSE_ALL", false)
+            ordemPendente = "CLOSE_ALL"
+            voiceEngine.speak("Preparei fechar todas as posições. Diga confirmar ordem para enviar.")
+            MascotOverlayService.instance?.showBubble("🛑 CLOSE_ALL pendente · diga CONFIRMAR ORDEM")
             return
         }
 
         val ehCompra = cmd.contains("comprar") || cmd.contains("compra") || cmd.contains("abrir compra") || cmd.contains("buy")
         val ehVenda = cmd.contains("vender") || cmd.contains("venda") || cmd.contains("abrir venda") || cmd.contains("sell")
         if (ehCompra || ehVenda) {
-            val ultra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-            if (!ultra) { voiceEngine.speak("Operar exige Modo Ultra. Ative com 8 toques no canto."); return }
             val acao = if (ehCompra) "BUY" else "SELL"
             val ativo = parseAtivo(cmd)
             val lote = loteSeguro(parseNumero(cmd, "lote", 0.01))
             val sl = parsePontos(cmd, listOf("sl", "stop", "stop loss", "perda"), 150)
             val tp = parsePontos(cmd, listOf("tp", "alvo", "take", "take profit", "lucro"), 150)
             val resumo = "$acao $ativo lote $lote SL ${sl}pts TP ${tp}pts"
-            voiceEngine.speak("Enviando ordem ${if (ehCompra) "de compra" else "de venda"} em $ativo, lote $lote.")
-            MascotOverlayService.instance?.showBubble("📈 $resumo")
-            onSendToCloud("ABRIR ORDEM $acao ativo $ativo lote $lote slpts $sl tppts $tp", false)
+            ordemPendente = "ABRIR ORDEM $acao ativo $ativo lote $lote slpts $sl tppts $tp"
+            voiceEngine.speak("Preparei ${if (ehCompra) "compra" else "venda"} de $ativo, lote $lote. Diga confirmar ordem para enviar.")
+            MascotOverlayService.instance?.showBubble("📈 $resumo · diga CONFIRMAR ORDEM")
             return
         }
 
