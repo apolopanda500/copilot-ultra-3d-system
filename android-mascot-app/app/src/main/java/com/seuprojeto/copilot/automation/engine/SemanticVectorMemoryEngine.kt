@@ -86,7 +86,7 @@ object SemanticVectorMemoryEngine {
 
     private fun vetorizarTexto(texto: String): Map<String, Double> {
         val tokens = texto.lowercase()
-            .split(Regex("[^a-zA-Z0-9áéíóúâêîôûãõçÁÉÍÓÚÂÊÎÔÛÃÕÇ]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.length >= 3 && it !in STOPWORDS }
         if (tokens.isEmpty()) return emptyMap()
 
