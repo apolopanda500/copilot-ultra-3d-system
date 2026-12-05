@@ -46,6 +46,20 @@ object ClineStyleTerminalBackgroundAndBlocks {
                 val rect = RectF(bounds)
                 if (rect.width() <= 0f || rect.height() <= 0f) return
 
+                // Paleta sempre sincronizada com o tema global ativo (claro/escuro).
+                val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+                val acento = tema.accent()
+                paintBg.color = if (tema.isLight) tema.bgCard() else Color.parseColor("#070B14")
+                paintPonto.color = Color.argb(
+                    if (tema.isLight) 60 else 36,
+                    Color.red(acento), Color.green(acento), Color.blue(acento)
+                )
+                paintFileteCiano.color = Color.argb(
+                    if (tema.isLight) 130 else 170,
+                    Color.red(acento), Color.green(acento), Color.blue(acento)
+                )
+                paintBorda.color = if (tema.isLight) tema.borderCard() else Color.parseColor("#1E3254")
+
                 val saveCount = canvas.save()
                 val clipPath = Path().apply { addRoundRect(rect, raioCanto, raioCanto, Path.Direction.CW) }
                 canvas.clipPath(clipPath)
@@ -94,22 +108,14 @@ object ClineStyleTerminalBackgroundAndBlocks {
             setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
 
             fun atualizarVisual() {
-                if (modoPlanejarAtivo) {
-                    text = "📋 Planejar"
-                    setTextColor(Color.parseColor("#38BDF8"))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(context, 7).toFloat()
-                        setColor(Color.parseColor("#0F233C"))
-                        setStroke(1, Color.parseColor("#38BDF8"))
-                    }
-                } else {
-                    text = "⚡ Agir"
-                    setTextColor(Color.parseColor("#00E676"))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(context, 7).toFloat()
-                        setColor(Color.parseColor("#0B261D"))
-                        setStroke(1, Color.parseColor("#00E676"))
-                    }
+                val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+                val cor = if (modoPlanejarAtivo) tema.accent() else tema.accentAlt()
+                text = if (modoPlanejarAtivo) "📋 Planejar" else "⚡ Agir"
+                setTextColor(cor)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 7).toFloat()
+                    setColor(tema.bgInput())
+                    setStroke(1, cor)
                 }
             }
 

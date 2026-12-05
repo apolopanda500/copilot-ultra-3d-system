@@ -88,6 +88,30 @@ class MascotOverlayService : Service() {
         @Volatile var watchdogArmed: Boolean = true
         fun disarmWatchdog() { watchdogArmed = false }
         fun armWatchdog() { watchdogArmed = true }
+
+        /** True enquanto a Activity principal está visível (notificação fixa suprimida). */
+        @Volatile private var appEmPrimeiroPlano: Boolean = false
+        @Volatile private var notificacaoFgsAtiva: Boolean = false
+
+        /** Remove a notificação fixa da bandeja sem matar o foreground service (app em primeiro plano). */
+        fun ocultarNotificacaoFixa() {
+            val svc = instance ?: return
+            appEmPrimeiroPlano = true
+            try { svc.stopForeground(STOP_FOREGROUND_DETACH) } catch (_: Exception) {}
+            try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.suprimirNotificacaoFixa(svc) } catch (_: Exception) {}
+            try {
+                val nm = svc.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                nm.cancel(1001)
+            } catch (_: Exception) {}
+        }
+
+        /** Reanexa a notificação mínima ao voltar para segundo plano (exigência do Android). */
+        fun restaurarNotificacaoFixa() {
+            val svc = instance ?: return
+            appEmPrimeiroPlano = false
+            try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.reativarNotificacaoFixa(svc) } catch (_: Exception) {}
+            try { svc.startImmortalNotification(); notificacaoFgsAtiva = true } catch (_: Exception) {}
+        }
     }
 
     private lateinit var wm: WindowManager
@@ -1914,7 +1938,7 @@ class MascotOverlayService : Service() {
 
     private fun startImmortalNotification() {
         try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.garantirCanal(this) } catch (_: Exception) {}
-        val notif = try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.construirNotificacao(this) }
+        val notif = try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.construirNotificacaoMinima(this) }
             catch (_: Exception) {
                 NotificationCompat.Builder(this, "copilot_24_7").setContentTitle("Copilot Vivo").setContentText("Ativo").setSmallIcon(R.drawable.ic_launcher_custom).setOngoing(true).build()
             }
@@ -1924,14 +1948,22 @@ class MascotOverlayService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, fgsType)
             else startForeground(1001, notif)
+            notificacaoFgsAtiva = true
         } catch (_: SecurityException) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
                 else startForeground(1001, notif)
+                notificacaoFgsAtiva = true
             } catch (_: Exception) {}
         } catch (_: Exception) {}
         // Pilula Dinamica flutuante removida por solicitacao: limpa qualquer residuo.
         try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
+
+        // Se o app já está em primeiro plano, oculta imediatamente a notificação mínima.
+        if (appEmPrimeiroPlano) {
+            try { stopForeground(STOP_FOREGROUND_DETACH) } catch (_: Exception) {}
+            try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.suprimirNotificacaoFixa(this) } catch (_: Exception) {}
+        }
     }
 
     fun projetarHolograma3D(tipo: com.seuprojeto.copilot.ui.design.TipoHolograma3D = com.seuprojeto.copilot.ui.design.TipoHolograma3D.TELEMETRIA_SISTEMA): String {

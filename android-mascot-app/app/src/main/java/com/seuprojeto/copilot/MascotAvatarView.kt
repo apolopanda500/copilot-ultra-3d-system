@@ -41,7 +41,7 @@ class MascotAvatarView(context: Context) : View(context) {
 
     /** Altura do topo REAL da cabeça desenhada (px, relativa à janela do overlay). */
     fun topoRealDaCabecaPx(): Float {
-        val r = min(width, height) * 0.255f * CopilotSettings.mascotSize.fator
+        val r = min(width, height) * 0.255f * CopilotSettings.fatorTamanhoMascote
         return (height * 0.54f) - r * 1.2f
     }
 
@@ -491,9 +491,21 @@ class MascotAvatarView(context: Context) : View(context) {
         val cy = height * 0.54f
         // Deriva orgânica: o mascote flutua no espaço (parallax) com gestos variados.
         val driftX = sin(phase * 0.62f) * swayX
-        val driftY = cos(phase * 0.83f) * swayY + abs(sin(phase * 1.7f)) * puloAtual
-        // Tamanho escolhido pelo usuario (Pequeno / Padrao / Grande).
-        val sizeFactor = CopilotSettings.mascotSize.fator
+        // Gesto ativo da Árvore RPG altera fisicamente o movimento do mascote.
+        val gestoAtivoMascote = runCatching {
+            com.seuprojeto.copilot.ui.design.RpgSkillTreeAndGestureSyncEngine.obterGestoAtualMascote(context)
+        }.getOrDefault(com.seuprojeto.copilot.ui.design.GestoMascoteHabilidade.PADRAO)
+        val deslocamentoGestoY = when (gestoAtivoMascote) {
+            com.seuprojeto.copilot.ui.design.GestoMascoteHabilidade.ASTRAL_LEVITATION,
+            com.seuprojeto.copilot.ui.design.GestoMascoteHabilidade.ASCENSAO_OMEGA ->
+                (sin(phase * 1.6f) * 12.0).toFloat()
+            com.seuprojeto.copilot.ui.design.GestoMascoteHabilidade.OVERCLOCK_SURGE ->
+                (sin(phase * 4.5f) * 4.0).toFloat()
+            else -> 0f
+        }
+        val driftY = cos(phase * 0.83f) * swayY + abs(sin(phase * 1.7f)) * puloAtual + deslocamentoGestoY
+        // Tamanho escolhido pelo usuario (slider continuo na aba Ajustes).
+        val sizeFactor = CopilotSettings.fatorTamanhoMascote
         // Fase da vida: filhote cresce, adulto estabiliza, sabio ganha presença serena.
         val faseVida = runCatching {
             com.seuprojeto.copilot.domain.rpg.MascotLifeCycle.faseAtual(context)
@@ -627,6 +639,18 @@ class MascotAvatarView(context: Context) : View(context) {
             specPaint.alpha = specAlpha
             canvas.drawCircle(cx, cy - r * 0.42f, r * 0.55f, specPaint)
             specPaint.shader = null
+        }
+
+        // Efeito visual exclusivo do gesto ativo da Árvore RPG (aura/escudo/raios).
+        runCatching {
+            com.seuprojeto.copilot.ui.design.RpgSkillTreeAndGestureSyncEngine.renderizarEfeitoGestoNoMascote(
+                context = context,
+                canvas = canvas,
+                cx = cx,
+                cy = cy,
+                raioCorpo = r,
+                faseDeg = Math.toDegrees(phase.toDouble()).toFloat()
+            )
         }
 
         canvas.restore()

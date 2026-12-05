@@ -25,13 +25,14 @@ object TerminalRealHeaderBuilder {
         context: Context,
         onModeloAlterado: (String) -> Unit
     ): TerminalHeaderHandles {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 10).toFloat()
-                setColor(Color.parseColor("#0B1220"))
-                setStroke(dp(context, 2), Color.parseColor("#1E3254"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -48,14 +49,14 @@ object TerminalRealHeaderBuilder {
         val txtWorkspacePath = TextView(context).apply {
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(tema.accent())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val txtContextoReal = TextView(context).apply {
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(tema.textSecondary())
         }
 
         rowTopo.addView(txtWorkspacePath)
@@ -65,7 +66,7 @@ object TerminalRealHeaderBuilder {
         val txtTelemetriaReal = TextView(context).apply {
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(tema.textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
         }
         card.addView(txtTelemetriaReal)

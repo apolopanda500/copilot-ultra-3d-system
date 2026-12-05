@@ -28,9 +28,11 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val starX = FloatArray(60) { ((it * 73) % 100) / 100f }
-    private val starY = FloatArray(60) { ((it * 41) % 100) / 100f }
-    private val starSpeed = FloatArray(60) { 0.0008f + ((it % 7) * 0.00025f) }
+    private val paintGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rectTmp = RectF()
+    private val starX = FloatArray(96) { ((it * 73) % 100) / 100f }
+    private val starY = FloatArray(96) { ((it * 41) % 100) / 100f }
+    private val starSpeed = FloatArray(96) { 0.0008f + ((it % 7) * 0.00025f) }
 
     private var fase = 0f
     private var toqueX = -1f
@@ -142,10 +144,24 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         val shift = sin(Math.toRadians(fase * 0.5)).toFloat() * (w * 0.12f)
-        val a = if (p.isLight) 45 else 65
+        val shift2 = cos(Math.toRadians(fase * 0.32)).toFloat() * (w * 0.16f)
+        val a = if (p.isLight) 60 else 85
         paintFill.shader = RadialGradient(cx + shift, cy, w * 0.65f,
             intArrayOf(Color.argb(a, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx + shift, cy, w * 0.65f, paintFill)
+        paintFill.shader = null
+        val a2 = if (p.isLight) 42 else 60
+        paintFill.shader = RadialGradient(cx + shift2, cy + h * 0.22f, w * 0.5f,
+            intArrayOf(Color.argb(a2, Color.red(p.sec), Color.green(p.sec), Color.blue(p.sec)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx + shift2, cy + h * 0.22f, w * 0.5f, paintFill)
+        paintFill.shader = null
+        // Faixa de luz diagonal em varredura lenta (profundidade 3D)
+        val banda = ((fase * 0.6f) % (w + h)) - h
+        val alphaBanda = if (p.isLight) 22 else 34
+        paintFill.shader = LinearGradient(banda, 0f, banda + h * 0.6f, h,
+            intArrayOf(Color.TRANSPARENT, Color.argb(alphaBanda, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT),
+            null, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
         desenharParticulasFlutuantes(canvas, w, h, p)
     }
@@ -154,9 +170,21 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         canvas.drawColor(p.bg1)
         val horizonteY = h * 0.28f
         paintFill.shader = LinearGradient(0f, horizonteY - 80f, 0f, horizonteY + 140f,
-            intArrayOf(Color.TRANSPARENT, Color.argb(if (p.isLight) 45 else 75, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.TRANSPARENT, Color.argb(if (p.isLight) 55 else 90, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, horizonteY - 80f, w, horizonteY + 140f, paintFill)
         paintFill.shader = null
+        // Sol pulsante no horizonte
+        val pulso = 0.65f + 0.35f * sin(Math.toRadians(fase * 2.0)).toFloat()
+        paintGlow.shader = RadialGradient(cx, horizonteY, w * 0.22f * pulso,
+            intArrayOf(
+                Color.argb(((if (p.isLight) 70 else 110) * pulso).toInt(), Color.red(p.sec), Color.green(p.sec), Color.blue(p.sec)),
+                Color.TRANSPARENT
+            ), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, horizonteY, w * 0.22f * pulso, paintGlow)
+        paintGlow.shader = null
+        paintStroke.strokeWidth = 2f
+        paintStroke.color = Color.argb(if (p.isLight) 90 else 130, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim))
+        canvas.drawLine(0f, horizonteY, w, horizonteY, paintStroke)
         paintStroke.strokeWidth = 1.4f
         paintStroke.color = Color.argb(if (p.isLight) 55 else 70, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim))
         for (i in -6..6) {
@@ -177,8 +205,16 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         paintFill.shader = RadialGradient(cx, cy, h * 0.75f, intArrayOf(p.bg2, p.bg1), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
-        for (ring in 1..5) {
-            val rx = w * (0.14f + ring * 0.09f)
+        val pulsoPortal = 0.6f + 0.4f * sin(Math.toRadians(fase * 2.4)).toFloat()
+        paintGlow.shader = RadialGradient(cx, cy, w * 0.16f * pulsoPortal,
+            intArrayOf(
+                Color.argb(if (p.isLight) 90 else 140, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)),
+                Color.TRANSPARENT
+            ), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, w * 0.16f * pulsoPortal, paintGlow)
+        paintGlow.shader = null
+        for (ring in 1..6) {
+            val rx = w * (0.14f + ring * 0.082f)
             val ry = rx * 0.65f
             paintStroke.strokeWidth = 1.8f
             val c = if (ring % 2 == 0) p.sec else p.prim
@@ -195,6 +231,14 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         paintFill.shader = RadialGradient(cx, cy, h * 0.8f, intArrayOf(p.bg2, p.bg3, p.bg1), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paintFill)
         paintFill.shader = null
+        val pulsoSing = 0.7f + 0.3f * sin(Math.toRadians(fase * 3.0)).toFloat()
+        paintGlow.shader = RadialGradient(cx, cy, w * 0.18f * pulsoSing,
+            intArrayOf(
+                Color.argb(if (p.isLight) 105 else 150, Color.red(p.prim), Color.green(p.prim), Color.blue(p.prim)),
+                Color.TRANSPARENT
+            ), null, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, w * 0.18f * pulsoSing, paintGlow)
+        paintGlow.shader = null
         val eixos = 6
         val raioMax = w * 0.48f
         for (layer in 1..3) {
@@ -219,16 +263,28 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
     }
 
     private fun desenharParticulasFlutuantes(canvas: Canvas, w: Float, h: Float, p: Paleta) {
-        val maxA = if (p.isLight) 110 else 190
-        for (i in 0 until 60) {
+        val maxA = if (p.isLight) 130 else 205
+        for (i in starX.indices) {
             starY[i] -= starSpeed[i]
             if (starY[i] < 0f) starY[i] = 1f
             val px = starX[i] * w
             val py = starY[i] * h
             val c = if (i % 3 == 0) p.sec else p.prim
-            val alpha = (55 + ((i * 23) % 130)).coerceAtMost(maxA)
+            val alpha = (55 + ((i * 23) % 150)).coerceAtMost(maxA)
+            // halo suave nas partículas maiores (profundidade/glow)
+            if (i % 4 == 0) {
+                paintGlow.color = Color.argb((alpha * 0.28f).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+                canvas.drawCircle(px, py, 7f, paintGlow)
+            }
             paintFill.color = Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c))
-            canvas.drawCircle(px, py, if (i % 4 == 0) 2.2f else 1.3f, paintFill)
+            canvas.drawCircle(px, py, if (i % 4 == 0) 2.4f else 1.3f, paintFill)
+        }
+        // Constelação tênue conectando as partículas mais brilhantes
+        paintStroke.strokeWidth = 0.8f
+        paintStroke.color = Color.argb(if (p.isLight) 34 else 46, Color.red(p.sec), Color.green(p.sec), Color.blue(p.sec))
+        for (i in 0 until starX.size - 1 step 8) {
+            rectTmp.set(starX[i] * w, starY[i] * h, starX[i + 1] * w, starY[i + 1] * h)
+            canvas.drawLine(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom, paintStroke)
         }
     }
 
@@ -264,7 +320,7 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
                 setPadding(12, 10, 12, 10)
                 background = GradientDrawable().apply {
                     cornerRadius = 12f
-                    setColor(temaGlobal.bgCard())
+                    setColor(if (temaGlobal.isLight) Color.argb(228, 255, 255, 255) else temaGlobal.bgCard())
                     setStroke(1, temaGlobal.borderCard())
                 }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -278,6 +334,17 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
                 setTextColor(temaGlobal.accent())
                 setPadding(0, 0, 0, 6)
             })
+            // Prévia ao vivo do ambiente (garante que o efeito interativo fique sempre visível)
+            val densidade = context.resources.displayMetrics.density
+            val preview = ArenaLiveDimensionBackgroundView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (104 * densidade).toInt()
+                ).apply { setMargins(0, 0, 0, 8) }
+                isClickable = false
+                isFocusable = false
+            }
+            card.addView(preview)
             val rowBtns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val btns = mutableListOf<Pair<TemaFundoArena, TextView>>()
             fun pintar() {
@@ -308,12 +375,14 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
                     setOnClickListener {
                         if (bgView.temaAtual == tema) return@setOnClickListener
                         bgView.temaAtual = tema
+                        if (preview.temaAtual != tema) preview.aplicarTemaExterno(tema)
                         pintar()
                     }
                 }
                 btns.add(tema to tv)
                 rowBtns.addView(tv)
             }
+            preview.aplicarTemaExterno(bgView.temaAtual)
             pintar()
             card.addView(rowBtns)
             return card

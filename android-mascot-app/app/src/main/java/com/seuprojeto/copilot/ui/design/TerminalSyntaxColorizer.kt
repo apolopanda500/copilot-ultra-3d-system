@@ -10,7 +10,6 @@ import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.View
-import androidx.core.content.FileProvider
 import com.seuprojeto.copilot.automation.engine.AndroidExternalExecutionBridge
 import com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine
 import com.seuprojeto.copilot.automation.engine.TerminalLinksAndProjectRunner
@@ -21,72 +20,109 @@ import java.io.File
 
 object TerminalSyntaxColorizer {
 
-    private val COR_TIMESTAMP = Color.parseColor("#64748B")
-    private val COR_COMANDO_USER = Color.parseColor("#00E5FF")
-    private val COR_SUCESSO = Color.parseColor("#00E676")
-    private val COR_PLAN_THINK = Color.parseColor("#38BDF8")
-    private val COR_TAG_SISTEMA = Color.parseColor("#C084FC")
-    private val COR_CAMINHO_ARQUIVO = Color.parseColor("#FACC15")
-    private val COR_ALERTA = Color.parseColor("#FF9100")
-    private val COR_ERRO = Color.parseColor("#FF5252")
-    private val COR_TEXTO_PADRAO = Color.parseColor("#E2E8F0")
-    private val COR_TITULO_MD = Color.parseColor("#7DD3FC")
+    private data class PaletaTerminal(
+        val timestamp: Int,
+        val comando: Int,
+        val sucesso: Int,
+        val plan: Int,
+        val tag: Int,
+        val caminho: Int,
+        val alerta: Int,
+        val erro: Int,
+        val texto: Int,
+        val titulo: Int
+    )
+
+    // Fundo escuro: cores vivas com texto base claro para nitidez.
+    private val PALETA_DARK = PaletaTerminal(
+        timestamp = Color.parseColor("#94A3B8"),
+        comando = Color.parseColor("#22D3EE"),
+        sucesso = Color.parseColor("#34D399"),
+        plan = Color.parseColor("#60A5FA"),
+        tag = Color.parseColor("#C084FC"),
+        caminho = Color.parseColor("#FACC15"),
+        alerta = Color.parseColor("#FB923C"),
+        erro = Color.parseColor("#FF6B6B"),
+        texto = Color.parseColor("#E6EDF7"),
+        titulo = Color.parseColor("#7DD3FC")
+    )
+
+    // Fundo claro: tons escuros e saturados para máximo contraste sobre branco.
+    private val PALETA_LIGHT = PaletaTerminal(
+        timestamp = Color.parseColor("#475569"),
+        comando = Color.parseColor("#0369A1"),
+        sucesso = Color.parseColor("#047857"),
+        plan = Color.parseColor("#0E7490"),
+        tag = Color.parseColor("#6D28D9"),
+        caminho = Color.parseColor("#B45309"),
+        alerta = Color.parseColor("#C2410C"),
+        erro = Color.parseColor("#B91C1C"),
+        texto = Color.parseColor("#0F172A"),
+        titulo = Color.parseColor("#0C4A6E")
+    )
 
     private val REGEX_TIMESTAMP = Regex("""^\[\d{2}:\d{2}:\d{2}\]""")
     private val REGEX_URL = Regex("""https?://[^\s]+""")
     private val REGEX_CAMINHO = Regex("""(/storage/[^\s]+|/data/[^\s]+|~/copilot_workspace[^\s]*|~/[^\s]+)""")
     private val REGEX_CODIGO_INLINE = Regex("""`([^`]+)`""")
 
-    fun colorirConsole(textoBruto: String): SpannableStringBuilder {
+    fun colorirConsole(textoBruto: String, isLight: Boolean = false): SpannableStringBuilder {
         val ssb = SpannableStringBuilder()
         if (textoBruto.isEmpty()) return ssb
+        val paleta = if (isLight) PALETA_LIGHT else PALETA_DARK
         val texto = if (textoBruto.length > 14_000) textoBruto.takeLast(14_000) else textoBruto
         val linhas = texto.split("\n")
         linhas.forEachIndexed { index, linha ->
             val inicioLinha = ssb.length
             ssb.append(linha)
             val fimLinha = ssb.length
-            if (fimLinha > inicioLinha) aplicarEstiloLinha(ssb, linha, inicioLinha, fimLinha)
+            if (fimLinha > inicioLinha) aplicarEstiloLinha(ssb, linha, inicioLinha, fimLinha, paleta)
             if (index < linhas.lastIndex) ssb.append("\n")
         }
         return ssb
     }
 
-    private fun aplicarEstiloLinha(ssb: SpannableStringBuilder, linha: String, ini: Int, fim: Int) {
+    private fun aplicarEstiloLinha(
+        ssb: SpannableStringBuilder,
+        linha: String,
+        ini: Int,
+        fim: Int,
+        paleta: PaletaTerminal
+    ) {
         val trim = linha.trim()
         val corBase = when {
-            trim.contains("] $ ") || trim.startsWith("$ ") -> COR_COMANDO_USER
-            trim.startsWith("[DONE]") || trim.startsWith("[OK]") || trim.startsWith("✅") || trim.startsWith("🎉") -> COR_SUCESSO
-            trim.startsWith("[PLAN]") || trim.startsWith("[THINK]") || trim.startsWith("[MERCADO]") || trim.startsWith("[CHART]") -> COR_PLAN_THINK
-            trim.startsWith("[IMG]") || trim.startsWith("[CANVAS]") || trim.startsWith("[IA]") || trim.startsWith("[KEY]") -> COR_TAG_SISTEMA
-            trim.startsWith("⚠️") || trim.contains("Não encontrei") -> COR_ALERTA
-            trim.startsWith("[ERRO]") || trim.startsWith("Erro") || trim.startsWith("Falha") -> COR_ERRO
-            trim.startsWith("#") || trim.startsWith("**") -> COR_TITULO_MD
-            else -> COR_TEXTO_PADRAO
+            trim.contains("] $ ") || trim.startsWith("$ ") -> paleta.comando
+            trim.startsWith("[DONE]") || trim.startsWith("[OK]") || trim.startsWith("?") || trim.startsWith("??") -> paleta.sucesso
+            trim.startsWith("[PLAN]") || trim.startsWith("[THINK]") || trim.startsWith("[MERCADO]") || trim.startsWith("[CHART]") -> paleta.plan
+            trim.startsWith("[IMG]") || trim.startsWith("[CANVAS]") || trim.startsWith("[IA]") || trim.startsWith("[KEY]") -> paleta.tag
+            trim.startsWith("??") || trim.contains("Não encontrei") -> paleta.alerta
+            trim.startsWith("[ERRO]") || trim.startsWith("Erro") || trim.startsWith("Falha") -> paleta.erro
+            trim.startsWith("#") || trim.startsWith("**") -> paleta.titulo
+            else -> paleta.texto
         }
         ssb.setSpan(ForegroundColorSpan(corBase), ini, fim, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (corBase == COR_COMANDO_USER || trim.startsWith("#")) ssb.setSpan(StyleSpan(Typeface.BOLD), ini, fim, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        REGEX_TIMESTAMP.find(linha)?.let { m -> ssb.setSpan(ForegroundColorSpan(COR_TIMESTAMP), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        if (corBase == paleta.comando || trim.startsWith("#")) ssb.setSpan(StyleSpan(Typeface.BOLD), ini, fim, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        REGEX_TIMESTAMP.find(linha)?.let { m -> ssb.setSpan(ForegroundColorSpan(paleta.timestamp), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
 
         REGEX_URL.findAll(linha).forEach { m ->
             val start = ini + m.range.first; val end = ini + m.range.last + 1; val url = m.value.trimEnd('.', ',', ')', ']')
-            ssb.setSpan(ForegroundColorSpan(COR_CAMINHO_ARQUIVO), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ssb.setSpan(ForegroundColorSpan(paleta.caminho), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             ssb.setSpan(object : ClickableSpan() {
                 override fun onClick(widget: View) { AndroidExternalExecutionBridge.abrirNoNavegadorReal(widget.context, url) }
-                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = COR_CAMINHO_ARQUIVO; ds.isUnderlineText = true }
+                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = paleta.caminho; ds.isUnderlineText = true }
             }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
         REGEX_CAMINHO.findAll(linha).forEach { m ->
             val start = ini + m.range.first; val end = ini + m.range.last + 1; val caminho = m.value.trimEnd('.', ',', ')', ']')
-            ssb.setSpan(ForegroundColorSpan(COR_CAMINHO_ARQUIVO), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            ssb.setSpan(ForegroundColorSpan(paleta.caminho), start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             ssb.setSpan(object : ClickableSpan() {
                 override fun onClick(widget: View) { abrirAcoesCaminho(widget.context, caminho) }
-                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = COR_CAMINHO_ARQUIVO; ds.isUnderlineText = true }
+                override fun updateDrawState(ds: android.text.TextPaint) { ds.color = paleta.caminho; ds.isUnderlineText = true }
             }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
-        REGEX_CODIGO_INLINE.findAll(linha).forEach { m -> ssb.setSpan(ForegroundColorSpan(COR_COMANDO_USER), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        REGEX_CODIGO_INLINE.findAll(linha).forEach { m -> ssb.setSpan(ForegroundColorSpan(paleta.comando), ini + m.range.first, ini + m.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
     }
 
     private fun abrirAcoesCaminho(context: Context, caminhoRaw: String) {

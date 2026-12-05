@@ -339,7 +339,7 @@ object ArenaPs5QuantumHubBuilder {
             text = "ESTÚDIO 3D & INVENTÁRIO UNIFICADO"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
         }
         cardEstudio.addView(txtEstudioHead)
@@ -435,19 +435,20 @@ object ArenaPs5QuantumHubBuilder {
             text = "ÁRVORE DE HABILIDADES QUÂNTICA 3D"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
         })
         val txtDetalheNo = TextView(context).apply {
             text = "Núcleo Neural (Nível 1) · +15% Eficiência de Poder Base — ATIVO"
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).accent())
             setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
             background = GradientDrawable().apply {
+                val tema = AppGlobalThemeEngine.obterTemaAtual(context)
                 cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor("#0A101D"))
-                setStroke(1, Color.parseColor("#253859"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
         }
         // Seletor de dimensão visual 3D/4D/5D
@@ -460,10 +461,18 @@ object ArenaPs5QuantumHubBuilder {
             fun pintar(){
                 val nivelAtual = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
                 val dim = GamerEngine3D4D5DCore.obterDimensaoSelecionada(context, nivelAtual)
+                val tema = AppGlobalThemeEngine.obterTemaAtual(context)
                 val sel = dim.codigo == cod
                 val locked = nivelAtual < minNv
-                setTextColor(if(sel) Color.parseColor("#04101C") else if(locked) Color.parseColor("#64748B") else Color.parseColor("#E2E8F0"))
-                background = GradientDrawable().apply { cornerRadius=dp(context,7).toFloat(); setColor(if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E")); setStroke(1, if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#253859")) }
+                setTextColor(
+                    if (sel) (if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+                    else if (locked) tema.textSecondary() else tema.textPrimary()
+                )
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context,7).toFloat()
+                    setColor(if (sel) tema.accent() else tema.bgInput())
+                    setStroke(1, if (sel) tema.accent() else tema.borderCard())
+                }
             }
             pintar()
             setOnClickListener {
@@ -481,10 +490,18 @@ object ArenaPs5QuantumHubBuilder {
         fun repintarDimBtns(){
             val nv = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context).nivel
             val dim = GamerEngine3D4D5DCore.obterDimensaoSelecionada(context,nv)
+            val tema = AppGlobalThemeEngine.obterTemaAtual(context)
             listOf(Triple(b3,"3D",1),Triple(b4,"4D",5),Triple(b5,"5D",10)).forEach { (tv,cod,minNv)->
                 val sel = dim.codigo==cod; val locked = nv<minNv
-                tv.setTextColor(if(sel) Color.parseColor("#04101C") else if(locked) Color.parseColor("#64748B") else Color.parseColor("#E2E8F0"))
-                tv.background = GradientDrawable().apply{ cornerRadius=dp(context,7).toFloat(); setColor(if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E")); setStroke(1, if(sel) Color.parseColor("#00E5FF") else Color.parseColor("#253859")) }
+                tv.setTextColor(
+                    if (sel) (if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+                    else if (locked) tema.textSecondary() else tema.textPrimary()
+                )
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = dp(context,7).toFloat()
+                    setColor(if (sel) tema.accent() else tema.bgInput())
+                    setStroke(1, if (sel) tema.accent() else tema.borderCard())
+                }
             }
         }
         fun wire(tv:TextView,cod:String,minNv:Int,label:String){
@@ -502,7 +519,7 @@ object ArenaPs5QuantumHubBuilder {
         val txtResumoQuantum = TextView(context).apply {
             textSize = 10f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
             setPadding(0, 0, 0, dp(context, 4))
         }
         fun atualizarResumoQuantum() {
@@ -514,15 +531,44 @@ object ArenaPs5QuantumHubBuilder {
         }
         atualizarResumoQuantum()
 
-        val quantumView = QuantumSkillTree3DView(context) { no, desbloqueado ->
-            val st = if (desbloqueado) "DESBLOQUEADO" else "REQUER NÍVEL ${no.nivelRequerido}"
-            txtDetalheNo.text = "${no.nome} • ${no.bonusDescricao} [$st]"
-            txtDetalheNo.setTextColor(if (desbloqueado) Color.parseColor("#00E676") else Color.parseColor("#F59E0B"))
+        val habInicial = RpgSkillTreeAndGestureSyncEngine.obterHabilidadeAtiva(context)
+        val txtBannerHabilidade = TextView(context).apply {
+            text = "Habilidade Ativa: ${habInicial.nome} (${habInicial.bonusTexto})\nGesto Sincronizado: ${habInicial.gestoAtivado.titulo}"
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).accent())
+            setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+            background = GradientDrawable().apply {
+                val temaLocal = AppGlobalThemeEngine.obterTemaAtual(context)
+                cornerRadius = dp(context, 8).toFloat()
+                setColor(temaLocal.bgInput())
+                setStroke(1, temaLocal.borderCard())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(context, 6)) }
+        }
+        cardQuantumTree.addView(txtBannerHabilidade)
+        val quantumView = RpgConstellationTreeView(context) { noTocado, desbloqueado ->
+            if (desbloqueado) {
+                txtBannerHabilidade.text =
+                    "Habilidade Ativa: ${noTocado.nome} (${noTocado.bonusTexto})\nGesto Sincronizado: ${noTocado.gestoAtivado.titulo}"
+                txtDetalheNo.text = "${noTocado.nome} • ${noTocado.bonusTexto} [ATIVO]"
+                txtDetalheNo.setTextColor(Color.parseColor(if (AppGlobalThemeEngine.obterTemaAtual(context).isLight) "#15803D" else "#00E676"))
+                previewAvatarView.invalidate()
+                runCatching { com.seuprojeto.copilot.MascotOverlayService.atualizarAparenciaAoVivo() }
+            } else {
+                txtBannerHabilidade.text =
+                    "🔒 ${noTocado.nome} — Requer Nível ${noTocado.nivelRequerido}\n${noTocado.bonusTexto}"
+                txtDetalheNo.text = "${noTocado.nome} • REQUER NÍVEL ${noTocado.nivelRequerido}"
+                txtDetalheNo.setTextColor(Color.parseColor("#F59E0B"))
+            }
             atualizarResumoQuantum()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(context, 360)
+                dp(context, 340)
             ).apply { setMargins(0, 0, 0, dp(context, 6)) }
         }
         cardQuantumTree.addView(quantumView)
@@ -558,6 +604,7 @@ object ArenaPs5QuantumHubBuilder {
     }
 
     private fun criarCardPs5(context: Context, corBordaHex: String): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return object : LinearLayout(context) {
             private val pFx = Paint(Paint.ANTI_ALIAS_FLAG)
             private var faseFx = (Math.random() * 360).toFloat()
@@ -586,8 +633,13 @@ object ArenaPs5QuantumHubBuilder {
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 14).toFloat()
-                setColor(Color.argb(175, 11, 18, 34))
-                setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                if (tema.isLight) {
+                    setColor(tema.bgCard())
+                    setStroke(dp(context, 2), tema.borderCard())
+                } else {
+                    setColor(Color.argb(175, 11, 18, 34))
+                    setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                }
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,

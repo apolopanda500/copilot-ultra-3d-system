@@ -176,6 +176,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Primeira linha: purga alarmes/jobs residuais para o app nunca acordar sozinho.
+        runCatching { com.seuprojeto.copilot.automation.engine.CleanStateAndAlarmPurgeEngine.purgarTodosAgendamentosOcultos(this) }
         instancia = this
         // Watchdog v13: intercepta exceções não tratadas e grava diagnóstico em PT-BR.
         runCatching { com.seuprojeto.copilot.automation.engine.CrashRecoveryAndWatchdogEngine.instalarWatchdogGlobal(this) }
@@ -349,6 +351,8 @@ class MainActivity : AppCompatActivity() {
         try { aplicarTemaGlobalEmTodoApp() } catch (_: Exception) {}
         enableImmersiveFullscreen()
         garantirOverlayFlutuante()
+        // App visível: remove a notificação fixa da bandeja (fica só em segundo plano).
+        try { MascotOverlayService.ocultarNotificacaoFixa() } catch (_: Exception) {}
         // Volta do background: oculta só na Arena, mostra nas demais abas.
         try {
             val sp = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
@@ -362,6 +366,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { com.seuprojeto.copilot.automation.engine.AutonomousSelfHealingAndEcoGovernor.avaliarEstadoTermicoEBateria(this) }
         // Retoma o stream em milissegundos do ativo em foco após voltar do background.
         runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.retomarStreamFocado(this) }
+        // Retoma o radar de liquidações se ele já estava ativo antes de minimizar.
+        runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.retomarRadar(this) }
         runCatching { com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine.registrarTempoUsoAtivo(this) }
         runCatching {
             com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.definirCallbackPrecoRapido {
@@ -397,10 +403,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == com.seuprojeto.copilot.automation.engine.UserConfirmedPermissionsWizard.REQ_RUNTIME ||
+            requestCode == com.seuprojeto.copilot.automation.engine.UserConfirmedPermissionsWizard.REQ_STORAGE
+        ) {
+            try {
+                com.seuprojeto.copilot.automation.engine.UserConfirmedPermissionsWizard
+                    .continuarAposRespostaRuntime(this)
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onPause() {
+        // App indo para segundo plano: reativa a notificação mínima do serviço.
+        try { MascotOverlayService.restaurarNotificacaoFixa() } catch (_: Exception) {}
         runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLivePulseClockEngine.pausarPulsoTempoReal() }
         // Encerra o stream em milissegundos ao minimizar (bateria/dados).
         runCatching { com.seuprojeto.copilot.automation.engine.MultiAssetRealtimeStreamEngine.pararStream() }
+        runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.pararRadar() }
         try {
             val tm = terminalTabManager
             if (tm != null) {
@@ -901,12 +926,18 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
 
+        val temaTerminal = com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(this)
         fun card(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.argb(175, 15, 23, 36))
+                if (temaTerminal.isLight) {
+                    setColor(temaTerminal.bgCard())
+                    setStroke(CopilotDesignSystem.dp(this@MainActivity,1), temaTerminal.borderCard())
+                } else {
+                    setColor(android.graphics.Color.argb(175, 15, 23, 36))
+                    setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#1E2D42"))
+                }
                 cornerRadius = CopilotDesignSystem.dp(this@MainActivity,16).toFloat()
-                setStroke(CopilotDesignSystem.dp(this@MainActivity,1), Color.parseColor("#1E2D42"))
             }
             setPadding(CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,14), CopilotDesignSystem.dp(this@MainActivity,14))
             layoutParams = LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = CopilotDesignSystem.dp(this@MainActivity,12) }
@@ -934,7 +965,7 @@ class MainActivity : AppCompatActivity() {
         val out = TextView(this).apply {
             text = "Pronto. Envie sua pergunta ou comando."
             textSize = 12f; typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#B7F7C6"))
+            setTextColor(if (temaTerminal.isLight) temaTerminal.textPrimary() else Color.parseColor("#B7F7C6"))
             setPadding(CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12), CopilotDesignSystem.dp(this@MainActivity,12))
             setTextIsSelectable(true)
             movementMethod = android.text.method.LinkMovementMethod.getInstance()
@@ -973,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
             val abaAtiva = tabMgr.obterAbaAtiva()
             val sufixo = if (abaAtiva.ocupada) "\n⌛ trabalhando..." else ""
             val texto = if (tl.isEmpty()) "Pronto. Envie sua pergunta ou comando." else (tl.takeLast(12000) + sufixo)
-            out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(texto), android.widget.TextView.BufferType.SPANNABLE)
+            out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole(texto, temaTerminal.isLight), android.widget.TextView.BufferType.SPANNABLE)
             terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, tl.length, ultimoSalvoTerminal)
             com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = abaAtiva.ocupada)
         }
@@ -1055,8 +1086,8 @@ class MainActivity : AppCompatActivity() {
             try {
                 val ev = com.seuprojeto.copilot.data.memory.CentralEventHub.listarPorFiltro(null, 50).joinToString("\n") { e -> "[${e.categoria}] ${e.titulo}: ${e.detalhe}" }
                 val scr = com.seuprojeto.copilot.ScreenEventLog.snapshot().takeLast(30).joinToString("\n")
-                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("=== LOGS UNIFICADOS ===\n-- CentralEventHub --\n${ev.ifBlank { "(vazio)" }}\n\n-- ScreenEventLog --\n${scr.ifBlank { "(vazio)" }}"), android.widget.TextView.BufferType.SPANNABLE)
-            } catch (e: Exception) { out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO logs: ${e.message}"), android.widget.TextView.BufferType.SPANNABLE) }
+                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("=== LOGS UNIFICADOS ===\n-- CentralEventHub --\n${ev.ifBlank { "(vazio)" }}\n\n-- ScreenEventLog --\n${scr.ifBlank { "(vazio)" }}", temaTerminal.isLight), android.widget.TextView.BufferType.SPANNABLE)
+            } catch (e: Exception) { out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO logs: ${e.message}", temaTerminal.isLight), android.widget.TextView.BufferType.SPANNABLE) }
         }
         fun renderArquivosReais() {
             try {
@@ -1094,7 +1125,7 @@ class MainActivity : AppCompatActivity() {
                 if (total == 0) ssb.append("\nNenhum arquivo encontrado ainda. Use /img ou /canvas para gerar.")
                 out.setText(ssb, android.widget.TextView.BufferType.SPANNABLE)
             } catch (e: Exception) {
-                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO ao listar arquivos: ${e.message}"), android.widget.TextView.BufferType.SPANNABLE)
+                out.setText(com.seuprojeto.copilot.ui.design.TerminalSyntaxColorizer.colorirConsole("ERRO ao listar arquivos: ${e.message}", temaTerminal.isLight), android.widget.TextView.BufferType.SPANNABLE)
             }
         }
         fun setMode(m: String) { if (m == "LOGS") renderLogs() else if (m == "ARQUIVOS") renderArquivosReais() else refreshOut() }
@@ -1287,6 +1318,23 @@ class MainActivity : AppCompatActivity() {
                         }
                         com.seuprojeto.copilot.ui.design.RollerCoinArenaFullSuite.notificarAtualizacaoGlobal()
                     }
+                    // Anexa a resposta final do agente (antes só linhas ⚡/🏆 apareciam;
+                    // respostas de /build, /ver, IA etc. ficavam invisíveis no visor).
+                    val respostaVisivel = retornoAgente.lines()
+                        .filterNot { it.startsWith("⚡") || it.startsWith("🏆 LEVEL UP") }
+                        .joinToString("\n")
+                        .trim()
+                    if (respostaVisivel.isNotBlank()) {
+                        respostaAcumulada.appendLine(respostaVisivel)
+                        runOnUiThread {
+                            tabMgr.adicionarLinhaNaAba(abaExecId, respostaVisivel)
+                            registrarEstadoTerminal()
+                            if (tabMgr.abaAtivaId == abaExecId) {
+                                refreshOut()
+                                com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true)
+                            }
+                        }
+                    }
                     com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.concluirTrabalho(
                         this@MainActivity,
                         respostaAcumulada.toString()
@@ -1351,6 +1399,9 @@ class MainActivity : AppCompatActivity() {
             onExecutarImediato = { comandoDireto -> runCmd(comandoDireto) }
         )
         ide.addView(slashPaletteView)
+
+        val painelProgressoTerminal = com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine.criarPainelProgressoAoVivo(this)
+        ide.addView(painelProgressoTerminal)
 
         val dock = com.seuprojeto.copilot.ui.design.TerminalFullSpaceDockBuilder.criarDockCompletoTerminal(
             context = this,

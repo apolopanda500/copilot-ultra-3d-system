@@ -15,6 +15,7 @@ import com.seuprojeto.copilot.ui.design.DeviceFullMonitorAndShareBar
 
 object RealtimeNotificationCommandCenter {
     const val CHANNEL_ID = "copilot_realtime_hud_channel"
+    const val CHANNEL_FGS_ID = "copilot_servico_minimo"
     const val NOTIFICATION_ID = 1001
     const val ACTION_NOTIF_VOZ = "com.seuprojeto.copilot.ACTION_NOTIF_VOZ"
     const val ACTION_NOTIF_MONITOR = "com.seuprojeto.copilot.ACTION_NOTIF_MONITOR"
@@ -23,6 +24,15 @@ object RealtimeNotificationCommandCenter {
     const val KEY_REMOTE_CMD = "key_remote_cmd_input"
 
     private val IDS_LEGADOS = listOf(1, 2, 10, 100, 101, 200, 999, 1002)
+
+    /**
+     * Quando o app está em primeiro plano a notificação fixa do serviço é
+     * suprimida: nada fica preso na bandeja enquanto o usuário está no app.
+     * Ao voltar para segundo plano ela é reativada (exigência do Android para
+     * manter o serviço em execução).
+     */
+    @Volatile var notificacaoFixaSuprimida = false
+        private set
 
     @Volatile private var progressoAtual = -1
     @Volatile private var tituloTarefaAtual = ""
@@ -37,7 +47,34 @@ object RealtimeNotificationCommandCenter {
                     setShowBadge(false)
                 })
             }
+            // Canal mínimo: sem som, sem vibração, sem badge e sem ícone de destaque.
+            if (nm.getNotificationChannel(CHANNEL_FGS_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(CHANNEL_FGS_ID, "Copilot • Serviço em execução", NotificationManager.IMPORTANCE_MIN).apply {
+                        description = "Mantém o mascote e os autômatos ativos em segundo plano."
+                        setShowBadge(false)
+                        setSound(null, null)
+                        enableVibration(false)
+                        setShowBadge(false)
+                    }
+                )
+            }
         }
+    }
+
+    /** Suprime totalmente a notificação fixa (usado quando o app está em primeiro plano). */
+    fun suprimirNotificacaoFixa(context: Context) {
+        notificacaoFixaSuprimida = true
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching { nm.cancel(NOTIFICATION_ID) }
+            IDS_LEGADOS.forEach { runCatching { nm.cancel(it) } }
+        } catch (_: Exception) {}
+    }
+
+    /** Reativa a notificação mínima do serviço (usado ao ir para segundo plano). */
+    fun reativarNotificacaoFixa(context: Context) {
+        notificacaoFixaSuprimida = false
     }
 
     fun garantirCanalNotificacao(context: Context) = garantirCanal(context)
@@ -107,8 +144,35 @@ object RealtimeNotificationCommandCenter {
         return builder.build()
     }
 
+    /**
+     * Notificação estritamente mínima exigida pelo Android para manter o
+     * foreground service vivo em segundo plano. Sem ações, sem som, sem
+     * vibração e no canal IMPORTANCE_MIN — para não poluir a bandeja.
+     */
+    fun construirNotificacaoMinima(context: Context): Notification {
+        garantirCanal(context)
+        val flagsPi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE else PendingIntent.FLAG_UPDATE_CURRENT
+        val openIntent = Intent(context, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
+        val piAbrir = PendingIntent.getActivity(context, 10, openIntent, flagsPi)
+        val (tituloLive, _) = runCatching {
+            LiveWorkAndTokenTelemetryTracker.formatarResumoNotificacaoReal(context)
+        }.getOrDefault("Copilot 3D" to "Monitor ativo")
+        val titulo = tituloTarefaAtual.ifBlank { tituloLive }
+        return NotificationCompat.Builder(context, CHANNEL_FGS_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(titulo)
+            .setContentText("Serviço ativo em segundo plano")
+            .setContentIntent(piAbrir)
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
+    }
+
     fun atualizarNotificacaoAgora(context: Context) {
         try {
+            if (notificacaoFixaSuprimida) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             // Fonte única: cancela qualquer outra notificação do app (canal/ID duplicado).
             IDS_LEGADOS.forEach { runCatching { nm.cancel(it) } }

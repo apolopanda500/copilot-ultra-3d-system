@@ -116,6 +116,7 @@ class MultiTabTerminalManager(
 
     fun renderizarBarraAbas() {
         barraContainer.removeAllViews()
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         abas.forEach { aba ->
             val selecionada = aba.id == abaAtivaId
             val indicador = if (aba.ocupada) "🔄 " else if (selecionada) "● " else ""
@@ -126,8 +127,8 @@ class MultiTabTerminalManager(
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 18f
-                    setColor(if (selecionada) Color.parseColor("#0C1E35") else Color.parseColor("#0A1220"))
-                    setStroke(1, if (selecionada) Color.parseColor("#2DD4FF") else Color.parseColor("#243B53"))
+                    setColor(if (selecionada) tema.bgCard() else tema.bgInput())
+                    setStroke(1, if (selecionada) tema.accent() else tema.borderCard())
                 }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 6, 0) }
             }
@@ -136,7 +137,7 @@ class MultiTabTerminalManager(
                 textSize = 11f
                 maxLines = 1
                 setTypeface(null, if (selecionada) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (selecionada) Color.parseColor("#67E8F9") else Color.parseColor("#94A3B8"))
+                setTextColor(if (selecionada) tema.accent() else tema.textSecondary())
                 setOnClickListener { selecionarAba(aba.id) }
             }
             tabRow.addView(txtNome)
@@ -145,7 +146,7 @@ class MultiTabTerminalManager(
                     text = "  ×"
                     textSize = 12f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#64748B"))
+                    setTextColor(tema.textSecondary())
                     setOnClickListener { fecharAba(aba.id) }
                 }
                 tabRow.addView(btnFechar)
@@ -157,14 +158,14 @@ class MultiTabTerminalManager(
                 text = "+"
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#2DD4FF"))
+                setTextColor(tema.accent())
                 gravity = Gravity.CENTER
                 setPadding(18, 5, 18, 5)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 18f
-                    setColor(Color.parseColor("#0B1728"))
-                    setStroke(1, Color.parseColor("#2A4A6A"))
+                    setColor(tema.bgInput())
+                    setStroke(1, tema.borderCard())
                 }
                 setOnClickListener { criarNovaAba() }
             }

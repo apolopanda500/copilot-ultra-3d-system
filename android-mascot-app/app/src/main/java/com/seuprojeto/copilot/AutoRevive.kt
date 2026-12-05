@@ -51,17 +51,10 @@ object AutoRevive {
     }
 
     fun agendar(ctx: Context) {
-        try {
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.setInexactRepeating(
-                AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + 60_000L,
-                INTERVALO_MS,
-                pending(ctx)
-            )
-        } catch (_: Exception) {
-            // Sem permissão de alarme: o START_STICKY e o boot receiver continuam valendo
-        }
+        // Agendamento recorrente desativado por decisão do usuário:
+        // o app não deve acordar sozinho em horários pré-programados.
+        // Qualquer alarme residual de versões anteriores é cancelado.
+        cancelar(ctx)
     }
 
     fun cancelar(ctx: Context) {
@@ -92,7 +85,7 @@ object AutoRevive {
 
 class ReviveReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        AutoRevive.agendar(context)
+        // Sem re-agendamento: o alarme periódico não se perpetua sozinho.
         AutoRevive.garantirServicos(context)
         AutopilotEngine.ciclo(context, forcar = true)
     }

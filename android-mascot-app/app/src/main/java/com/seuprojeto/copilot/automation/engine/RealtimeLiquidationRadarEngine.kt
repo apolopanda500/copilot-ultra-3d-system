@@ -1,0 +1,465 @@
+package com.seuprojeto.copilot.automation.engine
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.LinkedList
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+data class EventoLiquidacao(
+    val simbolo: String,
+    val lado: String,
+    val isLongLiq: Boolean,
+    val preco: Double,
+    val quantidade: Double,
+    val valorUsd: Double,
+    val horaMs: String
+)
+
+/**
+ * Radar de liquidações de Futuros (Binance USDⓈ-M) em tempo real.
+ *
+ * Fonte pública, sem API Key:
+ *  - Global: wss://fstream.binance.com/ws/!forceOrder@arr
+ *  - Ativo:  wss://fstream.binance.com/ws/btcusdt@forceOrder
+ *
+ * Regra da Binance: SELL = long liquidado (queda forçada) | BUY = short liquidado (short squeeze).
+ */
+object RealtimeLiquidationRadarEngine {
+
+    private const val BASE_WS = "wss://fstream.binance.com/ws/"
+    private const val MAX_HISTORICO = 40
+
+    private val client = OkHttpClient.Builder()
+        .pingInterval(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val historicoSessao = LinkedList<EventoLiquidacao>()
+
+    @Volatile private var wsLiquidacao: WebSocket? = null
+    @Volatile private var radarAtivo = false
+    @Volatile private var reconectarAgendado = false
+
+    @Volatile var totalLongLiquidadoUsd: Double = 0.0
+        private set
+    @Volatile var totalShortLiquidadoUsd: Double = 0.0
+        private set
+
+    var exibirMarcasNoGrafico: Boolean = true
+
+    private var ultimoFiltro: String = "ALL"
+    private var ultimoCallback: ((EventoLiquidacao) -> Unit)? = null
+
+    private val paintLiqLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f
+        pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
+    }
+    private val paintLiqTexto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 20f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
+
+    private val fmtHora = SimpleDateFormat("HH:mm:ss.SSS", Locale("pt", "BR")).apply {
+        timeZone = TimeZone.getTimeZone("America/Sao_Paulo")
+    }
+
+    /** Inicia (ou reinicia) o stream de liquidações. */
+    fun iniciarRadarLiquidacoes(
+        context: Context,
+        filtroSimbolo: String = "ALL",
+        onAtualizarUi: (EventoLiquidacao) -> Unit
+    ) {
+        pararRadar()
+        ultimoFiltro = filtroSimbolo
+        ultimoCallback = onAtualizarUi
+        if (!runCatching { OfflineResilienceAndLocalEngine.temInternetAtiva(context) }.getOrDefault(true)) return
+
+        val filtro = filtroSimbolo.uppercase(Locale.US).trim()
+        val url = if (filtro == "ALL" || filtro.isBlank()) {
+            BASE_WS + "!forceOrder@arr"
+        } else {
+            val base = filtro.replace("-", "").replace("/", "")
+                .removeSuffix("USDT").removeSuffix("USD")
+            BASE_WS + base.lowercase(Locale.US) + "usdt@forceOrder"
+        }
+
+        radarAtivo = true
+        val req = Request.Builder().url(url).build()
+        wsLiquidacao = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                reconectarAgendado = false
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val payload = when {
+                        text.trimStart().startsWith("[") -> JSONArray(text).optJSONObject(0)
+                        else -> JSONObject(text)
+                    } ?: return
+                    processarEvento(payload)
+                } catch (_: Exception) {}
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                agendarReconexao()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (radarAtivo && code != 1000) agendarReconexao()
+            }
+        })
+    }
+
+    /** Retoma o último stream usado (após voltar do background). */
+    fun retomarRadar(context: Context) {
+        val cb = ultimoCallback ?: return
+        if (radarAtivo) return
+        iniciarRadarLiquidacoes(context, ultimoFiltro, cb)
+    }
+
+    private fun agendarReconexao() {
+        if (!radarAtivo || reconectarAgendado) return
+        reconectarAgendado = true
+        mainHandler.postDelayed({
+            runCatching { wsLiquidacao?.cancel() }
+            wsLiquidacao = null
+            val filtro = ultimoFiltro
+            val cb = ultimoCallback
+            reconectarAgendado = false
+            if (radarAtivo && cb != null) {
+                // reconecta mantendo o callback atual da UI
+                conectarSomenteStream(filtro, cb)
+            }
+        }, 3000L)
+    }
+
+    private fun conectarSomenteStream(filtroSimbolo: String, onAtualizarUi: (EventoLiquidacao) -> Unit) {
+        val filtro = filtroSimbolo.uppercase(Locale.US).trim()
+        val url = if (filtro == "ALL" || filtro.isBlank()) {
+            BASE_WS + "!forceOrder@arr"
+        } else {
+            val base = filtro.replace("-", "").replace("/", "")
+                .removeSuffix("USDT").removeSuffix("USD")
+            BASE_WS + base.lowercase(Locale.US) + "usdt@forceOrder"
+        }
+        radarAtivo = true
+        ultimoFiltro = filtroSimbolo
+        ultimoCallback = onAtualizarUi
+        val req = Request.Builder().url(url).build()
+        wsLiquidacao = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                reconectarAgendado = false
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                try {
+                    val payload = when {
+                        text.trimStart().startsWith("[") -> JSONArray(text).optJSONObject(0)
+                        else -> JSONObject(text)
+                    } ?: return
+                    processarEvento(payload)
+                } catch (_: Exception) {}
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                agendarReconexao()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (radarAtivo && code != 1000) agendarReconexao()
+            }
+        })
+    }
+
+    private fun processarEvento(root: JSONObject) {
+        val o = root.optJSONObject("o") ?: return
+        val simbRaw = o.optString("s", "")
+        if (simbRaw.isEmpty()) return
+
+        val filtroLimpo = ultimoFiltro.replace("-", "").replace("/", "").uppercase(Locale.US)
+            .replace("USD", "USDT")
+        val baseFiltro = filtroLimpo.removeSuffix("USDT")
+        if (baseFiltro.isNotEmpty() && baseFiltro != "ALL" && !simbRaw.contains(baseFiltro, true)) {
+            return
+        }
+
+        val side = o.optString("S", "SELL") // SELL = long liquidado | BUY = short liquidado
+        val preco = o.optString("ap", o.optString("p", "0")).toDoubleOrNull() ?: 0.0
+        val qty = o.optString("q", "0").toDoubleOrNull() ?: 0.0
+        val usd = preco * qty
+        if (usd < 150.0) return
+
+        val isLong = side.equals("SELL", true)
+        if (isLong) totalLongLiquidadoUsd += usd else totalShortLiquidadoUsd += usd
+
+        val base = simbRaw.uppercase(Locale.US).removeSuffix("USDT")
+        val ev = EventoLiquidacao(
+            simbolo = "$base/USDT",
+            lado = if (isLong) "LONG LIQ" else "SHORT LIQ",
+            isLongLiq = isLong,
+            preco = preco,
+            quantidade = qty,
+            valorUsd = usd,
+            horaMs = fmtHora.format(Date(root.optLong("E", System.currentTimeMillis())))
+        )
+
+        synchronized(historicoSessao) {
+            if (historicoSessao.size >= MAX_HISTORICO) historicoSessao.removeLast()
+            historicoSessao.addFirst(ev)
+        }
+
+        val cb = ultimoCallback
+        mainHandler.post { cb?.invoke(ev) }
+    }
+
+    /** Encerra o radar. */
+    fun pararRadar() {
+        radarAtivo = false
+        reconectarAgendado = false
+        try { wsLiquidacao?.close(1000, "Radar pausado") } catch (_: Exception) {}
+        try { wsLiquidacao?.cancel() } catch (_: Exception) {}
+        wsLiquidacao = null
+    }
+
+    fun obterUltimasLiquidacoes(): List<EventoLiquidacao> =
+        synchronized(historicoSessao) { historicoSessao.toList() }
+
+    /**
+     * Desenha os níveis recentes de liquidação do ativo focado diretamente sobre o gráfico de candles.
+     */
+    fun desenharMarcasLiquidacaoNoGrafico(
+        canvas: Canvas,
+        simboloGrafico: String,
+        minPreco: Double,
+        maxPreco: Double,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float
+    ) {
+        if (!exibirMarcasNoGrafico || maxPreco <= minPreco || bottom <= top) return
+        val baseAtivo = simboloGrafico.replace("-", "").replace("/", "").uppercase(Locale.US)
+            .removeSuffix("USDT").removeSuffix("USD")
+        if (baseAtivo.isEmpty()) return
+
+        val recentesDoAtivo = obterUltimasLiquidacoes()
+            .filter { it.simbolo.startsWith(baseAtivo, true) && it.preco in minPreco..maxPreco }
+            .take(4)
+        if (recentesDoAtivo.isEmpty()) return
+
+        val chartH = bottom - top
+        for (ev in recentesDoAtivo) {
+            val y = bottom - (((ev.preco - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
+            val cor = if (ev.isLongLiq) Color.parseColor("#EF4444") else Color.parseColor("#10B981")
+
+            paintLiqLinha.color = Color.argb(185, Color.red(cor), Color.green(cor), Color.blue(cor))
+            canvas.drawLine(left, y, right, y, paintLiqLinha)
+
+            paintLiqTexto.color = cor
+            val tag = "${ev.lado} $${formatarK(ev.valorUsd)}"
+            canvas.drawText(tag, left + 10f, (y - 5f).coerceAtLeast(top + 20f), paintLiqTexto)
+        }
+    }
+
+    fun criarCardRadarLiquidacoesAoVivo(context: Context): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(tema.bgCard())
+                setStroke(1, tema.borderCard())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(8), 0, dp(8)) }
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        header.addView(TextView(context).apply {
+            text = "RADAR DE LIQUIDAÇÕES AO VIVO (TEMPO REAL)"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.accent())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+
+        var modoFiltro = "ALL"
+        val btnFiltro = TextView(context).apply {
+            text = "Global (Todos)"
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(tema.accent())
+            }
+        }
+        header.addView(btnFiltro)
+        card.addView(header)
+
+        val txtResumo = TextView(context).apply {
+            text = "Conectando ao stream de liquidações em tempo real..."
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setTextColor(tema.textSecondary())
+            setPadding(0, 0, 0, dp(6))
+        }
+        card.addView(txtResumo)
+
+        val barraPressao = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(8)
+            ).apply { setMargins(0, 0, 0, dp(8)) }
+        }
+        val barraLong = View(context).apply {
+            setBackgroundColor(Color.parseColor("#EF4444"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.5f)
+        }
+        val barraShort = View(context).apply {
+            setBackgroundColor(Color.parseColor("#10B981"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.5f)
+        }
+        barraPressao.addView(barraLong)
+        barraPressao.addView(barraShort)
+        card.addView(barraPressao)
+
+        val feedContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(context, feedContainer)
+        card.addView(feedContainer)
+
+        fun renderizarFeed() {
+            val tAtual = AppGlobalThemeEngine.obterTemaAtual(context)
+            val totalLong = totalLongLiquidadoUsd
+            val totalShort = totalShortLiquidadoUsd
+            val total = (totalLong + totalShort).coerceAtLeast(1.0)
+            val pctLong = ((totalLong / total) * 100.0).toFloat().coerceIn(5f, 95f)
+            val pctShort = 100f - pctLong
+
+            (barraLong.layoutParams as LinearLayout.LayoutParams).weight = pctLong
+            (barraShort.layoutParams as LinearLayout.LayoutParams).weight = pctShort
+            barraLong.requestLayout()
+            barraShort.requestLayout()
+            txtResumo.text = "Longs Liq: $${formatarK(totalLong)} (${pctLong.toInt()}%)  |  Shorts Liq: $${formatarK(totalShort)} (${pctShort.toInt()}%)"
+            txtResumo.setTextColor(tAtual.textSecondary())
+            feedContainer.removeAllViews()
+            for (ev in obterUltimasLiquidacoes().take(6)) {
+                val corBadge = if (ev.isLongLiq) Color.parseColor("#EF4444") else Color.parseColor("#10B981")
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(5), dp(8), dp(5))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(6).toFloat()
+                        setColor(tAtual.bgInput())
+                        setStroke(1, tAtual.borderCard())
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, 0, dp(4)) }
+                }
+                row.addView(TextView(context).apply {
+                    text = ev.lado
+                    textSize = 9f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(4).toFloat()
+                        setColor(corBadge)
+                    }
+                })
+                row.addView(TextView(context).apply {
+                    text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)} @ ${if (ev.preco >= 100) "%.2f".format(ev.preco) else "%.4f".format(ev.preco)}"
+                    textSize = 10f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(tAtual.textPrimary())
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                row.addView(TextView(context).apply {
+                    text = ev.horaMs
+                    textSize = 9f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(tAtual.textSecondary())
+                })
+                feedContainer.addView(row)
+            }
+            if (feedContainer.childCount == 0) {
+                feedContainer.addView(TextView(context).apply {
+                    text = "Aguardando liquidações reais do mercado..."
+                    textSize = 9.5f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(tAtual.textSecondary())
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                })
+            }
+        }
+
+        btnFiltro.setOnClickListener {
+            modoFiltro = when (modoFiltro) {
+                "ALL" -> "BTC"
+                "BTC" -> "ETH"
+                "ETH" -> "SOL"
+                else -> "ALL"
+            }
+            btnFiltro.text = when (modoFiltro) {
+                "ALL" -> "Global (Todos)"
+                "BTC" -> "Filtro: BTC"
+                "ETH" -> "Filtro: ETH"
+                else -> "Filtro: SOL"
+            }
+            iniciarRadarLiquidacoes(context, modoFiltro) { renderizarFeed() }
+        }
+
+        renderizarFeed()
+        iniciarRadarLiquidacoes(context, "ALL") { renderizarFeed() }
+        return card
+    }
+
+    private fun formatarK(valor: Double): String = when {
+        valor >= 1_000_000.0 -> "%.2fM".format(valor / 1_000_000.0)
+        valor >= 1_000.0 -> "%.1fK".format(valor / 1_000.0)
+        else -> "%.0f".format(valor)
+    }
+}

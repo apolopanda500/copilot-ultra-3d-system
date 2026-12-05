@@ -96,6 +96,8 @@ object AutonomousAgenticWorkspaceEngine {
         chamarIa: suspend (String, String) -> String
     ): String = withContext(Dispatchers.IO) {
         onProgressoAoVivo("🧠 [Agente Arquiteto] Planejando estrutura de arquivos para: \"$objetivo\"...")
+        com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+            .atualizarProgresso(12, "Arquiteto planejando estrutura...")
 
         val sysArquiteto = """
             Você é um Arquiteto de Software Sênior. Dado um objetivo, retorne ESTRITAMENTE um array JSON válido contendo de 2 a 5 caminhos de arquivos necessários para construir o projeto completo.
@@ -122,6 +124,9 @@ object AutonomousAgenticWorkspaceEngine {
 
         for ((idx, relPath) in listaArquivos.withIndex()) {
             onProgressoAoVivo("⚡ [Agente Construtor ${idx + 1}/${listaArquivos.size}] Escrevendo $relPath...")
+            val pctArquivo = 20 + (((idx + 1).toFloat() / listaArquivos.size) * 75).toInt()
+            com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+                .atualizarProgresso(pctArquivo, "Gerando $relPath (${idx + 1}/${listaArquivos.size})")
 
             val sysBuilder = """
                 Você é um Engenheiro Full-Stack Sênior. Escreva o código completo, limpo e pronto para produção do arquivo '$relPath' para o projeto '$nomeProjeto'.

@@ -56,6 +56,9 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/fundo", "Android", "/fundo <3d|4d|5d|6d>", "Altera o ambiente interativo vivo da aba Arena"),
         DefinicaoComandoSlash("/limpar", "Android", "/limpar", "Limpa caches temporários seguros preservando workspace e backups"),
         DefinicaoComandoSlash("/status", "Android", "/status", "Exibe telemetria completa (Bateria, Eco-Mode, Rede, Nível, Poder e Workspace)"),
+        DefinicaoComandoSlash("/permissoes", "Android", "/permissoes", "Abre o assistente guiado de permissões com confirmação explícita do usuário"),
+        DefinicaoComandoSlash("/sh", "Dev & IA", "/sh <comando>", "Executa um comando real no shell Android (/system/bin/sh)"),
+        DefinicaoComandoSlash("/curl", "Dev & IA", "/curl <url>", "Faz uma requisição HTTP real e mostra status e corpo"),
 
         // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
         DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
@@ -67,7 +70,8 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/script", "Dev & IA", "/script <indicador>", "Compila e aplica script real no gráfico (ema, sma, bb, hline)"),
         DefinicaoComandoSlash("/backup", "Utilitários", "/backup", "Cria snapshot atômico do estado do app (sem chaves privadas)"),
         DefinicaoComandoSlash("/restaurar", "Utilitários", "/restaurar", "Restaura o snapshot mais recente do workspace"),
-        DefinicaoComandoSlash("/watchdog", "Utilitários", "/watchdog", "Mostra o último diagnóstico de falha recuperada")
+        DefinicaoComandoSlash("/watchdog", "Utilitários", "/watchdog", "Mostra o último diagnóstico de falha recuperada"),
+        DefinicaoComandoSlash("/teste_progresso", "Utilitários", "/teste_progresso", "Simula um pipeline real (5%→100%) para validar o painel de progresso e ETA")
     )
 
     suspend fun executarComandoSlash(
@@ -85,6 +89,27 @@ object SlashCommandMasterRegistry {
         // 1. MENU / AJUDA / AUTOCOMPLETAR DE COMANDOS '/'
         if (token == "/" || token == "/ajuda" || token == "/help" || token == "/comandos") {
             return renderizarCatalogoSlash(arg)
+        }
+
+        // 1b. TESTE REAL DO PAINEL DE PROGRESSO & ETA (5% → 20% → 45% → 70% → 95% → 100%)
+        if (token == "/teste_progresso" || token == "/demo_progresso" || token == "/simular_build") {
+            val etapas = listOf(
+                "Preparando ambiente",
+                "Gerando index.html (1/4)",
+                "Gerando style.css (2/4)",
+                "Gerando app.js (3/4)",
+                "Gerando README.md (4/4)",
+                "Finalizando build"
+            )
+            val porcentagens = listOf(5, 20, 45, 70, 95, 99)
+            onStatusProgresso("🧪 Simulação de pipeline iniciada (progresso/ETA ao vivo).")
+            etapas.forEachIndexed { i, etapa ->
+                com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+                    .atualizarProgresso(porcentagens[i], etapa)
+                kotlinx.coroutines.delay(900L)
+            }
+            return "🧪 [TESTE 10/10] Pipeline simulado concluído.\n" +
+                "A barra percorreu 5% → 20% → 45% → 70% → 95% → 100% e o ETA foi recalculado pelo tempo real de execução."
         }
 
         // 2. STATUS COMPLETO DO ECOSSISTEMA (/status)
@@ -107,6 +132,28 @@ object SlashCommandMasterRegistry {
                 • Workspace Ativo: ${proj.name} ($arqs arquivo(s))
                 • Mercado Focado: $ativo
             """.trimIndent()
+        }
+
+        // 2b. PERMISSÕES COM CONFIRMAÇÃO DO USUÁRIO (/permissoes)
+        if (token == "/permissoes" || token == "/perms") {
+            val act = context as? android.app.Activity
+            if (act != null) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    UserConfirmedPermissionsWizard.iniciarAssistenteConfirmacaoUsuario(act)
+                }
+                return "🔐 Abrindo assistente de confirmação de permissões do Android..."
+            }
+            return UserConfirmedPermissionsWizard.resumoTexto(context)
+        }
+
+        // 2c. SHELL REAL DO ANDROID (/sh) E HTTP REAL (/curl)
+        if (token == "/sh" || token == "/shell") {
+            if (arg.isEmpty()) return "Uso: /sh <comando>   (ex.: /sh ls -la && wc -l *)"
+            return RealShellExecutionEngine.executar(context, arg)
+        }
+        if (token == "/curl") {
+            if (arg.isEmpty()) return "Uso: /curl <url>"
+            return RealShellExecutionEngine.executarCurl(context, arg)
         }
 
         // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)

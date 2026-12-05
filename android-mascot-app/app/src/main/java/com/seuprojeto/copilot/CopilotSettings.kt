@@ -123,6 +123,25 @@ object CopilotSettings {
         get() = MascotSize.porId(p().getString("mascot_size", MascotSize.PADRAO.id))
         set(v) = p().edit().putString("mascot_size", v.id).apply()
 
+    /** Limites da escala contínua do mascote (slider horizontal na aba Ajustes). */
+    val ESCALA_MASCOTE_MIN = 0.35f
+    val ESCALA_MASCOTE_MAX = 1.30f
+
+    /**
+     * Escala contínua do mascote. NaN = ainda não configurada, usa o fator do
+     * enum [MascotSize] (compatibilidade com configurações antigas).
+     */
+    var mascotScale: Float
+        get() = p().getFloat("mascot_scale", Float.NaN)
+        set(v) = p().edit().putFloat("mascot_scale", v.coerceIn(ESCALA_MASCOTE_MIN, ESCALA_MASCOTE_MAX)).apply()
+
+    /** Fator efetivo de tamanho: escala contínua se existir, senão o enum legado. */
+    val fatorTamanhoMascote: Float
+        get() {
+            val s = mascotScale
+            return if (s.isNaN()) mascotSize.fator else s.coerceIn(ESCALA_MASCOTE_MIN, ESCALA_MASCOTE_MAX)
+        }
+
     var genero: String
         get() = p().getString("genero", "masculino") ?: "masculino"
         set(v) = p().edit().putString("genero", v).apply()

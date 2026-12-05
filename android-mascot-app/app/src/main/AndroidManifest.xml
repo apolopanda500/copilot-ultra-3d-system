@@ -7,6 +7,19 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Localizacao precisa e aproximada -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Camera / lanterna -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Armazenamento completo e midia (Android 10 a 15+) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -108,7 +121,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- Ressurreicao Automatica ao Ligar/Reiniciar o Celular -->
+        <!-- Ressurreicao Automatica ao Ligar/Reiniciar o Celular
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
@@ -119,6 +132,7 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+        -->
 
         <!-- Alarme periodico: revive o mascote e vira o dia 00:00 (Sao Paulo) -->
         <receiver

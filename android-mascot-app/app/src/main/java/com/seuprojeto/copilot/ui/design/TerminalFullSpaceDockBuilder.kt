@@ -28,38 +28,47 @@ object TerminalFullSpaceDockBuilder {
         onLimparVisorAba: () -> Unit,
         onNotificarStatus: (String) -> Unit
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val corDockFundo = if (tema.isLight) tema.bgInput() else Color.parseColor("#0A101D")
+        val corDockBorda = if (tema.isLight) tema.borderCard() else Color.parseColor("#1E3254")
+        val corTextoInput = if (tema.isLight) tema.textPrimary() else Color.WHITE
+        val corHint = if (tema.isLight) Color.parseColor("#64748B") else Color.parseColor("#7A8BA3")
+        val corBtnFundo = if (tema.isLight) tema.bgCard() else Color.parseColor("#111C30")
+        val corBtnBorda = if (tema.isLight) tema.borderCard() else Color.parseColor("#1E3A5F")
+        val corAcento = tema.accent()
+
         val dock = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 10).toFloat()
-                setColor(Color.parseColor("#0A101D"))
-                setStroke(dp(context, 1), Color.parseColor("#1E3254"))
+                setColor(corDockFundo)
+                setStroke(dp(context, 1), corDockBorda)
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 4), 0, 0) }
         }
 
         val rowInput = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val btnAnexo = TextView(context).apply {
-            text = "Anexo"; textSize = 11f; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 8), dp(context, 7), dp(context, 8), dp(context, 7))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#111C30")); setStroke(1, Color.parseColor("#1E3A5F")) }
+            text = "Anexo"; textSize = 11f; gravity = Gravity.CENTER; setTextColor(corAcento); setPadding(dp(context, 8), dp(context, 7), dp(context, 8), dp(context, 7))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(corBtnFundo); setStroke(1, corBtnBorda) }
             setOnClickListener { onAnexarArquivo() }
         }
         val btnHist = TextView(context).apply {
-            text = "↑"; textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#94A3B8")); setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(Color.parseColor("#0F182B")) }
+            text = "↑"; textSize = 13f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(if (tema.isLight) tema.textSecondary() else Color.parseColor("#94A3B8")); setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(corBtnFundo) }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) }
             setOnClickListener { TerminalSuperPowerAddon.obterComandoAnterior()?.let { anterior -> campoInput.setText(anterior); campoInput.setSelection(anterior.length) } }
         }
         campoInput.apply {
-            hint = "Comando, pedido ou /ajuda..."; textSize = 12.5f; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); background = null
+            hint = "Comando, pedido ou /ajuda..."; textSize = 12.5f; setTextColor(corTextoInput); setHintTextColor(corHint); background = null
             setPadding(dp(context, 8), dp(context, 6), dp(context, 6), dp(context, 6)); imeOptions = EditorInfo.IME_ACTION_SEND
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
         }
         val btnEnviar = TextView(context).apply {
-            text = "Enviar"; textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#04101C")); setPadding(dp(context, 13), dp(context, 7), dp(context, 13), dp(context, 7))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#00E5FF")) }
+            text = "Enviar"; textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C")); setPadding(dp(context, 13), dp(context, 7), dp(context, 13), dp(context, 7))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(corAcento) }
             setOnClickListener { val cmd = campoInput.text.toString().trim(); if (cmd.isNotEmpty()) { campoInput.setText(""); onExecutarComando(cmd) } }
         }
         rowInput.addView(btnAnexo); rowInput.addView(btnHist); rowInput.addView(campoInput); rowInput.addView(btnEnviar); dock.addView(rowInput)

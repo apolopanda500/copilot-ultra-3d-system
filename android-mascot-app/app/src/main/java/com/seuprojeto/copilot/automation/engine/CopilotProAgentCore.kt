@@ -59,6 +59,17 @@ class CopilotProAgentCore(private val context: Context) {
             LivingAiBrainAndProactiveEngine.registrarTurno("user", cmdTrim)
         }
 
+        // Telemetria de progresso/ETA em tempo real (painel do Terminal e PiP).
+        val tituloTelemetria = if (cmdTrim.startsWith("/")) {
+            cmdTrim.substringBefore(" ").uppercase()
+        } else {
+            "Assistente IA"
+        }
+        com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+            .iniciarTarefa(tituloTelemetria, "Analisando solicitação...")
+
+        try {
+
         // Brainstorm vivo / ideias proativas
         if (cmdLow == "ideias" || cmdLow == "/ideias" || cmdLow == "sugestoes" ||
             cmdLow == "sugestões" || cmdLow == "o que fazer" || cmdLow == "me de ideias" ||
@@ -71,6 +82,8 @@ class CopilotProAgentCore(private val context: Context) {
 
         // Comandos '/' determinísticos (registry central)
         if (cmdTrim.startsWith("/")) {
+            com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+                .atualizarProgresso(25, "Executando pipeline ${cmdTrim.substringBefore(" ")}...")
             SlashCommandMasterRegistry.executarComandoSlash(
                 context = context,
                 entradaRaw = cmdTrim,
@@ -176,6 +189,8 @@ class CopilotProAgentCore(private val context: Context) {
             return if (hud.isNotBlank()) "$shell\n\n$hud" else shell
         }
         val resultado = processarEntradaUnificadaInterno(entrada, onStreamPasso)
+        com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+            .atualizarProgresso(70, "Consolidando resposta...")
         val saida = try {
             val low = entrada.trim().lowercase()
             val semRecompensa = setOf("oi", "ola", "olá", "bom dia", "boa tarde", "boa noite", "obrigado", "ok", "teste")
@@ -198,6 +213,10 @@ class CopilotProAgentCore(private val context: Context) {
         }
         LivingAiBrainAndProactiveEngine.registrarTurno("assistant", saida)
         return saida
+        } finally {
+            com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
+                .concluirTarefa("Concluído")
+        }
     }
 
     private suspend fun processarEntradaUnificadaInterno(

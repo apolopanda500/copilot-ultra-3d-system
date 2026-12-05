@@ -1159,6 +1159,14 @@ private fun sp(v: Float) = v * d * 0.96f
             )
         } catch (_: Exception) {}
 
+        // Liquidações ao vivo (Radar Binance Futures) desenhadas no preço exato.
+        try {
+            com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+                .desenharMarcasLiquidacaoNoGrafico(
+                    canvas, symbol, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
+                )
+        } catch (_: Exception) {}
+
         // Divisórias arrastáveis entre Velas ↔ Indicadores e VOL ↔ RSI ↔ MACD
         try {
             val subs = buildList {

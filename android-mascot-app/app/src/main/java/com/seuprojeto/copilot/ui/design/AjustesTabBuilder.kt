@@ -83,6 +83,8 @@ class AjustesTabBuilder(
             onTemaAlterado = { onTemaAlterado() }
         )
         v.addView(master)
+        v.addView(buildMascoteCard())
+        v.addView(buildPermissoesCard())
 
         return v
     }
@@ -226,6 +228,17 @@ class AjustesTabBuilder(
             setPadding(0, 0, 0, 8)
         })
 
+        // Assistente guiado: cada permissão exige confirmação explícita do usuário.
+        val statusWizard = com.seuprojeto.copilot.automation.engine.UserConfirmedPermissionsWizard.listarStatusPermissoes(context)
+        body.addView(CopilotDesignSystem.createButton(
+            context,
+            "Revisar e Confirmar Permissões (${statusWizard.count { it.concedida }}/${statusWizard.size})",
+            CopilotDesignSystem.Tone.PRIMARY, true, true
+        ) {
+            com.seuprojeto.copilot.automation.engine.UserConfirmedPermissionsWizard
+                .iniciarAssistenteConfirmacaoUsuario(context) { onAjustesChanged() }
+        })
+
         val overlayOk = Settings.canDrawOverlays(context)
         body.addView(statusRow("Sobrepor a outros apps (overlay)", overlayOk, if (overlayOk) "Mostrar na tela" else "Permitir") {
             if (overlayOk) {
@@ -285,51 +298,93 @@ class AjustesTabBuilder(
                 CopilotDesignSystem.dp(context, 14), CopilotDesignSystem.dp(context, 14))
         }
 
-        val tamanhos = MascotSize.values()
-        val txtTamanho = TextView(context).apply {
-            text = "Tamanho do copilot na tela: ${CopilotSettings.mascotSize.rotulo}"
-            textSize = 12f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT)
-            setPadding(0, 0, 0, 8)
-        }
-        body.addView(txtTamanho)
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val escalaMin = CopilotSettings.ESCALA_MASCOTE_MIN
+        val escalaMax = CopilotSettings.ESCALA_MASCOTE_MAX
+        val passos = 100
+        fun pctParaEscala(p: Int): Float = escalaMin + (p.toFloat() / passos) * (escalaMax - escalaMin)
+        fun escalaParaPct(e: Float): Int =
+            (((e - escalaMin) / (escalaMax - escalaMin)) * passos).toInt().coerceIn(0, passos)
 
+        // Cabeçalho profissional: título + pill com o valor ao vivo.
+        val rowHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, CopilotDesignSystem.dp(context, 6))
+        }
+        val txtTamanho = TextView(context).apply {
+            text = "TAMANHO DO MASCOTE"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.accent())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val pillValor = TextView(context).apply {
+            text = "${(CopilotSettings.fatorTamanhoMascote * 100).toInt()}%"
+            textSize = 11f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+            setPadding(CopilotDesignSystem.dp(context, 10), CopilotDesignSystem.dp(context, 4),
+                CopilotDesignSystem.dp(context, 10), CopilotDesignSystem.dp(context, 4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = CopilotDesignSystem.dp(context, 20).toFloat()
+                setColor(tema.accent())
+            }
+        }
+        rowHeader.addView(txtTamanho)
+        rowHeader.addView(pillValor)
+        body.addView(rowHeader)
+
+        // Barra horizontal contínua (0..100) mapeada para a escala real do mascote.
         val seekTamanho = android.widget.SeekBar(context).apply {
-            max = (tamanhos.size - 1).coerceAtLeast(0)
-            progress = tamanhos.indexOf(CopilotSettings.mascotSize).coerceAtLeast(0)
-            setPadding(0, CopilotDesignSystem.dp(context, 6), 0, CopilotDesignSystem.dp(context, 6))
+            max = passos
+            progress = escalaParaPct(CopilotSettings.fatorTamanhoMascote)
+            setPadding(0, CopilotDesignSystem.dp(context, 8), 0, CopilotDesignSystem.dp(context, 4))
+            progressTintList = android.content.res.ColorStateList.valueOf(tema.accent())
+            thumbTintList = android.content.res.ColorStateList.valueOf(tema.accent())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (tema.isLight) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
+            )
         }
         val rowMinMax = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         rowMinMax.addView(TextView(context).apply {
-            text = tamanhos.firstOrNull()?.rotulo ?: "Min"
-            textSize = 10f
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            text = "${(escalaMin * 100).toInt()}% · Mín"
+            textSize = 9.5f
+            setTextColor(tema.textSecondary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         rowMinMax.addView(TextView(context).apply {
-            text = tamanhos.lastOrNull()?.rotulo ?: "Max"
-            textSize = 10f
+            text = "Arraste para ajustar"
+            textSize = 9.5f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(tema.textSecondary())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
+        })
+        rowMinMax.addView(TextView(context).apply {
+            text = "${(escalaMax * 100).toInt()}% · Máx"
+            textSize = 9.5f
             gravity = android.view.Gravity.END
-            setTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
+            setTextColor(tema.textSecondary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         seekTamanho.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                val tamanho = tamanhos[progress.coerceIn(0, tamanhos.lastIndex)]
-                txtTamanho.text = "Tamanho do copilot na tela: ${tamanho.rotulo}"
+                val escala = pctParaEscala(progress.coerceIn(0, passos))
+                pillValor.text = "${(escala * 100).toInt()}%"
                 if (fromUser) {
-                    CopilotSettings.mascotSize = tamanho
+                    CopilotSettings.mascotScale = escala
                     MascotOverlayService.instance?.aplicarConfiguracoes()
                     MascotOverlayService.instance?.reanimarCorpo()
                 }
             }
             override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {
-                val tamanho = tamanhos[(seekBar?.progress ?: 0).coerceIn(0, tamanhos.lastIndex)]
-                onNotify("Tamanho: ${tamanho.rotulo}")
+                val escala = pctParaEscala((seekBar?.progress ?: 0).coerceIn(0, passos))
+                CopilotSettings.mascotScale = escala
+                onNotify("Tamanho do mascote: ${(escala * 100).toInt()}%")
                 onAjustesChanged()
             }
         })

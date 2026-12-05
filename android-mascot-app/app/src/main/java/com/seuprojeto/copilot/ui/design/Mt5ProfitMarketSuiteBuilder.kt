@@ -632,6 +632,14 @@ object Mt5ProfitMarketSuiteBuilder {
         cardChart.addView(barPressao)
         root.addView(cardChart)
 
+        // Radar de liquidações ao vivo (Binance Futures forceOrder) logo abaixo do gráfico.
+        runCatching {
+            root.addView(
+                com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+                    .criarCardRadarLiquidacoesAoVivo(context)
+            )
+        }
+
         // =========================================================================
         // 2. COTAÇÕES ESTILO METATRADER 5 (QUOTES + BUSCA + MODAL "+ ATIVO")
         // =========================================================================
@@ -1073,29 +1081,31 @@ object Mt5ProfitMarketSuiteBuilder {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(context, 4))
         }
+        fun temaCal(): TemaGlobalApp = AppGlobalThemeEngine.obterTemaAtual(context)
         val txtTitle = TextView(context).apply {
             text = "CALENDÁRIO ECONÔMICO"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(temaCal().textPrimary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnImp = TextView(context).apply {
             text = "Imp: TODOS"
             textSize = 10f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#FF9100"))
+            setTextColor(if (temaCal().isLight) Color.parseColor("#B45309") else Color.parseColor("#FF9100"))
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#182032"))
+                setColor(temaCal().bgInput())
+                setStroke(1, temaCal().borderCard())
             }
         }
         val txtTtl = TextView(context).apply {
             text = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine.obterStatusCacheTtl(context)
             textSize = 8.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#7DD3FC"))
+            setTextColor(temaCal().accent())
             setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             gravity = Gravity.END
@@ -1104,13 +1114,13 @@ object Mt5ProfitMarketSuiteBuilder {
             text = "↻"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(temaCal().accent())
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 3), dp(context, 8), dp(context, 3))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#132238"))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(temaCal().bgInput())
+                setStroke(1, temaCal().borderCard())
             }
         }
         rowHead.addView(txtTitle)
@@ -1119,17 +1129,17 @@ object Mt5ProfitMarketSuiteBuilder {
         rowHead.addView(btnImp)
         card.addView(rowHead)
 
-        fun btnNav(rotulo: String, cor: String = "#00E5FF"): TextView = TextView(context).apply {
+        fun btnNav(rotulo: String, corIgnorada: String = "#00E5FF"): TextView = TextView(context).apply {
             text = rotulo
             textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor(cor))
+            setTextColor(temaCal().accent())
             gravity = Gravity.CENTER
             setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#132238"))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(temaCal().bgInput())
+                setStroke(1, temaCal().borderCard())
             }
         }
 
@@ -1139,10 +1149,11 @@ object Mt5ProfitMarketSuiteBuilder {
             setPadding(0, 0, 0, dp(context, 4))
         }
         val btnPrev = btnNav("◀")
-        val btnHoje = btnNav("Hoje", "#04101C").apply {
+        val btnHoje = btnNav("Hoje").apply {
+            setTextColor(if (temaCal().isLight) Color.WHITE else Color.parseColor("#04101C"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.parseColor("#00E676"))
+                setColor(temaCal().accentAlt())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(context, 4), 0, dp(context, 4), 0)
@@ -1153,7 +1164,7 @@ object Mt5ProfitMarketSuiteBuilder {
             text = "Semana atual"
             textSize = 10f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#B0C4DE"))
+            setTextColor(temaCal().textSecondary())
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -1191,21 +1202,24 @@ object Mt5ProfitMarketSuiteBuilder {
         var carregando = false
 
         fun pintarChipsTempo() {
+            val tema = temaCal()
             chipsTempo.forEachIndexed { i, tv ->
                 val f = listOf("TODOS","PASSADO","AGORA","FUTURO")[i]
                 val on = calFiltroTempo == f
-                tv.setTextColor(if (on) Color.parseColor("#04101C") else Color.parseColor("#94A3B8"))
+                val bgOn = when (f) {
+                    "PASSADO" -> if (tema.isLight) Color.parseColor("#B45309") else Color.parseColor("#FF9100")
+                    "AGORA" -> if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676")
+                    "FUTURO" -> tema.accent()
+                    else -> tema.accent()
+                }
+                tv.setTextColor(
+                    if (on) (if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+                    else tema.textSecondary()
+                )
                 tv.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 6).toFloat()
-                    val bg = when {
-                        on && f == "PASSADO" -> "#FF9100"
-                        on && f == "AGORA" -> "#00E676"
-                        on && f == "FUTURO" -> "#38BDF8"
-                        on -> "#E2E8F0"
-                        else -> "#0A101D"
-                    }
-                    setColor(Color.parseColor(bg))
-                    setStroke(1, Color.parseColor(if (on) bg else "#1E3254"))
+                    setColor(if (on) bgOn else tema.bgInput())
+                    setStroke(1, if (on) bgOn else tema.borderCard())
                 }
             }
         }
@@ -1228,17 +1242,19 @@ object Mt5ProfitMarketSuiteBuilder {
             txtJanela.text = rotuloJanela()
             pintarChipsTempo()
             listaContainer.removeAllViews()
+            val temaCab = temaCal()
+            val corCab = temaCab.accent()
             listaContainer.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#132038"))
-                    setStroke(1, Color.parseColor("#1E3254"))
+                    setColor(temaCab.bgBar())
+                    setStroke(1, temaCab.borderCard())
                 }
-                addView(celulaTab(context, "DIA / HORA", 0.85f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
-                addView(celulaTab(context, "MOEDA", 0.50f, Gravity.CENTER, Color.parseColor("#38BDF8"), bold = true))
-                addView(celulaTab(context, "EVENTO", 1.75f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
-                addView(celulaTab(context, "IMP", 0.50f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
+                addView(celulaTab(context, "DIA / HORA", 0.85f, Gravity.START, corCab, bold = true))
+                addView(celulaTab(context, "MOEDA", 0.50f, Gravity.CENTER, corCab, bold = true))
+                addView(celulaTab(context, "EVENTO", 1.75f, Gravity.START, corCab, bold = true))
+                addView(celulaTab(context, "IMP", 0.50f, Gravity.END, corCab, bold = true))
             })
 
             val agoraMs = System.currentTimeMillis()
@@ -1260,7 +1276,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 listaContainer.addView(TextView(context).apply {
                     text = "Carregando eventos..."
                     textSize = 11f
-                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextColor(temaCal().textSecondary())
                     setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
                 })
                 return
@@ -1269,38 +1285,44 @@ object Mt5ProfitMarketSuiteBuilder {
                 listaContainer.addView(TextView(context).apply {
                     text = "Nenhum evento neste filtro/janela. Use ◀ ▶ ou mude o filtro."
                     textSize = 11f
-                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextColor(temaCal().textSecondary())
                     setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
                 })
                 return
             }
 
             filtrados.forEachIndexed { idx, ev ->
+                val temaRow = temaCal()
                 val tsEv = parseDataIso(ev.dataIso)?.time
                 val passado = tsEv != null && tsEv < agoraMs - 30 * 60_000L && !ev.ehHojeRj
                 val corImp = when (ev.impacto) {
-                    "ALTO" -> Color.parseColor("#FF5252")
-                    "MEDIO" -> Color.parseColor("#FF9100")
-                    else -> Color.parseColor("#38BDF8")
+                    "ALTO" -> if (temaRow.isLight) Color.parseColor("#B91C1C") else Color.parseColor("#FF5252")
+                    "MEDIO" -> if (temaRow.isLight) Color.parseColor("#B45309") else Color.parseColor("#FF9100")
+                    else -> temaRow.accent()
                 }
                 val corHora = when {
-                    ev.ehHojeRj -> Color.parseColor("#00E676")
-                    passado -> Color.parseColor("#64748B")
-                    else -> Color.parseColor("#38BDF8")
+                    ev.ehHojeRj -> if (temaRow.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676")
+                    passado -> temaRow.textSecondary()
+                    else -> temaRow.accent()
                 }
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
                     background = GradientDrawable().apply {
-                        val bg = if (idx % 2 == 0) "#0B1220" else "#0F182B"
-                        setColor(Color.parseColor(bg))
-                        setStroke(1, Color.parseColor(if (ev.ehHojeRj) "#00E676" else "#1E3254"))
+                        if (temaRow.isLight) {
+                            setColor(if (idx % 2 == 0) temaRow.bgCard() else temaRow.bgInput())
+                            setStroke(1, if (ev.ehHojeRj) Color.parseColor("#15803D") else temaRow.borderCard())
+                        } else {
+                            val bg = if (idx % 2 == 0) "#0B1220" else "#0F182B"
+                            setColor(Color.parseColor(bg))
+                            setStroke(1, Color.parseColor(if (ev.ehHojeRj) "#00E676" else "#1E3254"))
+                        }
                     }
                     alpha = if (passado) 0.78f else 1f
                     addView(celulaTab(context, ev.horaRj, 0.85f, Gravity.START, corHora, mono = true, bold = ev.ehHojeRj || !passado))
                     val flag = bandeiraMoeda(ev.moeda)
-                    addView(celulaTab(context, "$flag ${ev.moeda}", 0.70f, Gravity.CENTER, Color.WHITE, bold = true))
+                    addView(celulaTab(context, "$flag ${ev.moeda}", 0.70f, Gravity.CENTER, temaRow.textPrimary(), bold = true))
                     val colEv = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.75f)
@@ -1317,14 +1339,14 @@ object Mt5ProfitMarketSuiteBuilder {
                             } else ""
                             text = if (countdown.isEmpty()) tituloPt else "$tituloPt  ·  ⏳ $countdown"
                             textSize = 10.5f
-                            setTextColor(if (passado) Color.parseColor("#94A3B8") else Color.parseColor("#E2E8F0"))
+                            setTextColor(if (passado) temaRow.textSecondary() else temaRow.textPrimary())
                         })
                         if (ev.atual != "-" || ev.previsao != "-" || ev.anterior != "-") {
                             addView(TextView(context).apply {
                                 text = "At: ${ev.atual} · Pr: ${ev.previsao} · An: ${ev.anterior}"
                                 textSize = 9.5f
                                 typeface = Typeface.MONOSPACE
-                                setTextColor(Color.parseColor("#38BDF8"))
+                                setTextColor(temaRow.accent())
                             })
                         }
                     }
@@ -1366,11 +1388,12 @@ object Mt5ProfitMarketSuiteBuilder {
                 }
                 fun pintar() {
                     val on = moedasFiltro.contains(m)
-                    setTextColor(if (on) Color.parseColor("#04101C") else Color.parseColor("#94A3B8"))
+                    val temaM = temaCal()
+                    setTextColor(if (on) (if (temaM.isLight) Color.WHITE else Color.parseColor("#04101C")) else temaM.textSecondary())
                     background = GradientDrawable().apply {
                         cornerRadius = dp(context, 6).toFloat()
-                        setColor(if (on) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D"))
-                        setStroke(1, if (on) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
+                        setColor(if (on) temaM.accent() else temaM.bgInput())
+                        setStroke(1, if (on) temaM.accent() else temaM.borderCard())
                     }
                 }
                 pintar()
@@ -1533,13 +1556,19 @@ object Mt5ProfitMarketSuiteBuilder {
     }
 
     private fun criarCardDark(context: Context, corBordaHex: String): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.argb(185,12,19,36))
-                setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                if (tema.isLight) {
+                    setColor(tema.bgCard())
+                    setStroke(dp(context, 2), tema.borderCard())
+                } else {
+                    setColor(Color.argb(185,12,19,36))
+                    setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                }
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
