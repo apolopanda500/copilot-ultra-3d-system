@@ -93,6 +93,11 @@ class MascotOverlayService : Service() {
         @Volatile private var appEmPrimeiroPlano: Boolean = false
         @Volatile private var notificacaoFgsAtiva: Boolean = false
 
+        /** Envia uma ordem real pelo mesmo canal de nuvem do comando de voz. */
+        fun enviarOrdemReal(payload: String) {
+            instance?.enviarParaNuvem(payload, false)
+        }
+
         /** Remove a notificação fixa da bandeja sem matar o foreground service (app em primeiro plano). */
         fun ocultarNotificacaoFixa() {
             val svc = instance ?: return

@@ -66,6 +66,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/disco", "Sistema Real", "/disco", "Espaço em disco real e tamanho do workspace do app"),
         DefinicaoComandoSlash("/cron", "Sistema Real", "/cron", "Mostra os alarmes/agendamentos reais registrados para o app"),
         DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
+        DefinicaoComandoSlash("/operar", "Mercado", "/operar <ativo> <compra|venda> <lote>", "Prepara ordem real com Modo Ultra + confirmação no diálogo"),
 
         // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
         DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
@@ -174,6 +175,39 @@ object SlashCommandMasterRegistry {
                 ?: return "📺 PiP é um recurso de janela: abra o app e use /pip no Terminal."
             android.os.Handler(android.os.Looper.getMainLooper()).post { act.entrarModoPip() }
             return "📺 Mini Tela Flutuante (PiP) ativada. Toque na miniatura para expandir."
+        }
+
+        // 2f. OPERAR: ordem real só com Modo Ultra + confirmação explícita no diálogo
+        if (token == "/operar") {
+            val act = context as? android.app.Activity
+                ?: return "Uso: /operar <ativo> <compra|venda> <lote> (requer Modo Ultra e confirmação)."
+            val partes = arg.split(" ").filter { it.isNotBlank() }
+            val ativo = partes.getOrNull(0)?.uppercase()
+            val ladoTxt = partes.getOrNull(1)?.lowercase()
+            val lote = partes.getOrNull(2)?.replace(",", ".")?.toDoubleOrNull() ?: 0.01
+            if (ativo == null || ladoTxt == null)
+                return "Uso: /operar <ativo> <compra|venda> <lote>   (ex.: /operar BTCUSD compra 0,01)"
+            val lado = when {
+                ladoTxt.startsWith("comp") || ladoTxt == "buy" -> "BUY"
+                ladoTxt.startsWith("vend") || ladoTxt == "sell" -> "SELL"
+                else -> return "Lado inválido: use compra ou venda."
+            }
+            if (com.seuprojeto.copilot.CopilotCoreState.currentMode != com.seuprojeto.copilot.CopilotMode.ULTRA_SECRET)
+                return "🔒 /operar exige Modo Ultra (ative com 8 toques no canto). Nenhuma ordem foi enviada."
+            val loteSeguro = lote.coerceIn(0.01, 1.0)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.app.AlertDialog.Builder(act)
+                    .setTitle("Confirmar ordem REAL?")
+                    .setMessage("$lado em $ativo\nLote: $loteSeguro\nSL 150 pts · TP 150 pts\n\nA ordem só será enviada ao tocar em Enviar.")
+                    .setPositiveButton("Enviar ordem") { _, _ ->
+                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(
+                            "ABRIR ORDEM $lado ativo $ativo lote $loteSeguro slpts 150 tppts 150"
+                        )
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+            return "⚠️ Ordem preparada: $lado $ativo lote $loteSeguro. Confirme no diálogo para enviar."
         }
 
         // 3. NAVEGAÇÃO ENTRE ABAS (/aba <nome>)
