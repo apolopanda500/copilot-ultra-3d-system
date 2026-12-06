@@ -256,35 +256,80 @@ object SlashCommandMasterRegistry {
             return "📺 Mini Tela Flutuante (PiP) ativada. Toque na miniatura para expandir."
         }
 
-        // 2f. OPERAR: ordem real com confirmação explícita no diálogo (modo único)
+        // 2f. OPERAR: ordem real com confirmação explícita (sem SL/TP fixos; do seu jeito)
         if (token == "/operar") {
             val act = context as? android.app.Activity
-                ?: return "Uso: /operar <ativo> <compra|venda> <lote> (com confirmação)."
+                ?: return "Uso: /operar <ativo> <compra|venda> <lote> [alvo 1-2usd] [semstop|slpts N|tppts N] (com confirmação)."
             val partes = arg.split(" ").filter { it.isNotBlank() }
             val ativo = partes.getOrNull(0)?.uppercase()
             val ladoTxt = partes.getOrNull(1)?.lowercase()
-            val lote = partes.getOrNull(2)?.replace(",", ".")?.toDoubleOrNull() ?: 0.01
             if (ativo == null || ladoTxt == null)
-                return "Uso: /operar <ativo> <compra|venda> <lote>   (ex.: /operar BTCUSD compra 0,01)"
+                return "Uso: /operar <ativo> <compra|venda> <lote> [alvo 1-2usd] [semstop]   (ex.: /operar BTCUSD compra 0,01 alvo 2 semstop)"
             val lado = when {
                 ladoTxt.startsWith("comp") || ladoTxt == "buy" -> "BUY"
                 ladoTxt.startsWith("vend") || ladoTxt == "sell" -> "SELL"
                 else -> return "Lado inválido: use compra ou venda."
             }
-            val loteSeguro = lote.coerceIn(0.01, 1.0)
+
+            var lote = 0.01
+            var slPts: Int? = null
+            var tpPts: Int? = null
+            var alvoUsd: Double? = null
+            var semStop = false
+            var i = 2
+            while (i < partes.size) {
+                val t = partes[i].lowercase().replace(",", ".")
+                when {
+                    t == "semstop" || t == "sem_stop" || t == "sem-sl" || t == "sem" && i + 1 < partes.size && partes[i + 1].lowercase().startsWith("stop") -> {
+                        semStop = true
+                        if (t == "sem") i++
+                    }
+                    t.startsWith("alvo") -> {
+                        val v = t.removePrefix("alvo").removeSuffix("usd").removeSuffix("$")
+                        alvoUsd = v.toDoubleOrNull() ?: partes.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")?.removeSuffix("$")?.toDoubleOrNull()?.also { i++ }
+                    }
+                    t == "tp" || t == "tpp" || t == "take" -> {
+                        val v = partes.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")
+                        alvoUsd = v?.toDoubleOrNull(); i++
+                    }
+                    t.startsWith("slpts") -> { slPts = t.removePrefix("slpts").toIntOrNull() ?: partes.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
+                    t.startsWith("tppts") -> { tpPts = t.removePrefix("tppts").toIntOrNull() ?: partes.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
+                    t.startsWith("sl=") -> { slPts = t.removePrefix("sl=").toIntOrNull() }
+                    t.startsWith("tp=") -> { tpPts = t.removePrefix("tp=").toIntOrNull() }
+                    t.startsWith("lote=") -> { lote = t.removePrefix("lote=").toDoubleOrNull() ?: lote }
+                    else -> {
+                        val num = t.toDoubleOrNull()
+                        if (num != null && i == 2) lote = num
+                    }
+                }
+                i++
+            }
+            val loteSeguro = lote.coerceIn(0.01, 100.0)
+            if (semStop) { slPts = null }
+            val alvoTxt = when {
+                alvoUsd != null -> "Alvo: ${"%.2f".format(alvoUsd)} USD"
+                tpPts != null -> "TP: $tpPts pts"
+                else -> "Alvo: NÃO definido (curto prazo/manual)"
+            }
+            val slTxt = if (slPts != null) "SL: $slPts pts" else "SL: SEM STOP"
+            val payload = buildString {
+                append("ABRIR ORDEM $lado ativo $ativo lote $loteSeguro")
+                if (alvoUsd != null) append(" alvo_usd ${"%.2f".format(alvoUsd)}")
+                if (tpPts != null) append(" tppts $tpPts")
+                if (slPts != null) append(" slpts $slPts") else append(" sem_stop")
+            }
+            val resumo = "$lado $ativo\nLote: $loteSeguro\n$alvoTxt\n$slTxt\n\nPayload: $payload\n\nA ordem só será enviada ao tocar em Enviar."
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.app.AlertDialog.Builder(act)
                     .setTitle("Confirmar ordem REAL?")
-                    .setMessage("$lado em $ativo\nLote: $loteSeguro\nSL 150 pts · TP 150 pts\n\nA ordem só será enviada ao tocar em Enviar.")
+                    .setMessage(resumo)
                     .setPositiveButton("Enviar ordem") { _, _ ->
-                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(
-                            "ABRIR ORDEM $lado ativo $ativo lote $loteSeguro slpts 150 tppts 150"
-                        )
+                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(payload)
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()
             }
-            return "⚠️ Ordem preparada: $lado $ativo lote $loteSeguro. Confirme no diálogo para enviar."
+            return "⚠️ Ordem preparada (sem fixos): $lado $ativo lote $loteSeguro | $alvoTxt | $slTxt. Confirme no diálogo para enviar."
         }
 
         // 2g. CHAVES DE API (/key) - mesma lógica do agente, agora acessível no Terminal

@@ -992,12 +992,20 @@ class MainActivity : AppCompatActivity() {
             setLineSpacing(0f, 1.18f)
         }
         outRef = out
-        val outScroll = ScrollView(this).apply {
+        var alturaTerminalPct = getSharedPreferences("copilot_terminal_ui", MODE_PRIVATE).getFloat("altura_pct", 0.16f).coerceIn(0.12f, 0.72f)
+        lateinit var outScroll: ScrollView
+        fun aplicarAlturaTerminal() {
+            val h = (resources.displayMetrics.heightPixels * alturaTerminalPct).toInt().coerceAtLeast(CopilotDesignSystem.dp(this@MainActivity, 120))
+            val lp = outScroll.layoutParams
+            lp.height = h
+            outScroll.layoutParams = lp
+        }
+        outScroll = ScrollView(this).apply {
             addView(out)
             isFillViewport = true
             background = com.seuprojeto.copilot.ui.design.ClineStyleTerminalBackgroundAndBlocks.criarFundoGradeCline(this@MainActivity)
             setPadding(CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2))
-            layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.16f).toInt()).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * alturaTerminalPct).toInt()).apply {
                 topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
             }
             setOnTouchListener { v, event ->
@@ -1167,6 +1175,27 @@ class MainActivity : AppCompatActivity() {
         val bOut=modeBtn("OUTPUT"); val bLogs=modeBtn("LOGS"); val bFiles=modeBtn("ARQUIVOS"); (bFiles.layoutParams as LinearLayout.LayoutParams).marginEnd=0
         tabsRow.addView(bOut); tabsRow.addView(bLogs); tabsRow.addView(bFiles)
         ide.addView(tabsRow)
+
+        val rowResize = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(-1,-2).apply { topMargin = CopilotDesignSystem.dp(this@MainActivity,6) } }
+        fun btnTam(txt:String, onClick:()->Unit) = TextView(this).apply {
+            text = txt; textSize = 11f; setTextColor(Color.parseColor("#9FB3C8"))
+            setPadding(CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,4), CopilotDesignSystem.dp(this@MainActivity,10), CopilotDesignSystem.dp(this@MainActivity,4))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = CopilotDesignSystem.dp(this@MainActivity,8).toFloat(); setColor(Color.parseColor("#121C2E")); setStroke(1, Color.parseColor("#29405F")) }
+            setOnClickListener { onClick() }
+        }
+        val lblTam = TextView(this).apply { text = "Tamanho do terminal"; textSize = 10f; setTextColor(Color.parseColor("#7FA3C7")); layoutParams = LinearLayout.LayoutParams(0,-2,1f) }
+        val btnMenos = btnTam("A-") {
+            alturaTerminalPct = (alturaTerminalPct - 0.06f).coerceIn(0.12f, 0.72f)
+            getSharedPreferences("copilot_terminal_ui", MODE_PRIVATE).edit().putFloat("altura_pct", alturaTerminalPct).apply()
+            aplicarAlturaTerminal()
+        }
+        val btnMais = btnTam("A+") {
+            alturaTerminalPct = (alturaTerminalPct + 0.06f).coerceIn(0.12f, 0.72f)
+            getSharedPreferences("copilot_terminal_ui", MODE_PRIVATE).edit().putFloat("altura_pct", alturaTerminalPct).apply()
+            aplicarAlturaTerminal()
+        }
+        rowResize.addView(lblTam); rowResize.addView(btnMenos); rowResize.addView(btnMais)
+        ide.addView(rowResize)
         ide.addView(outScroll)
 
 
