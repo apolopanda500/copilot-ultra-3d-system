@@ -86,6 +86,22 @@ object RealtimeLiquidationRadarEngine {
         mainHandler.post { cb?.invoke(status) }
     }
 
+    /**
+     * Texto de status pronto para exibição, derivado do estado interno.
+     * Garante que o card do radar nunca fique preso em texto genérico ("Aguardando")
+     * quando o estado real é outro (conectando, reconectando, sem internet, pausado).
+     */
+    fun statusResumo(): String = when {
+        statusRadarTexto.contains("AO VIVO", ignoreCase = true) -> "🟢 AO VIVO · Binance Futures · forceOrder"
+        statusRadarTexto.contains("Conectando", ignoreCase = true) -> "🟡 Conectando ao stream Binance Futures..."
+        statusRadarTexto.contains("Reconectando", ignoreCase = true) -> "🟡 Reconectando ao stream Binance Futures..."
+        statusRadarTexto.contains("Sem internet", ignoreCase = true) -> "🔴 Sem internet — toque para reconectar"
+        statusRadarTexto.contains("Falha", ignoreCase = true) -> "🔴 Falha na conexão — reconectando..."
+        statusRadarTexto.contains("Radar pausado", ignoreCase = true) -> "⚪ Radar pausado"
+        statusRadarTexto.isBlank() -> "⚪ Radar pausado"
+        else -> "⚪ Radar pausado"
+    }
+
     private val paintLiqLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.4f
@@ -330,7 +346,7 @@ object RealtimeLiquidationRadarEngine {
         card.addView(header)
 
         val txtStatus = TextView(context).apply {
-            text = statusRadarTexto
+            text = statusResumo()
             textSize = 9.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textSecondary())
@@ -355,11 +371,11 @@ object RealtimeLiquidationRadarEngine {
             ).apply { setMargins(0, 0, 0, dp(8)) }
         }
         val barraLong = View(context).apply {
-            setBackgroundColor(Color.parseColor("#EF4444"))
+            setBackgroundColor(if (tema.isLight) Color.parseColor("#B91C1C") else Color.parseColor("#EF4444"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.5f)
         }
         val barraShort = View(context).apply {
-            setBackgroundColor(Color.parseColor("#10B981"))
+            setBackgroundColor(if (tema.isLight) Color.parseColor("#047857") else Color.parseColor("#10B981"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.5f)
         }
         barraPressao.addView(barraLong)
@@ -377,21 +393,34 @@ object RealtimeLiquidationRadarEngine {
             val totalLong = totalLongLiquidadoUsd
             val totalShort = totalShortLiquidadoUsd
             val total = (totalLong + totalShort).coerceAtLeast(1.0)
-            val pctLong = ((totalLong / total) * 100.0).toFloat().coerceIn(5f, 95f)
+            val pctLong = if (totalLong + totalShort > 0.0) ((totalLong / (totalLong + totalShort)) * 100.0).toFloat().coerceIn(5f, 95f) else 50f
             val pctShort = 100f - pctLong
 
             (barraLong.layoutParams as LinearLayout.LayoutParams).weight = pctLong
             (barraShort.layoutParams as LinearLayout.LayoutParams).weight = pctShort
             barraLong.requestLayout()
             barraShort.requestLayout()
-            txtStatus.text = statusRadarTexto
-            txtStatus.setTextColor(tAtual.textSecondary())
+            val stResumo = statusResumo()
+            txtStatus.text = stResumo
+            txtStatus.setTextColor(if (stResumo.startsWith("🟢") || stResumo.startsWith("🟡")) tAtual.accent() else tAtual.textSecondary())
             val totalFmt = formatarK(totalLong + totalShort)
-            txtResumo.text = "Sessão: $totalFmt  |  Longs: $${formatarK(totalLong)} (${pctLong.toInt()}%)  |  Shorts: $${formatarK(totalShort)} (${pctShort.toInt()}%)"
+            txtResumo.text = when {
+                stResumo.contains("AO VIVO", ignoreCase = true) ->
+                    if (totalLong + totalShort > 0.0) {
+                        "Sessão: $totalFmt  |  Longs: $${formatarK(totalLong)} (${pctLong.toInt()}%)  |  Shorts: $${formatarK(totalShort)} (${pctShort.toInt()}%)"
+                    } else {
+                        "AO VIVO · Aguardando primeira liquidação do mercado..."
+                    }
+                stResumo.contains("Conectando", ignoreCase = true) || stResumo.contains("Reconectando", ignoreCase = true) ||
+                    stResumo.contains("Falha", ignoreCase = true) || stResumo.contains("Sem internet", ignoreCase = true) -> stResumo
+                else -> "Radar ${if (stResumo.isBlank()) "pausado" else stResumo} — toque para iniciar"
+            }
             txtResumo.setTextColor(tAtual.textSecondary())
             feedContainer.removeAllViews()
             for (ev in obterUltimasLiquidacoes().take(6)) {
-                val corBadge = if (ev.isLongLiq) Color.parseColor("#EF4444") else Color.parseColor("#10B981")
+                val corBadge = if (ev.isLongLiq)
+                    (if (tAtual.isLight) Color.parseColor("#B91C1C") else Color.parseColor("#EF4444"))
+                else (if (tAtual.isLight) Color.parseColor("#047857") else Color.parseColor("#10B981"))
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -434,7 +463,12 @@ object RealtimeLiquidationRadarEngine {
             }
             if (feedContainer.childCount == 0) {
                 feedContainer.addView(TextView(context).apply {
-                    text = "Aguardando liquidações reais do mercado..."
+                    text = when {
+                        statusRadarTexto.contains("AO VIVO", true) -> "Aguardando liquidações reais do mercado..."
+                        statusRadarTexto.contains("Conectando", true) || statusRadarTexto.contains("Reconectando", true) ||
+                            statusRadarTexto.contains("Falha", true) || statusRadarTexto.contains("Sem internet", true) -> statusRadarTexto
+                        else -> "Aguardando liquidações do mercado — toque para iniciar o radar"
+                    }
                     textSize = 9.5f
                     typeface = Typeface.MONOSPACE
                     setTextColor(tAtual.textSecondary())

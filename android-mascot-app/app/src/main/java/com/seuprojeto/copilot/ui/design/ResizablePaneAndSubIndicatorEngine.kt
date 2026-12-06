@@ -180,25 +180,41 @@ object ResizablePaneAndSubIndicatorEngine {
         val handleContainer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(context, 4), 0, dp(context, 4))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 18))
+            isClickable = true
+            isFocusable = true
+            setPadding(0, dp(context, 8), 0, dp(context, 8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28))
+            contentDescription = "Alca para redimensionar o grafico"
         }
 
         val pillGrip = View(context).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(context, 4).toFloat(); setColor(Color.parseColor("#254E7A")) }
-            layoutParams = LinearLayout.LayoutParams(dp(context, 56), dp(context, 4))
+            isClickable = true
+            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E5FF")) }
+            layoutParams = LinearLayout.LayoutParams(dp(context, 96), dp(context, 10))
         }
         handleContainer.addView(pillGrip)
 
+        // O ScrollView/ScrollViewHorizontal acima rouba o gesto se so o pai
+        // imediato receber requestDisallowInterceptTouchEvent. Percorre a cadeia.
+        fun travarPais(v: View, travar: Boolean) {
+            var atual: android.view.ViewParent? = v.parent
+            while (atual != null) {
+                atual.requestDisallowInterceptTouchEvent(travar)
+                val proximo: android.view.ViewParent? = if (atual is android.view.View) atual.parent else null
+                if (proximo == null) break
+                atual = proximo
+            }
+        }
+
         var startRawY = 0f
         var startHeightPx = 0
-        handleContainer.setOnTouchListener { v, event ->
+        val toque = { v: View, event: android.view.MotionEvent ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    travarPais(v, true)
                     startRawY = event.rawY
                     startHeightPx = targetView.height.coerceAtLeast(dp(context, minDp))
-                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#00E5FF"))
+                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#38BDF8"))
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -210,15 +226,17 @@ object ResizablePaneAndSubIndicatorEngine {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#254E7A"))
+                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#00E5FF"))
                     val finalDp = (targetView.height / context.resources.displayMetrics.density).toInt()
                     salvarAlturaDp(context, chaveLayout, finalDp, minDp, maxDp)
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    travarPais(v, false)
                     true
                 }
                 else -> false
             }
         }
+        handleContainer.setOnTouchListener(toque)
+        pillGrip.setOnTouchListener(toque)
         return handleContainer
     }
 
