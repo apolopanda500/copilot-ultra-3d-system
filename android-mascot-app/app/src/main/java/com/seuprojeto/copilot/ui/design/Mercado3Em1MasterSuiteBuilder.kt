@@ -167,8 +167,19 @@ object Mercado3Em1MasterSuiteBuilder {
         }
         pintarTfs()
         cardGrafico.addView(rowTfs)
+        val chartFrame = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
+            setBackgroundColor(Color.parseColor("#0B1220"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 8)) }
+        }
         chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 300))
-        cardGrafico.addView(chartView)
+        chartView.setBackgroundColor(Color.parseColor("#0B1220"))
+        chartFrame.addView(chartView)
+        cardGrafico.addView(chartFrame)
         root.addView(cardGrafico)
 
         // ===== 2) WATCHLIST DINÂMICA =====

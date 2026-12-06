@@ -28,27 +28,32 @@ object SmartCommandIntentParser {
 
             // 4. Artefatos reais (Canvas Studio) — tipo explícito quando o texto indica
             low.startsWith("criar script") || low.startsWith("crie um script") || low.startsWith("gerar script") ||
-            low.startsWith("criar um script") ->
+            low.startsWith("criar um script") || low.startsWith("crie script") ->
                 "/canvas script " + txt
 
-            low.startsWith("criar jogo") || low.startsWith("crie um jogo") || low.startsWith("criar game") ->
+            low.startsWith("criar jogo") || low.startsWith("crie um jogo") || low.startsWith("criar game") || low.startsWith("crie jogo") ->
                 "/canvas jogo " + txt
             low.startsWith("criar dashboard") || low.startsWith("criar painel") || low.startsWith("crie um dashboard") ||
-            low.startsWith("criar um dashboard") ->
+            low.startsWith("criar um dashboard") || low.startsWith("crie dashboard") || low.startsWith("crie um painel") ->
                 "/canvas dashboard " + txt
-            low.startsWith("criar site") || low.startsWith("crie um site") || low.startsWith("criar landing") ->
+            low.startsWith("criar site") || low.startsWith("crie um site") || low.startsWith("criar landing") || low.startsWith("crie site") ->
                 "/canvas site " + txt
-            low.startsWith("criar documento") || low.startsWith("criar planilha") ||
-            low.startsWith("criar api") || low.startsWith("criar bot") ->
-                "/canvas " + txt
-            low.startsWith("criar app web") || low.startsWith("criar aplicativo") ->
+            low.startsWith("criar documento") || low.startsWith("crie um documento") || low.startsWith("crie documento") || low.startsWith("gerar documento") ->
+                "/canvas documento " + txt
+            low.startsWith("criar planilha") || low.startsWith("crie uma planilha") || low.startsWith("crie planilha") ->
+                "/canvas planilha " + txt
+            low.startsWith("criar api") || low.startsWith("crie uma api") || low.startsWith("crie api") ->
+                "/canvas api " + txt
+            low.startsWith("criar bot") || low.startsWith("crie um bot") || low.startsWith("crie bot") ->
+                "/canvas bot " + txt
+            low.startsWith("criar app web") || low.startsWith("criar aplicativo") || low.startsWith("crie um app web") || low.startsWith("crie um aplicativo") ->
                 "/canvas app " + txt
             low.startsWith("canvas ") ->
                 "/canvas " + txt.substringAfter(" ").trim()
 
-            low.startsWith("criar app") ->
-                "/criarapp " + txt.substring("criar app".length).trim()
-            low.startsWith("criar projeto") ->
+            low.startsWith("criar app") || low.startsWith("crie um app") || low.startsWith("crie app") ->
+                "/criarapp " + txt.removePrefix("crie um app").removePrefix("criar app").removePrefix("crie app").trim()
+            low.startsWith("criar projeto") || low.startsWith("crie um projeto") || low.startsWith("crie projeto") ->
                 "/newproject projeto_${System.currentTimeMillis() / 1000} $txt"
 
             // 5. Pesquisas Estilo Google
