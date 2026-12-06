@@ -103,6 +103,12 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
             TemaGlobalApp.CLARO_LIGHT -> Paleta(true,
                 Color.parseColor("#F8FAFC"), Color.parseColor("#E0F2FE"), Color.parseColor("#F1F5F9"),
                 Color.parseColor("#0284C7"), Color.parseColor("#0D9488"))
+            TemaGlobalApp.AMARELO_SOLAR -> Paleta(true,
+                Color.parseColor("#FFF8E1"), Color.parseColor("#FFF1B8"), Color.parseColor("#FFFDF5"),
+                Color.parseColor("#D97706"), Color.parseColor("#B45309"))
+            TemaGlobalApp.ROSA_SUAVE -> Paleta(true,
+                Color.parseColor("#FFF1F5"), Color.parseColor("#FFDCE8"), Color.parseColor("#FFF9FB"),
+                Color.parseColor("#DB2777"), Color.parseColor("#BE185D"))
             TemaGlobalApp.ULTRA_DARK -> Paleta(false,
                 Color.parseColor("#000000"), Color.parseColor("#0C0518"), Color.parseColor("#000000"),
                 Color.parseColor("#A855F7"), Color.parseColor("#EC4899"))

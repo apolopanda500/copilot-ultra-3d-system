@@ -80,6 +80,34 @@ enum class TemaGlobalApp(
         textPrimaryHex = "#0F172A",
         textSecondaryHex = "#475569",
         isLight = true
+    ),
+    AMARELO_SOLAR(
+        id = "THEME_YELLOW",
+        nomeExibicao = "Amarelo Solar",
+        bgRootHex = "#FFF8E1",
+        bgCardHex = "#FFFDF5",
+        bgInputHex = "#FFF3C4",
+        bgBarHex = "#FFF6D6",
+        borderCardHex = "#F2D27A",
+        accentHex = "#B45309",
+        accentAltHex = "#D97706",
+        textPrimaryHex = "#3A2A00",
+        textSecondaryHex = "#7A5A12",
+        isLight = true
+    ),
+    ROSA_SUAVE(
+        id = "THEME_PINK",
+        nomeExibicao = "Rosa Suave",
+        bgRootHex = "#FFF1F5",
+        bgCardHex = "#FFF9FB",
+        bgInputHex = "#FFE4EC",
+        bgBarHex = "#FFF5F8",
+        borderCardHex = "#F9B8CC",
+        accentHex = "#BE185D",
+        accentAltHex = "#DB2777",
+        textPrimaryHex = "#4A1230",
+        textSecondaryHex = "#8A3A5C",
+        isLight = true
     );
 
     fun bgRoot(): Int = Color.parseColor(bgRootHex)
@@ -144,11 +172,18 @@ object AppGlobalThemeEngine {
     }
 
     private fun extrairCorFundo(view: View): Int? {
-        val bg = view.background ?: return null
+        val bg = view.background
         if (bg is ColorDrawable) return bg.color
         if (bg is GradientDrawable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try { bg.color?.defaultColor?.let { return it } } catch (_: Exception) {}
             try { bg.colors?.firstOrNull()?.let { return it } } catch (_: Exception) {}
+        }
+        // MaterialButton / AppCompatButton usam tint em vez de cor no drawable.
+        if (view is android.widget.Button) {
+            try {
+                val tint = view.backgroundTintList?.defaultColor
+                if (tint != null && tint != 0) return tint
+            } catch (_: Exception) {}
         }
         return null
     }
