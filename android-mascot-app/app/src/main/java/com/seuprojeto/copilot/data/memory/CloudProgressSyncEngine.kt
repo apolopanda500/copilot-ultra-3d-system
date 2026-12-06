@@ -20,6 +20,7 @@ object CloudProgressSyncEngine {
     private const val PREFS_CLOUD_META = "copilot_cloud_sync_meta_v12"
 
     private val BUCKETS_PROGRESSO = listOf(
+        "copilot_prefs",
         "copilot_living_xp_v12",
         "copilot_missions_plans_v12",
         "copilot_master_progression",
@@ -31,7 +32,9 @@ object CloudProgressSyncEngine {
         "copilot_multiuser_identity_v12",
         "copilot_bootstrap_v12",
         "copilot_corner_anchor_v12",
-        "copilot_body_shape_v12"
+        "copilot_body_shape_v12",
+        "copilot_rpg_skill_tree_v2",
+        "copilot_resizable_layout_v1"
     )
 
     suspend fun salvarProgressoOnlineCompleto(

@@ -64,6 +64,7 @@ object RealtimeLiquidationRadarEngine {
     @Volatile private var wsLiquidacao: WebSocket? = null
     @Volatile private var radarAtivo = false
     @Volatile private var reconectarAgendado = false
+    private var reconexaoRunnable: Runnable? = null
 
     @Volatile var totalLongLiquidadoUsd: Double = 0.0
         private set
@@ -143,16 +144,20 @@ object RealtimeLiquidationRadarEngine {
         if (!radarAtivo || reconectarAgendado) return
         reconectarAgendado = true
         atualizarStatus("🟡 Reconectando ao stream Binance Futures...")
-        mainHandler.postDelayed({
-            runCatching { wsLiquidacao?.cancel() }
-            wsLiquidacao = null
+        val r = Runnable {
+            reconexaoRunnable = null
             val filtro = ultimoFiltro
             val cb = ultimoCallback
             reconectarAgendado = false
             if (radarAtivo && cb != null) {
+                val antigo = wsLiquidacao
+                wsLiquidacao = null
+                runCatching { antigo?.cancel() }
                 conectarSomenteStream(filtro, cb)
             }
-        }, 3000L)
+        }
+        reconexaoRunnable = r
+        mainHandler.postDelayed(r, 3000L)
     }
 
     private fun conectarSomenteStream(filtroSimbolo: String, onAtualizarUi: (EventoLiquidacao) -> Unit) {
@@ -169,13 +174,15 @@ object RealtimeLiquidationRadarEngine {
         ultimoCallback = onAtualizarUi
         atualizarStatus("🟡 Conectando ao stream Binance Futures...")
         val req = Request.Builder().url(url).build()
-        wsLiquidacao = client.newWebSocket(req, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (webSocket != wsLiquidacao) return
                 reconectarAgendado = false
                 atualizarStatus("🟢 AO VIVO · Binance Futures (forceOrder)")
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket != wsLiquidacao) return
                 try {
                     val payload = when {
                         text.trimStart().startsWith("[") -> JSONArray(text).optJSONObject(0)
@@ -186,11 +193,13 @@ object RealtimeLiquidationRadarEngine {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket != wsLiquidacao) return
                 atualizarStatus("🔴 Falha na conexão (${t.message ?: "rede"}) — reconectando...")
                 agendarReconexao()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket != wsLiquidacao) return
                 if (radarAtivo && code != 1000) {
                     atualizarStatus("🟡 Conexão fechada ($code) — reconectando...")
                     agendarReconexao()
@@ -198,7 +207,8 @@ object RealtimeLiquidationRadarEngine {
                     atualizarStatus("⚪ Radar pausado")
                 }
             }
-        })
+        }
+        wsLiquidacao = client.newWebSocket(req, listener)
     }
 
     private fun processarEvento(root: JSONObject) {
@@ -252,9 +262,12 @@ object RealtimeLiquidationRadarEngine {
     fun pararRadar(silencioso: Boolean = false) {
         radarAtivo = false
         reconectarAgendado = false
-        try { wsLiquidacao?.close(1000, "Radar pausado") } catch (_: Exception) {}
-        try { wsLiquidacao?.cancel() } catch (_: Exception) {}
+        reconexaoRunnable?.let { mainHandler.removeCallbacks(it) }
+        reconexaoRunnable = null
+        val antigo = wsLiquidacao
         wsLiquidacao = null
+        try { antigo?.close(1000, "Radar pausado") } catch (_: Exception) {}
+        try { antigo?.cancel() } catch (_: Exception) {}
         if (!silencioso) atualizarStatus("⚪ Radar pausado")
     }
 

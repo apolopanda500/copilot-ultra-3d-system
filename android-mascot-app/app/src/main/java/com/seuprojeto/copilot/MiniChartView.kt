@@ -117,6 +117,7 @@ class MiniChartView(
     private var lastPrecoH = 1f
     private var lastInicio = 0
     private var lastFimDados = 0
+    private var lastFimJanela = 0
 
     // Inércia do pan (rolagem "solta", como terminal/TradingView)
     private var velocityTracker: VelocityTracker? = null
@@ -332,7 +333,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     event = event,
                     simbolo = symbol.ifBlank { "ATIVO" },
                     startIdx = lastInicio,
-                    endIdx = lastFimDados,
+                    endIdx = if (lastFimJanela > lastInicio) lastFimJanela else lastFimDados,
                     minPreco = lastMinVal,
                     maxPreco = lastMaxVal,
                     highs = highs,
@@ -787,7 +788,14 @@ private fun sp(v: Float) = v * d * 0.96f
                 textSize = sp(13f); color = Color.parseColor("#F87171")
             })
             canvas.drawText("Verifique a conexao e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
-            canvas.drawText("Aguardando dados de mercado...", padLeft, h / 2f + dp(32f), smallPaint)
+            val radarStTxt = runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.statusRadarTexto }.getOrDefault("Desconectado")
+            val txtAguardar = when {
+                radarStTxt.contains("AO VIVO", ignoreCase = true) -> "Aguardando dados de mercado... (Radar AO VIVO ativo)"
+                radarStTxt.contains("Conectando", ignoreCase = true) || radarStTxt.contains("Reconectando", ignoreCase = true) -> "Aguardando dados de mercado... (Radar reconectando)"
+                radarStTxt.contains("Falha", ignoreCase = true) || radarStTxt.contains("Sem internet", ignoreCase = true) -> "Sem dados de mercado — radar offline. Toque em ATUALIZAR."
+                else -> "Aguardando dados de mercado..."
+            }
+            canvas.drawText(txtAguardar, padLeft, h / 2f + dp(32f), smallPaint)
             return
         }
 
@@ -830,7 +838,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val range = max(0.0000001, maxVal - minVal)
 
         lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
-        lastInicio = inicio; lastFimDados = fimDados
+        lastInicio = inicio; lastFimDados = fimDados; lastFimJanela = fim
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
         val n = (fim - inicio).coerceAtLeast(1) // inclui espaço futuro
@@ -897,7 +905,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 val label = labelTempo(times[idx])
                 val tw = timePaint.measureText(label)
                 if (label.isNotBlank() && label != lastTimeLabel && x - lastTimeX > tw * 0.75f) {
-                    canvas.drawText(label, x, baseTotal - dp(4f), timePaint)
+                    canvas.drawText(label, x, baseTotal - dp(5.5f), timePaint)
                     lastTimeLabel = label
                     lastTimeX = x
                 }
@@ -905,6 +913,30 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         // ---------------- Histograma de volume + média de volume ----------------
+        // Barra de rolagem horizontal (posição real da janela)
+        run {
+            val trackTop = baseTotal - dp(2.5f)
+            val trackBot = baseTotal - dp(0.5f)
+            val trackLeft = padLeft
+            val trackRight = right
+            val total = closes.size.coerceAtLeast(1)
+            val vis = (fim - inicio).coerceAtLeast(1)
+            val maxOffset = (total - vis).coerceAtLeast(0).toFloat()
+            val offsetClamped = offsetXCandles.coerceIn(0f, maxOffset)
+            val visibleRatio = (vis.toFloat() / (total.toFloat() + (vis * 0.7f))).coerceIn(0.08f, 1f)
+            val trackW = (trackRight - trackLeft).coerceAtLeast(1f)
+            val thumbW = (trackW * visibleRatio).coerceAtLeast(dp(28f))
+            val progress = if (maxOffset > 0f) 1f - (offsetClamped / maxOffset) else 1f
+            val thumbLeft = trackLeft + ((trackW - thumbW) * progress).coerceIn(0f, (trackW - thumbW).coerceAtLeast(0f))
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 148, 163, 184); style = Paint.Style.FILL }
+            val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (seguirAoVivoSempre || offsetXCandles <= 0f) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8")
+                style = Paint.Style.FILL
+            }
+            canvas.drawRoundRect(RectF(trackLeft, trackTop, trackRight, trackBot), dp(2f), dp(2f), bg)
+            canvas.drawRoundRect(RectF(thumbLeft, trackTop, thumbLeft + thumbW, trackBot), dp(2f), dp(2f), fg)
+        }
+
         if (temVolume) {
             canvas.drawLine(padLeft, volumeTop - dp(2f), right, volumeTop - dp(2f), separadorPaint)
             val maxVol = volumes.subList(inicioDados, fimDados).max().coerceAtLeast(1.0)
@@ -1131,7 +1163,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     RectF(cx - tw / 2f, baseTotal - timeAxisH + dp(1f), cx + tw / 2f, baseTotal - dp(1f)),
                     dp(4f), dp(4f), tagBgPaint
                 )
-                canvas.drawText(label, cx, baseTotal - dp(4f), Paint(timePaint).apply { color = Color.WHITE })
+                canvas.drawText(label, cx, baseTotal - dp(5.5f), Paint(timePaint).apply { color = Color.WHITE })
             } else if (idxCand in closes.indices) {
                 idxFocoCross = idxCand.coerceIn(inicio, (fimDados - 1).coerceAtLeast(inicio))
             }
@@ -1156,7 +1188,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 canvas = canvas,
                 simbolo = symbol.ifBlank { "ATIVO" },
                 startIdx = inicio,
-                endIdx = fimDados,
+                endIdx = fim,
                 minPreco = lastMinVal,
                 maxPreco = lastMaxVal,
                 opens = opens,

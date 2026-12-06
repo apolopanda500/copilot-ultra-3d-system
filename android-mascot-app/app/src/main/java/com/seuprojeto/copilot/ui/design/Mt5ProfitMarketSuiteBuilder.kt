@@ -612,6 +612,57 @@ object Mt5ProfitMarketSuiteBuilder {
             ) { chartView.postInvalidate() }
         )
 
+        // Controles explícitos de tamanho (gráfico e indicadores) — pedido do usuário.
+        val rowTamanho = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 4), 0, dp(context, 2))
+        }
+        fun btnTam(txt: String, onClick: () -> Unit): TextView = TextView(context).apply {
+            text = txt
+            textSize = 10f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 8).toFloat()
+                setColor(Color.parseColor("#0F172A"))
+                setStroke(1, Color.parseColor("#334155"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, dp(context, 6), 0) }
+            setOnClickListener { onClick() }
+        }
+        fun aplicarAlturaChart(deltaDp: Int) {
+            val lp = chartView.layoutParams ?: return
+            val atualDp = (lp.height / context.resources.displayMetrics.density).toInt()
+            val novoDp = (atualDp + deltaDp).coerceIn(180, 620)
+            lp.height = dp(context, novoDp)
+            chartView.layoutParams = lp
+            runCatching {
+                ResizablePaneAndSubIndicatorEngine.salvarAlturaDp(context, "mercado_chart_principal", novoDp, 180, 620)
+            }
+            chartView.postInvalidate()
+        }
+        fun aplicarRatioIndicador(delta: Float) {
+            val atual = runCatching { ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context) }.getOrDefault(0.26f)
+            val novo = (atual + delta).coerceIn(0.15f, 0.50f)
+            runCatching { ResizablePaneAndSubIndicatorEngine.salvarProporcaoSubIndicadores(context, novo) }
+            chartView.postInvalidate()
+        }
+        rowTamanho.addView(TextView(context).apply {
+            text = "Tamanho:"
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, dp(context, 8), 0)
+        })
+        rowTamanho.addView(btnTam("Gráfico -") { aplicarAlturaChart(-30) })
+        rowTamanho.addView(btnTam("Gráfico +") { aplicarAlturaChart(30) })
+        rowTamanho.addView(btnTam("Indicador -") { aplicarRatioIndicador(-0.03f) })
+        rowTamanho.addView(btnTam("Indicador +") { aplicarRatioIndicador(0.03f) })
+        cardChart.addView(rowTamanho)
+
         val txtPressao = TextView(context).apply {
             text = "Fluxo Profit: 55% Comprador · 45% Vendedor"
             textSize = 9.5f

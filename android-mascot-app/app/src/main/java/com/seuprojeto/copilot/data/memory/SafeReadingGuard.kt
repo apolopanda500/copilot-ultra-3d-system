@@ -1,14 +1,17 @@
 package com.seuprojeto.copilot.data.memory
 
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Blindagem única contra erros de leitura:
  *  - Mutex: apenas UMA leitura de tela por vez (zero colisão entre serviços)
- *  - Árvore de acessibilidade com proteção contra nós nulos/expirados
+ *  - Privacidade: ignora campos de senha (isPassword)
+ *  - Árvore de acessibilidade com proteção contra nós nulos/expirados e recycle seguro
  *  - Último texto válido preservado como fallback
  *  - parseJsonSeguro: valida antes de fazer parse (ignora HTML de erro do Render/APIs)
  */
@@ -33,7 +36,7 @@ object SafeReadingGuard {
     var ultimoTextoValidoTela: String = ""
         private set
 
-    /** Lê a árvore de acessibilidade com segurança total. */
+    /** Lê a árvore de acessibilidade com segurança total e filtro de privacidade. */
     suspend fun lerTelaComSeguranca(
         rootNode: AccessibilityNodeInfo?,
         pacoteProprioApp: String
@@ -65,6 +68,7 @@ object SafeReadingGuard {
         profundidade: Int
     ) {
         if (node == null || profundidade > 14 || destino.size >= 30) return
+        if (node.isPassword) return
 
         val txt = node.text?.toString()?.trim()
         if (!txt.isNullOrBlank() && txt.length in 2..120) {
@@ -76,9 +80,19 @@ object SafeReadingGuard {
             }
         }
 
-        for (i in 0 until node.childCount) {
+        val totalFilhos = node.childCount
+        for (i in 0 until totalFilhos) {
             val filho = try { node.getChild(i) } catch (_: Exception) { null }
-            extrairTextosRecursivo(filho, destino, profundidade + 1)
+            if (filho != null) {
+                try {
+                    extrairTextosRecursivo(filho, destino, profundidade + 1)
+                } finally {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        @Suppress("DEPRECATION")
+                        runCatching { filho.recycle() }
+                    }
+                }
+            }
         }
     }
 
@@ -87,8 +101,7 @@ object SafeReadingGuard {
      * Retorna null quando o servidor retorna HTML de erro/hibernação ou texto inválido.
      */
     fun parseJsonSeguro(respostaBruta: String?): JSONObject? {
-        if (respostaBruta.isNullOrBlank()) return null
-        val limpo = respostaBruta.trim()
+        val limpo = limparPrefixoSegurancaJson(respostaBruta) ?: return null
         if (!limpo.startsWith("{")) return null
         return try {
             JSONObject(limpo)
@@ -98,14 +111,22 @@ object SafeReadingGuard {
     }
 
     /** parseJsonSeguro para arrays (endpoints que retornam [...]). */
-    fun parseJsonArraySeguro(respostaBruta: String?): org.json.JSONArray? {
-        if (respostaBruta.isNullOrBlank()) return null
-        val limpo = respostaBruta.trim()
+    fun parseJsonArraySeguro(respostaBruta: String?): JSONArray? {
+        val limpo = limparPrefixoSegurancaJson(respostaBruta) ?: return null
         if (!limpo.startsWith("[")) return null
         return try {
-            org.json.JSONArray(limpo)
+            JSONArray(limpo)
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun limparPrefixoSegurancaJson(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        var s = raw.trim()
+        if (s.startsWith(")]}',")) {
+            s = s.removePrefix(")]}',").trim()
+        }
+        return s.ifBlank { null }
     }
 }

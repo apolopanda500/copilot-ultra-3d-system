@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ============================================================================
  * PROJETO: Copilot Ultra 3D System
  * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
@@ -6,7 +6,7 @@
  * E-MAIL: rickjax123@gmail.com
  * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
  * ============================================================================
- * CENTRAL DE ATIVIDADES — eventos reais em linguagem humana, sem cara de terminal.
+ * CENTRAL DE ATIVIDADES â€” eventos reais em linguagem humana, sem cara de terminal.
  * ============================================================================
  */
 package com.seuprojeto.copilot.ui.design
@@ -58,7 +58,7 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
         topBar.addView(TextView(context).apply {
-            text = "📋 CENTRAL DE ATIVIDADES AO VIVO"
+            text = "ðŸ“‹ CENTRAL DE ATIVIDADES AO VIVO"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -145,15 +145,16 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
 
         eventos.forEach { ev ->
             val (icone, corDestaque) = when (ev.categoria) {
-                CategoriaEvento.MERCADO_MT5 -> "📈" to "#00E676"
-                CategoriaEvento.IA_VOZ -> "🧠" to "#00E5FF"
-                CategoriaEvento.SOCIAL_RPG -> "🏆" to "#FFD600"
-                CategoriaEvento.ALERTA -> "⚠️" to "#FF5252"
-                CategoriaEvento.SISTEMA -> "⚡" to "#94A3B8"
+                CategoriaEvento.MERCADO_MT5 -> "ðŸ“ˆ" to "#00E676"
+                CategoriaEvento.IA_VOZ -> "ðŸ¤–" to "#00E5FF"
+                CategoriaEvento.SOCIAL_RPG -> "ðŸŽ®" to "#FFD600"
+                CategoriaEvento.ORDEM_REAL -> "ðŸ’¹" to "#22C55E"
+                CategoriaEvento.ALERTA -> "âš ï¸" to "#FF5252"
+                CategoriaEvento.SISTEMA -> "âš™ï¸" to "#94A3B8"
             }
 
-            // Uma linha por evento: ícone + título · detalhe (elipsado) + hora.
-            val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} · ${ev.detalhe}"
+            // Uma linha por evento: Ã­cone + tÃ­tulo Â· detalhe (elipsado) + hora.
+            val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} Â· ${ev.detalhe}"
             val itemRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -195,3 +196,4 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
         }
     }
 }
+
