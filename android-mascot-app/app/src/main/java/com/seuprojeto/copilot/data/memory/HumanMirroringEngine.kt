@@ -17,19 +17,34 @@ class HumanMirroringEngine(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("copilot_human_mirror_v8", Context.MODE_PRIVATE)
 
-    /** Aprende vocabulario, expressoes e estilo de escrita do dono humano a cada mensagem. */
+    private val stopwords = setOf(
+        "para", "como", "mais", "menos", "muito", "isso", "esse", "esta", "aqui",
+        "agora", "quero", "pode", "fazer", "tudo", "sobre", "entre", "quando", "onde",
+        "html", "json", "http", "https", "true", "false", "null", "void"
+    )
+
+    /** Aprende vocabulario natural do usuario ignorando comandos tecnicos (/) e stopwords. */
     fun observarTextoDoDono(texto: String) {
-        if (texto.isBlank()) return
-        val palavras = texto.lowercase()
+        val limpo = texto.trim()
+        if (limpo.isBlank() || limpo.startsWith("/") || limpo.startsWith("$")) return
+
+        val palavras = limpo.lowercase()
             .replace(Regex("[^a-z0-9áéíóúãõç\\s]"), " ")
             .split("\\s+".toRegex())
-            .filter { it.length >= 4 }
+            .filter { it.length >= 4 && it !in stopwords && !it.all(Char::isDigit) }
 
-        val vocabJson = JSONObject(prefs.getString("vocabulario_dono", "{}"))
+        if (palavras.isEmpty()) return
+
+        val vocabJson = runCatching { JSONObject(prefs.getString("vocabulario_dono", "{}")) }
+            .getOrDefault(JSONObject())
+
         for (p in palavras) {
             vocabJson.put(p, vocabJson.optInt(p, 0) + 1)
         }
-        prefs.edit().putString("vocabulario_dono", vocabJson.toString()).apply()
+
+        // Mantem no maximo as 120 palavras mais frequentes para nao inflar as preferencias
+        val enxuto = podarVocabulario(vocabJson, 120)
+        prefs.edit().putString("vocabulario_dono", enxuto.toString()).apply()
     }
 
     /** Registra o ritmo de interacao (toques rapidos vs. pausados) e o turno do dia favorito. */
@@ -55,13 +70,16 @@ class HumanMirroringEngine(private val context: Context) {
 
     /** Gera um perfil vivo de espelhamento para injetar no prompt da IA. */
     fun gerarPromptDeEspelhamentoHumano(): String {
-        val vocabJson = JSONObject(prefs.getString("vocabulario_dono", "{}"))
+        val vocabJson = runCatching { JSONObject(prefs.getString("vocabulario_dono", "{}")) }
+            .getOrDefault(JSONObject())
+
         val topPalavras = ArrayList<Pair<String, Int>>()
         val keys = vocabJson.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            topPalavras.add(Pair(k, vocabJson.getInt(k)))
+            topPalavras.add(Pair(k, vocabJson.optInt(k, 1)))
         }
+
         val giriasFavoritas = topPalavras
             .sortedByDescending { it.second }
             .take(6)
@@ -75,5 +93,20 @@ class HumanMirroringEngine(private val context: Context) {
             "Palavras e expressoes que seu dono mais usa: [$giriasFavoritas]. " +
             "Ritmo do seu dono: $gesto | Horario mais ativo: $turno. " +
             "Imite sutilmente o jeito de falar, os ideais e a energia do seu dono humano em 1 frase curta e natural."
+    }
+
+    private fun podarVocabulario(json: JSONObject, limite: Int): JSONObject {
+        if (json.length() <= limite) return json
+        val lista = mutableListOf<Pair<String, Int>>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            lista.add(k to json.optInt(k, 1))
+        }
+        val novo = JSONObject()
+        lista.sortedByDescending { it.second }.take(limite).forEach { (k, v) ->
+            novo.put(k, v)
+        }
+        return novo
     }
 }
