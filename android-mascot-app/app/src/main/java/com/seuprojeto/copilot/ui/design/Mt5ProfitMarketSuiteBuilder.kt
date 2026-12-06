@@ -599,6 +599,8 @@ object Mt5ProfitMarketSuiteBuilder {
             setMargins(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
         }
         cardChart.addView(chartView)
+        // Controle UNICO de dimensoes: apenas a alca arrastavel (a barra
+        // Tela +/- e RSI/Vol +/- duplicava botoes ja presentes na toolbar).
         cardChart.addView(
             ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
                 context = context,
@@ -607,13 +609,6 @@ object Mt5ProfitMarketSuiteBuilder {
                 padraoDp = 295,
                 minDp = 180,
                 maxDp = 620
-            ) { chartView.postInvalidate() }
-        )
-        cardChart.addView(
-            ResizablePaneAndSubIndicatorEngine.criarBarraControleDimensoesGrafico(
-                context = context,
-                chartView = chartView,
-                chaveGrafico = "mercado_chart_principal"
             ) { chartView.postInvalidate() }
         )
 

@@ -184,6 +184,11 @@ object ChartFullscreenAndLiveNewsAddon {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
+        // "X Sair" FIRST: o HorizontalScrollView ocupa o resto e, em tela
+        // estreita, empurrava o botao para fora da area clicavel.
+        val btnSair = pill("X Sair", Color.parseColor("#04101C"), Color.parseColor("#00E676")) { dialog.dismiss() }
+        topBar.addView(btnSair)
+
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -272,8 +277,6 @@ object ChartFullscreenAndLiveNewsAddon {
             ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
         })
 
-        val btnSair = pill("X Sair", Color.parseColor("#04101C"), Color.parseColor("#00E676")) { dialog.dismiss() }
-        topBar.addView(btnSair)
         main.addView(topBar)
         main.addView(barraEdicao)
 

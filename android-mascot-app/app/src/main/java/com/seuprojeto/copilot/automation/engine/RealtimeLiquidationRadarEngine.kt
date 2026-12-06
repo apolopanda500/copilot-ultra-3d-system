@@ -464,7 +464,13 @@ object RealtimeLiquidationRadarEngine {
 
         ultimoStatusCallback = { renderizarFeed() }
         renderizarFeed()
-        iniciarRadarLiquidacoes(context, "ALL") { renderizarFeed() }
+        // Um unico stream por processo: se o radar ja esta ativo (outro card
+        // criado anteriormente), apenas troca o callback; nao duplica conexao.
+        if (radarAtivo && ultimoFiltro == "ALL") {
+            ultimoCallback = { renderizarFeed() }
+        } else {
+            iniciarRadarLiquidacoes(context, "ALL") { renderizarFeed() }
+        }
         return card
     }
 
