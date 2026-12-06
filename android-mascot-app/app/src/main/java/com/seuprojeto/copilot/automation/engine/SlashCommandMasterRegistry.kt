@@ -76,6 +76,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/video", "Multimídia", "/video <título>", "Renderiza um vídeo MP4 H.264 real (720x1280, 30 FPS)"),
         DefinicaoComandoSlash("/modelos", "Agentes IA", "/modelos", "Lista os modelos gratuitos disponíveis por provedor (rotação 24h)"),
         DefinicaoComandoSlash("/modelo", "Agentes IA", "/modelo <nome|provedor>", "Troca o modelo ativo direto pelo Terminal (ex.: /modelo groq)"),
+        DefinicaoComandoSlash("/sessao", "Agentes IA", "/sessao [n|nova|fechar n]", "Lista, seleciona, cria ou fecha sessões/agentes do Terminal"),
         DefinicaoComandoSlash("/mcp", "Agentes IA", "/mcp [add nome url | listar | remover nome]", "Gerencia servidores MCP conectados"),
         DefinicaoComandoSlash("/skills", "Agentes IA", "/skills", "Lista skills/extensões reais disponíveis"),
         DefinicaoComandoSlash("/hora", "Utilitários", "/hora", "Hora local atual"),

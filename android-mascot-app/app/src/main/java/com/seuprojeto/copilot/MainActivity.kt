@@ -1263,6 +1263,43 @@ class MainActivity : AppCompatActivity() {
                 c = "Explique de forma objetiva o que você pode fazer neste terminal agora e como posso começar. Responda de forma dinâmica e curta."
                 cLow = c.lowercase()
             }
+            if (cLow == "/sessao" || cLow == "/sessoes" || cLow == "/session") {
+                val lista = tabMgr.listarAbas()
+                val corpo = lista.mapIndexed { i, p -> "${if (p.first == tabMgr.abaAtivaId) "▶" else " •"} ${i + 1}. ${p.second}" }.joinToString("\n")
+                appendTerminalLog("🗂️ Sessões (${lista.size}/5):\n$corpo\n\nUso: /sessao 2 · /sessao nova · /sessao fechar 3")
+                refreshOut(); return
+            }
+            if (cLow.startsWith("/sessao ") || cLow.startsWith("/sessoes ")) {
+                val arg = c.substringAfter(" ").trim()
+                val argLow = arg.lowercase()
+                when {
+                    argLow == "nova" || argLow == "novo" -> {
+                        val aba = tabMgr.criarNovaAba()
+                        appendTerminalLog("Sessão ativa: ${aba.titulo}")
+                    }
+                    argLow.startsWith("nova ") -> {
+                        val aba = tabMgr.criarNovaAba(arg.substringAfter(" ").trim())
+                        appendTerminalLog("Sessão ativa: ${aba.titulo}")
+                    }
+                    argLow.startsWith("fechar") || argLow.startsWith("close") -> {
+                        val n = argLow.filter { it.isDigit() }.toIntOrNull()
+                        val alvo = if (n != null) tabMgr.listarAbas().getOrNull(n - 1)?.first else tabMgr.abaAtivaId
+                        if (alvo != null) tabMgr.fecharAba(alvo)
+                    }
+                    else -> {
+                        val n = argLow.removePrefix("#").toIntOrNull()
+                        val aba = (if (n != null) tabMgr.listarAbas().getOrNull(n - 1) else null)
+                            ?: tabMgr.listarAbas().firstOrNull { it.second.lowercase().contains(argLow) }
+                        if (aba != null) {
+                            tabMgr.selecionarAba(aba.first)
+                            appendTerminalLog("Sessão ativa: ${aba.second}")
+                        } else {
+                            appendTerminalLog("Sessão não encontrada: '$arg'. Use /sessao para listar.")
+                        }
+                    }
+                }
+                registrarEstadoTerminal(); refreshOut(); return
+            }
             if (cLow == "/new" || cLow.startsWith("/new ")) {
                 val nome = c.removePrefix("/new").removePrefix("/NEW").trim().ifBlank { null }
                 val aba = tabMgr.criarNovaAba(nome)

@@ -83,6 +83,20 @@ class CopilotProAgentCore(private val context: Context) {
             return brainstorm
         }
 
+        // Frases compostas: "abrir X, operar Y" → executa em sequência, uma ação por vez.
+        if (!cmdTrim.startsWith("/")) {
+            val acoes = dividirAcoesCompostas(cmdTrim)
+            if (acoes.size > 1) {
+                val partes = mutableListOf<String>()
+                for (acao in acoes) {
+                    onStreamPasso("AÇÃO", "Executando", acao.take(90))
+                    val resultado = processarEntradaUnificada(acao, sessaoIdx, onStreamPasso)
+                    partes.add("▶ $acao\n$resultado")
+                }
+                return partes.joinToString("\n\n")
+            }
+        }
+
         // Comandos '/' determinísticos (registry central)
         if (cmdTrim.startsWith("/")) {
             com.seuprojeto.copilot.ui.design.TaskProgressAndEtaTelemetryEngine
@@ -1139,8 +1153,33 @@ class CopilotProAgentCore(private val context: Context) {
     // AÇÕES NATURAIS DETERMINÍSTICAS — menos digitação, mais execução real
     // =====================================================================
 
-    private fun ehAcaoNaturalDeterministica(low: String): Boolean {
-        val intencaoMercado = low.contains("analise") || low.contains("análise") ||
+    /**
+     * Divide frases compostas em ações independentes ("abrir X, operar Y").
+     * Só divide quando TODOS os segmentos começam por um verbo de ação conhecido,
+     * evitando quebrar descrições normais ("um app de notas, com calendário").
+     */
+    private fun dividirAcoesCompostas(texto: String): List<String> {
+        val verbos = listOf(
+            "abrir", "abre", "fechar", "feche", "operar", "opera", "ir para",
+            "pesquisar", "pesquise", "mercado", "grafico", "gráfico", "timer",
+            "temporizador", "alarme", "foto", "video", "vídeo", "audio", "áudio",
+            "executar", "rodar", "tocar", "pausar", "ligar", "desligar", "status"
+        )
+        val regexVerbo = "(abrir|abre|fechar|feche|operar|opera|ir para|pesquisar|pesquise|mercado|gr[aá]fico|timer|temporizador|alarme|foto|v[ií]deo|[aá]udio|executar|rodar|tocar|pausar|ligar|desligar|status)\\b"
+        val normalizado = texto.replace(
+            Regex("(?i)\\s+e\\s+(?=$regexVerbo)"),
+            ", "
+        )
+        val brutos = normalizado
+            .split(Regex("\\s*[;,]\\s*|\\s+depois\\s+", RegexOption.IGNORE_CASE))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (brutos.size <= 1) return listOf(texto.trim())
+        val todosAcao = brutos.all { seg -> verbos.any { seg.lowercase().startsWith(it) } }
+        return if (todosAcao) brutos.take(4) else listOf(texto.trim())
+    }
+
+    private fun ehAcaoNaturalDeterministica(low: String): Boolean {        val intencaoMercado = low.contains("analise") || low.contains("análise") ||
             low.contains("cotacao") || low.contains("cotação") ||
             low.contains("preco") || low.contains("preço") ||
             low.contains("mercado") || low.contains("grafico") || low.contains("gráfico") ||

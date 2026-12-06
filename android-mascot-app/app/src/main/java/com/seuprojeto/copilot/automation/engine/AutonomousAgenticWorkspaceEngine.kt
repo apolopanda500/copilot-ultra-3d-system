@@ -108,7 +108,11 @@ object AutonomousAgenticWorkspaceEngine {
         """.trimIndent()
 
         val planoBruto = chamarIa(sysArquiteto, "Objetivo do projeto: $objetivo")
+        val planoValido = respostaIaValida(planoBruto)
         val listaArquivos = extrairListaArquivosJson(planoBruto)
+        if (!planoValido) {
+            onProgressoAoVivo("⚠️ [Arquiteto] Provedor sem resposta válida — usando estrutura padrão (index.html, style.css, app.js, README.md).")
+        }
 
         // Isolamento por sessão do Terminal: builds paralelos não escrevem na mesma pasta.
         val prefixoSessao = if (sessaoIdx > 0) "s${sessaoIdx + 1}_" else ""
@@ -147,13 +151,33 @@ object AutonomousAgenticWorkspaceEngine {
                 }
             }
 
-            val codigo = limparMarkdown(chamarIa(sysBuilder, promptArq))
+            val brutoIa = chamarIa(sysBuilder, promptArq)
+            if (!respostaIaValida(brutoIa)) {
+                relatorio.add("  ✗ $relPath (provedor sem resposta válida; arquivo não gravado)")
+                onProgressoAoVivo("⚠️ [Construtor] Sem resposta válida para $relPath — mantendo arquivo anterior intacto.")
+                continue
+            }
+            val codigo = limparMarkdown(brutoIa)
             if (codigo.isNotBlank()) {
                 val fileOut = File(projDir, relPath).apply { parentFile?.mkdirs() }
                 fileOut.writeText(codigo + "\n", Charsets.UTF_8)
                 relatorio.add("  ✓ $relPath (${codigo.lines().size} linhas · ${fileOut.length()} bytes)")
                 contextoJaGerado.appendLine("- $relPath: ${codigo.lines().take(12).joinToString(" | ").take(240)}")
+            } else {
+                relatorio.add("  ✗ $relPath (resposta vazia; arquivo não gravado)")
             }
+        }
+
+        val gerados = relatorio.count { it.contains("✓") }
+        if (gerados == 0) {
+            // Nada foi gravado: não premia XP nem finge sucesso. Apaga a pasta vazia criada.
+            if (projDir.listFiles().isNullOrEmpty()) projDir.delete()
+            return@withContext buildString {
+                appendLine("⚠️ [WORKSPACE] Nenhum arquivo pôde ser gerado para: \"$objetivo\"")
+                appendLine("O provedor de IA ativo não respondeu com conteúdo válido.")
+                appendLine("Tente trocar de modelo com '/modelo groq' ou '/modelo qwen' e repetir o '/build'.")
+                relatorio.forEach { appendLine(it) }
+            }.trim()
         }
 
         val xpMsg = RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(
@@ -198,19 +222,27 @@ object AutonomousAgenticWorkspaceEngine {
             val rel = arq.relativeTo(projDir).path
             onProgressoAoVivo("🔧 [Agente Revisor] Refatorando $rel...")
             val atual = arq.readText(Charsets.UTF_8)
-            val novoCodigo = limparMarkdown(
-                chamarIa(
-                    "Você é um revisor de código sênior. Aplique a melhoria solicitada mantendo o arquivo completo e funcional. Retorne APENAS o código puro sem ```.",
-                    "Arquivo: $rel\nMelhoria solicitada: $instrucao\n\nCódigo atual:\n$atual"
-                )
+            val brutoIa = chamarIa(
+                "Você é um revisor de código sênior. Aplique a melhoria solicitada mantendo o arquivo completo e funcional. Retorne APENAS o código puro sem ```.",
+                "Arquivo: $rel\nMelhoria solicitada: $instrucao\n\nCódigo atual:\n$atual"
             )
+            if (!respostaIaValida(brutoIa)) {
+                onProgressoAoVivo("⚠️ [Revisor] Sem resposta válida para $rel — arquivo preservado.")
+                continue
+            }
+            val novoCodigo = limparMarkdown(brutoIa)
             if (novoCodigo.isNotBlank()) {
                 arq.writeText(novoCodigo + "\n", Charsets.UTF_8)
                 alterados.add("  ✓ $rel (${novoCodigo.lines().size} linhas)")
             }
         }
 
-        "✨ Refatoração concluída em '${projDir.name}':\n" + alterados.joinToString("\n")
+        return@withContext if (alterados.isEmpty()) {
+            "⚠️ Refatoração não aplicada em '${projDir.name}': o provedor de IA não retornou conteúdo válido.\n" +
+                "Troque de modelo com '/modelo groq' ou '/modelo qwen' e repita '/refatorar $instrucao'."
+        } else {
+            "✨ Refatoração concluída em '${projDir.name}':\n" + alterados.joinToString("\n")
+        }
     }
 
     private fun listarArvoreWorkspace(context: Context): String {
@@ -277,5 +309,31 @@ object AutonomousAgenticWorkspaceEngine {
         val linhas = raw.trim().lines()
         val filtradas = linhas.filterNot { it.trim().startsWith("```") }
         return filtradas.joinToString("\n").trim()
+    }
+
+    /**
+     * Evita gravar mensagens de erro do roteador como se fossem código-fonte.
+     * Respostas curtas contendo marcadores de falha são rejeitadas.
+     */
+    private fun respostaIaValida(texto: String?): Boolean {
+        val t = texto?.trim().orEmpty()
+        if (t.length < 2) return false
+        if (t.length > 800) return true
+        val baixo = t.lowercase()
+        val marcadores = listOf(
+            "sem resposta dos provedores",
+            "verifique sua conexão",
+            "verifique sua conexao",
+            "nenhum provedor",
+            "nenhuma chave",
+            "erro de rede",
+            "falha na chamada",
+            "nao foi possivel",
+            "não foi possível",
+            "tente novamente",
+            "serviço indisponível",
+            "servico indisponivel"
+        )
+        return marcadores.none { baixo.contains(it) }
     }
 }

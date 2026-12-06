@@ -23,25 +23,99 @@ object FreeModels2026Router {
 
     /** Cadeias de modelos gratuitos por provedor. A variante escolhe qual modelo usar. */
     private val MODELOS_OPENROUTER = listOf(
-        "qwen/qwen-2.5-coder-32b-instruct:free" to "OpenRouter · Qwen-Coder-32B (Free)",
-        "deepseek/deepseek-chat-v3-0324:free" to "OpenRouter · DeepSeek-V3 (Free)",
-        "meta-llama/llama-3.3-70b-instruct:free" to "OpenRouter · Llama-3.3-70B (Free)",
-        "google/gemma-3-27b-it:free" to "OpenRouter · Gemma-3-27B (Free)",
-        "mistralai/mistral-small-3.2-24b-instruct:free" to "OpenRouter · Mistral-Small-3.2 (Free)"
+        "scaledown/toolcall:free" to "OpenRouter · ToolCall (Free)"
     )
     private val MODELOS_GROQ = listOf(
-        "llama-3.3-70b-versatile" to "Groq · Llama-3.3-70B (Free)",
-        "llama-3.1-8b-instant" to "Groq · Llama-3.1-8B (Free)",
-        "qwen/qwen3-32b" to "Groq · Qwen3-32B (Free)",
-        "deepseek-r1-distill-llama-70b" to "Groq · DeepSeek-R1-70B (Free)"
+        "qwen/qwen3.8-27b" to "Groq · Qwen3.8-27B (Free)",
+        "openai/gpt-oss-120b" to "Groq · GPT-OSS-120B (Free)",
+        "openai/gpt-oss-20b" to "Groq · GPT-OSS-20B (Free)",
+        "allam-2-7b" to "Groq · ALLaM-2-7B (Free)"
     )
     private val MODELOS_CEREBRAS = listOf(
         "llama3.1-70b" to "Cerebras · Llama-3.1-70B (Free)",
         "llama3.1-8b" to "Cerebras · Llama-3.1-8B (Free)"
     )
 
-    private fun escolher(lista: List<Pair<String, String>>, variante: Int): Pair<String, String> =
-        lista[Math.floorMod(variante, lista.size)]
+    private const val TTL_CATALOGO_MS = 12L * 60 * 60 * 1000
+
+    /**
+     * Lista de modelos de chat realmente disponíveis no provedor (descoberta + cache de 12h).
+     * Evita catálogo fixo envelhecido: quando o provedor descontinua um modelo, ele sai da lista.
+     */
+    fun modelosAtivos(context: Context, provedor: String, endpointModelos: String, apiKey: String): List<String> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val chaveCache = "catalogo_${provedor}_json"
+        val chaveTs = "catalogo_${provedor}_ts"
+        val agora = System.currentTimeMillis()
+        val ts = prefs.getLong(chaveTs, 0L)
+        if (agora - ts in 1..TTL_CATALOGO_MS) {
+            val cache = prefs.getString(chaveCache, "").orEmpty()
+            val lista = runCatching {
+                val arr = JSONArray(cache)
+                List(arr.length()) { arr.getString(it) }
+            }.getOrDefault(emptyList())
+            if (lista.isNotEmpty()) return lista
+        }
+        return try {
+            val conn = (URL(endpointModelos).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 12_000
+                setRequestProperty("Authorization", "Bearer $apiKey")
+            }
+            if (conn.responseCode !in 200..299) return emptyList()
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val arr = json.optJSONArray("data") ?: return emptyList()
+            val ids = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val id = arr.optJSONObject(i)?.optString("id").orEmpty().trim()
+                if (id.isBlank()) continue
+                if (provedor == "openrouter" && !id.endsWith(":free")) continue
+                val baixo = id.lowercase()
+                if (provedor == "groq" && listOf("whisper", "orpheus", "prompt-guard", "tts", "guard", "embed").any { baixo.contains(it) }) continue
+                ids.add(id)
+            }
+            if (ids.isNotEmpty()) {
+                prefs.edit().putString(chaveCache, JSONArray(ids).toString()).putLong(chaveTs, agora).apply()
+            }
+            ids
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Tenta o modelo ativo primeiro e, se ele falhar (ex.: descontinuado), roda para os próximos.
+     * Quando o ativo pertence a este provedor, o primeiro que responder passa a ser o ativo.
+     */
+    private fun chamarComRotacao(
+        prefs: android.content.SharedPreferences,
+        modeloAtivoId: String,
+        lista: List<String>,
+        variante: Int,
+        provedor: String,
+        chamar: (String) -> String?
+    ): String? {
+        if (lista.isEmpty()) return null
+        val idxAtivo = lista.indexOfFirst { it == modeloAtivoId }
+        val inicio = if (idxAtivo >= 0) idxAtivo else Math.floorMod(variante, lista.size)
+        val tentativas = minOf(3, lista.size)
+        for (k in 0 until tentativas) {
+            val modelo = lista[(inicio + k) % lista.size]
+            val resp = comRetry { chamar(modelo) }
+            if (!resp.isNullOrBlank()) {
+                statusAtual = StatusContextoAgente("$provedor · $modelo", 0, LIMITE_TOKENS_PADRAO, 0)
+                if (idxAtivo >= 0) {
+                    prefs.edit()
+                        .putString("modelo_ativo_id", modelo)
+                        .putString("modelo_ativo_nome", "$provedor · $modelo")
+                        .apply()
+                }
+                return resp
+            }
+        }
+        return null
+    }
 
     @Volatile
     var statusAtual = StatusContextoAgente("Pollinations-Coder (Grátis)", 0, LIMITE_TOKENS_PADRAO, 0)
@@ -163,13 +237,13 @@ object FreeModels2026Router {
 
         val orKey = prefs.getString("key_openrouter", "") ?: ""
         if (orKey.isNotBlank()) {
-            val (modeloOr, nomeOr) = escolher(MODELOS_OPENROUTER, variante)
-            comRetry {
+            val lista = modelosAtivos(context, "openrouter", "https://openrouter.ai/api/v1/models", orKey).ifEmpty { MODELOS_OPENROUTER.map { it.first } }
+            chamarComRotacao(prefs, modeloAtivoId, lista, variante, "openrouter") { modelo ->
                 chamarOpenAiCompatible(
                     endpoint = "https://openrouter.ai/api/v1/chat/completions",
                     apiKey = orKey,
-                    model = modeloOr,
-                    nomeExibicao = nomeOr,
+                    model = modelo,
+                    nomeExibicao = "OpenRouter · $modelo",
                     system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -179,13 +253,13 @@ object FreeModels2026Router {
 
         val groqKey = prefs.getString("key_groq", "") ?: ""
         if (groqKey.isNotBlank()) {
-            val (modeloGroq, nomeGroq) = escolher(MODELOS_GROQ, variante)
-            comRetry {
+            val lista = modelosAtivos(context, "groq", "https://api.groq.com/openai/v1/models", groqKey).ifEmpty { MODELOS_GROQ.map { it.first } }
+            chamarComRotacao(prefs, modeloAtivoId, lista, variante, "groq") { modelo ->
                 chamarOpenAiCompatible(
                     endpoint = "https://api.groq.com/openai/v1/chat/completions",
                     apiKey = groqKey,
-                    model = modeloGroq,
-                    nomeExibicao = nomeGroq,
+                    model = modelo,
+                    nomeExibicao = "Groq · $modelo",
                     system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -195,13 +269,13 @@ object FreeModels2026Router {
 
         val cerebrasKey = prefs.getString("key_cerebras", "") ?: ""
         if (cerebrasKey.isNotBlank()) {
-            val (modeloCer, nomeCer) = escolher(MODELOS_CEREBRAS, variante)
-            comRetry {
+            val lista = MODELOS_CEREBRAS.map { it.first }
+            chamarComRotacao(prefs, modeloAtivoId, lista, variante, "cerebras") { modelo ->
                 chamarOpenAiCompatible(
                     endpoint = "https://api.cerebras.ai/v1/chat/completions",
                     apiKey = cerebrasKey,
-                    model = modeloCer,
-                    nomeExibicao = nomeCer,
+                    model = modelo,
+                    nomeExibicao = "Cerebras · $modelo",
                     system = systemPromptFinal,
                     user = userPrompt,
                     tokensEntrada = tokensEstimadosEntrada
@@ -305,6 +379,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             .putString("modelo_ativo_nome", achado.second)
             .putBoolean("modo_zero_key_ativo", false)
             .apply()
+        statusAtual = StatusContextoAgente(achado.second, 0, LIMITE_TOKENS_PADRAO, 0)
         return "✅ Modelo ativo: ${achado.second}  (${achado.first})"
     }
 

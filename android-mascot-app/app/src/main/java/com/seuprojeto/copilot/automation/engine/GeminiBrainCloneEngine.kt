@@ -71,23 +71,36 @@ object GeminiBrainCloneEngine {
                 return@withContext it
             }
         }
+        val modeloAtivo = sp.getString("modelo_ativo_id", "").orEmpty()
         if (groqKey.isNotBlank()) {
-            chamarOpenAiCompatible(
-                "https://api.groq.com/openai/v1/chat/completions", groqKey,
-                "llama-3.3-70b-versatile", systemPrompt, promptCompleto
-            )?.let { registrar("IA Groq Llama-70B", it); return@withContext it }
+            val lista = FreeModels2026Router
+                .modelosAtivos(context, "groq", "https://api.groq.com/openai/v1/models", groqKey)
+                .ifEmpty { listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "allam-2-7b") }
+            for (m in rotacao(lista, modeloAtivo, 3)) {
+                chamarOpenAiCompatible(
+                    "https://api.groq.com/openai/v1/chat/completions", groqKey,
+                    m, systemPrompt, promptCompleto
+                )?.let { registrar("IA Groq ($m)", it); return@withContext it }
+            }
         }
         if (openRouterKey.isNotBlank()) {
-            chamarOpenAiCompatible(
-                "https://openrouter.ai/api/v1/chat/completions", openRouterKey,
-                "qwen/qwen-2.5-coder-32b-instruct:free", systemPrompt, promptCompleto
-            )?.let { registrar("IA OpenRouter Free", it); return@withContext it }
+            val lista = FreeModels2026Router
+                .modelosAtivos(context, "openrouter", "https://openrouter.ai/api/v1/models", openRouterKey)
+                .ifEmpty { listOf("scaledown/toolcall:free") }
+            for (m in rotacao(lista, modeloAtivo, 3)) {
+                chamarOpenAiCompatible(
+                    "https://openrouter.ai/api/v1/chat/completions", openRouterKey,
+                    m, systemPrompt, promptCompleto
+                )?.let { registrar("IA OpenRouter ($m)", it); return@withContext it }
+            }
         }
         if (cerebrasKey.isNotBlank()) {
-            chamarOpenAiCompatible(
-                "https://api.cerebras.ai/v1/chat/completions", cerebrasKey,
-                "llama3.1-70b", systemPrompt, promptCompleto
-            )?.let { registrar("IA Cerebras Free", it); return@withContext it }
+            for (m in rotacao(listOf("llama3.1-70b", "llama3.1-8b"), modeloAtivo, 2)) {
+                chamarOpenAiCompatible(
+                    "https://api.cerebras.ai/v1/chat/completions", cerebrasKey,
+                    m, systemPrompt, promptCompleto
+                )?.let { registrar("IA Cerebras ($m)", it); return@withContext it }
+            }
         }
         if (mistralKey.isNotBlank()) {
             chamarOpenAiCompatible(
@@ -115,8 +128,16 @@ object GeminiBrainCloneEngine {
         "Os provedores gratuitos de IA oscilaram agora. Verifique a conexão e tente novamente. Você também pode configurar uma chave gratuita com /key gemini|groq|openrouter|cerebras|mistral|huggingface <chave>."
     }
 
-    private fun registrar(origem: String, resposta: String) {
-        runCatching {
+    /** Começa pelo modelo ativo (se estiver na lista) e segue para os próximos, com limite. */
+    private fun rotacao(lista: List<String>, modeloAtivo: String, max: Int): List<String> {
+        if (lista.isEmpty()) return emptyList()
+        val idx = lista.indexOfFirst { it == modeloAtivo }
+        val inicio = if (idx >= 0) idx else 0
+        val n = minOf(max, lista.size)
+        return (0 until n).map { lista[(inicio + it) % lista.size] }
+    }
+
+    private fun registrar(origem: String, resposta: String) {        runCatching {
             CentralEventHub.registrar(CategoriaEvento.IA_VOZ, origem, "Resposta gerada (${resposta.length} chars)")
         }
     }

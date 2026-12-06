@@ -69,7 +69,7 @@ object RealSystemActionExecutor {
 
         // 2. ABRIR APLICATIVOS EXTERNOS E CONFIGURAÇÕES REAIS DO CELULAR
         if (low.startsWith("abrir ")) {
-            val alvo = cmd.removePrefix("abrir ").removePrefix("Abrir ").trim()
+            val alvo = limparAlvoApp(cmd.trim().substringAfter(" ", ""))
             // App instalado? Resolve dinamicamente pelo PackageManager (sem mapa fixo).
             val porPacote = DynamicInstalledAppsEngine.listarAppsInstaladosDinamicamente(context, alvo)
             if (porPacote.isNotEmpty()) {
@@ -78,7 +78,7 @@ object RealSystemActionExecutor {
             return abrirAppOuConfiguracaoReal(context, alvo.lowercase())
         }
         if (low.startsWith("fechar ")) {
-            val alvo = cmd.removePrefix("fechar ").removePrefix("Fechar ").trim()
+            val alvo = limparAlvoApp(cmd.trim().substringAfter(" ", ""))
             return DynamicInstalledAppsEngine.encerrarOuGerenciarApp(context, alvo, abrirTelaSistema = false)
         }
 
@@ -164,6 +164,18 @@ object RealSystemActionExecutor {
         } catch (e: Exception) {
             "⚠️ Permissão de câmera necessária para controlar o flash LED (${e.message})."
         }
+    }
+
+    /**
+     * Normaliza o alvo de "abrir/fechar": remove "app/aplicativo", corta apêndices
+     * após vírgula/ponto e vírgula e tira cortesias do fim ("por favor", "agora").
+     */
+    private fun limparAlvoApp(bruto: String): String {
+        var t = bruto.trim().trim('"', '\'', '.', '!', '?', ':')
+        t = t.substringBefore(",").substringBefore(";").trim()
+        t = t.replace(Regex("^(o\\s+|a\\s+|meu\\s+|minha\\s+)?(app|aplicativo|aplicação|aplicacao|programa)\\s+", RegexOption.IGNORE_CASE), "")
+        t = t.replace(Regex("\\s+(por favor|agora|pra mim|para mim|pfv)$", RegexOption.IGNORE_CASE), "")
+        return t.trim()
     }
 
     private fun abrirAppOuConfiguracaoReal(context: Context, alvo: String): String {
