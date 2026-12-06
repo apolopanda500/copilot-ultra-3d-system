@@ -368,22 +368,22 @@ object Mercado3Em1MasterSuiteBuilder {
 
     private fun criarCalendarioCard(context: Context, scope: CoroutineScope): LinearLayout {
         val card = criarCard(context, "#1E3254")
-        val rowHeader = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
-        val txtStatus = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO"; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-        val btnHoje = TextView(context).apply { text = "Semana"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")) } }
-        val btnImp = TextView(context).apply { text = "Imp: TODOS"; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) } }
+        val rowHeader = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 3)) }
+        val txtStatus = TextView(context).apply { text = "CALENDÁRIO ECONÔMICO"; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val btnHoje = TextView(context).apply { text = "Semana"; textSize = 9f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#132238")) } }
+        val btnImp = TextView(context).apply { text = "Imp: TODOS"; textSize = 9f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#FF9100")); setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#182032")) }; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) } }
         rowHeader.addView(txtStatus); rowHeader.addView(btnHoje); rowHeader.addView(btnImp); card.addView(rowHeader)
 
-        val scrollMoedas = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, 0, 0, dp(context, 6)) }
+        val scrollMoedas = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; setPadding(0, 0, 0, dp(context, 3)) }
         val rowMoedas = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val todasMoedas = listOf("USD", "EUR", "GBP", "JPY", "BRL", "AUD", "CAD", "CHF", "NZD")
+        val todasMoedasBase = listOf("USD", "EUR", "GBP", "JPY", "BRL", "AUD", "CAD", "CHF", "NZD", "CNY", "INR", "MXN", "ZAR", "TRY", "XAU")
         val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         var eventosCache = emptyList<EventoMacro3Em1>()
 
         fun renderizar() {
             lista.removeAllViews()
             lista.addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL; setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+                orientation = LinearLayout.HORIZONTAL; setPadding(dp(context, 4), dp(context, 3), dp(context, 4), dp(context, 3))
                 background = GradientDrawable().apply { setColor(Color.parseColor("#132038")); setStroke(1, Color.parseColor("#1E3254")) }
                 addView(celula(context, "DIA / HORA (RJ)", 0.95f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
                 addView(celula(context, "MOEDA", 0.45f, Gravity.CENTER, Color.parseColor("#38BDF8"), bold = true))
@@ -417,17 +417,29 @@ object Mercado3Em1MasterSuiteBuilder {
             }
         }
 
-        for (m in todasMoedas) {
-            val tv = TextView(context).apply { text = m; textSize = 10f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
+        for (m in todasMoedasBase) {
+            val tv = TextView(context).apply { text = m; textSize = 9.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
             fun pintar() { val ativa = moedasSelecionadas.contains(m); tv.setTextColor(if (ativa) Color.parseColor("#04101C") else Color.parseColor("#94A3B8")); tv.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) } }
             pintar(); tv.setOnClickListener { if (moedasSelecionadas.contains(m)) moedasSelecionadas.remove(m) else moedasSelecionadas.add(m); pintar(); renderizar() }
             rowMoedas.addView(tv)
+        }
+        /** Recria os chips de moedas incluindo TODOS os países presentes no feed (dinâmico). */
+        fun renderMoedas() {
+            rowMoedas.removeAllViews()
+            val doFeed = eventosCache.map { it.moeda }.filter { it.isNotBlank() }.distinct()
+            val todas = (todasMoedasBase + doFeed).distinct()
+            for (m in todas) {
+                val tv = TextView(context).apply { text = m; textSize = 9.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
+                fun pintar() { val ativa = moedasSelecionadas.contains(m); tv.setTextColor(if (ativa) Color.parseColor("#04101C") else Color.parseColor("#94A3B8")); tv.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) } }
+                pintar(); tv.setOnClickListener { if (moedasSelecionadas.contains(m)) moedasSelecionadas.remove(m) else moedasSelecionadas.add(m); pintar(); renderizar() }
+                rowMoedas.addView(tv)
+            }
         }
         scrollMoedas.addView(rowMoedas); card.addView(scrollMoedas)
         btnHoje.setOnClickListener { apenasHojeCalendario = !apenasHojeCalendario; btnHoje.text = if (apenasHojeCalendario) "Hoje" else "Semana"; renderizar() }
         btnImp.setOnClickListener { impactoSelecionado = when (impactoSelecionado) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }; btnImp.text = "Imp: $impactoSelecionado"; renderizar() }
         card.addView(lista)
-        scope.launch(Dispatchers.IO) { eventosCache = buscarFeedMacroReal(); withContext(Dispatchers.Main) { renderizar() } }
+        scope.launch(Dispatchers.IO) { eventosCache = buscarFeedMacroReal(); withContext(Dispatchers.Main) { renderMoedas(); renderizar() } }
         return card
     }
 
