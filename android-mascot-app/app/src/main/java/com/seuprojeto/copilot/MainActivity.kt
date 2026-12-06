@@ -997,7 +997,7 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             background = com.seuprojeto.copilot.ui.design.ClineStyleTerminalBackgroundAndBlocks.criarFundoGradeCline(this@MainActivity)
             setPadding(CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2))
-            layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.33f).toInt()).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.16f).toInt()).apply {
                 topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
             }
             setOnTouchListener { v, event ->
@@ -1486,7 +1486,8 @@ class MainActivity : AppCompatActivity() {
             })
         }
         chipsScroll.addView(chipsRapidos)
-        ide.addView(chipsScroll)
+        // Fileira de chips removida: o autocompletar "/" do dock cobre os mesmos atalhos.
+        // ide.addView(chipsScroll)
 
         v.addView(ide)
         bOut.performClick()
