@@ -27,6 +27,13 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/refatorar", "Dev & IA", "/refatorar <melhoria>", "Aplica refatoração coordenada nos arquivos do projeto ativo"),
         DefinicaoComandoSlash("/ver", "Dev & IA", "/ver <arquivo>", "Exibe o código-fonte numerado linha por linha"),
         DefinicaoComandoSlash("/preview", "Dev & IA", "/preview", "Abre Live Preview interativo (WebView) do index.html gerado"),
+        DefinicaoComandoSlash("/canvas", "Dev & IA", "/canvas [tipo] <pedido> | listar | abrir | apagar", "Cria artefatos reais por tipo (mql5, python, shell, jogo, dashboard, app, site, api, bot, planilha, design, documento)"),
+        DefinicaoComandoSlash("/img", "Dev & IA", "/img <descrição>", "Gera imagem real e salva no armazenamento do aparelho"),
+        DefinicaoComandoSlash("/share", "Dev & IA", "/share [arquivo]", "Compartilha um arquivo gerado para outro aplicativo"),
+        DefinicaoComandoSlash("/criarapp", "Dev & IA", "/criarapp <nome> <descrição>", "Cria um app real no workspace com estrutura completa"),
+        DefinicaoComandoSlash("/newproject", "Dev & IA", "/newproject <nome> <descrição>", "Cria projeto completo no workspace (CRUD validado)"),
+        DefinicaoComandoSlash("/run", "Dev & IA", "/run <código|script|expressão>", "Executa código, script ou expressão no runtime local"),
+        DefinicaoComandoSlash("/testar", "Dev & IA", "/testar [projeto]", "Testa o projeto ativo ao vivo e reporta falhas reais"),
         DefinicaoComandoSlash("/tree", "Dev & IA", "/tree", "Mostra a árvore completa de diretórios e tamanhos do projeto"),
         DefinicaoComandoSlash("/projetos", "Dev & IA", "/projetos", "Lista todos os projetos salvos no workspace"),
         DefinicaoComandoSlash("/cd", "Dev & IA", "/cd <nome_projeto>", "Alterna o projeto ativo no workspace"),
@@ -200,7 +207,48 @@ object SlashCommandMasterRegistry {
             RealShellExecutionEngine.executarAtalhoDeSistema(context, token, arg)?.let { return it }
         }
 
-        // 2e. MINI TELA FLUTUANTE / PICTURE-IN-PICTURE (/pip)
+        // 2e2. CANVAS STUDIO COMPLETO (/canvas <pedido> | <tipo> <pedido> | listar | abrir | apagar)
+        if (token == "/canvas" || token == "/tela" || token == "/artefato") {
+            return CanvasArtifactStudioEngine.processar(context, arg, chamarIa)
+        }
+
+        // 2e3. ATALHOS QUE ANTES FICAVAM SEM RESPOSTA (sombreavam no agente)
+        if (token == "/img" || token == "/imagem" || token == "/foto") {
+            if (arg.isEmpty()) return "Uso: /img <descrição da imagem>"
+            return CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, arg)
+        }
+        if (token == "/share" || token == "/compartilhar") {
+            val alvo = arg.ifBlank {
+                CopilotCanvasAndDeployEngine.buscarUltimoArquivoGerado(context)?.absolutePath.orEmpty()
+            }
+            if (alvo.isBlank()) return "Nenhum arquivo recente para compartilhar. Gere algo com /canvas ou /img."
+            return CopilotCanvasAndDeployEngine.compartilharArquivoCriado(context, alvo)
+        }
+        if (token == "/criarapp") {
+            if (arg.isBlank()) return "Uso: /criarapp <nome> <descrição>"
+            val nome = arg.substringBefore(" ").ifBlank { "app_copilot" }
+            val desc = arg.substringAfter(" ", "").ifBlank { "App Android e web criado pelo Copilot" }
+            return CreativeMediaAndRepoForge.criarAppReal(context, nome, desc)
+        }
+        if (token == "/newproject" || token == "/projeto") {
+            if (arg.isBlank()) return "Uso: /newproject <nome> <descrição>"
+            val nome = arg.substringBefore(" ")
+            val desc = arg.substringAfter(" ", "").ifBlank { "Projeto gerado pelo Copilot" }
+            return WorkspaceCrudExecutionValidator.criarProjetoCompleto(context, nome, desc)
+        }
+        if (token == "/run") {
+            if (arg.isBlank()) return "Uso: /run <código|script|expressão>"
+            return WorkspaceCrudExecutionValidator.executarCodigoOuScriptLocal(context, arg)
+        }
+        if (token == "/del" || token == "/rm") {
+            if (arg.isBlank()) return "Uso: /del <caminho relativo no workspace>"
+            return WorkspaceCrudExecutionValidator.excluirComSeguranca(context, arg)
+        }
+        if (token == "/testar") {
+            return TerminalLinksAndProjectRunner.testarProjetoAoVivo(context, arg)
+        }
+
+
         if (token == "/pip" || token == "/flutuante") {
             val act = context as? com.seuprojeto.copilot.MainActivity
                 ?: return "📺 PiP é um recurso de janela: abra o app e use /pip no Terminal."

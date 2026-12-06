@@ -428,6 +428,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             val payload = JSONObject().apply {
                 put("model", model)
                 put("temperature", 0.2)
+                put("max_tokens", 4096)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", system))
                     put(JSONObject().put("role", "user").put("content", user))

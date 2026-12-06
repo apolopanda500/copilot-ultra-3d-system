@@ -178,6 +178,7 @@ object GeminiBrainCloneEngine {
             val payload = JSONObject().apply {
                 put("model", model)
                 put("temperature", 0.2)
+                put("max_tokens", 4096)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", systemPrompt))
                     put(JSONObject().put("role", "user").put("content", userPrompt))
