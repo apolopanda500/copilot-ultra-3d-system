@@ -280,6 +280,34 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         }
     }
 
+    /**
+     * Troca o modelo ativo por busca textual (comando /modelo do Terminal).
+     * Ex.: /modelo groq · /modelo qwen · /modelo pollinations (volta ao zero-key).
+     */
+    fun definirModeloAtivoPorBusca(context: Context, busca: String): String {
+        val termo = busca.trim().lowercase()
+        if (termo.isBlank()) return "Uso: /modelo <nome ou provedor>   (ex.: /modelo groq)"
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (termo.contains("pollinations") || termo.contains("zero")) {
+            prefs.edit()
+                .putString("modelo_ativo_id", "pollinations/openai-coder")
+                .putString("modelo_ativo_nome", "Pollinations Coder (Zero-Key)")
+                .putBoolean("modo_zero_key_ativo", true)
+                .apply()
+            return "✅ Modelo ativo: Pollinations Coder (Zero-Key)"
+        }
+        val candidatos = MODELOS_OPENROUTER + MODELOS_GROQ + MODELOS_CEREBRAS
+        val achado = candidatos.firstOrNull {
+            it.second.lowercase().contains(termo) || it.first.lowercase().contains(termo)
+        } ?: return "Nenhum modelo corresponde a '$busca'. Use /modelos para ver a lista."
+        prefs.edit()
+            .putString("modelo_ativo_id", achado.first)
+            .putString("modelo_ativo_nome", achado.second)
+            .putBoolean("modo_zero_key_ativo", false)
+            .apply()
+        return "✅ Modelo ativo: ${achado.second}  (${achado.first})"
+    }
+
     fun matrizSaudeGratuita(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun estado(k: String) = if ((prefs.getString(k, "") ?: "").isNotBlank()) "chave configurada" else "sem chave"

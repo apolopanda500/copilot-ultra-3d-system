@@ -75,6 +75,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/audio", "Multimídia", "/audio <texto>", "Sintetiza voz PT-BR em arquivo WAV real"),
         DefinicaoComandoSlash("/video", "Multimídia", "/video <título>", "Renderiza um vídeo MP4 H.264 real (720x1280, 30 FPS)"),
         DefinicaoComandoSlash("/modelos", "Agentes IA", "/modelos", "Lista os modelos gratuitos disponíveis por provedor (rotação 24h)"),
+        DefinicaoComandoSlash("/modelo", "Agentes IA", "/modelo <nome|provedor>", "Troca o modelo ativo direto pelo Terminal (ex.: /modelo groq)"),
         DefinicaoComandoSlash("/mcp", "Agentes IA", "/mcp [add nome url | listar | remover nome]", "Gerencia servidores MCP conectados"),
         DefinicaoComandoSlash("/skills", "Agentes IA", "/skills", "Lista skills/extensões reais disponíveis"),
         DefinicaoComandoSlash("/hora", "Utilitários", "/hora", "Hora local atual"),
@@ -242,9 +243,13 @@ object SlashCommandMasterRegistry {
             return CopilotProAgentCore(context).configurarChaveDoTerminal(cmd)
         }
 
-        // 2g2. MODELOS GRATUITOS DISPONÍVEIS (/modelos)
+        // 2g2. MODELOS GRATUITOS DISPONÍVEIS (/modelos) E TROCA DIRETA (/modelo)
         if (token == "/modelos" || token == "/models") {
             return FreeModels2026Router.catalogoModelosGratuitos(context)
+        }
+        if (token == "/modelo" || token == "/model") {
+            if (arg.isBlank()) return FreeModels2026Router.catalogoModelosGratuitos(context)
+            return FreeModels2026Router.definirModeloAtivoPorBusca(context, arg)
         }
 
         // 2g3. MCP CONECTADO & SKILLS (/mcp, /skills)
