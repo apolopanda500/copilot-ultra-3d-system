@@ -305,14 +305,18 @@ private fun sp(v: Float) = v * d * 0.96f
         setOnTouchListener { _, event ->
             // Divisórias internas arrastáveis (Velas ↔ Indicadores, VOL ↔ RSI ↔ MACD)
             run {
-                val bottomChart = lastTopo + lastPrecoH
+                // A divisoria principal e desenhada no fim das velas (precoBottom)
+                // e os sub-indicadores ocupam ate a area de tempo. O toque usa as
+                // MESMAS coordenadas do desenho.
+                val subTopo = lastTopo + lastPrecoH
+                val subFundo = height.toFloat() - timeAxisH
                 val subs = buildList {
                     if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)) add("VOL")
                     if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI") }.getOrDefault(false)) add("RSI")
                     if (runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)) add("MACD")
                 }
                 if (com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.processarArrasteDivisorInterno(
-                        context, event, subs, lastTopo, bottomChart
+                        context, event, subs, lastTopo, subTopo, subFundo
                     ) { invalidate() }
                 ) {
                     parent?.requestDisallowInterceptTouchEvent(true)

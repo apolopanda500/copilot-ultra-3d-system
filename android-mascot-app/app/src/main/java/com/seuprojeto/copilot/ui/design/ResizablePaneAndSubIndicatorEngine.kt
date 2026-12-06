@@ -80,20 +80,21 @@ object ResizablePaneAndSubIndicatorEngine {
         event: MotionEvent,
         ativosIds: List<String>,
         chartTop: Float,
-        chartBottom: Float,
+        subTopo: Float,
+        subFundo: Float,
         onAtualizarCanvas: () -> Unit
     ): Boolean {
-        if (ativosIds.isEmpty()) return false
-        val alturaTotal = (chartBottom - chartTop).coerceAtLeast(1f)
-        val ratio = obterProporcaoSubIndicadores(context)
-        val yMain = chartBottom - alturaTotal * ratio
-        val faixas = calcularFaixasSubIndicadores(context, ativosIds, yMain, chartBottom)
+        if (ativosIds.isEmpty() || subFundo <= subTopo) return false
+        val alturaGrafico = (subFundo - chartTop).coerceAtLeast(1f)
+        val alturaSub = (subFundo - subTopo).coerceAtLeast(1f)
+        val faixas = calcularFaixasSubIndicadores(context, ativosIds, subTopo, subFundo)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (abs(event.y - yMain) <= 30f) {
+                // Divisoria principal: exatamente onde e desenhada (fim das velas).
+                if (abs(event.y - subTopo) <= 30f) {
                     divisorArrastandoId = "MAIN_SUB"; dragStartYLocal = event.y
-                    ratioInicialDrag = ratio; onAtualizarCanvas(); return true
+                    ratioInicialDrag = obterProporcaoSubIndicadores(context); onAtualizarCanvas(); return true
                 }
                 for (i in 0 until faixas.size - 1) {
                     if (abs(event.y - faixas[i].third) <= 26f) {
@@ -109,12 +110,11 @@ object ResizablePaneAndSubIndicatorEngine {
                 val id = divisorArrastandoId ?: return false
                 val dy = event.y - dragStartYLocal
                 if (id == "MAIN_SUB") {
-                    salvarProporcaoSubIndicadores(context, ratioInicialDrag - dy / alturaTotal)
+                    salvarProporcaoSubIndicadores(context, ratioInicialDrag - dy / alturaGrafico)
                     onAtualizarCanvas(); return true
                 }
                 val idx = id.removePrefix("SUB_").toIntOrNull() ?: return false
                 if (idx in 0 until faixas.size - 1) {
-                    val alturaSub = (chartBottom - yMain).coerceAtLeast(40f)
                     val soma = pesoAInicial + pesoBInicial
                     val delta = (dy / alturaSub) * soma
                     val novoA = (pesoAInicial + delta).coerceIn(0.35f, soma - 0.35f)
@@ -200,7 +200,10 @@ object ResizablePaneAndSubIndicatorEngine {
             var atual: android.view.ViewParent? = v.parent
             while (atual != null) {
                 atual.requestDisallowInterceptTouchEvent(travar)
-                val proximo: android.view.ViewParent? = if (atual is android.view.View) atual.parent else null
+                val proximo: android.view.ViewParent? = when (atual) {
+                    is View -> atual.getParent()
+                    else -> null
+                }
                 if (proximo == null) break
                 atual = proximo
             }
