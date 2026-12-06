@@ -301,5 +301,48 @@ object AppGlobalThemeEngine {
             } catch (_: Exception) {}
         }
     }
+
+    enum class EstiloBotaoApp { PRIMARIO, SECUNDARIO, PERIGO, ATIVO_SELECIONADO }
+
+    fun estilizarBotaoPadrao(
+        context: Context,
+        btn: TextView,
+        estilo: EstiloBotaoApp = EstiloBotaoApp.SECUNDARIO
+    ) {
+        val tema = obterTemaAtual(context)
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        btn.minHeight = dp(34)
+        btn.gravity = android.view.Gravity.CENTER
+        btn.maxLines = 1
+        btn.setPadding(dp(11), dp(6), dp(11), dp(6))
+        btn.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+
+        val (corFundo, corTexto, corBorda) = when (estilo) {
+            EstiloBotaoApp.PRIMARIO, EstiloBotaoApp.ATIVO_SELECIONADO -> Triple(
+                tema.accent(),
+                if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"),
+                tema.accentAlt()
+            )
+            EstiloBotaoApp.PERIGO -> Triple(
+                Color.parseColor("#DC2626"),
+                Color.WHITE,
+                Color.parseColor("#991B1B")
+            )
+            EstiloBotaoApp.SECUNDARIO -> Triple(
+                tema.bgInput(),
+                tema.textPrimary(),
+                tema.borderCard()
+            )
+        }
+
+        btn.setTextColor(corTexto)
+        btn.background = GradientDrawable().apply {
+            cornerRadius = dp(8).toFloat()
+            setColor(corFundo)
+            setStroke(dp(1), corBorda)
+        }
+    }
 }
 

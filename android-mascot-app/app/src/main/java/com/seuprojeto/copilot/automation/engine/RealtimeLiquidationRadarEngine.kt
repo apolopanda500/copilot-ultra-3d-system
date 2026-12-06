@@ -69,11 +69,22 @@ object RealtimeLiquidationRadarEngine {
         private set
     @Volatile var totalShortLiquidadoUsd: Double = 0.0
         private set
+    @Volatile var statusRadarTexto: String = "Desconectado"
+        private set
+    @Volatile var ultimaAtualizacaoMs: Long = 0L
+        private set
 
     var exibirMarcasNoGrafico: Boolean = true
 
     private var ultimoFiltro: String = "ALL"
     private var ultimoCallback: ((EventoLiquidacao) -> Unit)? = null
+    private var ultimoStatusCallback: ((String) -> Unit)? = null
+
+    private fun atualizarStatus(status: String) {
+        statusRadarTexto = status
+        val cb = ultimoStatusCallback
+        mainHandler.post { cb?.invoke(status) }
+    }
 
     private val paintLiqLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -95,45 +106,14 @@ object RealtimeLiquidationRadarEngine {
         filtroSimbolo: String = "ALL",
         onAtualizarUi: (EventoLiquidacao) -> Unit
     ) {
-        pararRadar()
+        pararRadar(silencioso = true)
         ultimoFiltro = filtroSimbolo
         ultimoCallback = onAtualizarUi
-        if (!runCatching { OfflineResilienceAndLocalEngine.temInternetAtiva(context) }.getOrDefault(true)) return
-
-        val filtro = filtroSimbolo.uppercase(Locale.US).trim()
-        val url = if (filtro == "ALL" || filtro.isBlank()) {
-            BASE_WS + "!forceOrder@arr"
-        } else {
-            val base = filtro.replace("-", "").replace("/", "")
-                .removeSuffix("USDT").removeSuffix("USD")
-            BASE_WS + base.lowercase(Locale.US) + "usdt@forceOrder"
+        if (!runCatching { OfflineResilienceAndLocalEngine.temInternetAtiva(context) }.getOrDefault(true)) {
+            atualizarStatus("🔴 Sem internet — toque para reconectar")
+            return
         }
-
-        radarAtivo = true
-        val req = Request.Builder().url(url).build()
-        wsLiquidacao = client.newWebSocket(req, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                reconectarAgendado = false
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                try {
-                    val payload = when {
-                        text.trimStart().startsWith("[") -> JSONArray(text).optJSONObject(0)
-                        else -> JSONObject(text)
-                    } ?: return
-                    processarEvento(payload)
-                } catch (_: Exception) {}
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                agendarReconexao()
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (radarAtivo && code != 1000) agendarReconexao()
-            }
-        })
+        conectarSomenteStream(filtroSimbolo, onAtualizarUi)
     }
 
     /** Retoma o último stream usado (após voltar do background). */
@@ -146,6 +126,7 @@ object RealtimeLiquidationRadarEngine {
     private fun agendarReconexao() {
         if (!radarAtivo || reconectarAgendado) return
         reconectarAgendado = true
+        atualizarStatus("🟡 Reconectando ao stream Binance Futures...")
         mainHandler.postDelayed({
             runCatching { wsLiquidacao?.cancel() }
             wsLiquidacao = null
@@ -153,7 +134,6 @@ object RealtimeLiquidationRadarEngine {
             val cb = ultimoCallback
             reconectarAgendado = false
             if (radarAtivo && cb != null) {
-                // reconecta mantendo o callback atual da UI
                 conectarSomenteStream(filtro, cb)
             }
         }, 3000L)
@@ -171,10 +151,12 @@ object RealtimeLiquidationRadarEngine {
         radarAtivo = true
         ultimoFiltro = filtroSimbolo
         ultimoCallback = onAtualizarUi
+        atualizarStatus("🟡 Conectando ao stream Binance Futures...")
         val req = Request.Builder().url(url).build()
         wsLiquidacao = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 reconectarAgendado = false
+                atualizarStatus("🟢 AO VIVO · Binance Futures (forceOrder)")
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -188,11 +170,17 @@ object RealtimeLiquidationRadarEngine {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                atualizarStatus("🔴 Falha na conexão (${t.message ?: "rede"}) — reconectando...")
                 agendarReconexao()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (radarAtivo && code != 1000) agendarReconexao()
+                if (radarAtivo && code != 1000) {
+                    atualizarStatus("🟡 Conexão fechada ($code) — reconectando...")
+                    agendarReconexao()
+                } else if (!radarAtivo) {
+                    atualizarStatus("⚪ Radar pausado")
+                }
             }
         })
     }
@@ -234,17 +222,24 @@ object RealtimeLiquidationRadarEngine {
             historicoSessao.addFirst(ev)
         }
 
+        ultimaAtualizacaoMs = System.currentTimeMillis()
         val cb = ultimoCallback
-        mainHandler.post { cb?.invoke(ev) }
+        val st = ultimoStatusCallback
+        val status = "🟢 AO VIVO · Binance Futures · " + ev.horaMs
+        mainHandler.post {
+            cb?.invoke(ev)
+            st?.invoke(status)
+        }
     }
 
     /** Encerra o radar. */
-    fun pararRadar() {
+    fun pararRadar(silencioso: Boolean = false) {
         radarAtivo = false
         reconectarAgendado = false
         try { wsLiquidacao?.close(1000, "Radar pausado") } catch (_: Exception) {}
         try { wsLiquidacao?.cancel() } catch (_: Exception) {}
         wsLiquidacao = null
+        if (!silencioso) atualizarStatus("⚪ Radar pausado")
     }
 
     fun obterUltimasLiquidacoes(): List<EventoLiquidacao> =
@@ -334,8 +329,17 @@ object RealtimeLiquidationRadarEngine {
         header.addView(btnFiltro)
         card.addView(header)
 
+        val txtStatus = TextView(context).apply {
+            text = statusRadarTexto
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.textSecondary())
+            setPadding(0, 0, 0, dp(2))
+        }
+        card.addView(txtStatus)
+
         val txtResumo = TextView(context).apply {
-            text = "Conectando ao stream de liquidações em tempo real..."
+            text = "Aguardando dados reais de liquidação..."
             textSize = 10f
             typeface = Typeface.MONOSPACE
             setTextColor(tema.textSecondary())
@@ -380,7 +384,10 @@ object RealtimeLiquidationRadarEngine {
             (barraShort.layoutParams as LinearLayout.LayoutParams).weight = pctShort
             barraLong.requestLayout()
             barraShort.requestLayout()
-            txtResumo.text = "Longs Liq: $${formatarK(totalLong)} (${pctLong.toInt()}%)  |  Shorts Liq: $${formatarK(totalShort)} (${pctShort.toInt()}%)"
+            txtStatus.text = statusRadarTexto
+            txtStatus.setTextColor(tAtual.textSecondary())
+            val totalFmt = formatarK(totalLong + totalShort)
+            txtResumo.text = "Sessão: $totalFmt  |  Longs: $${formatarK(totalLong)} (${pctLong.toInt()}%)  |  Shorts: $${formatarK(totalShort)} (${pctShort.toInt()}%)"
             txtResumo.setTextColor(tAtual.textSecondary())
             feedContainer.removeAllViews()
             for (ev in obterUltimasLiquidacoes().take(6)) {
@@ -436,6 +443,9 @@ object RealtimeLiquidationRadarEngine {
             }
         }
 
+        txtStatus.setOnClickListener {
+            iniciarRadarLiquidacoes(context, modoFiltro) { renderizarFeed() }
+        }
         btnFiltro.setOnClickListener {
             modoFiltro = when (modoFiltro) {
                 "ALL" -> "BTC"
@@ -452,6 +462,7 @@ object RealtimeLiquidationRadarEngine {
             iniciarRadarLiquidacoes(context, modoFiltro) { renderizarFeed() }
         }
 
+        ultimoStatusCallback = { renderizarFeed() }
         renderizarFeed()
         iniciarRadarLiquidacoes(context, "ALL") { renderizarFeed() }
         return card

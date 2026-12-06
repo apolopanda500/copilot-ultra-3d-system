@@ -356,8 +356,8 @@ private fun sp(v: Float) = v * d * 0.96f
                     lastTouchXDown = event.x; lastTouchYDown = event.y
                     removeCallbacks(longPressRunnable)
                     if (!arrastandoEixoPreco) postDelayed(longPressRunnable, 420L)
-                    // Não trava o scroll do pai no DOWN: só trava quando detectar gesto horizontal/pinch/crosshair.
-                    parent?.requestDisallowInterceptTouchEvent(false)
+                    // Dentro do gráfico: captura gestos (pan/zoom/linhas). Para rolar a página, use a margem fora do gráfico.
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -370,39 +370,22 @@ private fun sp(v: Float) = v * d * 0.96f
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     velocityTracker?.addMovement(event)
-                    if (event.pointerCount >= 2) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        isPinching = true; gestoDefinido = true; aplicarPinch(event); return@setOnTouchListener true
-                    }
-                    if (isPinching) { parent?.requestDisallowInterceptTouchEvent(true); lastPanX = event.x; lastPanY = event.y; return@setOnTouchListener true }
+                    if (event.pointerCount >= 2) { isPinching = true; gestoDefinido = true; aplicarPinch(event); return@setOnTouchListener true }
+                    if (isPinching) { lastPanX = event.x; lastPanY = event.y; return@setOnTouchListener true }
                     val dxTotal = event.x - downX; val dyTotal = event.y - downY
                     if (!arrastandoCrosshair && (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop)) removeCallbacks(longPressRunnable)
                     if (arrastandoCrosshair) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
                         gestoDefinido = true; arrastou = true
                         crosshairX = event.x.coerceIn(padLeft, (width - axisW).toFloat())
                         crosshairY = event.y.coerceIn(lastTopo, (height - dp(22f)).toFloat())
                         lastPanX = event.x; lastPanY = event.y; invalidate(); return@setOnTouchListener true
                     }
                     if (!gestoDefinido) {
-                        if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) {
-                            gestoDefinido = true; arrastou = true
-                            val verticalDominante = abs(dyTotal) > abs(dxTotal) * 1.2f
-                            if (verticalDominante && !arrastandoEixoPreco && !longPressAtivo) {
-                                // Scroll vertical da página: libera o pai.
-                                gestoVertical = true
-                                parent?.requestDisallowInterceptTouchEvent(false)
-                                return@setOnTouchListener false
-                            }
-                            if (!longPressAtivo) mostrarCrosshair = false
-                        } else return@setOnTouchListener true
+                        if (abs(dxTotal) > touchSlop || abs(dyTotal) > touchSlop) { gestoDefinido = true; arrastou = true; if (!longPressAtivo) mostrarCrosshair = false }
+                        else return@setOnTouchListener true
                     }
-                    if (gestoVertical) {
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                        return@setOnTouchListener false
-                    }
-                    parent?.requestDisallowInterceptTouchEvent(true)
                     val dxPasso = event.x - lastPanX; val dyPasso = event.y - lastPanY
                     if (arrastandoEixoPreco) {
                         val dyEixo = event.y - lastPanY
@@ -786,6 +769,13 @@ private fun sp(v: Float) = v * d * 0.96f
             floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRoundRect(android.graphics.RectF(0f, 0f, w, h), dp(10f), dp(10f), bgPaint)
         bgPaint.shader = null
+        // Borda/grade externa do gráfico (visível em volta de toda a área).
+        val bordaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.2f)
+            color = Color.argb(210, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
+        }
+        canvas.drawRoundRect(android.graphics.RectF(dp(1f), dp(1f), w - dp(1f), h - dp(1f)), dp(10f), dp(10f), bordaPaint)
 
         if (closes.size < 2) {
             canvas.drawText(symbol, padLeft, dp(24f), textPaint)

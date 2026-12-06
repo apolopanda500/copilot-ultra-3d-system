@@ -169,17 +169,27 @@ object Mercado3Em1MasterSuiteBuilder {
         cardGrafico.addView(rowTfs)
         val chartFrame = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
-            setBackgroundColor(Color.parseColor("#0B1220"))
+            setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#0B1220"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#2A3F66"))
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 8)) }
+            ).apply { setMargins(dp(context, 4), dp(context, 6), dp(context, 4), dp(context, 12)) }
         }
-        chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 300))
+        chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 320))
         chartView.setBackgroundColor(Color.parseColor("#0B1220"))
         chartFrame.addView(chartView)
+        // Gutter explícito abaixo do gráfico para rolar a página sem disputar gesto com o gráfico.
+        val gutterAbaixo = android.view.View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 18))
+            setBackgroundColor(Color.TRANSPARENT)
+        }
         cardGrafico.addView(chartFrame)
+        cardGrafico.addView(gutterAbaixo)
         root.addView(cardGrafico)
 
         // ===== 2) WATCHLIST DINÂMICA =====
