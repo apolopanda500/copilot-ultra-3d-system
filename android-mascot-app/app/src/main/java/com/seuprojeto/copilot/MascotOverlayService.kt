@@ -94,8 +94,36 @@ class MascotOverlayService : Service() {
         @Volatile private var notificacaoFgsAtiva: Boolean = false
 
         /** Envia uma ordem real pelo mesmo canal de nuvem do comando de voz. */
-        fun enviarOrdemReal(payload: String) {
-            instance?.enviarParaNuvem(payload, false)
+        fun enviarOrdemReal(payload: String, context: Context? = null) {
+            val svc = instance
+            val ctx: Context? = context ?: svc
+            if (svc != null && !CopilotSettings.autoInteligencia) {
+                // Modo local: enviarParaNuvem retorna antes do HTTP, entao a ordem nao sai do aparelho.
+                ctx?.let {
+                    com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.registrar(
+                        it, payload, com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_LOCAL
+                    )
+                }
+                svc.enviarParaNuvem(payload, false)
+                return
+            }
+            if (svc == null) {
+                // Sem servico ativo a ordem nao sai do aparelho: registra a tentativa para /ordem.
+                ctx?.let {
+                    com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.registrar(
+                        it,
+                        payload,
+                        com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_FALHOU
+                    )
+                }
+                return
+            }
+            com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.registrar(
+                svc,
+                payload,
+                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_ENVIADO
+            )
+            svc.enviarParaNuvem(payload, false)
         }
 
         /** Remove a notificação fixa da bandeja sem matar o foreground service (app em primeiro plano). */
@@ -1776,6 +1804,9 @@ class MascotOverlayService : Service() {
         // Pose "trabalhando" enquanto a IA processa
         skeletalAnimator?.animateWorkingLoop()
 
+        // Ordem real: a resposta HTTP precisa atualizar o registro de /ordem (401, 5203, rede).
+        val ehOrdem = texto.trim().startsWith("ABRIR ORDEM", ignoreCase = true)
+
         Thread {
             try {
                 // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
@@ -1801,18 +1832,88 @@ class MascotOverlayService : Service() {
                     .build()
                 OkHttpClient().newCall(req).enqueue(object : Callback {
                     override fun onFailure(call: okhttp3.Call, e: IOException) {
+                        if (ehOrdem) {
+                            com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                                this@MascotOverlayService,
+                                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_REDE
+                            )
+                        }
                         Handler(Looper.getMainLooper()).post {
                             skeletalAnimator?.resetToIdlePose()
                             audioEngine.speak("Erro de rede na nuvem.")
                         }
                     }
                     override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                        // Animators/TTS so podem rodar na thread principal — nunca na thread do OkHttp
-                        Handler(Looper.getMainLooper()).post {
-                            response.use { res ->
-                                val resp = JSONObject(res.body?.string() ?: "{}").optString("resposta", "")
-                                processarRespostaDaNuvem(resp)
+                        val httpCode = response.code
+                        val bodyStr = try { response.body?.string() ?: "{}" } catch (_: Exception) { "{}" }
+                        try { response.close() } catch (_: Exception) {}
+
+                        if (ehOrdem) {
+                            com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                                this@MascotOverlayService,
+                                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.statusDoHttp(httpCode)
+                            )
+                        }
+
+                        val jsonResp = runCatching { JSONObject(bodyStr) }.getOrDefault(JSONObject())
+                        val resp = jsonResp.optString("resposta", "")
+
+                        // Ordem real: registra status no hub e faz polling curto do desfecho MT5.
+                        if (ehOrdem) {
+                            val orderId = jsonResp.optString("order_id", jsonResp.optString("id", jsonResp.optString("ticket", "")))
+                                .ifBlank { "LOCAL-${System.currentTimeMillis()}" }
+                            val statusInicial = if (httpCode in 200..299) "ENVIADO AO HUB" else "ERRO HTTP $httpCode"
+                            val detalheInicial = if (httpCode in 200..299) {
+                                "Aguardando leitura do EA XAU_AI_PRO (verifique allowlist WebRequest)."
+                            } else {
+                                "Hub respondeu HTTP $httpCode."
                             }
+                            runCatching {
+                                com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, statusInicial, detalheInicial)
+                            }
+
+                            if (httpCode in 200..299) {
+                                val baseUrl = DynamicEndpointManager.getUrl(this@MascotOverlayService).trimEnd('/')
+                                val tokenHub = DynamicEndpointManager.getToken(this@MascotOverlayService)
+                                for (tentativa in 1..4) {
+                                    try { Thread.sleep(1500L) } catch (_: Exception) {}
+                                    val respStatus = runCatching {
+                                        val conn = (java.net.URL("$baseUrl/mt5/status/$orderId").openConnection() as java.net.HttpURLConnection).apply {
+                                            requestMethod = "GET"
+                                            connectTimeout = 5_000
+                                            readTimeout = 5_000
+                                            if (tokenHub.isNotBlank()) setRequestProperty("x-token", tokenHub)
+                                        }
+                                        if (conn.responseCode in 200..299) {
+                                            conn.inputStream.bufferedReader().use { it.readText() }
+                                        } else null
+                                    }.getOrNull() ?: continue
+
+                                    val jsonStatus = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(respStatus) ?: continue
+                                    val estadoMt5 = jsonStatus.optString("status", "").uppercase()
+                                    val ticket = jsonStatus.optString("ticket", "")
+                                    val motivo = jsonStatus.optString("reason", jsonStatus.optString("error", ""))
+                                    when {
+                                        estadoMt5 in listOf("EXECUTED", "FILLED", "OK") -> {
+                                            val info = "Ticket #$ticket".trim()
+                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "EXECUTADO NO MT5", info) }
+                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "EXECUTADO NO MT5 | $info") }
+                                            break
+                                        }
+                                        estadoMt5 in listOf("REJECTED", "ERROR", "BLOCKED") -> {
+                                            val motivoPt = com.seuprojeto.copilot.automation.engine.AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(motivo.ifBlank { "Bloqueado pelo RiskCenter/Mercado fechado" })
+                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "RECUSADO NO MT5", motivoPt) }
+                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "RECUSADO NO MT5 | $motivoPt") }
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Animators/TTS so podem rodar na thread principal - nunca na thread do OkHttp
+                        Handler(Looper.getMainLooper()).post {
+                            processarRespostaDaNuvem(resp)
                         }
                     }
                 })

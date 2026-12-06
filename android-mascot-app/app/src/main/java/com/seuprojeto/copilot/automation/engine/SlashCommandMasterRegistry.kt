@@ -74,6 +74,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/cron", "Sistema Real", "/cron [seg] <comando> | /cron stop", "Agenda um comando real em loop (ex.: /cron 10 uptime) ou lista os alarmes"),
         DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
         DefinicaoComandoSlash("/operar", "Mercado", "/operar <ativo> <compra|venda> <lote>", "Prepara ordem real com diálogo de confirmação antes de enviar"),
+        DefinicaoComandoSlash("/ordem", "Mercado", "/ordem [limpar]", "Mostra a última ordem enviada ao hub (hora, ativo, lado, lote, alvo e status de confirmação)"),
         DefinicaoComandoSlash("/apps", "Android", "/apps [filtro]", "Lista dinamicamente todos os aplicativos instalados no aparelho"),
         DefinicaoComandoSlash("/appinfo", "Android", "/appinfo <nome_ou_pacote>", "Mostra pacote, versão e tipo do aplicativo instalado"),
         DefinicaoComandoSlash("/fechar", "Android", "/fechar <nome_ou_pacote>", "Encerra processos em segundo plano do aplicativo alvo"),
@@ -164,6 +165,7 @@ object SlashCommandMasterRegistry {
                 • Evolução & Poder: Nível ${hud.nivel} (${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP) · ${hud.poderTotalFormatado}
                 • Workspace Ativo: ${proj.name} ($arqs arquivo(s))
                 • Mercado Focado: $ativo
+                • Última ordem: ${UltimaOrdemRegistro.linhaCurta(context)}
             """.trimIndent()
         }
 
@@ -352,12 +354,21 @@ object SlashCommandMasterRegistry {
                     .setTitle("Confirmar ordem REAL?")
                     .setMessage(resumo)
                     .setPositiveButton("Enviar ordem") { _, _ ->
-                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(payload)
+                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(payload, context)
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()
             }
             return "⚠️ Ordem preparada (sem fixos): $lado $ativo lote $loteSeguro | $alvoTxt | $slTxt. Confirme no diálogo para enviar."
+        }
+
+        // 2f2. ÚLTIMA ORDEM ENVIADA (/ordem) — registro local, sem consultar o MT5
+        if (token == "/ordem" || token == "/ultimaordem" || token == "/ordens") {
+            if (arg.startsWith("limp") || arg.startsWith("reset") || arg.startsWith("apag")) {
+                UltimaOrdemRegistro.limpar(context)
+                return "🧹 Registro local da última ordem apagado."
+            }
+            return UltimaOrdemRegistro.resumo(context)
         }
 
         // 2g. CHAVES DE API (/key) - mesma lógica do agente, agora acessível no Terminal

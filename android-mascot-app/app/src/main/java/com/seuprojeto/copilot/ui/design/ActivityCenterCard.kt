@@ -6,7 +6,7 @@
  * E-MAIL: rickjax123@gmail.com
  * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
  * ============================================================================
- * CENTRAL DE ATIVIDADES â€” eventos reais em linguagem humana, sem cara de terminal.
+ * CENTRAL DE ATIVIDADES — eventos reais em linguagem humana, sem cara de terminal.
  * ============================================================================
  */
 package com.seuprojeto.copilot.ui.design
@@ -153,8 +153,8 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
                 CategoriaEvento.SISTEMA -> "âš™ï¸" to "#94A3B8"
             }
 
-            // Uma linha por evento: Ã­cone + tÃ­tulo Â· detalhe (elipsado) + hora.
-            val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} Â· ${ev.detalhe}"
+            // Uma linha por evento: ícone + título · detalhe (elipsado) + hora.
+            val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} · ${ev.detalhe}"
             val itemRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL

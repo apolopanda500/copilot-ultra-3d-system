@@ -1541,6 +1541,7 @@ class MainActivity : AppCompatActivity() {
             "/exportar" to "/exportar",
             "/git push" to "/git push ",
             "/status" to "/status",
+            "/ordem" to "/ordem",
             "/mercado" to "/mercado "
         ).forEach { (label, cmd) ->
             chipsRapidos.addView(CopilotDesignSystem.createButton(this, label, CopilotDesignSystem.Tone.NEUTRAL, false, true) {

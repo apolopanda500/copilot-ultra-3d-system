@@ -19,6 +19,7 @@
 #property strict
 
 input string InpHubUrl = "https://copilot-ultra-3d-hub.onrender.com/comando"; // URL do Hub /comando (producao ou localhost)
+input string InpApiToken = "";   // COPILOT_TOKEN do Hub. Vazio = sem autenticacao (o Hub responde 401)
 input int    InpTimeoutMs = 5000;
 
 //+------------------------------------------------------------------+
@@ -37,7 +38,15 @@ bool EnviarSinalParaMascote(string comando, string mensagem)
 
    StringToCharArray(jsonPayload, postData, 0, StringLen(jsonPayload), CP_UTF8);
 
+   // Token no cabecalho: o hub na nuvem le "x-token"; o gateway local
+   // (uvicorn backend.fastapi_gateway:app em 127.0.0.1:9027) le "Authorization: Bearer".
+   // Enviar os dois: quem nao reconhece um cabecalho simplesmente o ignora.
    string headers = "Content-Type: application/json; charset=utf-8\r\n";
+   if(StringLen(InpApiToken) > 0)
+   {
+      headers += "x-token: " + InpApiToken + "\r\n";
+      headers += "Authorization: Bearer " + InpApiToken + "\r\n";
+   }
 
    ResetLastError();
    int res = WebRequest("POST", InpHubUrl, headers, InpTimeoutMs, postData, resultData, resultHeaders);
@@ -49,8 +58,11 @@ bool EnviarSinalParaMascote(string comando, string mensagem)
    }
    else
    {
-      Print("[CopilotBridge] Falha HTTP ", res, " | Erro: ", GetLastError(),
-            " (verifique Ferramentas > Opcoes > Expert Advisors > Permitir WebRequest)");
+      int err = GetLastError();
+      Print("[CopilotBridge] Falha HTTP ", res, " | Erro: ", err,
+            (res == 401 || res == 403 || err == 5203
+               ? " (autenticacao/HTTP: preencha InpApiToken com o COPILOT_TOKEN do Hub)"
+               : " (verifique Ferramentas > Opcoes > Expert Advisors > Permitir WebRequest)"));
       return false;
    }
 }
