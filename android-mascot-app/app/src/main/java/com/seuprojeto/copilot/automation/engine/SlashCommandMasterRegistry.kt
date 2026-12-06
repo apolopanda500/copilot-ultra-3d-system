@@ -256,6 +256,34 @@ object SlashCommandMasterRegistry {
             return "📺 Mini Tela Flutuante (PiP) ativada. Toque na miniatura para expandir."
         }
 
+        // 2e. SETUP PRÉ-OPERAÇÃO (tudo visível, pouco digitar)
+        if (token == "/setup" || token == "/analise" || token == "/analisar") {
+            val ativo = (arg.ifBlank { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifBlank { "BTCUSD" } }).trim().uppercase()
+            val q = try { com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
+            val preco = q?.preco ?: 0.0
+            val varPct = q?.variacaoPct ?: 0.0
+            val tendencia = when {
+                varPct > 0.15 -> "ALTA (curto prazo)"
+                varPct < -0.15 -> "BAIXA (curto prazo)"
+                else -> "LATERAL/NEUTRA"
+            }
+            val direcao = if (varPct >= 0) "COMPRA" else "VENDA"
+            val precoStr = if (preco > 0) String.format(java.util.Locale.US, "%.2f", preco) else "sem cotação"
+            val varStr = String.format(java.util.Locale.US, "%+.2f%%", varPct)
+            return buildString {
+                appendLine("📊 SETUP $ativo (tudo visível)")
+                appendLine("Preço: $precoStr ($varStr)")
+                appendLine("Tendência: $tendencia")
+                appendLine("Indicadores: EMA9/21/200 · RSI · ATR/volatilidade · spread (ver gráfico)")
+                appendLine("Scripts/EAs: XAU_AI_PRO / scripts do gráfico (ver MT5)")
+                appendLine("Risco (sua estratégia): lote 0.01 | sem stop inicial | +1 segura | +2 trava $0.50 | TP $4")
+                appendLine("Sugestão: $direcao (confirmar no gráfico)")
+                appendLine()
+                appendLine("1 toque (copiar/colar):")
+                append("/operar $ativo ${if (direcao=="COMPRA") "compra" else "venda"} 0.01 alvo 2 semstop")
+            }.trim()
+        }
+
         // 2f. OPERAR: ordem real com confirmação explícita (sem SL/TP fixos; do seu jeito)
         if (token == "/operar") {
             val act = context as? android.app.Activity
