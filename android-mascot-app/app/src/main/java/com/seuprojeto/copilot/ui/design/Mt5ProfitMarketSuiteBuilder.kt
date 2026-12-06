@@ -593,7 +593,11 @@ object Mt5ProfitMarketSuiteBuilder {
         chartView.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(context, 295)
-        )
+        ).apply {
+            // Margem de toque ao redor do gráfico: gestos na borda rolam a página
+            // em vez de serem capturados pelo pan/zoom do gráfico.
+            setMargins(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
+        }
         cardChart.addView(chartView)
         cardChart.addView(
             ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(

@@ -252,6 +252,34 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
      * Matriz de saúde das rotas gratuitas. Mostra apenas se a chave existe,
      * nunca o valor. Usada pelo diagnóstico local sem depender de LLM.
      */
+    /**
+     * Catálogo de modelos gratuitos por provedor (comando /modelos do Terminal).
+     * Modelos ":free" rotacionam periodicamente (janela de 24h em vários provedores),
+     * por isso a lista é lida do estado atual do roteador a cada chamada.
+     */
+    fun catalogoModelosGratuitos(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        fun tem(k: String) = (prefs.getString(k, "") ?: "").isNotBlank()
+        val st = statusAtual
+        return buildString {
+            appendLine("🧠 MODELOS GRATUITOS DISPONÍVEIS")
+            appendLine("Modelo ativo agora: ${st.modeloAtivo}")
+            appendLine()
+            appendLine("• Pollinations (zero-key, sempre disponível):")
+            appendLine("   - openai-coder · openai (texto/código) · flux (imagem)")
+            appendLine("• OpenRouter (:free rotativo 24h) [${if (tem("key_openrouter")) "chave ok" else "sem chave"}]")
+            MODELOS_OPENROUTER.forEach { appendLine("   - ${it.second}  (${it.first})") }
+            appendLine("• Groq (free tier) [${if (tem("key_groq")) "chave ok" else "sem chave"}]")
+            MODELOS_GROQ.forEach { appendLine("   - ${it.second}  (${it.first})") }
+            appendLine("• Cerebras (free tier) [${if (tem("key_cerebras")) "chave ok" else "sem chave"}]")
+            MODELOS_CEREBRAS.forEach { appendLine("   - ${it.second}  (${it.first})") }
+            appendLine("• Outros com chave: Gemini, HuggingFace, Mistral, OpenAI, Anthropic, xAI, OpenCode, Cline, Custom")
+            appendLine()
+            append("Os modelos ':free' rodam em janelas rotativas (≈24h) e são regenerados: ")
+            append("se um falhar, o roteador tenta o próximo automaticamente. Use /key para configurar chaves.")
+        }
+    }
+
     fun matrizSaudeGratuita(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun estado(k: String) = if ((prefs.getString(k, "") ?: "").isNotBlank()) "chave configurada" else "sem chave"

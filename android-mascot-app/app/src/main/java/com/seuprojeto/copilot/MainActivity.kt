@@ -997,7 +997,7 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             background = com.seuprojeto.copilot.ui.design.ClineStyleTerminalBackgroundAndBlocks.criarFundoGradeCline(this@MainActivity)
             setPadding(CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2), CopilotDesignSystem.dp(this@MainActivity,2))
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.33f).toInt()).apply {
                 topMargin = CopilotDesignSystem.dp(this@MainActivity,10)
             }
             setOnTouchListener { v, event ->

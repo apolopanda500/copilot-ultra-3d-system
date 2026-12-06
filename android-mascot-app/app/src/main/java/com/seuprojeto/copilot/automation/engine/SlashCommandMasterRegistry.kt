@@ -74,6 +74,14 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/foto", "Multimídia", "/foto <descrição>", "Gera uma arte PNG 1080x1080 real no aparelho"),
         DefinicaoComandoSlash("/audio", "Multimídia", "/audio <texto>", "Sintetiza voz PT-BR em arquivo WAV real"),
         DefinicaoComandoSlash("/video", "Multimídia", "/video <título>", "Renderiza um vídeo MP4 H.264 real (720x1280, 30 FPS)"),
+        DefinicaoComandoSlash("/modelos", "Agentes IA", "/modelos", "Lista os modelos gratuitos disponíveis por provedor (rotação 24h)"),
+        DefinicaoComandoSlash("/mcp", "Agentes IA", "/mcp [add nome url | listar | remover nome]", "Gerencia servidores MCP conectados"),
+        DefinicaoComandoSlash("/skills", "Agentes IA", "/skills", "Lista skills/extensões reais disponíveis"),
+        DefinicaoComandoSlash("/hora", "Utilitários", "/hora", "Hora local atual"),
+        DefinicaoComandoSlash("/data", "Utilitários", "/data", "Data de hoje por extenso"),
+        DefinicaoComandoSlash("/baixar", "Utilitários", "/baixar <url> [nome]", "Baixa um arquivo da internet para a pasta Downloads"),
+        DefinicaoComandoSlash("/sha256", "Utilitários", "/sha256 <arquivo>", "Calcula o SHA-256 real de um arquivo do projeto"),
+        DefinicaoComandoSlash("/buscar", "Utilitários", "/buscar <texto>", "Procura texto em todos os arquivos do projeto ativo"),
 
         // 6. UTILITÁRIOS DE ENGENHARIA OFFLINE
         DefinicaoComandoSlash("/calc", "Utilitários", "/calc <expressão>", "Calculadora matemática de precisão offline"),
@@ -232,6 +240,80 @@ object SlashCommandMasterRegistry {
         // 2g. CHAVES DE API (/key) - mesma lógica do agente, agora acessível no Terminal
         if (token == "/key") {
             return CopilotProAgentCore(context).configurarChaveDoTerminal(cmd)
+        }
+
+        // 2g2. MODELOS GRATUITOS DISPONÍVEIS (/modelos)
+        if (token == "/modelos" || token == "/models") {
+            return FreeModels2026Router.catalogoModelosGratuitos(context)
+        }
+
+        // 2g3. MCP CONECTADO & SKILLS (/mcp, /skills)
+        if (token == "/mcp") {
+            return OmniSkillsMcpPluginRegistry.gerenciarMcp(context, arg)
+        }
+        if (token == "/skills") {
+            return OmniSkillsMcpPluginRegistry.listarTodasSkillsReais(context)
+        }
+
+        // 2g4. UTILITÁRIOS GERAIS (/hora, /data, /baixar, /sha256, /buscar)
+        if (token == "/hora" || token == "/agora") {
+            val agora = java.util.Calendar.getInstance()
+            return "🕒 %02d:%02d:%02d (horário local)".format(
+                agora.get(java.util.Calendar.HOUR_OF_DAY), agora.get(java.util.Calendar.MINUTE), agora.get(java.util.Calendar.SECOND)
+            )
+        }
+        if (token == "/data" || token == "/hoje") {
+            return "📅 " + java.text.SimpleDateFormat("dd/MM/yyyy (EEEE)", java.util.Locale("pt", "BR")).format(java.util.Date())
+        }
+        if (token == "/baixar" || token == "/download") {
+            if (arg.isBlank()) return "Uso: /baixar <url> [nome_do_arquivo]"
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val url = arg.substringBefore(" ").let { if (it.startsWith("http")) it else "https://$it" }
+                    val nome = arg.substringAfter(" ", "").trim().ifBlank {
+                        url.substringAfterLast('/').substringBefore('?').ifBlank { "download_${System.currentTimeMillis()}" }
+                    }
+                    val client = okhttp3.OkHttpClient()
+                    val req = okhttp3.Request.Builder().url(url).header("User-Agent", "CopilotUltra3D/13.0").build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext "⚠️ HTTP ${resp.code} ao baixar $url"
+                        val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        dir.mkdirs()
+                        val saida = File(dir, nome)
+                        resp.body?.byteStream()?.use { entrada -> saida.outputStream().use { saida2 -> entrada.copyTo(saida2) } }
+                        "⬇️ Baixado: ${saida.name} (${saida.length() / 1024} KB) em ${saida.absolutePath}"
+                    }
+                } catch (e: Exception) {
+                    "⚠️ Falha no download: ${e.message}"
+                }
+            }
+        }
+        if (token == "/sha256") {
+            if (arg.isBlank()) return "Uso: /sha256 <arquivo>"
+            val alvo = File(AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context), arg)
+            if (!alvo.isFile) return "⚠️ Arquivo não encontrado: ${alvo.absolutePath}"
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            alvo.inputStream().use { ins ->
+                val buf = ByteArray(8192)
+                while (true) {
+                    val n = ins.read(buf)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            return "🔐 SHA-256(${alvo.name}) = " + md.digest().joinToString("") { "%02x".format(it) }
+        }
+        if (token == "/buscar" || token == "/grep") {
+            if (arg.isBlank()) return "Uso: /buscar <texto>"
+            val raiz = AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context)
+            val achados = raiz.walkTopDown()
+                .filter { it.isFile && it.length() < 2_000_000 }
+                .flatMap { f ->
+                    runCatching { f.useLines { ls -> ls.mapIndexedNotNull { i, l -> if (l.contains(arg, true)) "${f.name}:${i + 1}: ${l.trim().take(90)}" else null }.toList() }.asSequence() }.getOrDefault(emptySequence())
+                }
+                .take(30).toList()
+            return if (achados.isEmpty()) "Nenhuma ocorrência de '$arg' em ${raiz.name}."
+            else "🔎 ${achados.size} ocorrência(s) de '$arg':\n" + achados.joinToString("\n")
         }
 
         // 2h. GERENCIADOR DINÂMICO DE APPS INSTALADOS (/apps, /appinfo, /fechar, /appcfg)
