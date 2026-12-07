@@ -121,6 +121,11 @@ object FreeModels2026Router {
     var statusAtual = StatusContextoAgente("Pollinations-Coder (Grátis)", 0, LIMITE_TOKENS_PADRAO, 0)
         private set
 
+    /** Sincroniza o nome do modelo ativo sem tocar no histórico de tokens da sessão. */
+    fun sincronizarStatusAtual(modeloAtualizado: String) {
+        statusAtual = statusAtual.copy(modeloAtivo = modeloAtualizado)
+    }
+
     fun salvarChavesOpcionaisGratuitas(
         context: Context,
         openRouterKey: String = "",

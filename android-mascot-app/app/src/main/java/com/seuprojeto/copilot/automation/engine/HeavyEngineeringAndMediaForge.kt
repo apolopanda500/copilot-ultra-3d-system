@@ -6,8 +6,11 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -34,9 +37,11 @@ object HeavyEngineeringAndMediaForge {
     private const val LIMITE_ARQUIVOS = 45
     private const val LIMITE_BYTES_ARQUIVO = 150_000
 
-    private fun tokenGithub(context: Context): String =
-        context.applicationContext.getSharedPreferences(PREFS_MODELOS, Context.MODE_PRIVATE)
-            .getString(CHAVE_GITHUB, "")?.trim().orEmpty()
+    private fun tokenGithub(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_MODELOS, Context.MODE_PRIVATE)
+        return sp.getString(CHAVE_GITHUB, "")?.trim().orEmpty()
+            .ifEmpty { sp.getString("key_github_classic", "")?.trim().orEmpty() }
+    }
 
     private fun normalizarOwnerRepo(ownerRepo: String): String =
         ownerRepo.trim()
@@ -62,32 +67,44 @@ object HeavyEngineeringAndMediaForge {
         val appCtx = context.applicationContext
         try {
             val limpo = normalizarOwnerRepo(ownerRepo)
-            if (limpo.count { it == '/' } != 1 || limpo.isBlank()) {
-                return@withContext Result.failure(Exception("Informe o repositorio como usuario/repositorio."))
+            if (limpo.isBlank() || limpo.count { it == '/' } != 1) {
+                return@withContext Result.failure(Exception("Informe o repositório como usuario/repositorio."))
             }
-            val destino = File(appCtx.filesDir, "copilot_workspace/${codificarSegmento(limpo.substringAfterLast('/'))}").apply { mkdirs() }
+            val token = tokenGithub(appCtx)
+            val nomePasta = codificarSegmento(limpo.substringAfterLast('/'))
+            val destino = File(appCtx.filesDir, "copilot_workspace/$nomePasta").apply { mkdirs() }
             val raizDestino = destino.canonicalPath
 
-            onProgresso("Lendo arvore de $limpo ($branch)...")
+            onProgresso("Lendo árvore de $limpo ($branch)...")
             val treeUrl = URL("https://api.github.com/repos/$limpo/git/trees/${codificarSegmento(branch)}?recursive=1")
             val conn = (treeUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 12_000
                 readTimeout = 15_000
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("User-Agent", "CopilotUltra3D-Forge/12.0")
-                val token = tokenGithub(appCtx)
                 if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
             }
-            val codigo = conn.responseCode
-            if (codigo !in 200..299) {
-                return@withContext Result.failure(Exception("GitHub Trees API respondeu HTTP $codigo."))
+
+            val jsonTree: JSONObject
+            try {
+                val codigo = conn.responseCode
+                if (codigo !in 200..299) {
+                    return@withContext Result.failure(Exception("GitHub Trees API respondeu HTTP $codigo."))
+                }
+                val rawStr = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                jsonTree = SafeReadingGuard.parseJsonSeguro(rawStr)
+                    ?: return@withContext Result.failure(Exception("Resposta inválida da API de árvore do GitHub."))
+            } finally {
+                conn.disconnect()
             }
-            val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-            if (json.optBoolean("truncated", false)) {
-                onProgresso("Arvore extensa: serao baixados apenas os primeiros $LIMITE_ARQUIVOS arquivos.")
+
+            if (jsonTree.optBoolean("truncated", false)) {
+                onProgresso("Árvore extensa: serão baixados os primeiros $LIMITE_ARQUIVOS arquivos.")
             }
-            val tree = json.optJSONArray("tree") ?: JSONArray()
+
+            val tree = jsonTree.optJSONArray("tree") ?: JSONArray()
             var baixados = 0
             var ignorados = 0
 
@@ -95,34 +112,56 @@ object HeavyEngineeringAndMediaForge {
                 if (baixados >= LIMITE_ARQUIVOS) break
                 val item = tree.optJSONObject(i) ?: continue
                 if (item.optString("type") != "blob") continue
+
                 val path = item.optString("path")
-                if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." }) continue
+                if (path.isBlank() || path.startsWith("/") || path.split('/').any { it == ".." }) {
+                    ignorados++
+                    continue
+                }
                 val size = item.optInt("size", 0)
-                if (size > LIMITE_BYTES_ARQUIVO) { ignorados++; continue }
+                if (size > LIMITE_BYTES_ARQUIVO) {
+                    ignorados++
+                    continue
+                }
 
                 val rawUrl = URL("https://raw.githubusercontent.com/$limpo/${codificarSegmento(branch)}/${codificarCaminho(path)}")
-                val raw = (rawUrl.openConnection() as HttpURLConnection).apply {
+                val rawConn = (rawUrl.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
                     connectTimeout = 8_000
                     readTimeout = 10_000
+                    setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "CopilotUltra3D-Forge/12.0")
+                    if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
                 }
-                if (raw.responseCode !in 200..299) { ignorados++; continue }
-                val conteudo = raw.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val alvo = File(destino, path)
-                if (!alvo.canonicalPath.startsWith(raizDestino)) continue
-                alvo.parentFile?.mkdirs()
-                alvo.writeText(conteudo, Charsets.UTF_8)
-                baixados++
-                if (baixados % 10 == 0) onProgresso("Baixados $baixados arquivos...")
+
+                try {
+                    if (rawConn.responseCode !in 200..299) {
+                        ignorados++
+                        continue
+                    }
+                    val conteudo = rawConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val alvo = File(destino, path)
+                    if (!alvo.canonicalPath.startsWith(raizDestino + File.separator)) {
+                        ignorados++
+                        continue
+                    }
+                    alvo.parentFile?.mkdirs()
+                    alvo.writeText(conteudo, Charsets.UTF_8)
+                    baixados++
+                    if (baixados % 10 == 0) onProgresso("Baixados $baixados arquivos...")
+                } catch (_: Exception) {
+                    ignorados++
+                } finally {
+                    rawConn.disconnect()
+                }
             }
 
             registrarAprendizadoTecnico(appCtx, "Clone via GitHub Trees API: $limpo ($baixados arquivos).")
-            Result.success("Repositorio '$limpo' clonado em copilot_workspace/${destino.name} ($baixados arquivos, $ignorados ignorados por tamanho/seguranca).")
+            Result.success("✅ Repositório '$limpo' clonado em copilot_workspace/${destino.name} ($baixados arquivos, $ignorados ignorados).")
         } catch (e: Exception) {
             Result.failure(Exception("Falha no clone: ${e.message.orEmpty().take(200)}"))
         }
     }
-
     /** 2. Dispara workflow de build de APK na nuvem (GitHub Actions). */
     suspend fun dispararBuildApkNaNuvem(
         context: Context,
@@ -133,12 +172,13 @@ object HeavyEngineeringAndMediaForge {
         val appCtx = context.applicationContext
         val token = tokenGithub(appCtx)
         if (token.isBlank()) {
-            return@withContext Result.failure(Exception("Conecte sua conta GitHub (chave privada do app) para disparar builds remotos."))
+            return@withContext Result.failure(Exception("Conecte sua conta GitHub (/key github <token>) para disparar builds remotos."))
         }
-        try {
-            val limpo = normalizarOwnerRepo(ownerRepo)
-            val url = URL("https://api.github.com/repos/$limpo/actions/workflows/${codificarSegmento(workflowFile)}/dispatches")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+
+        val limpo = normalizarOwnerRepo(ownerRepo)
+        val url = URL("https://api.github.com/repos/$limpo/actions/workflows/${codificarSegmento(workflowFile)}/dispatches")
+        val conn = runCatching {
+            (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 12_000
@@ -149,29 +189,36 @@ object HeavyEngineeringAndMediaForge {
                 setRequestProperty("User-Agent", "CopilotUltra3D-Forge/12.0")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
+        }.getOrNull() ?: return@withContext Result.failure(Exception("Falha ao conectar ao GitHub Actions."))
+
+        return@withContext try {
             conn.outputStream.use { it.write(JSONObject().put("ref", branch).toString().toByteArray(Charsets.UTF_8)) }
             val codigo = conn.responseCode
             if (codigo !in 200..299) {
-                return@withContext Result.failure(Exception("Falha ao disparar workflow (HTTP $codigo)."))
+                val err = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val erro = runCatching { SafeReadingGuard.parseJsonSeguro(err)?.optString("message", "").orEmpty() }.getOrDefault("")
+                Result.failure(Exception("Falha ao disparar workflow (HTTP $codigo): ${(erro.ifBlank { err }).take(160)}"))
+            } else {
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Build APK Disparado", "$limpo ($branch) via $workflowFile")
+                registrarAprendizadoTecnico(appCtx, "Build APK na nuvem disparado: $limpo ($branch).")
+                Result.success("🚀 Build na nuvem iniciado em $limpo ($branch). Acompanhe a aba Actions do GitHub.")
             }
-            CentralEventHub.registrar(
-                CategoriaEvento.SISTEMA,
-                "Build APK Disparado",
-                "$limpo ($branch) via $workflowFile"
-            )
-            registrarAprendizadoTecnico(appCtx, "Build APK na nuvem disparado: $limpo ($branch).")
-            Result.success("Build na nuvem iniciado em $limpo ($branch). Acompanhe a aba Actions do GitHub; o APK sera publicado quando o runner terminar. Envie seus commits antes de disparar.")
         } catch (e: Exception) {
             Result.failure(Exception("Falha no build remoto: ${e.message.orEmpty().take(200)}"))
+        } finally {
+            conn.disconnect()
         }
     }
-
     /** 3. Sintetiza um arquivo WAV real (pasta Music/CopilotAudio do app, sem pedir permissao de storage). */
     suspend fun gerarArquivoAudioReal(
         context: Context,
         textoParaFalar: String,
         nomeArquivo: String = "Copilot_Audio"
     ): Result<File> = withContext(Dispatchers.Main) {
+        val textoLimpo = textoParaFalar.trim()
+        if (textoParaFalar.isBlank() || textoLimpo.isEmpty()) {
+            return@withContext Result.failure(Exception("Informe o texto que deve ser convertido em áudio."))
+        }
         val appCtx = context.applicationContext
         val base = appCtx.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
             ?: File(appCtx.filesDir, "Music")
@@ -187,11 +234,11 @@ object HeavyEngineeringAndMediaForge {
             }
             tts = TextToSpeech(appCtx) { status ->
                 if (status != TextToSpeech.SUCCESS) {
-                    finalizar(Result.failure(Exception("Motor de sintese de audio indisponivel.")))
+                    finalizar(Result.failure(Exception("Motor de síntese de áudio indisponível.")))
                     return@TextToSpeech
                 }
                 val motor = tts ?: run {
-                    finalizar(Result.failure(Exception("Motor de audio nao inicializado.")))
+                    finalizar(Result.failure(Exception("Motor de áudio não inicializado.")))
                     return@TextToSpeech
                 }
                 try { motor.language = Locale("pt", "BR") } catch (_: Exception) {}
@@ -199,29 +246,28 @@ object HeavyEngineeringAndMediaForge {
                 motor.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {
-                        try {
-                            val verificado = if (destino.exists() && destino.length() > 0L) destino else null
-                            val finalFile = verificado?.let {
-                                UniversalFilePersistenceManager.salvarLocalmente(
-                                    appCtx, it.readBytes(), it.name, UniversalFilePersistenceManager.TipoArquivo.AUDIO
-                                ) ?: it
-                            } ?: destino
-                            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Audio Gerado", finalFile.absolutePath)
-                            registrarAprendizadoTecnico(appCtx, "Audio WAV sintetizado: ${finalFile.name}")
+                        CoroutineScope(Dispatchers.IO).launch {
+                            val finalFile = runCatching {
+                                if (destino.exists() && destino.length() > 0L) {
+                                    UniversalFilePersistenceManager.salvarLocalmente(
+                                        appCtx, destino.readBytes(), destino.name, UniversalFilePersistenceManager.TipoArquivo.AUDIO
+                                    ) ?: destino
+                                } else destino
+                            }.getOrDefault(destino)
+                            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Áudio Gerado", finalFile.absolutePath)
+                            registrarAprendizadoTecnico(appCtx, "Áudio WAV sintetizado: ${finalFile.name}")
                             finalizar(Result.success(finalFile))
-                        } catch (_: Exception) {
-                            finalizar(Result.success(destino))
                         }
                     }
                     override fun onError(id: String?) {
-                        finalizar(Result.failure(Exception("Erro ao gravar arquivo de audio.")))
+                        finalizar(Result.failure(Exception("Erro ao gravar arquivo de áudio.")))
                     }
                     override fun onStop(id: String?, interrupted: Boolean) {
-                        if (interrupted) finalizar(Result.failure(Exception("Sintese interrompida.")))
+                        if (interrupted) finalizar(Result.failure(Exception("Síntese interrompida.")))
                     }
                 })
                 try {
-                    motor.synthesizeToFile(textoParaFalar.take(1500), null, destino, utteranceId)
+                    motor.synthesizeToFile(textoLimpo.take(1500), null, destino, utteranceId)
                 } catch (e: Exception) {
                     finalizar(Result.failure(Exception("Falha ao sintetizar: ${e.message.orEmpty().take(120)}")))
                 }
@@ -229,13 +275,14 @@ object HeavyEngineeringAndMediaForge {
             cont.invokeOnCancellation { try { tts?.shutdown() } catch (_: Exception) {} }
         }
     }
-
     /** Vídeo MP4 animado real, usando o motor nativo verificado. */
     suspend fun gerarVideoAnimadoMp4Real(context: Context, temaVideo: String, duracaoSegundos: Int = 4): Result<File> =
         MultimodalStudioCreatorEngine.gerarVideoMp4Real(context.applicationContext, temaVideo, duracaoSegundos)
 
     /** 4. Correcao automatica de redacao/codigo usando o roteador de modelos ja existente. */
     suspend fun corrigirEAjustarEscrita(context: Context, textoOuCodigo: String): String {
+        val entrada = textoOuCodigo.trim()
+        if (textoOuCodigo.isBlank() || entrada.isEmpty()) return "Informe o texto ou código que deseja revisar."
         val systemPrompt = """
             Voce e o revisor inteligente do Copilot.
             Se o texto for portugues/redacao: corrija ortografia, acentuacao, clareza e devolva a versao pronta.
@@ -243,11 +290,11 @@ object HeavyEngineeringAndMediaForge {
             Responda direto com o resultado corrigido, sem comentarios extras.
         """.trimIndent()
         val corrigido = try {
-            FreeModels2026Router.gerarCodigoOuResposta(context.applicationContext, systemPrompt, textoOuCodigo)
+            FreeModels2026Router.gerarCodigoOuResposta(context.applicationContext, systemPrompt, entrada)
         } catch (e: Exception) {
             return "Nao foi possivel corrigir agora: ${e.message.orEmpty().take(160)}"
         }
-        val final = corrigido.ifBlank { textoOuCodigo }
+        val final = corrigido.ifBlank { entrada }
         registrarAprendizadoTecnico(context.applicationContext, "Auto-ajuste de escrita/codigo aplicado.")
         return final
     }
@@ -258,7 +305,7 @@ object HeavyEngineeringAndMediaForge {
             BackgroundLivingAndXpEngine.registrarAprendizadoDiarioReal(context.applicationContext, habilidadeAprendida)
         } catch (_: Exception) {}
         try {
-            MasterProgressionSystem.processarEventoReal(context.applicationContext, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA)
+            MasterProgressionSystem.registrarEvento(context.applicationContext, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA)
         } catch (_: Exception) {}
     }
 }
