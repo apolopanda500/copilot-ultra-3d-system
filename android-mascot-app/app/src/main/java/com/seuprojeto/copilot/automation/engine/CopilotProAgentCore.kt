@@ -500,7 +500,6 @@ class CopilotProAgentCore(private val context: Context) {
                 val desc = resto.substringAfter(" ", resto)
                 return@withContext CreativeMediaAndRepoForge.criarAppScaffold(context, nome, desc)
             }
-            cmd.lowercase().startsWith("criar video") || cmd.lowercase().startsWith("criar vídeo") || cmd.lowercase().startsWith("gerar video") || cmd.lowercase().startsWith("gerar vídeo") -> return@withContext "🎬 Geração de vídeo MP4 nativa completa ainda não está integrada neste build. Posso criar agora: (1) sequência de imagens/frames, (2) animação HTML5 Canvas salva no workspace, ou (3) storyboard/script. Responda com qual formato deseja."
             cmd.lowercase().startsWith("/img") || cmd.lowercase().startsWith("/foto") || cmd.lowercase().startsWith("criar foto") || cmd.lowercase().startsWith("criar imagem") || cmd.lowercase().startsWith("gerar imagem") -> return@withContext CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(context, cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("/canvas") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "canvas", cmd.substringAfter(" ").trim())
             cmd.lowercase().startsWith("criar script") || cmd.lowercase().startsWith("gerar script") -> return@withContext CopilotCanvasAndDeployEngine.criarEAbrirCanvas(context, "script_gerado", cmd.substringAfter(" ").trim())

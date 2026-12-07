@@ -166,7 +166,6 @@ object AutonomousSelfHealingAndEcoGovernor {
                 if (eco) "30 FPS, polling espaçado (15 s) e partículas reduzidas — IA e voz seguem ativas."
                 else "Renderização 60–144 Hz e streaming em tempo real."
             )
-            runCatching { RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context) }
         }
         fatorFpsEco = if (eco) 0.5f else 1.0f
         ultimoStatusTermico = if (eco) {

@@ -98,8 +98,11 @@ object AutoSessionResumeAndEasyCommands {
             low.startsWith("carregar ") || low.startsWith("retomar ") ->
                 "/session load " + txt.substringAfter(" ").trim()
 
-            // Arquivos & Pastas
+            // Arquivos & Pastas / Canvas
             low in setOf("arquivos", "meus arquivos", "pasta", "ver arquivos", "/files") -> "/files"
+            low in setOf("canvas", "ver canvas", "meus canvas", "meus projetos", "projetos", "/canvas") -> "/canvas listar"
+            low in setOf("apps", "aplicativos", "meus apps", "/apps") -> "/apps"
+            low in setOf("setup", "setup btcusd", "pre-op", "pre op") -> "/setup BTCUSD"
 
             // Modelos de IA
             low in setOf("modelos", "ias", "trocar ia", "trocar modelo", "/models") -> "/models"
