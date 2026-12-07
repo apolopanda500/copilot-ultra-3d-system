@@ -59,7 +59,12 @@ object SportsAndOddsDataEngine {
                             val c0 = competitors?.optJSONObject(0)
                             val c1 = competitors?.optJSONObject(1)
 
-                            val (casaObj, foraObj) = if (c1?.optString("homeAway") == "home") c1 to c0 else c0 to c1
+                            val casaObj = when {
+                                c0?.optString("homeAway") == "home" -> c0
+                                c1?.optString("homeAway") == "home" -> c1
+                                else -> c0
+                            }
+                            val foraObj = if (casaObj === c1) c0 else c1
                             val timeCasa = casaObj?.optJSONObject("team")?.optString("abbreviation", "").orEmpty()
                             val placarCasa = casaObj?.optString("score", "0").orEmpty()
                             val timeFora = foraObj?.optJSONObject("team")?.optString("abbreviation", "").orEmpty()

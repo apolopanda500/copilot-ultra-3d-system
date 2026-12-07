@@ -2,23 +2,27 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
 import android.util.Base64
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import com.seuprojeto.copilot.domain.rpg.RollerCoinStyleRackAndXpEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 object TerminalCodingAndGitDeployEngine {
 
     private const val PREFS_DEV = "copilot_mobile_dev_studio_v1"
 
     private fun obterWorkspace(context: Context): File =
-        File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+        File(context.applicationContext.filesDir, "copilot_workspace").apply { mkdirs() }
 
     private fun obterProjetoAtivoDir(context: Context): File {
-        val sp = context.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
+        val sp = context.applicationContext.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
         val nomeProj = sp.getString("projeto_ativo", "")?.trim().orEmpty()
         val base = obterWorkspace(context)
         return if (nomeProj.isNotEmpty()) File(base, nomeProj).apply { mkdirs() } else base
@@ -33,8 +37,9 @@ object TerminalCodingAndGitDeployEngine {
         entradaRaw: String,
         gerarCodigoComIa: suspend (systemPrompt: String, userPrompt: String) -> String
     ): String? {
+        val appCtx = context.applicationContext
         val cmd = entradaRaw.trim()
-        val low = cmd.lowercase()
+        val low = cmd.lowercase(Locale.US)
 
         // 1. CRIAR PROJETO COMPLETO DO ZERO (/projeto <nome> <stack>)
         if (low.startsWith("/projeto ") || low.startsWith("criar projeto ")) {
@@ -45,7 +50,7 @@ object TerminalCodingAndGitDeployEngine {
             if (nomeProj.isEmpty()) {
                 return "Uso: /projeto <nome_do_projeto> <web|python|kotlin|mql5>\nEx: /projeto painel_trader web"
             }
-            return criarScaffoldProjetoReal(context, nomeProj, stack)
+            return criarScaffoldProjetoReal(appCtx, nomeProj, stack)
         }
 
         // 2. CRIAR OU EDITAR CÓDIGO EM ARQUIVO REAL (/editar <arquivo> <instrucao>)
@@ -58,8 +63,9 @@ object TerminalCodingAndGitDeployEngine {
                 return "Uso: /editar <caminho/arquivo> <o que criar ou alterar>\nEx: /editar index.html Adicione um gráfico dark mode"
             }
 
-            val projDir = obterProjetoAtivoDir(context)
-            val alvo = File(projDir, arquivoRel).apply { parentFile?.mkdirs() }
+            val projDir = obterProjetoAtivoDir(appCtx)
+            val alvo = resolverArquivoNoProjeto(projDir, arquivoRel)
+                ?: return "⚠️ Caminho inválido ou fora do diretório do projeto."
             val conteudoAnterior = if (alvo.exists()) alvo.readText(Charsets.UTF_8) else ""
 
             val promptCodigo = buildString {
@@ -76,18 +82,24 @@ object TerminalCodingAndGitDeployEngine {
                     promptCodigo
                 )
             )
-            if (codigoGerado.isBlank()) {
+            if (codigoGerado.isBlank() || codigoGerado.startsWith("⚠️") ||
+                codigoGerado.startsWith("Falha", ignoreCase = true) ||
+                codigoGerado.contains("Sem resposta", ignoreCase = true) ||
+                codigoGerado.contains("Sem resposta dos provedores", ignoreCase = true) ||
+                codigoGerado.contains("sem resposta dos provedores", ignoreCase = true)
+            ) {
                 return "⚠️ Não foi possível gerar o código agora. Verifique sua conexão ou chave de IA."
             }
 
+            alvo.parentFile?.mkdirs()
             alvo.writeText(codigoGerado, Charsets.UTF_8)
-            registrarModificacaoLocal(context, arquivoRel)
+            registrarModificacaoLocal(appCtx, arquivoRel)
             RollerCoinStyleRackAndXpEngine.registrarAtividadeComPoder(
-                context, "Código salvo: $arquivoRel", 220, 18, 15
+                appCtx, "Código salvo: $arquivoRel", 220, 18, 15
             )
 
             val linhas = codigoGerado.lines().size
-            return "✅ Arquivo salvo: ${alvo.relativeTo(obterWorkspace(context)).path} ($linhas linhas · ${alvo.length()} bytes)\n" +
+            return "✅ Arquivo salvo: ${alvo.relativeTo(obterWorkspace(appCtx)).path} ($linhas linhas · ${alvo.length()} bytes)\n" +
                 "Use '/ver $arquivoRel' para inspecionar ou '/git commit \"mensagem\"' para versionar."
         }
 
@@ -95,42 +107,50 @@ object TerminalCodingAndGitDeployEngine {
         if (low.startsWith("/ver ")) {
             val arqRel = cmd.substringAfter(" ").trim()
             if (arqRel.isEmpty()) return "Uso: /ver <arquivo>"
-            val projDir = obterProjetoAtivoDir(context)
-            val alvo = File(projDir, arqRel)
-            if (!alvo.exists() || !alvo.isFile) {
-                return "⚠️ Arquivo '$arqRel' não encontrado em ${projDir.name}."
-            }
+            val projDir = obterProjetoAtivoDir(appCtx)
+            val alvo = resolverArquivoNoProjeto(projDir, arqRel)
+                ?.takeIf { it.exists() && it.isFile }
+                ?: return "⚠️ Arquivo '$arqRel' não encontrado em ${projDir.name} ou caminho fora do projeto."
             val numerado = alvo.readLines(Charsets.UTF_8)
                 .take(120)
-                .mapIndexed { idx, linha -> "%3d | %s".format(idx + 1, linha) }
+                .mapIndexed { idx, linha -> String.format(Locale.US, "%3d | %s", idx + 1, linha) }
                 .joinToString("\n")
             return "📄 ${alvo.name} (${alvo.length()} bytes):\n$numerado"
         }
 
         // 4. GIT STATUS / LOG / COMMIT / PUSH REAL
         if (low == "/git status" || low == "git status") {
-            return obterGitStatusReal(context)
+            return obterGitStatusReal(appCtx)
         }
         if (low == "/git log" || low == "git log") {
-            return obterGitLogReal(context)
+            return obterGitLogReal(appCtx)
         }
         if (low.startsWith("/git commit ") || low.startsWith("git commit ")) {
             val msg = cmd.substringAfter("commit ").trim().removeSurrounding("\"").removeSurrounding("'")
             if (msg.isEmpty()) return "Uso: /git commit \"sua mensagem de commit\""
-            return executarGitCommitReal(context, msg)
+            return executarGitCommitReal(appCtx, msg)
         }
         if (low.startsWith("/git push") || low.startsWith("git push")) {
             val repoAlvo = cmd.substringAfter("push").trim()
-            return executarGitPushApiReal(context, repoAlvo)
+            return executarGitPushApiReal(appCtx, repoAlvo)
         }
 
         // 5. DEPLOY AUTOMÁTICO (/deploy <webhook_url ou usuario/repo>)
         if (low.startsWith("/deploy")) {
             val destino = cmd.substringAfter("/deploy").trim()
-            return executarDeployReal(context, destino)
+            return executarDeployReal(appCtx, destino)
         }
 
         return null
+    }
+
+    /** Resolve caminhos somente dentro de projDir; rejeita `..`, raiz e prefixos de pasta irmã. */
+    private fun resolverArquivoNoProjeto(projDir: File, caminhoRelativo: String): File? {
+        val limpo = caminhoRelativo.trim().trimStart('/')
+        if (limpo.isEmpty()) return null
+        val raizCanon = projDir.canonicalPath
+        val alvo = File(projDir, limpo)
+        return if (alvo.canonicalPath.startsWith(raizCanon + File.separator)) alvo else null
     }
 
     private fun criarScaffoldProjetoReal(context: Context, nomeProj: String, stack: String): String {
@@ -296,43 +316,49 @@ object TerminalCodingAndGitDeployEngine {
     /**
      * Envia os arquivos reais do projeto ativo para o GitHub via Contents API (HTTPS).
      */
-    private fun executarGitPushApiReal(context: Context, repoArg: String): String {
-        val sp = context.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
-        val spKeys = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
-        val spModelos = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
+    private suspend fun executarGitPushApiReal(context: Context, repoArg: String): String = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val sp = appCtx.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
+        val spKeys = appCtx.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val spModelos = appCtx.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         val tokenGithub = spKeys.getString("byok_github", "")?.trim().orEmpty()
             .ifBlank { spKeys.getString("key_github", "")?.trim().orEmpty() }
             .ifBlank { spModelos.getString("key_github", "")?.trim().orEmpty() }
+            .ifBlank { spModelos.getString("key_github_classic", "")?.trim().orEmpty() }
         val repo = repoArg.ifBlank { sp.getString("ultimo_repo_github", "") ?: "" }.trim()
         if (repo.isEmpty() || !repo.contains("/")) {
-            return "Informe o repositório no formato usuario/repositorio.\nEx: /git push apolopanda500/meu-projeto"
+            return@withContext "Informe o repositório no formato usuario/repositorio.\nEx: /git push apolopanda500/meu-projeto"
         }
         if (tokenGithub.isEmpty()) {
-            return "Configure seu token GitHub primeiro com: /key github ghp_seu_token"
+            return@withContext "Configure seu token GitHub primeiro com: /key github ghp_seu_token"
         }
         sp.edit().putString("ultimo_repo_github", repo).apply()
-        val projDir = obterProjetoAtivoDir(context)
+        val projDir = obterProjetoAtivoDir(appCtx)
         val arquivos = projDir.walkTopDown().filter { it.isFile && !it.name.startsWith(".") }.toList()
-        if (arquivos.isEmpty()) return "Nenhum arquivo no projeto '${projDir.name}' para enviar."
+        if (arquivos.isEmpty()) return@withContext "Nenhum arquivo no projeto '${projDir.name}' para enviar."
 
         var enviados = 0
         var ultimoErro = ""
         for (arq in arquivos) {
             val relPath = arq.relativeTo(projDir).path.replace("\\", "/")
+            var getConn: HttpURLConnection? = null
+            var putConn: HttpURLConnection? = null
             try {
                 val apiUrl = URL("https://api.github.com/repos/$repo/contents/$relPath")
                 var shaExistente: String? = null
-                val getConn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                getConn = (apiUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
                     setRequestProperty("Authorization", "Bearer $tokenGithub")
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                 }
-                if (getConn.responseCode == 200) {
-                    val existingJson = JSONObject(getConn.inputStream.bufferedReader().use { it.readText() })
+                if (getConn?.responseCode == 200) {
+                    val rawExisting = getConn?.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val existingJson = SafeReadingGuard.parseJsonSeguro(rawExisting) ?: JSONObject()
                     shaExistente = existingJson.optString("sha", "")
                 }
-                getConn.disconnect()
 
                 val b64 = Base64.encodeToString(arq.readBytes(), Base64.NO_WRAP)
                 val payload = JSONObject()
@@ -340,28 +366,33 @@ object TerminalCodingAndGitDeployEngine {
                     .put("content", b64)
                 if (!shaExistente.isNullOrEmpty()) payload.put("sha", shaExistente)
 
-                val putConn = (apiUrl.openConnection() as HttpURLConnection).apply {
+                putConn = (apiUrl.openConnection() as HttpURLConnection).apply {
                     requestMethod = "PUT"
                     doOutput = true
+                    connectTimeout = 10_000
+                    readTimeout = 20_000
                     setRequestProperty("Authorization", "Bearer $tokenGithub")
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                 }
-                putConn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                if (putConn.responseCode in 200..201) {
+                putConn?.outputStream?.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val putCode = putConn?.responseCode ?: -1
+                if (putCode in 200..201) {
                     enviados++
                 } else {
-                    val errBody = runCatching { putConn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
-                    ultimoErro = "HTTP ${putConn.responseCode} em $relPath ${errBody.take(120)}"
+                    val errBody = runCatching { putConn?.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull().orEmpty()
+                    ultimoErro = "HTTP $putCode em $relPath ${errBody.take(120)}"
                 }
-                putConn.disconnect()
             } catch (e: Exception) {
                 ultimoErro = e.message ?: "Erro de rede"
+            } finally {
+                runCatching { getConn?.disconnect() }
+                runCatching { putConn?.disconnect() }
             }
         }
 
-        return if (enviados > 0) {
+        if (enviados > 0) {
             "🚀 Push concluído para github.com/$repo ($enviados/${arquivos.size} arquivo(s) sincronizado(s))."
         } else {
             "⚠️ Falha no push para $repo: $ultimoErro"
@@ -371,68 +402,86 @@ object TerminalCodingAndGitDeployEngine {
     /**
      * Dispara deploy real via Webhook URL (Render/Vercel) ou GitHub Actions workflow_dispatch.
      */
-    private fun executarDeployReal(context: Context, destino: String): String {
-        val sp = context.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
+    private suspend fun executarDeployReal(context: Context, destino: String): String = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val sp = appCtx.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE)
         val alvo = destino.ifBlank { sp.getString("ultimo_deploy_alvo", "") ?: "" }.trim()
         if (alvo.isEmpty()) {
-            return "Uso: /deploy <URL_WEBHOOK_RENDER_OU_VERCEL> ou /deploy <usuario/repo>\nEx: /deploy https://api.render.com/deploy/srv-..."
+            return@withContext "Uso: /deploy <URL_WEBHOOK_RENDER_OU_VERCEL> ou /deploy <usuario/repo>\nEx: /deploy https://api.render.com/deploy/srv-..."
         }
         sp.edit().putString("ultimo_deploy_alvo", alvo).apply()
 
-        return try {
+        try {
             if (alvo.startsWith("http://") || alvo.startsWith("https://")) {
-                val conn = (URL(alvo).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
-                    connectTimeout = 8_000
-                }
-                val code = conn.responseCode
-                conn.disconnect()
-                if (code in 200..204) {
-                    "🌐 Deploy disparado com sucesso no servidor remoto (HTTP $code)!"
-                } else {
-                    "⚠️ Servidor retornou HTTP $code ao acionar o webhook de deploy."
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = (URL(alvo).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
+                        connectTimeout = 8_000
+                        readTimeout = 15_000
+                    }
+                    val code = conn?.responseCode ?: -1
+                    if (code in 200..204) {
+                        "🌐 Deploy disparado com sucesso no servidor remoto (HTTP $code)!"
+                    } else {
+                        "⚠️ Servidor retornou HTTP $code ao acionar o webhook de deploy."
+                    }
+                } finally {
+                    runCatching { conn?.disconnect() }
                 }
             } else if (alvo.contains("/")) {
-                val spKeys = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
-                val spModelos = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
+                val spKeys = appCtx.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                val spModelos = appCtx.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
                 val tokenGithub = spKeys.getString("byok_github", "")?.trim().orEmpty()
                     .ifBlank { spKeys.getString("key_github", "")?.trim().orEmpty() }
                     .ifBlank { spModelos.getString("key_github", "")?.trim().orEmpty() }
-                if (tokenGithub.isEmpty()) return "Configure o token GitHub com: /key github ghp_..."
+                    .ifBlank { spModelos.getString("key_github_classic", "")?.trim().orEmpty() }
+                if (tokenGithub.isEmpty()) return@withContext "Configure o token GitHub com: /key github ghp_..."
 
-                val wfUrl = URL("https://api.github.com/repos/$alvo/actions/workflows")
-                val connList = (wfUrl.openConnection() as HttpURLConnection).apply {
-                    setRequestProperty("Authorization", "Bearer $tokenGithub")
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
-                }
-                if (connList.responseCode == 200) {
-                    val wfs = JSONObject(connList.inputStream.bufferedReader().use { it.readText() }).getJSONArray("workflows")
-                    connList.disconnect()
-                    if (wfs.length() > 0) {
-                        val wfId = wfs.getJSONObject(0).getLong("id")
-                        val dispUrl = URL("https://api.github.com/repos/$alvo/actions/workflows/$wfId/dispatches")
-                        val connDisp = (dispUrl.openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"
-                            doOutput = true
-                            setRequestProperty("Authorization", "Bearer $tokenGithub")
-                            setRequestProperty("Accept", "application/vnd.github+json")
-                            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                            setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
-                        }
-                        connDisp.outputStream.use { it.write("""{"ref":"main"}""".toByteArray()) }
-                        val dispCode = connDisp.responseCode
-                        connDisp.disconnect()
-                        if (dispCode == 204) {
-                            return "⚙️ Pipeline CI/CD disparado com sucesso em github.com/$alvo!"
-                        }
-                        return "⚠️ Workflow encontrado, mas dispatch retornou HTTP $dispCode (verifique workflow_dispatch)."
+                var connList: HttpURLConnection? = null
+                var connDisp: HttpURLConnection? = null
+                try {
+                    val wfUrl = URL("https://api.github.com/repos/$alvo/actions/workflows")
+                    connList = (wfUrl.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 8_000
+                        readTimeout = 15_000
+                        setRequestProperty("Authorization", "Bearer $tokenGithub")
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                     }
-                } else {
-                    connList.disconnect()
+                    if (connList?.responseCode == 200) {
+                        val rawWorkflows = connList?.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        val workflowsObj = SafeReadingGuard.parseJsonSeguro(rawWorkflows) ?: JSONObject()
+                        val wfs = workflowsObj.optJSONArray("workflows") ?: JSONArray()
+                        if (wfs.length() > 0) {
+                            val wfId = wfs.optJSONObject(0)?.optLong("id", -1L) ?: -1L
+                            if (wfId <= 0L) return@withContext "Workflow encontrado, mas sem ID válido."
+                            val dispUrl = URL("https://api.github.com/repos/$alvo/actions/workflows/$wfId/dispatches")
+                            connDisp = (dispUrl.openConnection() as HttpURLConnection).apply {
+                                requestMethod = "POST"
+                                doOutput = true
+                                connectTimeout = 8_000
+                                readTimeout = 15_000
+                                setRequestProperty("Authorization", "Bearer $tokenGithub")
+                                setRequestProperty("Accept", "application/vnd.github+json")
+                                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                                setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
+                            }
+                            connDisp?.outputStream?.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) }
+                            val dispCode = connDisp?.responseCode ?: -1
+                            if (dispCode == 204) {
+                                return@withContext "⚙️ Pipeline CI/CD disparado com sucesso em github.com/$alvo!"
+                            }
+                            return@withContext "⚠️ Workflow encontrado, mas dispatch retornou HTTP $dispCode (verifique workflow_dispatch)."
+                        }
+                    }
+                    "⚠️ Não foi possível disparar o workflow em $alvo (verifique se há workflow_dispatch ativo)."
+                } finally {
+                    runCatching { connList?.disconnect() }
+                    runCatching { connDisp?.disconnect() }
                 }
-                "⚠️ Não foi possível disparar o workflow em $alvo (verifique se há workflow_dispatch ativo)."
             } else {
                 "⚠️ Destino de deploy inválido. Use uma URL de webhook ou usuario/repo."
             }
