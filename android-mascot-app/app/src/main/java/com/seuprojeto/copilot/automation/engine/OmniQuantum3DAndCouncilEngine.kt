@@ -72,7 +72,7 @@ object OmniQuantum3DAndCouncilEngine {
         paintFundo: Paint,
         paintNo: Paint
     ) {
-        if (raio <= 1f) return
+        if (!raio.isFinite() || raio <= 0f) return
         val passos = 14
         val alturaTotal = raio * 2.1f
         val topY = cy - alturaTotal / 2f

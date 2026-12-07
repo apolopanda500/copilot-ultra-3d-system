@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,9 +99,17 @@ class QuantumCoreV4Integration(
 
     fun exportarSaveV4(jsonSaveAtual: String, chaveMestre: String): Result<File> {
         return runCatching {
+            if (jsonSaveAtual.isBlank()) throw IllegalArgumentException("Informe um JSON de save válido.")
+            val objetoValidado = SafeReadingGuard.parseJsonSeguro(jsonSaveAtual)
+            val arrayValidado = if (objetoValidado == null) SafeReadingGuard.parseJsonArraySeguro(jsonSaveAtual) else null
+            val conteudoValidado = when {
+                objetoValidado != null -> objetoValidado.toString(2)
+                arrayValidado != null -> arrayValidado.toString(2)
+                else -> throw IllegalArgumentException("JSON inválido ou incompleto para exportação.")
+            }
             val pasta = File(appContext.filesDir, "copilot_vault_backups").apply { mkdirs() }
             val arquivo = File(pasta, "Copilot_SaveV4_${System.currentTimeMillis() / 1000}.json")
-            arquivo.writeText(jsonSaveAtual, Charsets.UTF_8)
+            arquivo.writeText(conteudoValidado, Charsets.UTF_8)
             CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Save V4 Exportado", arquivo.name)
             arquivo
         }

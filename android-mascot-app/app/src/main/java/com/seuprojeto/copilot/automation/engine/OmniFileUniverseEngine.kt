@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import java.io.File
+import java.util.Locale
 
 enum class CategoriaArquivoUniverso(val rotulo: String) {
     SOCIAL_MIDIA_4K("Social & Mídia (HD/4K/Áudio)"),
@@ -31,7 +32,7 @@ object OmniFileUniverseEngine {
     private val EXT_DOCS = setOf("pdf", "doc", "docx", "xls", "xlsx", "csv", "ppt", "pptx", "odt", "ods", "md", "txt", "rtf", "epub")
 
     fun classificarCategoria(extensao: String): CategoriaArquivoUniverso {
-        val ext = extensao.lowercase().trimStart('.')
+        val ext = extensao.lowercase(Locale.US).trimStart('.')
         return when {
             ext in EXT_MIDIA -> CategoriaArquivoUniverso.SOCIAL_MIDIA_4K
             ext in EXT_MERCADO -> CategoriaArquivoUniverso.MERCADO_MT5
@@ -47,10 +48,11 @@ object OmniFileUniverseEngine {
         caminhoOuNome: String,
         compartilharSocial: Boolean = false
     ): String {
-        val arquivo = localizarArquivoGlobal(context, caminhoOuNome)
+        val appCtx = context.applicationContext
+        val arquivo = localizarArquivoGlobal(appCtx, caminhoOuNome)
             ?: return "⚠️ Arquivo '$caminhoOuNome' não encontrado no workspace nem nas pastas públicas (Downloads, Pictures, Movies, Music)."
 
-        val ext = arquivo.extension.lowercase()
+        val ext = arquivo.extension.lowercase(Locale.US)
         val categoria = classificarCategoria(ext)
         val tamanhoFormatado = formatarTamanho(arquivo.length())
 
@@ -61,11 +63,11 @@ object OmniFileUniverseEngine {
         )
 
         if (compartilharSocial) {
-            return compartilharArquivoViaSheet(context, arquivo)
+            return compartilharArquivoViaSheet(appCtx, arquivo)
         }
 
         if (ext in setOf("zip", "jar", "apk", "epub", "rar", "7z", "iso", "gz", "tgz")) {
-            return UniversalArchiveAndFileOpener.abrirOuExtrairArquivo(context, arquivo.absolutePath, extrair = (ext == "zip" || ext == "gz"))
+            return UniversalArchiveAndFileOpener.abrirOuExtrairArquivo(appCtx, arquivo.absolutePath, extrair = (ext == "zip" || ext == "gz"))
         }
 
         val diagnosticoExtra = when (ext) {
@@ -75,12 +77,12 @@ object OmniFileUniverseEngine {
             "jpg", "jpeg", "png", "webp", "bmp" -> inspecionarImagemHd4k(arquivo)
             "set", "mq5", "mq4", "mqh" -> inspecionarArquivoMercado(arquivo)
             in EXT_CODING, "md", "txt", "csv", "log" -> {
-                return UniversalArchiveAndFileOpener.abrirOuExtrairArquivo(context, arquivo.absolutePath, extrair = false)
+                return UniversalArchiveAndFileOpener.abrirOuExtrairArquivo(appCtx, arquivo.absolutePath, extrair = false)
             }
-            else -> "Formato: .${ext.uppercase()} · Categoria: ${categoria.rotulo}"
+            else -> "Formato: .${ext.uppercase(Locale.US)} · Categoria: ${categoria.rotulo}"
         }
 
-        val acaoAbertura = UniversalArchiveAndFileOpener.abrirComAplicativoExterno(context, arquivo)
+        val acaoAbertura = UniversalArchiveAndFileOpener.abrirComAplicativoExterno(appCtx, arquivo)
         return "📂 ${arquivo.name} ($tamanhoFormatado)\n$diagnosticoExtra\n$acaoAbertura"
     }
 
@@ -116,12 +118,15 @@ object OmniFileUniverseEngine {
 
     private fun inspecionarPdfNativo(pdf: File): String {
         return try {
-            val pfd = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = PdfRenderer(pfd)
-            val paginas = renderer.pageCount
-            renderer.close()
-            pfd.close()
-            "📑 Documento PDF válido · $paginas página(s)."
+            ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                val renderer = PdfRenderer(pfd)
+                try {
+                    val paginas = renderer.pageCount
+                    "📑 Documento PDF válido · $paginas página(s)."
+                } finally {
+                    runCatching { renderer.close() }
+                }
+            }
         } catch (_: Exception) {
             "📑 Documento PDF (${formatarTamanho(pdf.length())})."
         }
@@ -176,24 +181,44 @@ object OmniFileUniverseEngine {
     }
 
     private fun inspecionarArquivoMercado(arq: File): String {
-        val linhas = try { arq.readLines(Charsets.UTF_8) } catch (_: Exception) { emptyList() }
-        val inputs = linhas.count { it.contains("input ") || it.contains("=") }
-        return "📈 Arquivo MetaTrader/Mercado (.${arq.extension.uppercase()}) · ${linhas.size} linhas · ~$inputs parâmetros."
+        return runCatching {
+            arq.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                val amostra = seq.take(500).toList()
+                val inputs = amostra.count { it.contains("input ") || it.contains("=") }
+                val sufixo = if (amostra.size >= 500) "+" else ""
+                "📈 Arquivo MetaTrader/Mercado (.${arq.extension.uppercase(Locale.US)}) · ${amostra.size}$sufixo linhas · ~$inputs parâmetros."
+            }
+        }.getOrElse {
+            "📈 Arquivo MetaTrader/Mercado (.${arq.extension.uppercase(Locale.US)}) · ${formatarTamanho(arq.length())}."
+        }
     }
 
     fun compartilharArquivoViaSheet(context: Context, arquivo: File): String {
+        val appCtx = context.applicationContext
+        val authority = "${appCtx.packageName}.fileprovider"
         return try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", arquivo)
-            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(arquivo.extension.lowercase()) ?: "*/*"
+            // FileProvider só serve roots internos; mídia pública (Downloads/Pictures/etc.) é espelhada no cache.
+            val arquivoParaUri = runCatching {
+                FileProvider.getUriForFile(appCtx, authority, arquivo)
+                arquivo
+            }.getOrElse {
+                val pastaShare = File(appCtx.cacheDir, "share_tmp").apply { mkdirs() }
+                val copia = File(pastaShare, arquivo.name)
+                val mesmaOrigem = runCatching { arquivo.canonicalFile == copia.canonicalFile }.getOrDefault(false)
+                if (!mesmaOrigem) arquivo.copyTo(copia, overwrite = true)
+                if (mesmaOrigem) arquivo else copia
+            }
+            val uri = FileProvider.getUriForFile(appCtx, authority, arquivoParaUri)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(arquivo.extension.lowercase(Locale.US)) ?: "*/*"
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val chooser = Intent.createChooser(sendIntent, "Compartilhar ${arquivo.name}").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(chooser)
+            appCtx.startActivity(chooser)
             "📤 Compartilhando '${arquivo.name}' (${arquivo.absolutePath})..."
         } catch (e: Exception) {
             "⚠️ Não foi possível abrir compartilhamento: ${e.message}"
@@ -202,9 +227,9 @@ object OmniFileUniverseEngine {
 
     private fun formatarTamanho(bytes: Long): String {
         return when {
-            bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
-            bytes >= 1024L * 1024L -> "%.2f MB".format(bytes / (1024.0 * 1024.0))
-            bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
+            bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+            bytes >= 1024L * 1024L -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
             else -> "$bytes B"
         }
     }

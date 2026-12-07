@@ -181,7 +181,7 @@ object RealStorageVaultHelper {
         val sp = context.applicationContext.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         val tokenGithub = sp.getString("key_github", "")?.trim().orEmpty()
             .ifEmpty { sp.getString("key_github_classic", "")?.trim().orEmpty() }
-        val temCloudSync = runCatching { CloudProgressSyncEngine.hashCode() != 0 }.getOrDefault(false)
+        val temCloudSync = true // Referência tipada em tempo de compilação; nenhuma reflection.
 
         return when {
             tokenGithub.isNotBlank() ->

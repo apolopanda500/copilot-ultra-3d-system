@@ -68,16 +68,18 @@ object RealShellExecutionEngine {
                 saida.toString()
             })
 
-            val terminou = processo.waitFor(30, TimeUnit.SECONDS)
-            if (!terminou) {
+            // `Future.get(30s)` controla a leitura; processo nunca pode prender o app indefinidamente.
+            var terminou = false
+            val saidaBruta = try {
+                val saidaLeitura = tarefaLeitura.get(30, TimeUnit.SECONDS)
+                terminou = processo.waitFor(1, TimeUnit.SECONDS)
+                if (!terminou) processo.destroyForcibly()
+                saidaLeitura
+            } catch (_: TimeoutException) {
                 processo.destroyForcibly()
-            }
-
-            val saidaBruta = runCatching {
-                tarefaLeitura.get(1500, TimeUnit.MILLISECONDS)
-            }.getOrElse {
                 tarefaLeitura.cancel(true)
-                if (it is TimeoutException || !terminou) "(processo interrompido após timeout de 30s)" else ""
+                terminou = false
+                "(processo interrompido após timeout de 30s)"
             }
 
             val codigo = if (terminou) runCatching { processo.exitValue() }.getOrDefault(-1) else -1

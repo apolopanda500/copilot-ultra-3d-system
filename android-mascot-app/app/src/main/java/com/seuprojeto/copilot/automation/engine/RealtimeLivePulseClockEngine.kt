@@ -156,6 +156,29 @@ object RealtimeLivePulseClockEngine {
         rodando = false
         handler.removeCallbacksAndMessages(null)
         handlerPreco.removeCallbacks(precoRunnable)
+        handlerPreco.removeCallbacksAndMessages(null)
+        contadorSegundos = 0
+        qtdArqsWorkspaceCache = 0
+        onlineCache = true
+        appContext = null
+        onPulsoMercadoOnline = null
+        onPulsoPrecoRapido = null
+        viewsRelogio.clear()
+        viewsCpuCore.clear()
+        barsCpuCore.clear()
+        viewRamTexto = null
+        barRam = null
+        viewDiscoTexto = null
+        barDisco = null
+        viewBateriaLive = null
+        viewVoltagemLive = null
+        viewCorrenteLive = null
+        viewUptimeLive = null
+        viewArenaPowerLive = null
+        viewArenaDetalheLive = null
+        viewArenaXpLive = null
+        viewTerminalStatusLive = null
+        viewAjustesWorkspaceLive = null
     }
 
     private fun atualizarTodasAsAbas1Segundo(context: Context, recalcularArquivos: Boolean) {

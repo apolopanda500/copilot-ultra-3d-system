@@ -30,7 +30,10 @@ object SemanticVectorMemoryEngine {
         "the", "and", "for", "with", "this", "that", "from"
     )
 
-    private val TERMOS_SENSIVEIS = listOf("key_", "sk-", "gsk_", "ghp_", "github_pat_", "bearer ", "token=", "senha:")
+    private val TERMOS_SENSIVEIS = listOf(
+        "key_", "key=", "api_key", "apikey", "sk-", "gsk_", "ghp_", "github_pat_",
+        "bearer ", "token", "senha", "password", "secret"
+    )
 
     fun indexarDocumento(context: Context, categoria: String, textoRaw: String) {
         val limpo = textoRaw.trim()

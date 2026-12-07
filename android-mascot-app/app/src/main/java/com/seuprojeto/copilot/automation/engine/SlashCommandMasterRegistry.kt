@@ -298,7 +298,7 @@ object SlashCommandMasterRegistry {
         // nada abre e o journal diz por que.
         if (token == "/ia" || token == "/auto" || token == "/ai") {
             fun normalizarAtivoIa(a: String): String {
-                val x = a.trim().uppercase().replace("/", "")
+                val x = a.trim().uppercase(java.util.Locale.US).replace("/", "")
                 return when (x) {
                     "BTC", "BITCOIN" -> "BTCUSD"
                     "ETH", "ETHEREUM" -> "ETHUSD"
@@ -358,7 +358,7 @@ object SlashCommandMasterRegistry {
             }
 
             fun normalizarAtivo(a: String): String {
-                val x = a.trim().uppercase().replace("/", "")
+                val x = a.trim().uppercase(java.util.Locale.US).replace("/", "")
                 return when (x) {
                     "BTC", "BITCOIN" -> "BTCUSD"
                     "ETH", "ETHEREUM" -> "ETHUSD"
@@ -526,7 +526,11 @@ object SlashCommandMasterRegistry {
                     val code = conn.responseCode
                     if (code !in 200..299) return@withContext "⚠️ HTTP $code ao baixar $urlStr"
                     val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+                    val dirCanon = dir.canonicalPath
                     val saida = File(dir, nomeSeguro)
+                    if (!saida.canonicalPath.startsWith(dirCanon + File.separator)) {
+                        return@withContext "⚠️ Nome de arquivo inválido."
+                    }
                     conn.inputStream.use { entrada -> saida.outputStream().use { out -> entrada.copyTo(out) } }
                     "⬇️ Baixado: ${saida.name} (${saida.length() / 1024} KB) em ${saida.absolutePath}"
                 } catch (e: Exception) {
@@ -540,7 +544,8 @@ object SlashCommandMasterRegistry {
             if (arg.isBlank()) return "Uso: /sha256 <arquivo>"
             val raiz = AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context)
             val alvo = File(raiz, arg.trim().trimStart('/'))
-            if (!alvo.canonicalPath.startsWith(raiz.canonicalPath) || !alvo.isFile) {
+            val raizCanon = raiz.canonicalPath
+            if (!alvo.canonicalPath.startsWith(raizCanon + File.separator) || !alvo.isFile) {
                 return "⚠️ Arquivo inválido ou não encontrado no projeto ativo: $arg"
             }
             val md = java.security.MessageDigest.getInstance("SHA-256")

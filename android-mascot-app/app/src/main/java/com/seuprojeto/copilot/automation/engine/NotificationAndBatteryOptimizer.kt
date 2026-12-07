@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import com.seuprojeto.copilot.MainActivity
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.ui.design.DisplayRefreshRateAndVsyncEngine
 import java.util.Locale
 
 object NotificationAndBatteryOptimizer {
@@ -61,6 +62,7 @@ object NotificationAndBatteryOptimizer {
             .putBoolean("modo_economia_ativo", modoEconomiaAtivo)
             .apply()
 
+        DisplayRefreshRateAndVsyncEngine.definirFpsAlvo(if (modoEconomiaAtivo) 30 else 0)
         val statusTxt = if (modoEconomiaAtivo) {
             "🔋 Economia Inteligente ATIVA (30 FPS adaptativo · IA & Voz 100% operacionais)"
         } else {

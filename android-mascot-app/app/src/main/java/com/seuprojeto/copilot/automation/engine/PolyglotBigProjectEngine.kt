@@ -42,7 +42,9 @@ object PolyglotBigProjectEngine {
         if (limpo.isEmpty()) return null
         val ws = File(context.applicationContext.filesDir, "copilot_workspace").apply { mkdirs() }
         val alvo = File(ws, limpo)
-        return if (alvo.canonicalPath.startsWith(ws.canonicalPath)) alvo else null
+        val wsCanon = ws.canonicalPath
+        val alvoCanon = alvo.canonicalPath
+        return if (alvoCanon == wsCanon || alvoCanon.startsWith(wsCanon + File.separator)) alvo else null
     }
 
     fun gerarMapaEstruturalProjetoGrande(context: Context, maxLinhasMapa: Int = 120): String {
@@ -123,7 +125,8 @@ object PolyglotBigProjectEngine {
         val erroSintaxe = validarSintaxeBasica(caminhoRelativo, atualizado)
         if (erroSintaxe != null) return Result.failure(Exception("Patch bloqueado: $erroSintaxe"))
 
-        File(f.parentFile, "${f.name}.bak").writeText(conteudoAtual, Charsets.UTF_8)
+        val backup = File(f.parentFile, "${f.name}.bak")
+        if (!backup.exists()) backup.writeText(conteudoAtual, Charsets.UTF_8)
         f.writeText(atualizado, Charsets.UTF_8)
         return Result.success("✅ Patch aplicado com sucesso em $caminhoRelativo")
     }

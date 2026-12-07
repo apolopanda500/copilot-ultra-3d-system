@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Locale
 
 object GoogleUniversalAssistantTools {
 
@@ -114,7 +115,7 @@ object GoogleUniversalAssistantTools {
         return try {
             val resultado = avaliarMatematicaSegura(expr)
             if (!resultado.isFinite()) return "Divisão por zero ou resultado indefinido."
-            val formatado = if (resultado % 1.0 == 0.0) resultado.toLong().toString() else "%.4f".format(resultado).trimEnd('0').trimEnd('.')
+            val formatado = if (resultado % 1.0 == 0.0) resultado.toLong().toString() else String.format(Locale.US, "%.4f", resultado).trimEnd('0').trimEnd('.')
             "$expressaoRaw = $formatado"
         } catch (_: Exception) {
             "Expressão matemática inválida: '$expressaoRaw'"
@@ -137,7 +138,7 @@ object GoogleUniversalAssistantTools {
                 val startPos = pos
                 if (eat('('.code)) {
                     x = parseExpression()
-                    eat(')'.code)
+                    if (!eat(')'.code)) throw RuntimeException("parêntese ausente")
                 } else if (ch in '0'.code..'9'.code || ch == '.'.code) {
                     while (ch in '0'.code..'9'.code || ch == '.'.code) nextChar()
                     x = str.substring(startPos, pos).toDouble()

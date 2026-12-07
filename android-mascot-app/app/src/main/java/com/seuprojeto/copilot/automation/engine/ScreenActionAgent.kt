@@ -105,4 +105,27 @@ object ScreenActionAgent {
         }
         return despachado
     }
+
+    /** Volta à tela anterior com as mesmas proteções e rate-limit dos gestos. */
+    fun pressionarVoltarSeguro(service: AccessibilityService?, modoAtual: String): Boolean {
+        if (!modoPermiteExecucao(modoAtual)) return false
+        if (service == null) return false
+        if (!CopilotInteractionGuard.podeAgirNaTela(service.applicationContext)) return false
+
+        val agora = SystemClock.elapsedRealtime()
+        if (agora - ultimoGestoElapsedMs < COOLDOWN_GESTO_MS) return false
+
+        val executado = runCatching { service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }.getOrDefault(false)
+        if (executado) {
+            ultimoGestoElapsedMs = agora
+            runCatching {
+                CentralEventHub.registrar(
+                    CategoriaEvento.SISTEMA,
+                    "Voltar Assistido",
+                    "Modo=$modoAtual"
+                )
+            }
+        }
+        return executado
+    }
 }

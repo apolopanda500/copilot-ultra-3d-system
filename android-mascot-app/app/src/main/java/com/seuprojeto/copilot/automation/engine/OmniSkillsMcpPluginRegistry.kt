@@ -132,7 +132,7 @@ object OmniSkillsMcpPluginRegistry {
             val conteudo = partes.getOrElse(1) { "// $pastaSegura criado pelo Copilot" }
             val nomeFinal = if (nome.contains(".")) nome else "$nome.json"
             val arquivo = File(dir, nomeFinal)
-            if (!arquivo.canonicalPath.startsWith(dirCanon)) {
+            if (!arquivo.canonicalPath.startsWith(dirCanon + File.separator)) {
                 return "⚠️ Nome de arquivo inválido."
             }
             arquivo.writeText(conteudo, Charsets.UTF_8)

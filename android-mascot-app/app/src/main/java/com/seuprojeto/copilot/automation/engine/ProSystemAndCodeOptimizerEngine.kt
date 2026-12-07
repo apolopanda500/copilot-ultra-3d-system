@@ -40,6 +40,8 @@ object ProSystemAndCodeOptimizerEngine {
                 }
             }
         }
+        File(appCtx.cacheDir, "shared_media_tmp").mkdirs()
+        File(appCtx.cacheDir, "share_tmp").mkdirs()
 
         val ws = File(appCtx.filesDir, "copilot_workspace")
         val limite48h = System.currentTimeMillis() - (48L * 60L * 60L * 1000L)
@@ -112,7 +114,9 @@ object ProSystemAndCodeOptimizerEngine {
         val ws = File(appCtx.filesDir, "copilot_workspace").apply { mkdirs() }
         val alvo = if (subpastaProjeto.isBlank()) ws else File(ws, subpastaProjeto.trim().trimStart('/'))
 
-        if (!alvo.canonicalPath.startsWith(ws.canonicalPath)) {
+        val wsCanon = ws.canonicalPath
+        val alvoCanon = alvo.canonicalPath
+        if (alvoCanon != wsCanon && !alvoCanon.startsWith(wsCanon + File.separator)) {
             return "⚠️ Caminho inválido ou fora do workspace."
         }
         if (!alvo.exists()) {
@@ -139,7 +143,8 @@ object ProSystemAndCodeOptimizerEngine {
         var linhasTotais = 0
         var linhasVaziasExcessivas = 0
         var arquivosOtimizados = 0
-        val extensoesCodigo = setOf("kt", "kts", "java", "py", "js", "ts", "tsx", "jsx", "mq5", "mqh", "html", "css")
+        // Python/Markdown nunca são reescritos; apenas fontes com espaço final removível são tocadas.
+        val extensoesCodigo = setOf("kt", "kts", "java", "js", "ts", "tsx", "jsx", "mq5", "mqh", "html", "css")
 
         for (f in arquivos) {
             val ext = f.extension.lowercase(Locale.ROOT)
@@ -150,6 +155,8 @@ object ProSystemAndCodeOptimizerEngine {
 
                 val limpo = bruto.lines().joinToString("\n") { it.trimEnd() }
                 if (limpo.length < bruto.length) {
+                    val backup = File(f.parentFile, "${f.name}.bak")
+                    runCatching { if (!backup.exists()) backup.writeText(bruto, Charsets.UTF_8) }
                     runCatching { f.writeText(limpo, Charsets.UTF_8) }
                     linhasVaziasExcessivas += (qtdAntes - limpo.lines().size).coerceAtLeast(0)
                     arquivosOtimizados++

@@ -13,6 +13,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -117,6 +118,8 @@ object RealtimeLiquidationRadarEngine {
         timeZone = TimeZone.getTimeZone("America/Sao_Paulo")
     }
 
+    private fun formatarHoraMs(ms: Long): String = synchronized(fmtHora) { fmtHora.format(Date(ms)) }
+
     /** Inicia (ou reinicia) o stream de liquidações. */
     fun iniciarRadarLiquidacoes(
         context: Context,
@@ -183,13 +186,12 @@ object RealtimeLiquidationRadarEngine {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (webSocket != wsLiquidacao) return
-                try {
-                    val payload = when {
-                        text.trimStart().startsWith("[") -> JSONArray(text).optJSONObject(0)
-                        else -> JSONObject(text)
-                    } ?: return
-                    processarEvento(payload)
-                } catch (_: Exception) {}
+                val trimmed = text.trimStart()
+                val payload = when {
+                    trimmed.startsWith("[") -> SafeReadingGuard.parseJsonArraySeguro(trimmed)?.optJSONObject(0)
+                    else -> SafeReadingGuard.parseJsonSeguro(trimmed)
+                } ?: return
+                processarEvento(payload)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -240,7 +242,7 @@ object RealtimeLiquidationRadarEngine {
             preco = preco,
             quantidade = qty,
             valorUsd = usd,
-            horaMs = fmtHora.format(Date(root.optLong("E", System.currentTimeMillis())))
+            horaMs = formatarHoraMs(root.optLong("E", System.currentTimeMillis()))
         )
 
         synchronized(historicoSessao) {
@@ -347,13 +349,7 @@ object RealtimeLiquidationRadarEngine {
         val btnFiltro = TextView(context).apply {
             text = "Global (Todos)"
             textSize = 9.5f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(6).toFloat()
-                setColor(tema.accent())
-            }
+            AppGlobalThemeEngine.estilizarBotaoPadrao(context, this, AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO)
         }
         header.addView(btnFiltro)
         card.addView(header)
@@ -402,6 +398,7 @@ object RealtimeLiquidationRadarEngine {
         card.addView(feedContainer)
 
         fun renderizarFeed() {
+            if (!card.isAttachedToWindow) return
             val tAtual = AppGlobalThemeEngine.obterTemaAtual(context)
             val totalLong = totalLongLiquidadoUsd
             val totalShort = totalShortLiquidadoUsd
@@ -460,7 +457,7 @@ object RealtimeLiquidationRadarEngine {
                     }
                 })
                 row.addView(TextView(context).apply {
-                    text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)} @ ${if (ev.preco >= 100) "%.2f".format(ev.preco) else "%.4f".format(ev.preco)}"
+                    text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)} @ ${if (ev.preco >= 100) String.format(Locale.US, "%.2f", ev.preco) else String.format(Locale.US, "%.4f", ev.preco)}"
                     textSize = 10f
                     typeface = Typeface.MONOSPACE
                     setTextColor(tAtual.textPrimary())
@@ -490,8 +487,12 @@ object RealtimeLiquidationRadarEngine {
             }
         }
 
+        val uiCb: (EventoLiquidacao) -> Unit = { renderizarFeed() }
+        val statusCb: (String) -> Unit = { renderizarFeed() }
+        val appCtx = context.applicationContext
+
         txtStatus.setOnClickListener {
-            iniciarRadarLiquidacoes(context, modoFiltro) { renderizarFeed() }
+            iniciarRadarLiquidacoes(appCtx, modoFiltro, uiCb)
         }
         btnFiltro.setOnClickListener {
             modoFiltro = when (modoFiltro) {
@@ -506,24 +507,28 @@ object RealtimeLiquidationRadarEngine {
                 "ETH" -> "Filtro: ETH"
                 else -> "Filtro: SOL"
             }
-            iniciarRadarLiquidacoes(context, modoFiltro) { renderizarFeed() }
+            iniciarRadarLiquidacoes(appCtx, modoFiltro, uiCb)
         }
 
-        ultimoStatusCallback = { renderizarFeed() }
-        renderizarFeed()
-        // Um unico stream por processo: se o radar ja esta ativo (outro card
-        // criado anteriormente), apenas troca o callback; nao duplica conexao.
-        if (radarAtivo && ultimoFiltro == "ALL") {
-            ultimoCallback = { renderizarFeed() }
-        } else {
-            iniciarRadarLiquidacoes(context, "ALL") { renderizarFeed() }
-        }
+        card.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                ultimoStatusCallback = statusCb
+                ultimoCallback = uiCb
+                renderizarFeed()
+                if (!radarAtivo) iniciarRadarLiquidacoes(appCtx, modoFiltro, uiCb)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                if (ultimoCallback === uiCb) ultimoCallback = null
+                if (ultimoStatusCallback === statusCb) ultimoStatusCallback = null
+            }
+        })
         return card
     }
 
     private fun formatarK(valor: Double): String = when {
-        valor >= 1_000_000.0 -> "%.2fM".format(valor / 1_000_000.0)
-        valor >= 1_000.0 -> "%.1fK".format(valor / 1_000.0)
-        else -> "%.0f".format(valor)
+        valor >= 1_000_000.0 -> String.format(Locale.US, "%.2fM", valor / 1_000_000.0)
+        valor >= 1_000.0 -> String.format(Locale.US, "%.1fK", valor / 1_000.0)
+        else -> String.format(Locale.US, "%.0f", valor)
     }
 }

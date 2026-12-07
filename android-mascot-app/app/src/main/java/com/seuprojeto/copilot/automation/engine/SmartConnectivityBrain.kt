@@ -65,7 +65,13 @@ object SmartConnectivityBrain {
                 FreeModels2026Router.gerarCodigoOuResposta(appCtx, sysPrompt, pLimpo)
             }.getOrNull()?.trim()
 
-            if (!viaRouter.isNullOrBlank() && !viaRouter.startsWith("⚠️") && !viaRouter.contains("sem resposta dos provedores", ignoreCase = true)) {
+            if (!viaRouter.isNullOrBlank() &&
+                !viaRouter.startsWith("⚠️") &&
+                !viaRouter.startsWith("Falha", ignoreCase = true) &&
+                !viaRouter.contains("Sem resposta", ignoreCase = true) &&
+                !viaRouter.contains("Sem resposta dos provedores", ignoreCase = true) &&
+                !viaRouter.contains("sem resposta dos provedores", ignoreCase = true)
+            ) {
                 return@withContext viaRouter
             }
 

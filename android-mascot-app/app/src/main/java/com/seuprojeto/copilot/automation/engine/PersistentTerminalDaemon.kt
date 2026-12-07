@@ -84,12 +84,12 @@ object PersistentTerminalDaemon {
                     }
                     processosAtivos[pid]?.status = "CONCLUIDO"
                     registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Concluído.")
-                } catch (_: CancellationException) {
-                    processosAtivos[pid]?.status = "INTERROMPIDO"
-                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Encerrado.")
                 } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                     processosAtivos[pid]?.status = "TIMEOUT"
                     registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Timeout de segurança (10min). Encerrado.")
+                } catch (_: CancellationException) {
+                    processosAtivos[pid]?.status = "INTERROMPIDO"
+                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Encerrado.")
                 } catch (e: Exception) {
                     processosAtivos[pid]?.status = "ERRO"
                     registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Falha: ${e.message.orEmpty().take(160)}")
