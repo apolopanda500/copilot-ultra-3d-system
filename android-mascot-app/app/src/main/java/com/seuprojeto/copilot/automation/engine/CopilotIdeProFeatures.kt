@@ -63,27 +63,30 @@ object CopilotIdeProFeatures {
     }
 
     suspend fun pesquisarReferenciaWeb(consulta: String): String = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
         try {
             val q = URLEncoder.encode(consulta.trim(), "UTF-8")
             val url = URL("https://api.duckduckgo.com/?q=$q&format=json&no_html=1&skip_disambig=1")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            val connLocal = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
                 setRequestProperty("User-Agent", "CopilotUltra3D-IDE/12.0")
             }
-            if (conn.responseCode == 200) {
-                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            conn = connLocal
+            if (connLocal.responseCode == 200) {
+                val json = JSONObject(connLocal.inputStream.bufferedReader().use { it.readText() })
                 val resumo = json.optString("AbstractText", "").ifBlank {
                     val topics = json.optJSONArray("RelatedTopics")
                     if (topics != null && topics.length() > 0) topics.optJSONObject(0)?.optString("Text", "") ?: "" else ""
                 }
                 resumo.take(500).ifBlank { "Sem resumo instantâneo para '$consulta'." }
-            } else "Consulta web indisponível (HTTP ${conn.responseCode})."
+            } else "Consulta web indisponível (HTTP ${connLocal.responseCode})."
         } catch (_: Exception) {
             "Sem conexão para consulta web."
+        } finally {
+            conn?.disconnect()
         }
     }
-
     fun exportarWorkspaceParaZip(context: Context): Result<File> {
         return try {
             val root = File(context.filesDir, "copilot_workspace")

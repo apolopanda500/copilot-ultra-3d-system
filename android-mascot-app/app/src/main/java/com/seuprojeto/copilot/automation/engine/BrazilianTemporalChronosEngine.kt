@@ -109,7 +109,7 @@ object BrazilianTemporalChronosEngine {
                 .putInt("total_dias_vividos", diasVividos)
                 .commit()
             try { CloudProgressSyncEngine.salvarProgressoOnlineCompleto(context, silencioso = true) } catch (_: Exception) {}
-            try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.TURNO_COMPLETO) } catch (_: Exception) {}
+            try { MasterProgressionSystem.registrarEvento(context, MasterProgressionSystem.EventoReal.TURNO_COMPLETO) } catch (_: Exception) {}
             try { BackgroundLivingAndXpEngine.registrarAprendizadoDiarioReal(context, "Novo dia iniciado ($chaveDiaAtual · RJ) — Dia #$diasVividos da jornada.") } catch (_: Exception) {}
             val snap = obterSnapshotTemporalAtual()
             val saudacao = "🌅 Novo dia iniciado no Rio de Janeiro (${snap.diaSemana}, $chaveDiaAtual)! Dia #$diasVividos juntos • Missões diárias renovadas."

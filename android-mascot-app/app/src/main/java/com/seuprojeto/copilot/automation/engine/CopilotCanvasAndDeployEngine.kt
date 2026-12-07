@@ -19,7 +19,13 @@ object CopilotCanvasAndDeployEngine {
     ): String = withContext(Dispatchers.IO) {
         val nomeLimpo = tituloCanvas.trim().replace(Regex("[^a-zA-Z0-9_-]"), "_").take(30).ifBlank { "canvas_${System.currentTimeMillis() / 1000}" }
         val systemPrompt = "Você é o modo Canvas do Copilot. Crie um artefato completo e pronto para uso. Se for visual, gere HTML5 autocontido em um único arquivo. Se for documento, gere Markdown estruturado. Responda apenas com o conteúdo final."
-        val conteudo = FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, "Crie o Canvas '$tituloCanvas': $pedidoUsuario")
+        val conteudoBruto = FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, "Crie o Canvas '$tituloCanvas': $pedidoUsuario")
+        val conteudo = conteudoBruto.trim()
+        if (conteudo.isBlank() ||
+            conteudo.startsWith("⚠️") ||
+            conteudo.startsWith("Falha", ignoreCase = true) ||
+            conteudo.lowercase().contains("sem resposta dos provedores")
+        ) return@withContext "⚠️ O provedor de IA não retornou conteúdo válido."
         val isHtml = conteudo.contains("<html", true) || conteudo.contains("<!DOCTYPE", true)
         val ext = if (isHtml) "html" else "md"
         val pasta = File(context.filesDir, "copilot_workspace/canvas").apply { mkdirs() }

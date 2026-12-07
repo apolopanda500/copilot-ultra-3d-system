@@ -192,10 +192,22 @@ object BotForgeAndConnectorEngine {
             Responda com o codigo completo e instrucoes curtas de execucao.
         """.trimIndent()
 
-        val codigoGerado = try {
+        val codigoGeradoBruto = try {
             FreeModels2026Router.gerarCodigoOuResposta(context, systemPrompt, "Criar bot $plat: $objetivo")
         } catch (e: Exception) {
             "Falha ao gerar codigo do bot: ${e.message}"
+        }
+        val codigoGerado = codigoGeradoBruto.trim()
+        val codigoLower = codigoGerado.lowercase()
+        if (codigoGerado.isBlank() ||
+            codigoGerado.startsWith("⚠️") ||
+            codigoGerado.startsWith("Falha", ignoreCase = true) ||
+            codigoGerado.startsWith("Sem resposta", ignoreCase = true) ||
+            codigoLower.contains("sem resposta dos provedores") ||
+            codigoLower.contains("não retornou conteúdo válido") ||
+            codigoLower.contains("nao retornou conteudo valido")
+        ) {
+            return@withContext "⚠️ O provedor de IA não retornou conteúdo válido."
         }
         val ext = when {
             plat.contains("node") || plat.contains("discord") || plat.contains("whatsapp") || plat.contains("js") -> "js"

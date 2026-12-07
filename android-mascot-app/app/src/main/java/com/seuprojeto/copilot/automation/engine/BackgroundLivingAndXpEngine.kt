@@ -37,12 +37,11 @@ object BackgroundLivingAndXpEngine {
                 if (ciclos15Min >= 15) {
                     ciclos15Min = 0
                     try {
-                        MasterProgressionSystem.processarEventoReal(appCtx, MasterProgressionSystem.EventoReal.CONSULTA_IA)
+                        MasterProgressionSystem.registrarEvento(appCtx, MasterProgressionSystem.EventoReal.CONSULTA_IA)
                     } catch (_: Exception) {}
                     registrarAprendizadoDiarioReal(appCtx, "Parceria ativa contínua: +XP por experiência real.")
                     try { com.seuprojeto.copilot.data.memory.CloudProgressSyncEngine.autoSyncSilenciosoSeNecessario(appCtx) } catch (_: Exception) {}
                 }
-                try { NotificationAndBatteryOptimizer.atualizarNotificacaoPersistente(appCtx) } catch (_: Exception) {}
             }
         }
     }
