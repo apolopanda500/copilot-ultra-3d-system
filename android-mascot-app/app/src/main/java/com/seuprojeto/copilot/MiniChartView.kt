@@ -1255,6 +1255,31 @@ private fun sp(v: Float) = v * d * 0.96f
                 )
         } catch (_: Exception) {}
 
+        // Terminal institucional: heatmap DOM/liquidez + sinais estruturais + supply/demand.
+        try {
+            val candlesJanela = ArrayList<FloatArray>((fimDados - inicio).coerceAtLeast(0))
+            var ci = inicio
+            while (ci < fimDados) {
+                candlesJanela.add(
+                    floatArrayOf(
+                        opens.getOrNull(ci)?.toFloat() ?: 0f,
+                        highs.getOrNull(ci)?.toFloat() ?: 0f,
+                        lows.getOrNull(ci)?.toFloat() ?: 0f,
+                        closes.getOrNull(ci)?.toFloat() ?: 0f
+                    )
+                )
+                ci++
+            }
+            com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+                .desenharCamadaInstitucionalNoGrafico(
+                    canvas, candlesJanela, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
+                )
+            com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine
+                .desenharDashboardNoCanvas(
+                    context, canvas, symbol, candlesJanela, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom, null
+                )
+        } catch (_: Exception) {}
+
         // Divisórias arrastáveis entre Velas ↔ Indicadores e VOL ↔ RSI ↔ MACD
         try {
             val subs = buildList {

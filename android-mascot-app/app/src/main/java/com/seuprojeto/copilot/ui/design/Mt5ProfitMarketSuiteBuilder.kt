@@ -738,6 +738,14 @@ object Mt5ProfitMarketSuiteBuilder {
             )
         }
 
+        // Terminal institucional (DOM + trades) alimentado por streams públicos Binance.
+        runCatching {
+            val simboloTerminal = ((ativoAtual ?: obterAtivoFocado(context) ?: "BTCUSD") as String).trim().ifEmpty { "BTCUSD" }
+            root.addView(criarPainelInstitucionalOrderflow(context, simboloTerminal))
+            com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+                .iniciarStreamOrderflow(context, simboloTerminal) { }
+        }
+
         // =========================================================================
         // 2. COTAÇÕES ESTILO METATRADER 5 (QUOTES + BUSCA + MODAL "+ ATIVO")
         // =========================================================================
@@ -1675,6 +1683,116 @@ object Mt5ProfitMarketSuiteBuilder {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(0, 0, 0, dp(context, 8)) }
         }
+    }
+
+    private fun criarPainelInstitucionalOrderflow(context: Context, simbolo: String): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val card = criarCardDark(context, "#00C2A8")
+        val titulo = TextView(context).apply {
+            text = "TERMINAL INSTITUCIONAL · DOM / TRADES ($simbolo)"
+            textSize = 11.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.accent())
+            setPadding(0, 0, 0, dp(context, 6))
+        }
+        card.addView(titulo)
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        val colDom = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(context, 6), 0) }
+        }
+        val colTrades = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        fun mkHeader(txt: String): TextView = TextView(context).apply {
+            text = txt
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.textSecondary())
+            setPadding(0, 0, 0, dp(context, 4))
+        }
+        fun mkLine(txt: String, cor: Int): TextView = TextView(context).apply {
+            text = txt
+            textSize = 9f
+            typeface = Typeface.MONOSPACE
+            setTextColor(cor)
+            setPadding(0, dp(context, 1), 0, dp(context, 1))
+        }
+
+        colDom.addView(mkHeader("DOM (Bids | Price | Asks)"))
+        colTrades.addView(mkHeader("Finished Trades / Liq"))
+
+        val domLines = (1..10).map { mkLine("-", tema.textSecondary()).also { colDom.addView(it) } }
+        val tradeLines = (1..10).map { mkLine("-", tema.textSecondary()).also { colTrades.addView(it) } }
+
+        row.addView(colDom)
+        row.addView(colTrades)
+        card.addView(row)
+
+        val macro = TextView(context).apply {
+            text = "Macro: SPX · NDQ · GOLD · SILVER · VIX · DXY · ETHUSD · XRPUSD"
+            textSize = 9f
+            typeface = Typeface.MONOSPACE
+            setTextColor(tema.textSecondary())
+            setPadding(0, dp(context, 8), 0, 0)
+        }
+        card.addView(macro)
+
+        val refresher = object : Runnable {
+            override fun run() {
+                if (!card.isAttachedToWindow) return
+                val dom = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot().take(10)
+                domLines.forEachIndexed { idx, tv ->
+                    val n = dom.getOrNull(idx)
+                    if (n == null) {
+                        tv.text = "-"
+                        tv.setTextColor(tema.textSecondary())
+                    } else {
+                        val bid = if (n.qtdBid > 0) String.format(java.util.Locale.US, "%.3f", n.qtdBid) else "-"
+                        val ask = if (n.qtdAsk > 0) String.format(java.util.Locale.US, "%.3f", n.qtdAsk) else "-"
+                        tv.text = "$bid | ${String.format(java.util.Locale.US, "%.2f", n.preco)} | $ask"
+                        tv.setTextColor(if (n.qtdBid >= n.qtdAsk) Color.parseColor("#10B981") else Color.parseColor("#EF4444"))
+                    }
+                }
+
+                val trades = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterTradesSnapshot().take(6)
+                val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(4)
+                val merged = ArrayList<String>(10)
+                trades.forEach { t ->
+                    val side = if (t.isCompra) "BUY" else "SELL"
+                    merged.add("$side ${String.format(java.util.Locale.US, "%.2f", t.preco)} $${String.format(java.util.Locale.US, "%.0f", t.valorUsd)} ${t.hora}")
+                }
+                liqs.forEach { l ->
+                    merged.add("${l.lado} ${l.simbolo} $${String.format(java.util.Locale.US, "%.0f", l.valorUsd)}")
+                }
+                tradeLines.forEachIndexed { idx, tv ->
+                    val line = merged.getOrNull(idx)
+                    tv.text = line ?: "-"
+                    tv.setTextColor(
+                        when {
+                            line == null -> tema.textSecondary()
+                            line.startsWith("BUY") || line.contains("SHORT LIQ") -> Color.parseColor("#10B981")
+                            line.startsWith("SELL") || line.contains("LONG LIQ") -> Color.parseColor("#EF4444")
+                            else -> tema.textSecondary()
+                        }
+                    )
+                }
+                card.postDelayed(this, 900L)
+            }
+        }
+        card.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) { card.post(refresher) }
+            override fun onViewDetachedFromWindow(v: android.view.View) { card.removeCallbacks(refresher) }
+        })
+
+        return card
     }
 
     private fun celulaTab(
