@@ -1,51 +1,42 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System - SocialMultiverseBridge
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- */
-
 package com.seuprojeto.copilot.services.external
 
 import android.content.Context
+import com.seuprojeto.copilot.data.memory.MultiUserVaultAndProfileManager
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.UUID
 
 object SocialMultiverseBridge {
 
     private const val PREFS = "copilot_social_prefs"
-    private const val KEY_USER_ID = "public_user_id"
-    private const val KEY_APELIDO = "public_apelido"
 
     /**
-     * Gera ou recupera um ID único por aparelho (ex: PILOT-4F9A) para permitir multiusuários.
+     * Recupera o ID único unificado do usuário (sincronizado com o perfil principal).
      */
     fun obterIdUnicoUsuario(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var id = prefs.getString(KEY_USER_ID, null)
-        if (id.isNullOrBlank()) {
-            id = "PILOT-" + UUID.randomUUID().toString().replace("-", "").take(4).uppercase()
-            prefs.edit().putString(KEY_USER_ID, id).apply()
-        }
-        return id
+        return MultiUserVaultAndProfileManager.obterOuCriarIdUsuario(context)
     }
 
     fun obterApelido(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_APELIDO, obterIdUnicoUsuario(context)) ?: "Piloto"
+        return MultiUserVaultAndProfileManager.obterApelidoUsuario(context)
     }
 
     fun salvarApelido(context: Context, novoApelido: String) {
         if (novoApelido.isBlank()) return
+        MultiUserVaultAndProfileManager.definirIdentidadeUsuario(context, novoApelido.trim().take(20), "")
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_APELIDO, novoApelido.trim().take(20)).apply()
+            .edit().putString("public_apelido", novoApelido.trim().take(20)).apply()
+    }
+
+    private fun obterTokenHubOpcional(context: Context): String {
+        val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        return sp.getString("byok_copilot_hub_token", "")
+            ?.ifBlank { sp.getString("copilot_hub_token", "") }
+            ?.trim()
+            .orEmpty()
     }
 
     suspend fun enviarInteracao(
@@ -55,16 +46,20 @@ object SocialMultiverseBridge {
         tipo: String,           // "MENSAGEM", "PRESENTE_XP", "EMOJI"
         conteudo: String
     ): Boolean = withContext(Dispatchers.IO) {
-        try {
+        val conn = runCatching {
             val endpoint = "${urlHub.trimEnd('/')}/social/enviar"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 6000
                 readTimeout = 8000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                val token = obterTokenHubOpcional(context)
+                if (token.isNotEmpty()) setRequestProperty("X-Copilot-Token", token)
             }
+        }.getOrNull() ?: return@withContext false
 
+        return@withContext try {
             val body = JSONObject().apply {
                 put("remetente_id", obterIdUnicoUsuario(context))
                 put("remetente_nome", obterApelido(context))
@@ -77,24 +72,33 @@ object SocialMultiverseBridge {
             conn.responseCode in 200..299
         } catch (_: Exception) {
             false
+        } finally {
+            runCatching { conn.disconnect() }
         }
     }
 
     suspend fun sincronizarFeedSocial(context: Context, urlHub: String): JSONObject? = withContext(Dispatchers.IO) {
-        try {
+        val conn = runCatching {
             val meuId = obterIdUnicoUsuario(context)
             val endpoint = "${urlHub.trimEnd('/')}/social/feed/$meuId"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 6000
                 readTimeout = 8000
+                val token = obterTokenHubOpcional(context)
+                if (token.isNotEmpty()) setRequestProperty("X-Copilot-Token", token)
             }
+        }.getOrNull() ?: return@withContext null
+
+        return@withContext try {
             if (conn.responseCode in 200..299) {
                 val texto = conn.inputStream.bufferedReader().use { it.readText() }
-                JSONObject(texto)
+                SafeReadingGuard.parseJsonSeguro(texto)
             } else null
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { conn.disconnect() }
         }
     }
 }
