@@ -166,6 +166,8 @@ object ChartFullscreenAndLiveNewsAddon {
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(corTexto)
                 setPadding(dp(context, 9), dp(context, 5), dp(context, 9), dp(context, 5))
+                isClickable = true
+                isFocusable = true
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 6).toFloat()
                     setColor(corFundo)
@@ -183,6 +185,9 @@ object ChartFullscreenAndLiveNewsAddon {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(tema.bgBar())
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            isClickable = true
+            isFocusable = true
+            elevation = dp(context, 8).toFloat()
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
@@ -254,6 +259,8 @@ object ChartFullscreenAndLiveNewsAddon {
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
             setBackgroundColor(Color.argb(235, 15, 23, 42))
+            isClickable = true
+            elevation = dp(context, 8).toFloat()
             visibility = View.GONE
         }
         fun atualizarBarraEdicao() {
@@ -283,6 +290,8 @@ object ChartFullscreenAndLiveNewsAddon {
         main.addView(barraEdicao)
 
         chartView.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        chartView.elevation = 0f
+        chartView.isClickable = true
         main.addView(chartView)
         root.addView(main)
 
