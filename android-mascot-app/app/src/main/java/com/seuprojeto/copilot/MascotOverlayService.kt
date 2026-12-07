@@ -1807,6 +1807,13 @@ class MascotOverlayService : Service() {
         // Ordem real: a resposta HTTP precisa atualizar o registro de /ordem (401, 5203, rede).
         val ehOrdem = texto.trim().startsWith("ABRIR ORDEM", ignoreCase = true)
 
+        // Ordem real: caminho DETERMINISTICO (sem LLM / sem modo ULTRA).
+        // Enfileira em /mt5/ordem do hub e quem executa e o EA (estrategia + guardas).
+        if (ehOrdem) {
+            enviarOrdemDeterministica(texto)
+            return
+        }
+
         Thread {
             try {
                 // Reconstrói o mapa Set-of-Mark da tela atual (se a acessibilidade estiver ativa)
@@ -1926,9 +1933,138 @@ class MascotOverlayService : Service() {
         }.start()
     }
 
+    /**
+     * Ordem real por caminho DETERMINISTICO: POST /mt5/ordem no hub.
+     *
+     * O hub apenas ENFILEIRA {acao, ativo, volume, sl_pontos, tp_pontos}; quem
+     * executa e o EA XAU_AI_PRO em /mt5/pull, aplicando a estrategia e as guardas
+     * de risco do motor (lote, TP e SL calculados pelo proprio EA). Nao depende
+     * de LLM nem do modo ULTRA. O token do hub vai no header x-token.
+     */
+    private fun enviarOrdemDeterministica(texto: String) {
+        Thread {
+            val tokens = texto.uppercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+            fun campo(chave: String): String? {
+                val i = tokens.indexOf(chave)
+                return if (i >= 0) tokens.getOrNull(i + 1) else null
+            }
+            val iOrdem = tokens.indexOf("ORDEM")
+            val acao = (if (iOrdem >= 0) tokens.getOrNull(iOrdem + 1) else tokens.getOrNull(2))
+                ?.takeIf { it == "BUY" || it == "SELL" || it == "CLOSE_ALL" }
+            val ativo = campo("ATIVO").orEmpty().trim('/')
+            val volume = (campo("LOTE") ?: "0.01").replace(",", ".").toDoubleOrNull() ?: 0.01
+            val sl = campo("SLPTS")?.toIntOrNull() ?: 0
+            val tp = campo("TPPTS")?.toIntOrNull() ?: 0
+
+            com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.registrar(
+                this@MascotOverlayService, texto,
+                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_ENVIADO
+            )
+
+            if (acao.isNullOrBlank() || ativo.isBlank()) {
+                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                    this@MascotOverlayService, "payload invalido (sem acao/ativo)"
+                )
+                Handler(Looper.getMainLooper()).post {
+                    skeletalAnimator?.resetToIdlePose()
+                    audioEngine.speak("Ordem invalida: faltou lado ou ativo.")
+                }
+                return@Thread
+            }
+
+            val baseUrl = DynamicEndpointManager.getUrl(this@MascotOverlayService).trimEnd('/')
+            val token = DynamicEndpointManager.getToken(this@MascotOverlayService)
+            val corpo = JSONObject().apply {
+                put("acao", acao)
+                put("ativo", ativo)
+                put("volume", volume)
+                put("sl_pontos", sl)
+                put("tp_pontos", tp)
+            }
+            try {
+                val req = Request.Builder().url("$baseUrl/mt5/ordem")
+                    .addHeader("x-token", token)
+                    .post(corpo.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+                OkHttpClient().newCall(req).execute().use { response ->
+                    val httpCode = response.code
+                    val bodyStr = try { response.body?.string() ?: "{}" } catch (_: Exception) { "{}" }
+                    val jsonResp = runCatching { JSONObject(bodyStr) }.getOrDefault(JSONObject())
+                    val orderId = jsonResp.optString("id", "")
+
+                    com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                        this@MascotOverlayService,
+                        if (httpCode in 200..299) "ENFILEIRADA NO HUB (aguardando EA)"
+                        else com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.statusDoHttp(httpCode)
+                    )
+                    runCatching {
+                        com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(
+                            orderId.ifBlank { "LOCAL-${System.currentTimeMillis()}" },
+                            if (httpCode in 200..299) "ENFILEIRADA NO HUB" else "ERRO HTTP $httpCode",
+                            if (httpCode in 200..299)
+                                "o EA consome em /mt5/pull e aplica estrategia/guardas"
+                            else "hub respondeu HTTP $httpCode"
+                        )
+                    }
+                    if (orderId.isNotBlank() && httpCode in 200..299) {
+                        consultarDesfechoOrdem(baseUrl, token, orderId)
+                    }
+                }
+            } catch (_: Exception) {
+                com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                    this@MascotOverlayService,
+                    com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.STATUS_REDE
+                )
+                Handler(Looper.getMainLooper()).post {
+                    skeletalAnimator?.resetToIdlePose()
+                    audioEngine.speak("Erro de rede ao enviar a ordem.")
+                }
+                return@Thread
+            }
+            Handler(Looper.getMainLooper()).post {
+                skeletalAnimator?.resetToIdlePose()
+                audioEngine.speak("Ordem enfileirada. O EA aplica a estrategia.")
+            }
+        }.start()
+    }
+
+    /** Polling curto do desfecho no hub (PENDENTE -> ENTREGUE_EA). */
+    private fun consultarDesfechoOrdem(baseUrl: String, token: String, orderId: String) {
+        for (tentativa in 1..4) {
+            try { Thread.sleep(1500L) } catch (_: Exception) {}
+            val resp = runCatching {
+                val conn = (java.net.URL("$baseUrl/mt5/status/$orderId").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                    if (token.isNotBlank()) setRequestProperty("x-token", token)
+                }
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else null
+            }.getOrNull() ?: continue
+
+            val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(resp) ?: continue
+            when (json.optString("status", "").uppercase()) {
+                "ENTREGUE_EA" -> {
+                    runCatching {
+                        com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(
+                            orderId, "ENTREGUE AO EA", "o EA ja consumiu a ordem da fila"
+                        )
+                    }
+                    runCatching {
+                        com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
+                            this@MascotOverlayService, "ENTREGUE AO EA (execucao no MT5)"
+                        )
+                    }
+                    return
+                }
+            }
+        }
+    }
+
     // Processa as tags de acao devolvidas pela nuvem e executa uma a uma
-    private fun processarRespostaDaNuvem(resp: String) {
-        // Comando remoto só vira toque/clique/digitação com consentimento ativo.
+    private fun processarRespostaDaNuvem(resp: String) {        // Comando remoto só vira toque/clique/digitação com consentimento ativo.
         if (!CopilotInteractionGuard.podeAgirNaTela(this)) {
             android.util.Log.d("CLOUD_ACTION", "ignorado: ações automáticas na tela desligadas")
             return

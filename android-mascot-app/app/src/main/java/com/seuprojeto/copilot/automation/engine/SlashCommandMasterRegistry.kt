@@ -282,23 +282,64 @@ object SlashCommandMasterRegistry {
                 appendLine("Sugestão: $direcao (confirmar no gráfico)")
                 appendLine()
                 appendLine("1 toque (copiar/colar):")
-                append("/operar $ativo ${if (direcao=="COMPRA") "compra" else "venda"} 0.01 alvo 2 semstop")
+                append("/operar $ativo ${if (direcao=="COMPRA") "alta" else "baixa"} 0.01 alvo 2 semstop")
             }.trim()
         }
 
-        // 2f. OPERAR: ordem real com confirmação explícita (sem SL/TP fixos; do seu jeito)
-        if (token == "/operar") {
+        // 2f. OPERAR TENDENCIA REAL: IA + motor real + estrategia (sem comando solto de compra/venda)
+        // Uso: /operar BTCUSD alta 0.01 alvo 2 semstop | /tendencia BTCUSD baixa 0.01 alvo 2 semstop
+        val tokenOperar = when (token) {
+            "/operar", "/operacao", "/ordemreal", "/tendencia", "/trend" -> token
+            else -> ""
+        }
+        if (tokenOperar.isNotBlank()) {
             val act = context as? android.app.Activity
-                ?: return "Uso: /operar <ativo> <compra|venda> <lote> [alvo 1-2usd] [semstop|slpts N|tppts N] (com confirmação)."
-            val partes = arg.split(" ").filter { it.isNotBlank() }
-            val ativo = partes.getOrNull(0)?.uppercase()
-            val ladoTxt = partes.getOrNull(1)?.lowercase()
-            if (ativo == null || ladoTxt == null)
-                return "Uso: /operar <ativo> <compra|venda> <lote> [alvo 1-2usd] [semstop]   (ex.: /operar BTCUSD compra 0,01 alvo 2 semstop)"
-            val lado = when {
-                ladoTxt.startsWith("comp") || ladoTxt == "buy" -> "BUY"
-                ladoTxt.startsWith("vend") || ladoTxt == "sell" -> "SELL"
-                else -> return "Lado inválido: use compra ou venda."
+            val ladoForcado: String? = null
+            val partesRaw = arg.trim().split(" ").filter { it.isNotBlank() }.toMutableList()
+            if (partesRaw.isEmpty() && ladoForcado == null) {
+                val ativoFoco = runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifBlank { "BTCUSD" } }.getOrDefault("BTCUSD")
+                return buildString {
+                    appendLine("Operar tendencia real (IA + script + motor real, com confirmacao):")
+                    appendLine("/operar $ativoFoco alta 0.01 alvo 2 semstop")
+                    appendLine("/operar $ativoFoco baixa 0.01 alvo 2 semstop")
+                    appendLine("/tendencia $ativoFoco alta 0.01 alvo 2 semstop")
+                    appendLine("/setup $ativoFoco  (ver tendencia/preco e sugestao)")
+                    append("Regra: sem envio solto; sempre confirmacao antes da ordem.")
+                }
+            }
+
+            fun normalizarAtivo(a: String): String {
+                val x = a.trim().uppercase().replace("/", "")
+                return when (x) {
+                    "BTC", "BITCOIN" -> "BTCUSD"
+                    "ETH", "ETHEREUM" -> "ETHUSD"
+                    "SOL", "SOLANA" -> "SOLUSD"
+                    "XRP" -> "XRPUSD"
+                    "DOGE" -> "DOGEUSD"
+                    "XAU", "GOLD", "OURO" -> "XAUUSD"
+                    else -> x
+                }
+            }
+
+            var ativo = normalizarAtivo(partesRaw.getOrNull(0) ?: "")
+            var ladoTxt = partesRaw.getOrNull(1)?.lowercase()
+            var idxLote = 2
+            var lado = ladoForcado
+            if (lado == null) {
+                lado = when {
+                    ladoTxt == null -> null
+                    ladoTxt.startsWith("alt") || ladoTxt.startsWith("comp") || ladoTxt == "buy" || ladoTxt == "long" || ladoTxt == "up" -> "BUY"
+                    ladoTxt.startsWith("baix") || ladoTxt.startsWith("vend") || ladoTxt == "sell" || ladoTxt == "short" || ladoTxt == "down" -> "SELL"
+                    else -> null
+                }
+            } else {
+                idxLote = 1
+            }
+            if (lado == null) {
+                return "Uso: /operar <ativo> <alta|baixa> <lote> [alvo 2 semstop]\nEx.: /operar BTCUSD alta 0.01 alvo 2 semstop | /tendencia BTCUSD baixa 0.01 alvo 2 semstop"
+            }
+            if (ativo.isBlank()) {
+                return "Informe o ativo. Ex.: /operar BTCUSD alta 0.01 alvo 2 semstop"
             }
 
             var lote = 0.01
@@ -306,52 +347,67 @@ object SlashCommandMasterRegistry {
             var tpPts: Int? = null
             var alvoUsd: Double? = null
             var semStop = false
-            var i = 2
-            while (i < partes.size) {
-                val t = partes[i].lowercase().replace(",", ".")
+            var i = idxLote
+            while (i < partesRaw.size) {
+                val t = partesRaw[i].lowercase().replace(",", ".")
                 when {
-                    t == "semstop" || t == "sem_stop" || t == "sem-sl" || t == "sem" && i + 1 < partes.size && partes[i + 1].lowercase().startsWith("stop") -> {
+                    t == "semstop" || t == "sem_stop" || t == "sem-sl" || (t == "sem" && i + 1 < partesRaw.size && partesRaw[i + 1].lowercase().startsWith("stop")) -> {
                         semStop = true
                         if (t == "sem") i++
                     }
                     t.startsWith("alvo") -> {
                         val v = t.removePrefix("alvo").removeSuffix("usd").removeSuffix("$")
-                        alvoUsd = v.toDoubleOrNull() ?: partes.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")?.removeSuffix("$")?.toDoubleOrNull()?.also { i++ }
+                        alvoUsd = v.toDoubleOrNull() ?: partesRaw.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")?.removeSuffix("$")?.toDoubleOrNull()?.also { i++ }
                     }
                     t == "tp" || t == "tpp" || t == "take" -> {
-                        val v = partes.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")
+                        val v = partesRaw.getOrNull(i + 1)?.lowercase()?.replace(",", ".")?.removeSuffix("usd")
                         alvoUsd = v?.toDoubleOrNull(); i++
                     }
-                    t.startsWith("slpts") -> { slPts = t.removePrefix("slpts").toIntOrNull() ?: partes.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
-                    t.startsWith("tppts") -> { tpPts = t.removePrefix("tppts").toIntOrNull() ?: partes.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
+                    t.startsWith("slpts") -> { slPts = t.removePrefix("slpts").toIntOrNull() ?: partesRaw.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
+                    t.startsWith("tppts") -> { tpPts = t.removePrefix("tppts").toIntOrNull() ?: partesRaw.getOrNull(i + 1)?.toIntOrNull()?.also { i++ } }
                     t.startsWith("sl=") -> { slPts = t.removePrefix("sl=").toIntOrNull() }
                     t.startsWith("tp=") -> { tpPts = t.removePrefix("tp=").toIntOrNull() }
                     t.startsWith("lote=") -> { lote = t.removePrefix("lote=").toDoubleOrNull() ?: lote }
+                    t == "alta" || t == "compra" || t == "buy" || t == "long" || t == "up" -> { if (ladoForcado == null) lado = "BUY" }
+                    t == "baixa" || t == "venda" || t == "sell" || t == "short" || t == "down" -> { if (ladoForcado == null) lado = "SELL" }
                     else -> {
                         val num = t.toDoubleOrNull()
-                        if (num != null && i == 2) lote = num
+                        if (num != null && i == idxLote) lote = num
                     }
                 }
                 i++
             }
             val loteSeguro = lote.coerceIn(0.01, 100.0)
             if (semStop) { slPts = null }
+            val modeloAtivo = runCatching {
+                val p = context.getSharedPreferences("copilot_prefs", android.content.Context.MODE_PRIVATE)
+                p.getString("ia_modelo_ativo", null) ?: p.getString("modelo_ia_ativo", null) ?: "auto"
+            }.getOrDefault("auto")
+            val estrategia = "CURTO_PRAZO_TENDENCIA_IA"
             val alvoTxt = when {
                 alvoUsd != null -> "Alvo: ${"%.2f".format(alvoUsd)} USD"
                 tpPts != null -> "TP: $tpPts pts"
-                else -> "Alvo: NÃO definido (curto prazo/manual)"
+                else -> "Alvo: NAO definido (manual/curto prazo)"
             }
-            val slTxt = if (slPts != null) "SL: $slPts pts" else "SL: SEM STOP"
+            val slTxt = if (slPts != null) "SL: $slPts pts" else "SL: SEM STOP (gerenciado por estrategia/motor)"
             val payload = buildString {
                 append("ABRIR ORDEM $lado ativo $ativo lote $loteSeguro")
                 if (alvoUsd != null) append(" alvo_usd ${"%.2f".format(alvoUsd)}")
                 if (tpPts != null) append(" tppts $tpPts")
                 if (slPts != null) append(" slpts $slPts") else append(" sem_stop")
+                append(" estrategia $estrategia")
+                append(" motor IA_SCRIPT_REAL")
+                append(" modelo ").append(modeloAtivo.replace(" ", "_"))
+                append(" origem copilot_terminal")
             }
-            val resumo = "$lado $ativo\nLote: $loteSeguro\n$alvoTxt\n$slTxt\n\nPayload: $payload\n\nA ordem só será enviada ao tocar em Enviar."
+            val direcaoTxt = if (lado == "BUY") "ALTA" else "BAIXA"
+            val resumo = "OPERAR TENDENCIA REAL\nAtivo: $ativo\nDirecao: $direcaoTxt\nLote: $loteSeguro\n$alvoTxt\n$slTxt\nModelo IA: $modeloAtivo\nEstrategia: $estrategia (motor real/scripts)\n\nPayload: $payload\n\nA ordem so sera enviada ao tocar em Enviar."
+            if (act == null) {
+                return "Nao foi possivel abrir confirmacao (contexto sem Activity). Comando pronto: $payload"
+            }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.app.AlertDialog.Builder(act)
-                    .setTitle("Confirmar ordem REAL?")
+                    .setTitle("Confirmar OPERAR TENDENCIA REAL?")
                     .setMessage(resumo)
                     .setPositiveButton("Enviar ordem") { _, _ ->
                         com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(payload, context)
@@ -359,7 +415,7 @@ object SlashCommandMasterRegistry {
                     .setNegativeButton("Cancelar", null)
                     .show()
             }
-            return "⚠️ Ordem preparada (sem fixos): $lado $ativo lote $loteSeguro | $alvoTxt | $slTxt. Confirme no diálogo para enviar."
+            return "Operar tendencia real preparada (motor IA): $ativo $direcaoTxt lote $loteSeguro | $alvoTxt | $slTxt | modelo=$modeloAtivo. Confirme no dialogo para enviar."
         }
 
         // 2f2. ÚLTIMA ORDEM ENVIADA (/ordem) — registro local, sem consultar o MT5
@@ -631,3 +687,4 @@ object SlashCommandMasterRegistry {
         }
     }
 }
+

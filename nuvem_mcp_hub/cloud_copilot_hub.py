@@ -545,6 +545,56 @@ def mt5_clear(x_token: str = Header(None)):
     return {"status": "FILA_LIMPA", "ordens_descartadas": descartadas}
 
 
+# ============================================================================
+# ORDEM DETERMINISTICA APP -> EA (sem LLM / sem modo ULTRA)
+# O app envia {acao, ativo, volume, sl_pontos, tp_pontos} e a ordem entra na
+# MESMA fila que /mt5/pull entrega ao EA. Este endpoint NAO executa nada:
+# so enfileira. Quem executa e o EA, que aplica a estrategia e as guardas de
+# risco (lote, TP e SL calculados pelo motor de execucao do EA).
+# ============================================================================
+class OrdemMT5Payload(BaseModel):
+    acao: str
+    ativo: str = "ALL"
+    volume: float = 0.01
+    sl_pontos: int = 0
+    tp_pontos: int = 0
+
+_ORDENS_RECENTES = {}
+
+
+@app.post("/mt5/ordem")
+def mt5_ordem(payload: OrdemMT5Payload, x_token: str = Header(None)):
+    _validar_token(x_token)
+    if EMERGENCY_STOP:
+        raise HTTPException(status_code=423, detail="Kill-Switch ativo: envie /emergency/reset")
+    try:
+        ordem = _normalizar_ordem(
+            payload.acao, payload.ativo, payload.volume,
+            payload.sl_pontos, payload.tp_pontos,
+            corretora="MT5", origem="app_operar",
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Ordem rejeitada: {e}")
+    ordem = _enfileirar_ordem(ordem)
+    _ORDENS_RECENTES[ordem["id"]] = dict(ordem)
+    if len(_ORDENS_RECENTES) > 100:
+        for _k in list(_ORDENS_RECENTES.keys())[:-100]:
+            _ORDENS_RECENTES.pop(_k, None)
+    return {"enfileirado": True, "id": ordem["id"], "ordem": _ORDENS_RECENTES[ordem["id"]]}
+
+
+@app.get("/mt5/status/{order_id}")
+def mt5_status_ordem(order_id: str, x_token: str = Header(None)):
+    _validar_token(x_token)
+    for o in fila_ordens_online:
+        if isinstance(o, dict) and o.get("id") == order_id:
+            return {"status": o.get("status", "PENDENTE"), "ordem": o}
+    if order_id in _ORDENS_RECENTES:
+        return {"status": _ORDENS_RECENTES[order_id].get("status", "DESCONHECIDA"),
+                "ordem": _ORDENS_RECENTES[order_id]}
+    return {"status": "DESCONHECIDA"}
+
+
 @app.get("/health")
 def health():
     """Heart-beat do Hub. Mantém status "ONLINE" exato (o app Android procura por este
@@ -729,6 +779,10 @@ def mt5_pull(x_token: str = Header(None)):
     # Marca como entregue ao consumidor (EA) e persiste fila restante
     if isinstance(ordem, dict):
         ordem = {**ordem, "status": "ENTREGUE_EA", "entregue_em": time.time()}
+        try:
+            _ORDENS_RECENTES[ordem.get("id", "")] = dict(ordem)
+        except Exception:
+            pass
     _salvar_fila_persistida()
     return ordem
 
