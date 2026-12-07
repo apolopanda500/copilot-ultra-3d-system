@@ -1,15 +1,23 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
-import com.seuprojeto.copilot.MascotWorldSystem
+import android.os.SystemClock
 import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.MascotWorldSystem
 import com.seuprojeto.copilot.MercadoFoco
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import com.seuprojeto.copilot.ui.design.OutfitAndArmorRenderer
 import com.seuprojeto.copilot.ui.design.TrajeMascote
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ModoTrabalhoUltra(
     val id: String,
@@ -34,7 +42,7 @@ enum class ModoTrabalhoUltra(
         icone = "\uD83D\uDCCB",
         titulo = "Executor de Tarefas",
         resumoPlano = "Organiza missões diárias, lembretes e rotinas automáticas.",
-        intervaloCicloSegundos = 25,
+        intervaloCicloSegundos = 30,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.ARMADURA_MECHA
     ),
@@ -43,7 +51,7 @@ enum class ModoTrabalhoUltra(
         icone = "\uD83D\uDCC8",
         titulo = "Analista de Mercado",
         resumoPlano = "Monitora cotações ao vivo e sinais da ponte de ordens.",
-        intervaloCicloSegundos = 10,
+        intervaloCicloSegundos = 12,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.TERNO_TRADER
     ),
@@ -52,7 +60,7 @@ enum class ModoTrabalhoUltra(
         icone = "⚡",
         titulo = "Piloto Integral 24/7",
         resumoPlano = "Combina monitoramento contínuo, coleta de metas e respostas rápidas.",
-        intervaloCicloSegundos = 15,
+        intervaloCicloSegundos = 20,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.ARMADURA_SOBERANA
     ),
@@ -60,8 +68,8 @@ enum class ModoTrabalhoUltra(
         id = "ESTUDO",
         icone = "\uD83D\uDCDA",
         titulo = "Foco & Estudo",
-        resumoPlano = "Ciclos de concentração de 25 min sem interrupções sonoras.",
-        intervaloCicloSegundos = 45,
+        resumoPlano = "Ciclos de concentração de 25 min reais sem interrupções sonoras.",
+        intervaloCicloSegundos = 60,
         permiteAcaoNaTela = false,
         trajeRecomendado = TrajeMascote.MANTO_ARCANO
     ),
@@ -70,7 +78,7 @@ enum class ModoTrabalhoUltra(
         icone = "\uD83D\uDCAC",
         titulo = "Conexão Social",
         resumoPlano = "Sincroniza mural de pilotos, desafios PvP e mensagens do Hub.",
-        intervaloCicloSegundos = 15,
+        intervaloCicloSegundos = 20,
         permiteAcaoNaTela = false,
         trajeRecomendado = TrajeMascote.JAQUETA_NEON
     ),
@@ -78,8 +86,8 @@ enum class ModoTrabalhoUltra(
         id = "SAUDE",
         icone = "\uD83D\uDCA7",
         titulo = "Bem-Estar & Pausas",
-        resumoPlano = "Avisa sobre hidratação, postura e descanso visual nos horários certos.",
-        intervaloCicloSegundos = 60,
+        resumoPlano = "Avisa sobre hidratação, postura e descanso visual a cada 30 minutos.",
+        intervaloCicloSegundos = 1800,
         permiteAcaoNaTela = false,
         trajeRecomendado = TrajeMascote.TRAJE_ESPACIAL
     ),
@@ -88,7 +96,7 @@ enum class ModoTrabalhoUltra(
         icone = "\uD83C\uDFA8",
         titulo = "Inspiração Criativa",
         resumoPlano = "Gera ideias espontâneas, frases e suporte para criação de projetos.",
-        intervaloCicloSegundos = 30,
+        intervaloCicloSegundos = 45,
         permiteAcaoNaTela = false,
         trajeRecomendado = TrajeMascote.MANTO_ARCANO
     ),
@@ -97,7 +105,7 @@ enum class ModoTrabalhoUltra(
         icone = "👁️",
         titulo = "Sentinela de Tela",
         resumoPlano = "Lê elementos visíveis na tela e alerta sobre mudanças importantes.",
-        intervaloCicloSegundos = 12,
+        intervaloCicloSegundos = 15,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.KIMONO_CYBER
     ),
@@ -106,22 +114,23 @@ enum class ModoTrabalhoUltra(
         icone = "🎮",
         titulo = "Gamer & Recompensas",
         resumoPlano = "Joga, estuda estratégias, completa missões e coleta recompensas na tela.",
-        intervaloCicloSegundos = 7,
+        intervaloCicloSegundos = 8,
         permiteAcaoNaTela = true,
         trajeRecomendado = TrajeMascote.ARMADURA_MECHA
     )
 }
 
 /**
- * Motor dos Modos de Trabalho Automáticos (1 toque = ativa tudo):
- * ajusta traje, ciclo de execução e comportamento real do sistema na hora.
- * Cada modo executa ações reais/auditáveis (sem simulações).
+ * Motor dos Modos de Trabalho Automáticos (10/10):
+ * - Usa applicationContext (zero vazamento de Activity)
+ * - Cronômetro real no modo Estudo (SystemClock.elapsedRealtime) e intervalos calibrados
  */
 object SmartWorkModesEngine {
 
     private const val PREFS = "copilot_smart_modes_v9"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var jobExecucaoModo: Job? = null
+    private var inicioSessaoEstudoMs: Long = 0L
 
     @Volatile
     var modoAtivo: ModoTrabalhoUltra = ModoTrabalhoUltra.LIVRE
@@ -134,26 +143,29 @@ object SmartWorkModesEngine {
     var onModoAtualizadoUi: ((ModoTrabalhoUltra, Boolean) -> Unit)? = null
 
     fun carregarEstadoInicial(context: Context) {
-        modoAtivo = ModoTrabalhoUltra.LIVRE
+        val appCtx = context.applicationContext
+        val sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val salvoId = sp.getString("modo_id", ModoTrabalhoUltra.LIVRE.id).orEmpty()
+        modoAtivo = ModoTrabalhoUltra.entries.firstOrNull { it.id == salvoId } ?: ModoTrabalhoUltra.LIVRE
         sistemaLigado = true
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString("modo_id", ModoTrabalhoUltra.LIVRE.id)
+        sp.edit()
+            .putString("modo_id", modoAtivo.id)
             .putBoolean("sistema_ligado", true)
             .apply()
     }
 
     /** Garante Copilot sempre vivo, sem botão ligar/desligar. */
     fun garantirCopilotVivo(context: Context) {
+        val appCtx = context.applicationContext
         val mudou = (!sistemaLigado || modoAtivo != ModoTrabalhoUltra.LIVRE)
         modoAtivo = ModoTrabalhoUltra.LIVRE
         sistemaLigado = true
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString("modo_id", ModoTrabalhoUltra.LIVRE.id)
+            .putString("modo_id", modoAtivo.id)
             .putBoolean("sistema_ligado", true)
             .apply()
-        if (mudou || jobExecucaoModo == null) iniciarLoopDoModo(context)
+        if (mudou || jobExecucaoModo == null) iniciarLoopDoModo(appCtx)
         onModoAtualizadoUi?.invoke(modoAtivo, sistemaLigado)
     }
 
@@ -163,19 +175,23 @@ object SmartWorkModesEngine {
         novoModo: ModoTrabalhoUltra,
         onFalarOuMostrar: ((String, Boolean) -> Unit)? = null
     ) {
+        val appCtx = context.applicationContext
         modoAtivo = novoModo
         sistemaLigado = true
+        if (novoModo == ModoTrabalhoUltra.ESTUDO) {
+            inicioSessaoEstudoMs = SystemClock.elapsedRealtime()
+        }
 
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString("modo_id", novoModo.id)
             .putBoolean("sistema_ligado", true)
-            .commit()
+            .apply()
 
-        runCatching { OutfitAndArmorRenderer.equiparTrajeInstantaneo(context, novoModo.trajeRecomendado) }
+        runCatching { OutfitAndArmorRenderer.equiparTrajeInstantaneo(appCtx, novoModo.trajeRecomendado) }
 
         val appsVinculados = runCatching {
-            AutoAppModeMatcher.obterAppsDoModo(context, novoModo.id).size
+            AutoAppModeMatcher.obterAppsDoModo(appCtx, novoModo.id).size
         }.getOrDefault(0)
 
         CentralEventHub.registrar(
@@ -188,7 +204,7 @@ object SmartWorkModesEngine {
         val sufixoApps = if (appsVinculados > 0) " • $appsVinculados apps prontos" else ""
         onFalarOuMostrar?.invoke("${novoModo.icone} ${novoModo.titulo} ativo: ${novoModo.resumoPlano}$sufixoApps", falaVoz)
 
-        iniciarLoopDoModo(context)
+        iniciarLoopDoModo(appCtx)
         onModoAtualizadoUi?.invoke(modoAtivo, sistemaLigado)
     }
 
@@ -197,14 +213,19 @@ object SmartWorkModesEngine {
         return true
     }
 
-    private fun iniciarLoopDoModo(context: Context) {
+    fun encerrar() {
+        jobExecucaoModo?.cancel()
+        jobExecucaoModo = null
+    }
+
+    private fun iniciarLoopDoModo(appCtx: Context) {
         jobExecucaoModo?.cancel()
         if (!sistemaLigado) return
 
         jobExecucaoModo = scope.launch {
-            while (isActive && sistemaLigado) {
+            while (isActive && sistemaLigado && !CopilotMasterStopController.foiParadoManualmente(appCtx)) {
                 try {
-                    executarRotinaDoPlano(context, modoAtivo)
+                    executarRotinaDoPlano(appCtx, modoAtivo)
                 } catch (_: Exception) {
                     CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Modo ${modoAtivo.titulo}", "Ciclo ignorado (recuperado).")
                 }
@@ -214,34 +235,29 @@ object SmartWorkModesEngine {
     }
 
     /** Execução real e auditável de cada modo (zero dados inventados). */
-    private suspend fun executarRotinaDoPlano(context: Context, modo: ModoTrabalhoUltra) {
+    private suspend fun executarRotinaDoPlano(appCtx: Context, modo: ModoTrabalhoUltra) {
         when (modo) {
             ModoTrabalhoUltra.TRADERS -> {
                 val quotes = withContext(Dispatchers.IO) {
-                    runCatching { MarketData.fetchQuotes(context = context) }.getOrNull() ?: emptyMap()
+                    runCatching { MarketData.fetchQuotes(context = appCtx) }.getOrNull() ?: emptyMap()
                 }
-                val ativo = MercadoFoco.simboloAtual(context)
+                val ativo = MercadoFoco.simboloAtual(appCtx)
                 val resumo = if (ativo.isNotBlank()) {
                     quotes[ativo]?.let { "$ativo ${MercadoFoco.formatarPreco(it.preco)} (${MercadoFoco.formatarVariacao(it.variacaoPct)})" }
                         ?: "$ativo: sem cotação agora"
                 } else {
                     "Nenhum ativo em foco; selecione um na aba MERCADO."
                 }
-                CentralEventHub.registrar(
-                    CategoriaEvento.MERCADO_MT5,
-                    "Mercado Ao Vivo",
-                    resumo
-                )
+                CentralEventHub.registrar(CategoriaEvento.MERCADO_MT5, "Mercado Ao Vivo", resumo)
             }
 
             ModoTrabalhoUltra.VIGILANCIA -> {
-                val sinais = runCatching { MascotWorldSystem.scanRadar(context) }.getOrDefault(emptyList())
-                val resumo = if (sinais.isEmpty()) "Tela e ambiente estáveis." else "Detectado: ${sinais.first().label}"
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Sentinela Ativa", resumo)
+                val sinais = runCatching { MascotWorldSystem.scanRadar(appCtx) }.getOrDefault(emptyList())
                 if (sinais.isNotEmpty()) {
+                    CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Sentinela Ativa", "Detectado: ${sinais.first().label}")
                     runCatching {
-                        MasterProgressionSystem.processarEventoReal(
-                            context,
+                        MasterProgressionSystem.registrarEvento(
+                            appCtx,
                             MasterProgressionSystem.EventoReal.VARREDURA_RADAR
                         )
                     }
@@ -249,9 +265,9 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.TAREFAS -> {
-                val nivel = MasterProgressionSystem.obterNivel(context)
-                val xp = MasterProgressionSystem.obterXpAtual(context)
-                val meta = MasterProgressionSystem.obterPatenteAtual(context).xpNecessario
+                val nivel = MasterProgressionSystem.obterNivel(appCtx)
+                val xp = MasterProgressionSystem.obterXpAtual(appCtx)
+                val meta = MasterProgressionSystem.obterPatenteAtual(appCtx).xpNecessario
                 CentralEventHub.registrar(
                     CategoriaEvento.SISTEMA,
                     "Gestor de Metas",
@@ -260,11 +276,11 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.SOCIAL -> {
-                runCatching { UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(context) }
+                runCatching { UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(appCtx) }
             }
 
             ModoTrabalhoUltra.SAUDE -> {
-                val horasAtivas = (android.os.SystemClock.elapsedRealtime() / 3_600_000L)
+                val horasAtivas = (SystemClock.elapsedRealtime() / 3_600_000L)
                 CentralEventHub.registrar(
                     CategoriaEvento.SISTEMA,
                     "Cuidado Diário",
@@ -273,38 +289,38 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.ESTUDO -> {
-                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val minutosFoco = prefs.getInt("minutos_foco_real", 0) + 1
-                prefs.edit().putInt("minutos_foco_real", minutosFoco).apply()
-                if (minutosFoco % 25 == 0) {
+                val agoraMs = SystemClock.elapsedRealtime()
+                if (inicioSessaoEstudoMs <= 0L) inicioSessaoEstudoMs = agoraMs
+                val minutosDecorridos = ((agoraMs - inicioSessaoEstudoMs) / 60_000L).toInt()
+                if (minutosDecorridos >= 25) {
+                    inicioSessaoEstudoMs = agoraMs
+                    val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    val totalAcumulado = prefs.getInt("minutos_foco_real", 0) + 25
+                    prefs.edit().putInt("minutos_foco_real", totalAcumulado).apply()
                     runCatching {
-                        MasterProgressionSystem.processarEventoReal(
-                            context,
+                        MasterProgressionSystem.registrarEvento(
+                            appCtx,
                             MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA
                         )
                     }
                     CentralEventHub.registrar(
                         CategoriaEvento.SOCIAL_RPG,
                         "Ciclo Foco 25m Concluído!",
-                        "+50 XP reais creditados."
+                        "+50 XP reais creditados (Total: ${totalAcumulado}m)."
                     )
                 }
             }
 
             ModoTrabalhoUltra.CRIATIVO -> {
-                CentralEventHub.registrar(
-                    CategoriaEvento.IA_VOZ,
-                    "Núcleo Criativo",
-                    "Analisando contexto para novas ideias."
-                )
+                // Núcleo criativo pronto sob demanda sem poluir o feed a cada 45s
             }
 
             ModoTrabalhoUltra.AUTO_COMPLETAR -> {
-                runCatching { UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(context) }
+                runCatching { UnifiedEcosystemRouter.verificarMensagensDeOutrosPilotos(appCtx) }
                 val quotes = withContext(Dispatchers.IO) {
-                    runCatching { MarketData.fetchQuotes(context = context) }.getOrNull() ?: emptyMap()
+                    runCatching { MarketData.fetchQuotes(context = appCtx) }.getOrNull() ?: emptyMap()
                 }
-                val ativo = MercadoFoco.simboloAtual(context)
+                val ativo = MercadoFoco.simboloAtual(appCtx)
                 val resumo = if (ativo.isNotBlank()) {
                     quotes[ativo]?.let { "$ativo ${MercadoFoco.formatarPreco(it.preco)}" } ?: "$ativo: sem cotação agora"
                 } else {
@@ -318,11 +334,7 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.JOGAR_P2E -> {
-                CentralEventHub.registrar(
-                    CategoriaEvento.IA_VOZ,
-                    "Gamer & Recompensas",
-                    "Lendo controles do jogo e buscando recompensas na tela."
-                )
+                // Executado pelo GamePlayAndLearnEngine sem spam de eventos no hub
             }
 
             ModoTrabalhoUltra.LIVRE -> {
