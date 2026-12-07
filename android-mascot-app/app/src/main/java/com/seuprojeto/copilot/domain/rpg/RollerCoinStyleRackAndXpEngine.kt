@@ -243,8 +243,8 @@ object RollerCoinStyleRackAndXpEngine {
         val rig = CATALOGO_RIGS.firstOrNull { it.id == rigId } ?: return "Rig não encontrado."
         val sp = context.getSharedPreferences(PREFS_RC, Context.MODE_PRIVATE)
 
-        val possuidos = jsonParaLista(sp.getString("rigs_possuidos_json", "[]")).toMutableSet()
-        val equipados = jsonParaLista(sp.getString("rigs_equipados_json", "[]")).toMutableList()
+        val possuidos = lerListaStringsSeguro(sp.getString("rigs_possuidos_json", "[]")).toMutableSet()
+        val equipados = lerListaStringsSeguro(sp.getString("rigs_equipados_json", "[]")).toMutableList()
         if (!possuidos.contains(rig.id)) {
             val cpAtual = sp.getInt("compute_points", 0)
             if (cpAtual < rig.custoCp) {
@@ -265,15 +265,30 @@ object RollerCoinStyleRackAndXpEngine {
         return "${rig.nome} (+${rig.poderBaseGhz} GH/s) equipado no Rack! Poder Total: ${hud.poderTotalFormatado}"
     }
 
+    /** Rigs já adquiridos (persistidos em SharedPreferences). */
+    fun listarRigsPossuidos(context: Context): List<String> {
+        garantirEstadoInicial(context)
+        val sp = context.getSharedPreferences(PREFS_RC, Context.MODE_PRIVATE)
+        return lerListaStringsSeguro(sp.getString("rigs_possuidos_json", "[\"RIG_NANO\"]"))
+    }
+
+    /**
+     * Alias semântico de [desbloquearOuEquiparRig] usado pela aba Arena e pelo
+     * RpgConstellationTreeView: compra com CP quando ainda não possui, equipa
+     * quando possui (máximo de 8 slots nas bancadas Alpha + Ômega).
+     */
+    fun comprarOuEquiparRig(context: Context, rigId: String): String =
+        desbloquearOuEquiparRig(context, rigId)
+
     fun obterEstadoHud(context: Context): EstadoRollerCoinHud {
         garantirEstadoInicial(context)
         val sp = context.getSharedPreferences(PREFS_RC, Context.MODE_PRIVATE)
         val agora = System.currentTimeMillis()
         val hoje = obterDataHojeRj()
-        val equipados = jsonParaLista(sp.getString("rigs_equipados_json", "[]"))
+        val equipados = lerListaStringsSeguro(sp.getString("rigs_equipados_json", "[\"RIG_NANO\"]"))
         val poderPerm = equipados.sumOf { id -> CATALOGO_RIGS.firstOrNull { it.id == id }?.poderBaseGhz ?: 0 }
         var poderTemp = 0
-        val arr = JSONArray(sp.getString("boosts_ativos_json", "[]"))
+        val arr = runCatching { JSONArray(sp.getString("boosts_ativos_json", "[]")) }.getOrDefault(JSONArray())
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
             if (obj.optLong("expira_ms", 0L) > agora) {
@@ -313,9 +328,12 @@ object RollerCoinStyleRackAndXpEngine {
     }
 
     private fun jsonParaLista(jsonStr: String?): List<String> {
-        val out = mutableListOf<String>()
-        val arr = JSONArray(jsonStr ?: "[]")
-        for (i in 0 until arr.length()) out.add(arr.getString(i))
-        return out
+        return lerListaStringsSeguro(jsonStr)
+    }
+
+    /** Le um JSONArray de strings sem estourar se o conteúdo estiver corrompido. */
+    private fun lerListaStringsSeguro(raw: String?): List<String> {
+        val arr = runCatching { JSONArray(raw ?: "[]") }.getOrDefault(JSONArray())
+        return List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
     }
 }
