@@ -1381,8 +1381,9 @@ class MainActivity : AppCompatActivity() {
             tabMgr.marcarStatusOcupada(abaExecId, true)
             Thread {
                 val respostaAcumulada = StringBuilder()
+                var idExecucaoTrabalho = 0L
                 try {
-                    com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.iniciarTrabalho(
+                    idExecucaoTrabalho = com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.iniciarTrabalho(
                         this@MainActivity,
                         c.take(36).ifBlank { "Comando terminal" },
                         "Processando requisição...",
@@ -1433,14 +1434,18 @@ class MainActivity : AppCompatActivity() {
                     }
                     com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.concluirTrabalho(
                         this@MainActivity,
-                        respostaAcumulada.toString()
+                        respostaAcumulada.toString(),
+                        idExecucao = idExecucaoTrabalho
                     )
                 } catch (e: Exception) {
                     val detalhe = e.message.orEmpty().take(280)
-                    com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.concluirTrabalho(
-                        this@MainActivity,
-                        "ERRO: $detalhe"
-                    )
+                    if (idExecucaoTrabalho > 0L) {
+                        com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker.concluirTrabalho(
+                            this@MainActivity,
+                            "ERRO: $detalhe",
+                            idExecucao = idExecucaoTrabalho
+                        )
+                    }
                     runOnUiThread {
                         tabMgr.adicionarLinhaNaAba(abaExecId, "ERRO: $detalhe")
                         registrarFalhaTerminal("Terminal: falha ao executar comando", detalhe)

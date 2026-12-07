@@ -2,6 +2,7 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
+import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
@@ -48,6 +49,7 @@ class LocalOfflineLlmRunner(context: Context) {
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modeloArquivo.absolutePath)
                 .setMaxTokens(1024)
+                .setMaxTopK(40)
                 .build()
             llmInference = LlmInference.createFromOptions(appContext, options)
             nomeModeloCarregado = modeloArquivo.name
@@ -94,7 +96,23 @@ class LocalOfflineLlmRunner(context: Context) {
         if (llmInference != null || inicializarModeloLocal()) {
             val respostaNativa = mutexInferencia.withLock {
                 try {
-                    llmInference?.generateResponse(promptLimpo.take(3500))?.trim()
+                    val inference = llmInference
+                    if (inference == null) {
+                        null
+                    } else {
+                        val sessionOptions = LlmInferenceSession.LlmInferenceSessionOptions.builder()
+                            .setTopK(40)
+                            .setTemperature(0.35f)
+                            .setRandomSeed(101)
+                            .build()
+                        val session = LlmInferenceSession.createFromOptions(inference, sessionOptions)
+                        try {
+                            session.addQueryChunk(promptLimpo.take(3500))
+                            session.generateResponse()?.trim()
+                        } finally {
+                            runCatching { session.close() }
+                        }
+                    }
                 } catch (_: Exception) {
                     null
                 }
