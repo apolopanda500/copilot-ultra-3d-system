@@ -85,7 +85,7 @@ object NucleoDevCheckProBuilder {
                     val tema = AppGlobalThemeEngine.obterTemaAtual(context)
                     tabViews.forEach { item ->
                         val sel = item.text.toString().equals(subAbaAtiva, ignoreCase = true)
-                        item.setTextColor(if (sel) (if (tema.isLight) android.graphics.Color.WHITE else Color.parseColor("#04101C")) else tema.textSecondary())
+                        item.setTextColor(if (sel) (if (tema.isLight) Color.parseColor("#04101C") else tema.textPrimary()) else tema.textSecondary())
                         item.background = GradientDrawable().apply {
                             cornerRadius = dp(context, 8).toFloat()
                             setColor(if (sel) tema.accent() else tema.bgInput())
@@ -129,7 +129,7 @@ object NucleoDevCheckProBuilder {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(context, 8), 0, 0)
         }
-        rowBtns.addView(criarBotaoDc(context, "Falar Agora", "#132238") {
+        rowBtns.addView(criarBotaoDc(context, "Falar Agora", "") {
             onFalarAgora()
         })
         rowBtns.addView(criarBotaoDc(context, "Atualizar", "#0F2922") {
@@ -153,7 +153,7 @@ object NucleoDevCheckProBuilder {
             textSize = 11.5f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(if (mascoteOn) Color.parseColor("#04101C") else Color.WHITE)
+            setTextColor(if (mascoteOn) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 9).toFloat()
@@ -181,7 +181,7 @@ object NucleoDevCheckProBuilder {
                     if (ativoAgora) {
                         context.stopService(Intent(context, MascotOverlayService::class.java))
                         text = "Mascote Flutuante: OFF (toque para ligar)"
-                        setTextColor(Color.WHITE)
+                        setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
                         (background as? GradientDrawable)?.setColor(Color.parseColor("#1E3A8A"))
                     } else {
                         val svc = Intent(context, MascotOverlayService::class.java)
@@ -202,7 +202,7 @@ object NucleoDevCheckProBuilder {
             text = "CPU · $numCores NÚCLEOS (${Build.HARDWARE.uppercase()})"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
         })
 
@@ -520,7 +520,7 @@ object NucleoDevCheckProBuilder {
             text = "BENCHMARK REAL DO APARELHO"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
         })
 
