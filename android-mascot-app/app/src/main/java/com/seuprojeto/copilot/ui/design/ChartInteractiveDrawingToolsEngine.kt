@@ -58,6 +58,8 @@ object ChartInteractiveDrawingToolsEngine {
     fun temSelecao(): Boolean = selecionadoIndex >= 0
     fun limparSelecao() { selecionadoIndex = -1; handleAtivo = HandleEstudo.NENHUM }
 
+    fun listarEstudosDoAtivo(simbolo: String): List<EstudoDesenhado> = estudosPorAtivo[simbolo.uppercase()]?.toList().orEmpty()
+
     fun desfazerUltimoEstudo(simbolo: String) {
         val lista = estudosPorAtivo[simbolo.uppercase()] ?: return
         if (lista.isNotEmpty()) lista.removeAt(lista.lastIndex)
@@ -215,12 +217,15 @@ object ChartInteractiveDrawingToolsEngine {
                 FerramentaEstudoGrafico.LINHA_HORIZONTAL -> {
                     if (abs(y - y1) <= 24f) return i to HandleEstudo.CORPO
                 }
-                FerramentaEstudoGrafico.LINHA_TENDENCIA, FerramentaEstudoGrafico.FIBONACCI -> {
+                FerramentaEstudoGrafico.LINHA_TENDENCIA,
+                FerramentaEstudoGrafico.FIBONACCI,
+                FerramentaEstudoGrafico.CANAL_PARALELO -> {
                     if (hitHandle(x, y, x1, y1)) return i to HandleEstudo.P1
                     if (hitHandle(x, y, x2, y2)) return i to HandleEstudo.P2
                     if (distSegmento(x, y, x1, y1, x2, y2) <= 24f) return i to HandleEstudo.CORPO
                 }
-                FerramentaEstudoGrafico.RETANGULO_ZONA -> {
+                FerramentaEstudoGrafico.RETANGULO_ZONA,
+                FerramentaEstudoGrafico.REGUA -> {
                     if (hitHandle(x, y, x1, y1)) return i to HandleEstudo.P1
                     if (hitHandle(x, y, x2, y2)) return i to HandleEstudo.P2
                     val l = min(x1, x2); val r = max(x1, x2); val t = min(y1, y2); val b = max(y1, y2)
@@ -401,7 +406,7 @@ object ChartInteractiveDrawingToolsEngine {
             val cor = try { Color.parseColor(est.corHex) } catch (_: Exception) { Color.CYAN }
             val sel = (est !== rascunhoAtual && i == selecionadoIndex && selecionadoSimbolo == chave)
             paintLinha.color = cor
-            paintLinha.strokeWidth = if (sel) 3.2f else 2.6f
+            paintLinha.strokeWidth = if (sel) (est.espessura + 0.8f) else est.espessura
             paintLinha.pathEffect = null
 
             val x1 = xOf(est.idx1); val y1 = yOf(est.preco1)
@@ -442,7 +447,7 @@ object ChartInteractiveDrawingToolsEngine {
                         paintTexto.textSize = 20f; paintTexto.color = cor
                         canvas.drawText("${"%.1f".format(nv * 100)}%", xMin + 6f, yNv - 4f, paintTexto)
                     }
-                    paintLinha.strokeWidth = if (sel) 3.2f else 2.6f
+                    paintLinha.strokeWidth = if (sel) (est.espessura + 0.8f) else est.espessura
                     if (sel) {
                         paintSel.color = Color.WHITE
                         canvas.drawRect(xMin, min(y1, y2), xMax, max(y1, y2), paintSel)

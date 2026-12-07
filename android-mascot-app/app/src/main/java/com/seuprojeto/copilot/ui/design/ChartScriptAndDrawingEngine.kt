@@ -1,5 +1,6 @@
 package com.seuprojeto.copilot.ui.design
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -119,7 +120,12 @@ object ChartScriptAndDrawingEngine {
         }
     }
 
-    fun importarEAplicarScript(nomeScript: String, codigoOuFormula: String, closes: List<Double>): String {
+    fun importarEAplicarScript(
+        nomeScript: String,
+        codigoOuFormula: String,
+        closes: List<Double>,
+        context: Context? = null
+    ): String {
         if (closes.isEmpty()) return "Sem candles carregados para aplicar o script."
         val raw = codigoOuFormula.trim()
         val cmd = raw.lowercase()
@@ -142,6 +148,13 @@ object ChartScriptAndDrawingEngine {
         }
         scriptsAplicados.add(IndicadorScriptCustom(nome, cor, serieCalculada))
         onGraficoAtualizado?.invoke()
+
+        // Unificação dos motores: quando há Context, a mesma instrução também é
+        // compilada no ChartRealScriptEngine (persistência + painel Camadas
+        // Ativas + render no canvas), sem remover o motor interno.
+        if (context != null) {
+            runCatching { ChartRealScriptEngine.compilarEAdicionarScript(context, codigoOuFormula) }
+        }
         return "Script '$nome' aplicado no gráfico (${serieCalculada.size} pontos)."
     }
 
@@ -193,7 +206,7 @@ object ChartScriptAndDrawingEngine {
         } catch (_: Exception) { calcularEma(closes, 14) }
     }
 
-    private fun calcularSma(dados: List<Double>, periodo: Int): List<Double> {
+    internal fun calcularSma(dados: List<Double>, periodo: Int): List<Double> {
         val p = periodo.coerceAtLeast(1)
         return dados.indices.map { i ->
             val ini = (i - p + 1).coerceAtLeast(0)
@@ -201,7 +214,7 @@ object ChartScriptAndDrawingEngine {
         }
     }
 
-    private fun calcularEma(dados: List<Double>, periodo: Int): List<Double> {
+    internal fun calcularEma(dados: List<Double>, periodo: Int): List<Double> {
         if (dados.isEmpty()) return emptyList()
         val p = periodo.coerceAtLeast(1)
         val k = 2.0 / (p + 1)
@@ -241,7 +254,22 @@ object ChartScriptAndDrawingEngine {
         val paintBoxSl = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val paintBorda = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.2f; style = Paint.Style.STROKE }
         val paintScript = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.8f; style = Paint.Style.STROKE }
-        val paintDash = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.6f; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f); color = Color.parseColor("#88FFFFFF") }
+        val paintDash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeWidth = 1.6f; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
+            // Cor adaptada ao tema ativo: deriva da cor do texto (já ajustado por
+            // AppGlobalThemeEngine em cada tema) com alfa reduzido. Fundo claro
+            // recebe traço escuro; fundo escuro recebe traço claro. Antes era
+            // #88FFFFFF fixo (invisível em CLARO_LIGHT/AMARELO_SOLAR/ROSA_SUAVE).
+            val baseTxt = paintTexto.color
+            color = if (Color.alpha(baseTxt) == 0) {
+                Color.parseColor("#8894A3B8")
+            } else {
+                Color.argb(
+                    minOf(Color.alpha(baseTxt), 0x88),
+                    Color.red(baseTxt), Color.green(baseTxt), Color.blue(baseTxt)
+                )
+            }
+        }
 
         for (sim in simulacoesOrdens.toList()) {
             val yEntrada = precoParaY(sim.precoEntrada)
@@ -314,3 +342,4 @@ object ChartScriptAndDrawingEngine {
     private fun padLeftSafe(x: Float): Float = max(0f, x - 120f)
     private fun fmt(v: Double): String = if (abs(v) >= 1000) "%.2f".format(v) else if (abs(v) >= 1) "%.3f".format(v) else "%.5f".format(v)
 }
+

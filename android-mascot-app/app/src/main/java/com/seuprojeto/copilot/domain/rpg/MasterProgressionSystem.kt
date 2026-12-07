@@ -174,6 +174,10 @@ object MasterProgressionSystem {
             .putString("ultimo_motivo_xp", motivo.take(120)).apply()
     }
 
+    /** Alias semântico: registra evento real e concede XP/conquistas. */
+    fun registrarEvento(context: Context, evento: EventoReal): List<String> =
+        processarEventoReal(context, evento)
+
     /**
      * Registra progresso real, verifica conquistas e sobe nível.
      * Retorna lista de novidades (Level Up / Conquista) para notificar o usuário.

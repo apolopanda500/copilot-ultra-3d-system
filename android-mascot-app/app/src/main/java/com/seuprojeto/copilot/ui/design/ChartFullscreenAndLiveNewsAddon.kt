@@ -28,17 +28,18 @@ object ChartFullscreenAndLiveNewsAddon {
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     /** Card de notícias reais (RSS de economia) — sem fabricar manchetes. */
-    fun criarCardNoticiasTempoReal(
+        fun criarCardNoticiasTempoReal(
         context: Context,
         scope: kotlinx.coroutines.CoroutineScope
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#0C1324"))
-                setStroke(dp(context, 2), Color.parseColor("#1E3254"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -49,7 +50,7 @@ object ChartFullscreenAndLiveNewsAddon {
             text = "Notícias do Mercado"
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tema.textPrimary())
         })
         val lista = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         card.addView(lista)

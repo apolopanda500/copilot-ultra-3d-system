@@ -1,15 +1,3 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- * PLANOS DE FUNDO CINEMATOGRÁFICOS & SELOS MEDALHÃO UNIFICADOS
- * Usado na vitrine da Arena e nos cards de progresso. 100% local, sem rede.
- * ============================================================================
- */
 package com.seuprojeto.copilot.ui.design
 
 import android.content.Context
@@ -31,7 +19,6 @@ import com.seuprojeto.copilot.CopilotDesignSystem
 
 object AppThemeAndBadgesRenderer {
 
-    /** Malha sutil desenhada em canvas (uma linha a cada `espacoDp`), sem bitmap. */
     private class GradeSutilDrawable(
         private val corLinha: Int,
         private val espacoPx: Int
@@ -73,41 +60,33 @@ object AppThemeAndBadgesRenderer {
         return Color.rgb(r, g, b)
     }
 
-    /**
-     * Plano de fundo cinematográfico: degradê diagonal + grade sutil.
-     * `destaque = true` -> vitrine da Arena (azul profundo com brilho ciano).
-     */
     fun criarPlanoDeFundo(context: Context, destaque: Boolean = false): Drawable {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val rad = CopilotDesignSystem.dp(context, if (destaque) 14 else 12).toFloat()
-        val cores = if (destaque) {
-            intArrayOf(
-                Color.parseColor("#12233B"),
-                Color.parseColor("#0B1526"),
-                Color.parseColor("#070D18")
-            )
+
+        val cores = if (tema.isLight) {
+            intArrayOf(tema.bgCard(), tema.bgInput(), tema.bgCard())
+        } else if (destaque) {
+            intArrayOf(Color.parseColor("#12233B"), Color.parseColor("#0B1526"), Color.parseColor("#070D18"))
         } else {
-            intArrayOf(
-                Color.parseColor("#111C2E"),
-                Color.parseColor("#0B1220"),
-                Color.parseColor("#090F1B")
-            )
+            intArrayOf(Color.parseColor("#111C2E"), Color.parseColor("#0B1220"), Color.parseColor("#090F1B"))
         }
+
         val fundo = GradientDrawable(GradientDrawable.Orientation.TL_BR, cores).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = rad
             setStroke(
                 CopilotDesignSystem.dp(context, 1),
-                Color.parseColor(if (destaque) "#274568" else "#1C2A3E")
+                if (destaque) tema.accent() else tema.borderCard()
             )
         }
         val grade = GradeSutilDrawable(
-            comAlfa(Color.parseColor(if (destaque) "#38BDF8" else "#64748B"), if (destaque) 18 else 12),
+            comAlfa(tema.accent(), if (tema.isLight) 22 else if (destaque) 18 else 12),
             CopilotDesignSystem.dp(context, 18)
         )
         return LayerDrawable(arrayOf(fundo, grade))
     }
 
-    /** Um selo medalhão iluminado: halo + disco com brilho + rótulo curto. */
     fun criarSeloMedalhao(
         context: Context,
         rotulo: String,
@@ -115,6 +94,7 @@ object AppThemeAndBadgesRenderer {
         cor: Int,
         desbloqueado: Boolean
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dp = { v: Int -> CopilotDesignSystem.dp(context, v) }
         val tamanho = dp(38)
         val halo = dp(6)
@@ -130,7 +110,6 @@ object AppThemeAndBadgesRenderer {
             layoutParams = LinearLayout.LayoutParams(tamanho + halo * 2, tamanho + halo * 2)
         }
 
-        // Halo difuso (brilho) — somente when desbloqueado, senão bem discreto.
         moldura.addView(View(context).apply {
             background = if (desbloqueado) {
                 GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(comAlfa(cor, 110), comAlfa(cor, 0))).apply {
@@ -139,7 +118,7 @@ object AppThemeAndBadgesRenderer {
             } else {
                 GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(comAlfa(Color.parseColor("#334155"), 40))
+                    setColor(comAlfa(tema.borderCard(), 45))
                 }
             }
             layoutParams = FrameLayout.LayoutParams(tamanho + halo * 2, tamanho + halo * 2, Gravity.CENTER)
@@ -152,16 +131,17 @@ object AppThemeAndBadgesRenderer {
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(if (desbloqueado) Color.WHITE else Color.parseColor("#64748B"))
+            setTextColor(if (desbloqueado) Color.WHITE else tema.textSecondary())
             background = if (desbloqueado) {
-                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(clarear(cor, 0.5f), cor)).apply {
+                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(clarear(cor, 0.45f), cor)).apply {
                     shape = GradientDrawable.OVAL
                     setStroke(dp(2), comAlfa(Color.WHITE, 210))
                 }
             } else {
-                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#1B2533"), Color.parseColor("#101823"))).apply {
+                GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setStroke(dp(1), Color.parseColor("#334155"))
+                    setColor(tema.bgInput())
+                    setStroke(dp(1), tema.borderCard())
                 }
             }
             layoutParams = FrameLayout.LayoutParams(tamanho, tamanho, Gravity.CENTER)
@@ -175,16 +155,12 @@ object AppThemeAndBadgesRenderer {
             includeFontPadding = false
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(if (desbloqueado) Color.parseColor("#E2E8F0") else Color.parseColor("#64748B"))
+            setTextColor(if (desbloqueado) tema.textPrimary() else tema.textSecondary())
             setPadding(0, dp(2), 0, 0)
         })
         return celula
     }
 
-    /**
-     * Fileira de selos da vitrine. `selos` = tripla (rótulo, símbolo, cor).
-     * `nivel` define quais estão iluminados — progresso real, nunca decorativo falso.
-     */
     fun criarFileiraSelos(
         context: Context,
         selos: List<Triple<String, String, Int>>,
@@ -194,12 +170,7 @@ object AppThemeAndBadgesRenderer {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         contentDescription = "vitrine_selos_medalhao"
-        setPadding(
-            0,
-            CopilotDesignSystem.dp(context, 6),
-            0,
-            CopilotDesignSystem.dp(context, 2)
-        )
+        setPadding(0, CopilotDesignSystem.dp(context, 6), 0, CopilotDesignSystem.dp(context, 2))
         selos.forEachIndexed { i, (rotulo, simbolo, cor) ->
             val nv = desbloqueadosPorNivel.getOrElse(i) { i + 1 }
             addView(

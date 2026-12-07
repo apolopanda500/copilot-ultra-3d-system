@@ -6,11 +6,13 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.sqrt
 
 data class ScriptPlotAtivo(
     val id: String,
@@ -31,7 +33,13 @@ object ChartRealScriptEngine {
         strokeWidth = 2.4f
         strokeCap = Paint.Cap.ROUND
     }
+    private val paintLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 18f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
     private val pathPlot = Path()
+    private val pathUpper = Path()
+    private val pathLower = Path()
 
     fun listarScriptsAtivos(context: Context): List<ScriptPlotAtivo> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -54,6 +62,44 @@ object ChartRealScriptEngine {
             }
         } catch (_: Exception) {}
         return out
+    }
+
+    /** Remove apenas 1 script pelo ID (botão ✕ do painel de Camadas Ativas). */
+    fun removerScriptPorId(context: Context, scriptId: String) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(sp.getString(KEY_SCRIPTS, "[]")) }.getOrDefault(JSONArray())
+        val novo = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != scriptId) novo.put(o)
+        }
+        sp.edit().putString(KEY_SCRIPTS, novo.toString()).apply()
+    }
+
+    /** Edita período/nível e/ou cor de um script ativo individualmente (botão Config). */
+    fun atualizarParametroScript(
+        context: Context,
+        scriptId: String,
+        novoPeriodoOuNivel: Double,
+        novaCorHex: String? = null
+    ) {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(sp.getString(KEY_SCRIPTS, "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != scriptId) continue
+            if (o.optString("tipo") == "HLINE") {
+                o.put("precoNivel", novoPeriodoOuNivel)
+                o.put("titulo", "Linha $novoPeriodoOuNivel")
+            } else {
+                val per = novoPeriodoOuNivel.toInt().coerceIn(2, 500)
+                o.put("periodo", per)
+                val tipo = o.optString("tipo")
+                o.put("titulo", "$tipo($per)")
+            }
+            if (!novaCorHex.isNullOrBlank()) o.put("corHex", novaCorHex)
+        }
+        sp.edit().putString(KEY_SCRIPTS, arr.toString()).apply()
     }
 
     fun limparTodosScripts(context: Context) {
@@ -97,7 +143,7 @@ object ChartRealScriptEngine {
             when {
                 low.contains("hline") || low.contains("linha") || low.contains("suporte") || low.contains("resistencia") -> {
                     val nivel = numExtraido ?: continue
-                    val id = "HLINE_${nivel}_${System.currentTimeMillis() % 10000}"
+                    val id = "HLINE_${System.nanoTime()}"
                     val titulo = "Linha $nivel"
                     arr.put(
                         JSONObject()
@@ -112,7 +158,7 @@ object ChartRealScriptEngine {
                 }
                 low.contains("sma") || low.contains("mms") -> {
                     val per = (numExtraido?.toInt() ?: 20).coerceIn(2, 500)
-                    val id = "SMA_$per"
+                    val id = "SMA_${per}_${System.nanoTime() % 10000}"
                     val titulo = "SMA($per)"
                     arr.put(
                         JSONObject()
@@ -127,7 +173,7 @@ object ChartRealScriptEngine {
                 }
                 low.contains("bb") || low.contains("bollinger") -> {
                     val per = (numExtraido?.toInt() ?: 20).coerceIn(5, 200)
-                    val id = "BB_$per"
+                    val id = "BB_${per}_${System.nanoTime() % 10000}"
                     val titulo = "Bollinger($per)"
                     arr.put(
                         JSONObject()
@@ -142,7 +188,7 @@ object ChartRealScriptEngine {
                 }
                 else -> {
                     val per = (numExtraido?.toInt() ?: 21).coerceIn(2, 500)
-                    val id = "EMA_$per"
+                    val id = "EMA_${per}_${System.nanoTime() % 10000}"
                     val titulo = "EMA($per)"
                     arr.put(
                         JSONObject()
@@ -228,30 +274,67 @@ object ChartRealScriptEngine {
         }
 
         for (sc in scripts) {
-            paintLinha.color = try { Color.parseColor(sc.corHex) } catch (_: Exception) { Color.CYAN }
+            val cor = runCatching { Color.parseColor(sc.corHex) }.getOrDefault(Color.CYAN)
+            paintLinha.color = cor
+            paintLabel.color = cor
 
             if (sc.tipo == "HLINE" && sc.precoNivel in minPreco..maxPreco) {
                 val y = precoParaY(sc.precoNivel)
                 paintLinha.pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
                 canvas.drawLine(left, y, right, y, paintLinha)
                 paintLinha.pathEffect = null
+                canvas.drawText(sc.titulo, left + 10f, (y - 5f).coerceAtLeast(top + 18f), paintLabel)
                 continue
             }
 
-            val serie = when (sc.tipo) {
-                "SMA" -> calcularSma(closes, sc.periodo)
-                "BB" -> calcularSma(closes, sc.periodo)
-                else -> calcularEma(closes, sc.periodo)
+            if (sc.tipo == "BB") {
+                val (mid, up, lo) = calcularBollinger(closes, sc.periodo)
+                pathPlot.reset(); pathUpper.reset(); pathLower.reset()
+                var ini = false
+                var ultY = 0f
+                for (i in startIdx until endIdx) {
+                    if (i >= mid.size || mid[i].isNaN()) continue
+                    val x = left + ((i - startIdx + 0.5f) / visCount) * chartW
+                    val ym = precoParaY(mid[i]).coerceIn(top, bottom)
+                    val yu = precoParaY(up[i]).coerceIn(top, bottom)
+                    val yl = precoParaY(lo[i]).coerceIn(top, bottom)
+                    ultY = ym
+                    if (!ini) {
+                        pathPlot.moveTo(x, ym); pathUpper.moveTo(x, yu); pathLower.moveTo(x, yl); ini = true
+                    } else {
+                        pathPlot.lineTo(x, ym); pathUpper.lineTo(x, yu); pathLower.lineTo(x, yl)
+                    }
+                }
+                if (ini) {
+                    canvas.drawPath(pathPlot, paintLinha)
+                    paintLinha.strokeWidth = 1.5f
+                    canvas.drawPath(pathUpper, paintLinha)
+                    canvas.drawPath(pathLower, paintLinha)
+                    paintLinha.strokeWidth = 2.4f
+                    val ultimoValor = mid.indices.lastOrNull { mid[it].isFinite() }?.let { mid[it] } ?: 0.0
+                    canvas.drawText(
+                        "${sc.titulo} ${"%.1f".format(ultimoValor)}",
+                        right - 120f,
+                        (ultY - 6f).coerceAtLeast(top + 18f),
+                        paintLabel
+                    )
+                }
+                continue
             }
 
+            val serie = if (sc.tipo == "SMA") calcularSma(closes, sc.periodo) else calcularEma(closes, sc.periodo)
             pathPlot.reset()
             var iniciou = false
+            var ultY = 0f
+            var ultValor = 0.0
             for (i in startIdx until endIdx) {
                 if (i >= serie.size) break
                 val v = serie[i]
                 if (v.isNaN()) continue
                 val x = left + ((i - startIdx + 0.5f) / visCount) * chartW
                 val y = precoParaY(v).coerceIn(top, bottom)
+                ultY = y
+                ultValor = v
                 if (!iniciou) {
                     pathPlot.moveTo(x, y)
                     iniciou = true
@@ -261,6 +344,12 @@ object ChartRealScriptEngine {
             }
             if (iniciou) {
                 canvas.drawPath(pathPlot, paintLinha)
+                canvas.drawText(
+                    "${sc.titulo} ${"%.1f".format(ultValor)}",
+                    right - 120f,
+                    (ultY - 6f).coerceAtLeast(top + 18f),
+                    paintLabel
+                )
             }
         }
     }
@@ -280,12 +369,39 @@ object ChartRealScriptEngine {
 
     private fun calcularSma(dados: List<Double>, periodo: Int): DoubleArray {
         val out = DoubleArray(dados.size) { Double.NaN }
+        val p = periodo.coerceAtLeast(1)
         var soma = 0.0
         for (i in dados.indices) {
             soma += dados[i]
-            if (i >= periodo) soma -= dados[i - periodo]
-            if (i >= periodo - 1) out[i] = soma / periodo
+            if (i >= p) soma -= dados[i - p]
+            if (i >= p - 1) out[i] = soma / p
         }
         return out
+    }
+
+    private fun calcularBollinger(
+        dados: List<Double>,
+        periodo: Int
+    ): Triple<DoubleArray, DoubleArray, DoubleArray> {
+        val mid = DoubleArray(dados.size) { Double.NaN }
+        val up = DoubleArray(dados.size) { Double.NaN }
+        val lo = DoubleArray(dados.size) { Double.NaN }
+        val p = periodo.coerceAtLeast(2)
+        for (i in dados.indices) {
+            if (i < p - 1) continue
+            var soma = 0.0
+            for (j in i - p + 1..i) soma += dados[j]
+            val media = soma / p
+            var vari = 0.0
+            for (j in i - p + 1..i) {
+                val d = dados[j] - media
+                vari += d * d
+            }
+            val dp = sqrt(vari / p)
+            mid[i] = media
+            up[i] = media + 2.0 * dp
+            lo[i] = media - 2.0 * dp
+        }
+        return Triple(mid, up, lo)
     }
 }

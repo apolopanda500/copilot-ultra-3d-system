@@ -42,6 +42,7 @@ object ArenaInventoryTabBuilder {
         previewAvatarView: MascotAvatarView,
         onAtualizarOverlayFlutuante: () -> Unit
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 16))
@@ -71,23 +72,23 @@ object ArenaInventoryTabBuilder {
         val classeAtual = sp.getString("classe_mascote_ativa", "Estrategista") ?: "Estrategista"
 
         val txtTituloStatus = TextView(context).apply {
-            text = "⚔️ ARENA & INVENTÁRIO"
+            text = "?? ARENA & INVENT?RIO"
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tema.textPrimary())
         }
         val txtNivelXp = TextView(context).apply {
-            text = "Nível $nivelReal · $patenteReal ($xpReal XP)"
+            text = "N?vel $nivelReal ? $patenteReal ($xpReal XP)"
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(if (tema.isLight) Color.parseColor("#0284C7") else Color.parseColor("#00E5FF"))
             setPadding(0, dp(context, 4), 0, dp(context, 4))
         }
         val txtEquipado = TextView(context).apply {
             val idxCorpo = CopilotSettings.tipoIndex.coerceAtLeast(0).coerceIn(0, CORPOS_CANONICOS_12.lastIndex)
-            text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} · $classeAtual"
+            text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} ? $classeAtual"
             textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(tema.textSecondary())
         }
 
         colStats.addView(txtTituloStatus)
@@ -99,26 +100,25 @@ object ArenaInventoryTabBuilder {
 
         val cardInventario = criarCardArena(context, destaqueCiano = false)
         cardInventario.addView(TextView(context).apply {
-            text = "🤖 Inventário de Corpos (12 Modelos Canônicos)"
+            text = "?? Invent?rio de Corpos (12 Modelos Can?nicos)"
             textSize = 12.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tema.textPrimary())
             setPadding(0, 0, 0, dp(context, 8))
         })
 
         val corpoButtons = mutableListOf<TextView>()
         fun atualizarSelecaoCorpoUI(idxAtivo: Int) {
             corpoButtons.forEachIndexed { i, tv ->
-                val sel = (i == idxAtivo)
-                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#CBD5E1"))
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 8).toFloat()
-                    setColor(if (sel) Color.parseColor("#112A46") else Color.parseColor("#0A101D"))
-                    setStroke(dp(context, if (sel) 2 else 1), if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
-                }
+                AppGlobalThemeEngine.estilizarBotaoPadrao(
+                    context,
+                    tv,
+                    if (i == idxAtivo) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                    else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                )
             }
             val classeNow = sp.getString("classe_mascote_ativa", "Estrategista") ?: "Estrategista"
-            txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxAtivo]} · $classeNow"
+            txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxAtivo]} ? $classeNow"
         }
 
         for (linha in 0 until 3) {
@@ -157,10 +157,10 @@ object ArenaInventoryTabBuilder {
 
         val cardEstilo = criarCardArena(context, destaqueCiano = false)
         cardEstilo.addView(TextView(context).apply {
-            text = "🎨 Paletas de Energia, Classe & Gênero"
+            text = "?? Paletas de Energia, Classe & G?nero"
             textSize = 12.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tema.textPrimary())
             setPadding(0, 0, 0, dp(context, 8))
         })
 
@@ -169,10 +169,16 @@ object ArenaInventoryTabBuilder {
             paletaButtons.forEachIndexed { i, tv ->
                 val sel = (i == idxPaleta)
                 val corHex = PALETAS_CANONICAS[i].second
-                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor(corHex))
+                tv.setTextColor(
+                    when {
+                        sel && tema.isLight -> Color.WHITE
+                        sel -> Color.parseColor("#04101C")
+                        else -> tema.textPrimary()
+                    }
+                )
                 tv.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 8).toFloat()
-                    setColor(if (sel) Color.parseColor("#16283D") else Color.parseColor("#0A101D"))
+                    setColor(if (sel) tema.accent() else tema.bgInput())
                     setStroke(dp(context, if (sel) 2 else 1), Color.parseColor(corHex))
                 }
             }
@@ -184,7 +190,7 @@ object ArenaInventoryTabBuilder {
                 val pIdx = r * 3 + c
                 val (nomePal, _) = PALETAS_CANONICAS[pIdx]
                 val btnPal = TextView(context).apply {
-                    text = "● $nomePal"
+                    text = "? $nomePal"
                     textSize = 10.5f
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -210,12 +216,12 @@ object ArenaInventoryTabBuilder {
         fun atualizarClasseUI(ativa: String) {
             classButtons.forEach { tv ->
                 val sel = (tv.text.toString() == ativa)
-                tv.setTextColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8"))
-                tv.background = GradientDrawable().apply {
-                    cornerRadius = dp(context, 8).toFloat()
-                    setColor(if (sel) Color.parseColor("#11263E") else Color.parseColor("#0A101D"))
-                    setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
-                }
+                AppGlobalThemeEngine.estilizarBotaoPadrao(
+                    context,
+                    tv,
+                    if (sel) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                    else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                )
             }
         }
         for (cls in CLASSES_EMBLEMAS) {
@@ -232,7 +238,7 @@ object ArenaInventoryTabBuilder {
                     previewAvatarView.invalidate()
                     onAtualizarOverlayFlutuante()
                     val idxCorpo = CopilotSettings.tipoIndex.coerceAtLeast(0).coerceIn(0, 11)
-                    txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} · $cls"
+                    txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} ? $cls"
                 }
             }
             classButtons.add(btnCls)
@@ -242,13 +248,19 @@ object ArenaInventoryTabBuilder {
         cardEstilo.addView(rowClasses)
 
         val rowGenero = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnMasc = TextView(context).apply { text = "♂ Masculino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
-        val btnFem = TextView(context).apply { text = "♀ Feminino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
+        val btnMasc = TextView(context).apply { text = "? Masculino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
+        val btnFem = TextView(context).apply { text = "? Feminino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
         fun atualizarGeneroUI(isFem: Boolean) {
-            btnMasc.setTextColor(if (!isFem) Color.WHITE else Color.parseColor("#94A3B8"))
-            btnMasc.background = GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(if (!isFem) Color.parseColor("#1E3A5F") else Color.parseColor("#0A101D")) }
-            btnFem.setTextColor(if (isFem) Color.WHITE else Color.parseColor("#94A3B8"))
-            btnFem.background = GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(if (isFem) Color.parseColor("#3B1E54") else Color.parseColor("#0A101D")) }
+            AppGlobalThemeEngine.estilizarBotaoPadrao(
+                context, btnMasc,
+                if (!isFem) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+            )
+            AppGlobalThemeEngine.estilizarBotaoPadrao(
+                context, btnFem,
+                if (isFem) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+            )
         }
         btnMasc.setOnClickListener { sp.edit().putBoolean("mascote_feminino", false).apply(); atualizarGeneroUI(false); previewAvatarView.aplicarAparenciaSalva(); onAtualizarOverlayFlutuante() }
         btnFem.setOnClickListener { sp.edit().putBoolean("mascote_feminino", true).apply(); atualizarGeneroUI(true); previewAvatarView.aplicarAparenciaSalva(); onAtualizarOverlayFlutuante() }
@@ -258,19 +270,22 @@ object ArenaInventoryTabBuilder {
         root.addView(cardEstilo)
 
         val cardCantos = criarCardArena(context, destaqueCiano = false)
-        cardCantos.addView(TextView(context).apply { text = "📐 Posição Ancorada na Tela (4 Cantos)"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE); setPadding(0,0,0,dp(context,8)) })
+        cardCantos.addView(TextView(context).apply { text = "📐 Posição Ancorada na Tela (4 Cantos)"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(tema.textPrimary()); setPadding(0,0,0,dp(context,8)) })
         val cantosLista = listOf(
-            "↖ Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO,
-            "↗ Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO,
-            "↙ Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO,
-            "↘ Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO
+            "? Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO,
+            "? Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO,
+            "? Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO,
+            "? Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO
         )
         val cantoButtons = mutableListOf<Pair<CantoTelaMascote, TextView>>()
         fun atualizarCantosUI(cantoAtivo: CantoTelaMascote) {
             cantoButtons.forEach { (c, tv) ->
-                val sel = (c == cantoAtivo)
-                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#94A3B8"))
-                tv.background = GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(if (sel) Color.parseColor("#2962FF") else Color.parseColor("#0A101D")); setStroke(1, if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }
+                AppGlobalThemeEngine.estilizarBotaoPadrao(
+                    context,
+                    tv,
+                    if (c == cantoAtivo) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                    else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                )
             }
         }
         val rowCantos = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -293,16 +308,19 @@ object ArenaInventoryTabBuilder {
         root.addView(cardCantos)
 
         val cardArsenal = criarCardArena(context, destaqueCiano = false)
-        cardArsenal.addView(TextView(context).apply { text = "Arsenal: Roupas, Visores & Asas 3D"; textSize = 12.5f; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD); setTextColor(android.graphics.Color.WHITE); setPadding(0,0,0,dp(context,8)) })
+        cardArsenal.addView(TextView(context).apply { text = "Arsenal: Roupas, Visores & Asas 3D"; textSize = 12.5f; typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD); setTextColor(tema.textPrimary()); setPadding(0,0,0,dp(context,8)) })
         fun rowSel(titulo: String, opcoes: List<Pair<String,String>>, key: String, def: String) {
-            cardArsenal.addView(TextView(context).apply { text = titulo; textSize = 11f; setTextColor(android.graphics.Color.parseColor("#94A3B8")); setPadding(0,dp(context,4),0,dp(context,4)) })
+            cardArsenal.addView(TextView(context).apply { text = titulo; textSize = 11f; setTextColor(tema.textSecondary()); setPadding(0,dp(context,4),0,dp(context,4)) })
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             val btns = mutableListOf<Pair<String, TextView>>()
             fun refresh(sel: String) {
                 btns.forEach { (id, tv) ->
-                    val s = id == sel
-                    tv.setTextColor(if (s) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#CBD5E1"))
-                    tv.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(if (s) android.graphics.Color.parseColor("#112A46") else android.graphics.Color.parseColor("#0A101D")); setStroke(1, if (s) android.graphics.Color.parseColor("#00E5FF") else android.graphics.Color.parseColor("#1E3254")) }
+                    AppGlobalThemeEngine.estilizarBotaoPadrao(
+                        context,
+                        tv,
+                        if (id == sel) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                        else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                    )
                 }
             }
             opcoes.forEach { (id, nome) ->
@@ -317,22 +335,23 @@ object ArenaInventoryTabBuilder {
             refresh(sp.getString(key, def) ?: def)
             cardArsenal.addView(r)
         }
-        rowSel("Traje / Armadura", listOf("CYBER_ARMOR" to "Cyber Titan", "ARCANO_CLOAK" to "Manto Quântico", "EXO_GOLD" to "Exo Solar", "STEALTH" to "Sombra Neon"), "gear_roupa_id", "CYBER_ARMOR")
-        rowSel("Cabeça / Visor", listOf("VISOR" to "Visor Holo", "COROA" to "Coroa Energia", "ANTENAS" to "Antenas", "NONE" to "Sem Visor"), "gear_cabeca_id", "VISOR")
-        rowSel("Costas / Propulsão", listOf("ASAS" to "Asas 3D", "JETPACK" to "Jetpack", "CAPA" to "Capa", "NONE" to "Limpo"), "gear_costas_id", "ASAS")
+        rowSel("Traje / Armadura", listOf("CYBER_ARMOR" to "Cyber Titan", "ARCANO_CLOAK" to "Manto Qu?ntico", "EXO_GOLD" to "Exo Solar", "STEALTH" to "Sombra Neon"), "gear_roupa_id", "CYBER_ARMOR")
+        rowSel("Cabe?a / Visor", listOf("VISOR" to "Visor Holo", "COROA" to "Coroa Energia", "ANTENAS" to "Antenas", "NONE" to "Sem Visor"), "gear_cabeca_id", "VISOR")
+        rowSel("Costas / Propuls?o", listOf("ASAS" to "Asas 3D", "JETPACK" to "Jetpack", "CAPA" to "Capa", "NONE" to "Limpo"), "gear_costas_id", "ASAS")
         root.addView(cardArsenal)
 
         return root
     }
 
     private fun criarCardArena(context: Context, destaqueCiano: Boolean): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#0C1324"))
-                setStroke(dp(context, 2), if (destaqueCiano) Color.parseColor("#00B8D4") else Color.parseColor("#1E3254"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), if (destaqueCiano) tema.accent() else tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
         }

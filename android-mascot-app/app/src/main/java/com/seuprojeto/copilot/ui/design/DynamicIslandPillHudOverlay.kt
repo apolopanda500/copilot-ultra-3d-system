@@ -18,6 +18,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.seuprojeto.copilot.MainActivity
+import com.seuprojeto.copilot.MascotOverlayService
+import com.seuprojeto.copilot.ScreenEventLog
 import com.seuprojeto.copilot.automation.engine.BrazilianTemporalChronosEngine
 import com.seuprojeto.copilot.automation.engine.LiveWorkAndTokenTelemetryTracker
 import com.seuprojeto.copilot.automation.engine.NotificationCommandReceiver
@@ -38,8 +40,23 @@ object DynamicIslandPillHudOverlay {
      * Exibe ou atualiza a Pílula Dinâmica (Dynamic Island) no topo central da tela.
      * Instância única no WindowManager; toques fora da pílula passam livremente.
      */
+    /** Pílula flutuante NÃO fica presa com o app aberto; só aparece em background. */
+    private fun appAberto(context: Context): Boolean {
+        val porAcessibilidade = runCatching {
+            ScreenEventLog.appForeground == context.packageName
+        }.getOrDefault(false)
+        val porServico = runCatching { MascotOverlayService.isAppEmPrimeiroPlano() }.getOrDefault(false)
+        return porAcessibilidade || porServico
+    }
+
     fun exibirOuAtualizarDynamicPill(context: Context) {
         if (!Settings.canDrawOverlays(context)) return
+
+        if (appAberto(context)) {
+            removerDynamicPill(context)
+            return
+        }
+
         val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         if (!sp.getBoolean("modo_mestre_unificado_ativo", true)) {
             removerDynamicPill(context)
@@ -100,14 +117,22 @@ object DynamicIslandPillHudOverlay {
     }
 
     private fun construirViewPill(context: Context): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val corFundoBtn = tema.bgInput()
+        val corBordaBtn = tema.borderCard()
+        val corTextoBtn = tema.textPrimary()
+        val corTextoSec = tema.textSecondary()
+        val corAccent = tema.accent()
+        val corSobreAccent = if (tema.isLight) Color.WHITE else Color.parseColor("#04101C")
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 20).toFloat()
-                setColor(Color.parseColor("#050811"))
-                setStroke(dp(context, 2), Color.parseColor("#00E5FF"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.accent())
             }
         }
 
@@ -119,7 +144,7 @@ object DynamicIslandPillHudOverlay {
         val dotStatus = TextView(context).apply {
             text = "●"
             textSize = 10f
-            setTextColor(Color.parseColor("#00E676"))
+            setTextColor(if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676"))
             setPadding(0, 0, dp(context, 6), 0)
         }
 
@@ -129,7 +154,7 @@ object DynamicIslandPillHudOverlay {
             textSize = 11f
             maxLines = 1
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(tema.textPrimary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -138,7 +163,7 @@ object DynamicIslandPillHudOverlay {
             text = "100%"
             textSize = 10f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(tema.accent())
         }
 
         rowCompact.addView(dotStatus)
@@ -157,7 +182,7 @@ object DynamicIslandPillHudOverlay {
             tag = "txt_pill_detalhe"
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(tema.textSecondary())
             setPadding(0, 0, 0, dp(context, 6))
         }
         expandedPanel.addView(txtDetalheLive)
@@ -174,7 +199,7 @@ object DynamicIslandPillHudOverlay {
 
         val rowActions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
 
-        fun criarBtnPill(rotulo: String, corBg: String, corTxt: Int, onClick: () -> Unit): TextView {
+        fun criarBtnPill(rotulo: String, corBg: Int, corTxt: Int, corBorda: Int, onClick: () -> Unit): TextView {
             return TextView(context).apply {
                 text = rotulo
                 textSize = 10f
@@ -184,7 +209,8 @@ object DynamicIslandPillHudOverlay {
                 setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 8).toFloat()
-                    setColor(Color.parseColor(corBg))
+                    setColor(corBg)
+                    setStroke(dp(context, 1), corBorda)
                 }
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     setMargins(2, 0, 2, 0)
@@ -193,7 +219,7 @@ object DynamicIslandPillHudOverlay {
             }
         }
 
-        rowActions.addView(criarBtnPill("Abrir App", "#00E5FF", Color.parseColor("#04101C")) {
+        rowActions.addView(criarBtnPill("Abrir App", corAccent, corSobreAccent, tema.accentAlt()) {
             alternarExpansao(context, false)
             try {
                 context.startActivity(Intent(context, MainActivity::class.java).apply {
@@ -202,7 +228,7 @@ object DynamicIslandPillHudOverlay {
             } catch (_: Exception) {}
         })
 
-        rowActions.addView(criarBtnPill("Voz", "#132238", Color.WHITE) {
+        rowActions.addView(criarBtnPill("Voz", corFundoBtn, corTextoBtn, corBordaBtn) {
             alternarExpansao(context, false)
             try {
                 context.sendBroadcast(Intent(context, NotificationCommandReceiver::class.java).apply {
@@ -211,11 +237,11 @@ object DynamicIslandPillHudOverlay {
             } catch (_: Exception) {}
         })
 
-        rowActions.addView(criarBtnPill("Timer 1m", "#132238", Color.parseColor("#00E676")) {
+        rowActions.addView(criarBtnPill("Timer 1m", corFundoBtn, corTextoBtn, corBordaBtn) {
             iniciarTimerNaDynamicIsland(context)
         })
 
-        rowActions.addView(criarBtnPill("Fechar", "#1E293B", Color.parseColor("#94A3B8")) {
+        rowActions.addView(criarBtnPill("Fechar", corFundoBtn, corTextoSec, corBordaBtn) {
             alternarExpansao(context, false)
         })
 
@@ -234,10 +260,11 @@ object DynamicIslandPillHudOverlay {
         view.findViewWithTag<LinearLayout>("panel_pill_expanded")?.visibility =
             if (expandido) View.VISIBLE else View.GONE
 
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         view.background = GradientDrawable().apply {
             cornerRadius = dp(context, if (expandido) 18 else 20).toFloat()
-            setColor(Color.parseColor("#050811"))
-            setStroke(dp(context, 2), Color.parseColor("#00E5FF"))
+            setColor(tema.bgCard())
+            setStroke(dp(context, 2), tema.accent())
         }
 
         try {
@@ -262,6 +289,13 @@ object DynamicIslandPillHudOverlay {
     }
 
     fun atualizarConteudoPill(context: Context) {
+        // Requisito de tela limpa: pílula só aparece em background; com o app em
+        // primeiro plano, qualquer instância é removida imediatamente.
+        if (appAberto(context)) {
+            removerDynamicPill(context)
+            return
+        }
+
         val view = pillWindowView ?: return
         val snapWork = LiveWorkAndTokenTelemetryTracker.obterSnapshot(context)
         val totalTok = snapWork.tokensEntradaSessao + snapWork.tokensSaidaSessao
@@ -272,21 +306,25 @@ object DynamicIslandPillHudOverlay {
         val txtDetalhe = view.findViewWithTag<TextView>("txt_pill_detalhe")
         val progBar = view.findViewWithTag<ProgressBar>("prog_pill_bar")
 
-        if (snapWork.emExecucao) {
-            txtCompact?.text = snapWork.nomeTrabalhoAtual.take(18)
-            txtBadge?.text = "${snapWork.progressoPct}%"
-            txtDetalhe?.text = "${snapWork.etapaAtual}\nTokens: ${snapWork.tokensEntradaSessao} in / ${snapWork.tokensSaidaSessao} out"
-            progBar?.progress = snapWork.progressoPct
-            txtDetalhe?.text = "Contagem regressiva em andamento · $horaRj"
-            txtCompact?.text = "Timer Ativo"
-            txtBadge?.text = textoTimerAtivo
-            txtCompact?.text = "Copilot · $horaRj"
-            progBar?.progress = 100
-        } else {
-            txtCompact?.text = "Copilot · $horaRj"
-            txtBadge?.text = "${totalTok}t"
-            txtDetalhe?.text = "Último: ${snapWork.ultimoTrabalhoConcluido}\nTokens Sessão: $totalTok tok · Pronto"
-            progBar?.progress = 100
+        when {
+            snapWork.emExecucao -> {
+                txtCompact?.text = snapWork.nomeTrabalhoAtual.take(18)
+                txtBadge?.text = "${snapWork.progressoPct}%"
+                txtDetalhe?.text = "${snapWork.etapaAtual}\nTokens: ${snapWork.tokensEntradaSessao} in / ${snapWork.tokensSaidaSessao} out"
+                progBar?.progress = snapWork.progressoPct.coerceIn(0, 100)
+            }
+            textoTimerAtivo != null -> {
+                txtCompact?.text = "Timer Ativo"
+                txtBadge?.text = textoTimerAtivo
+                txtDetalhe?.text = "Contagem regressiva em andamento · $horaRj"
+                progBar?.progress = 100
+            }
+            else -> {
+                txtCompact?.text = "Copilot · $horaRj"
+                txtBadge?.text = "${totalTok}t"
+                txtDetalhe?.text = "Último: ${snapWork.ultimoTrabalhoConcluido}\nTokens Sessão: $totalTok tok · Pronto"
+                progBar?.progress = 100
+            }
         }
     }
 

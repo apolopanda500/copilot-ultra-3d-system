@@ -60,6 +60,22 @@ object ChartProAnalyticsOverlay {
         paintEma200.color = if (isLight) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
         paintFibo.color = if (isLight) Color.argb(150, 180, 83, 9) else Color.argb(140, 255, 214, 0)
         paintFiboTxt.color = if (isLight) Color.parseColor("#92400E") else Color.parseColor("#FFE082")
+
+        if (isLight) {
+            paintHudBg.color = Color.argb(235, 248, 250, 252)
+            paintHudBorda.color = Color.parseColor("#CBD5E1")
+            paintHudTxt.color = Color.parseColor("#0F172A")
+            paintRsiBg.color = Color.argb(120, 226, 232, 240)
+            paintMacdBg.color = Color.argb(120, 226, 232, 240)
+            paintRsiTxt.color = Color.parseColor("#334155")
+        } else {
+            paintHudBg.color = Color.argb(215, 10, 17, 32)
+            paintHudBorda.color = Color.parseColor("#233862")
+            paintHudTxt.color = Color.parseColor("#E2E8F0")
+            paintRsiBg.color = Color.argb(90, 15, 23, 42)
+            paintMacdBg.color = Color.argb(80, 15, 23, 42)
+            paintRsiTxt.color = Color.parseColor("#CBD5E1")
+        }
         val range = maxPreco - minPreco
         fun precoParaY(p: Float): Float = alturaGrafico - ((p - minPreco) / range) * alturaGrafico
 

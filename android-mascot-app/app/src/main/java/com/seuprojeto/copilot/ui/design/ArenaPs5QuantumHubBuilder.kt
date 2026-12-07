@@ -524,10 +524,10 @@ object ArenaPs5QuantumHubBuilder {
         }
         fun atualizarResumoQuantum() {
             val hud = RollerCoinStyleRackAndXpEngine.obterEstadoHud(context)
-            val nos = 15
-            val desbloq = listOf(1,2,3,4,4,5,6,7,8,9,10,12,14,17,20).count { hud.nivel >= it }
+            val listaNos = RpgSkillTreeAndGestureSyncEngine.ARVORE_RPG_COMPLETA
+            val desbloq = listaNos.count { hud.nivel >= it.nivelRequerido }
             val faltaXp = (hud.xpMetaNivel - hud.xpAtualNoNivel).coerceAtLeast(0)
-            txtResumoQuantum.text = "Nv.${hud.nivel} • ${desbloq}/$nos nós ativos • ${hud.poderTotalFormatado} • faltam $faltaXp XP"
+            txtResumoQuantum.text = "Nv.${hud.nivel} • ${desbloq}/${listaNos.size} nós ativos • ${hud.poderTotalFormatado} • faltam $faltaXp XP"
         }
         atualizarResumoQuantum()
 

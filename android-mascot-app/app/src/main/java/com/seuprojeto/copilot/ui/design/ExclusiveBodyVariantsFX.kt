@@ -33,6 +33,13 @@ import kotlin.math.sin
 object ExclusiveBodyVariantsFX {
 
     private val paintFx = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Cache de shader Zero-GC: LinearGradient só é recriado quando raio ou cor
+    // mudam; sem isto, cada frame (60–144 Hz) aloca shader novo.
+    private var asasCelestiaisShader: android.graphics.Shader? = null
+    private var asasCelestiaisRaio: Float = -1f
+    private var asasCelestiaisCor: Int = 0xFFFFFFFF.toInt()
+    private var asasCelestiaisCacheValido: Boolean = false
     private val paintStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -55,7 +62,7 @@ object ExclusiveBodyVariantsFX {
         corPrimaria: Int,
         corSecundaria: Int,
         fase: Float,
-        modoUltraSecret: Boolean
+        modoUltraSecret: Boolean = false
     ) {
         // Apêndices do tipo (asas/caudas) podem ser desligados pelo usuário.
         if (!CopilotSettings.acessoriosCorpoAtivos) return
@@ -243,11 +250,18 @@ object ExclusiveBodyVariantsFX {
      * ================================================================ */
     private fun desenharAsasCelestiais(canvas: Canvas, raio: Float, cor: Int, fase: Float, isFada: Boolean) {
         val batimento = sin(fase * 3.2f) * 16f
-        paintFx.shader = LinearGradient(
-            0f, -raio, raio * 2f, raio,
-            intArrayOf(Color.argb(210, 255, 255, 255), comAlfa(cor, 110)),
-            null, Shader.TileMode.CLAMP
-        )
+
+        if (!asasCelestiaisCacheValido || asasCelestiaisRaio != raio || asasCelestiaisCor != cor) {
+            asasCelestiaisShader = LinearGradient(
+                0f, -raio, raio * 2f, raio,
+                intArrayOf(Color.argb(210, 255, 255, 255), comAlfa(cor, 110)),
+                null, Shader.TileMode.CLAMP
+            )
+            asasCelestiaisRaio = raio
+            asasCelestiaisCor = cor
+            asasCelestiaisCacheValido = true
+        }
+        paintFx.shader = asasCelestiaisShader
 
         for (lado in listOf(-1f, 1f)) {
             canvas.save()

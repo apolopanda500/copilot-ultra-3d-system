@@ -127,6 +127,9 @@ class MascotOverlayService : Service() {
         }
 
         /** Remove a notificação fixa da bandeja sem matar o foreground service (app em primeiro plano). */
+        /** Consulta segura: app em primeiro plano (pílula em overlay só deve aparecer em background). */
+        fun isAppEmPrimeiroPlano(): Boolean = appEmPrimeiroPlano
+
         fun ocultarNotificacaoFixa() {
             val svc = instance ?: return
             appEmPrimeiroPlano = true

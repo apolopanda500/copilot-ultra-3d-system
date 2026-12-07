@@ -34,6 +34,7 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
 
     init {
         orientation = VERTICAL
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dp8 = CopilotDesignSystem.dp(context, 8)
         val dp14 = CopilotDesignSystem.dp(context, 14)
 
@@ -43,8 +44,8 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = CopilotDesignSystem.dp(context, 16).toFloat()
-                setColor(Color.parseColor("#0F1626"))
-                setStroke(1, Color.parseColor("#1E2D4A"))
+                setColor(tema.bgCard())
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, dp8, 0, dp14)
@@ -58,16 +59,16 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         }
         topBar.addView(TextView(context).apply {
-            text = "ðŸ“‹ CENTRAL DE ATIVIDADES AO VIVO"
+            text = "📋 CENTRAL DE ATIVIDADES AO VIVO"
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextColor(tema.textPrimary())
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         })
         topBar.addView(TextView(context).apply {
             text = "Limpar"
             textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(tema.textSecondary())
             setPadding(dp8, 4, dp8, 4)
             setOnClickListener { CentralEventHub.limparTudo() }
         })
@@ -96,10 +97,12 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
 
     private fun renderizarFiltros() {
         filtrosRow.removeAllViews()
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val abas = listOf(
             "Tudo" to null,
+            "Ordens" to CategoriaEvento.ORDEM_REAL,
             "Mercado" to CategoriaEvento.MERCADO_MT5,
-            "IA & Jogos" to CategoriaEvento.IA_VOZ,
+            "IA & Voz" to CategoriaEvento.IA_VOZ,
             "Conquistas" to CategoriaEvento.SOCIAL_RPG,
             "Alertas" to CategoriaEvento.ALERTA
         )
@@ -109,15 +112,22 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
                 text = nome
                 textSize = 12f
                 setTypeface(null, if (ativo) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (ativo) Color.BLACK else Color.parseColor("#CBD5E1"))
-                setPadding(28, 12, 28, 12)
+                setTextColor(
+                    when {
+                        ativo && tema.isLight -> Color.WHITE
+                        ativo -> Color.parseColor("#04101C")
+                        else -> tema.textPrimary()
+                    }
+                )
+                setPadding(26, 10, 26, 10)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 30f
-                    setColor(if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#162035"))
+                    setColor(if (ativo) tema.accent() else tema.bgInput())
+                    setStroke(1, if (ativo) tema.accentAlt() else tema.borderCard())
                 }
                 layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    setMargins(0, 0, 12, 0)
+                    setMargins(0, 0, 10, 0)
                 }
                 setOnClickListener {
                     filtroSelecionado = cat
@@ -130,6 +140,7 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
 
     private fun renderizarEventos() {
         listaContainer.removeAllViews()
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val eventos = CentralEventHub.listarPorFiltro(filtroSelecionado, limite = 15)
             .filter { it.categoria != CategoriaEvento.SISTEMA || filtroSelecionado == null }
 
@@ -137,7 +148,7 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
             listaContainer.addView(TextView(context).apply {
                 text = "Nenhuma atividade recente registrada."
                 textSize = 12.5f
-                setTextColor(Color.parseColor("#64748B"))
+                setTextColor(tema.textSecondary())
                 setPadding(8, 16, 8, 16)
             })
             return
@@ -145,55 +156,54 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
 
         eventos.forEach { ev ->
             val (icone, corDestaque) = when (ev.categoria) {
-                CategoriaEvento.MERCADO_MT5 -> "ðŸ“ˆ" to "#00E676"
-                CategoriaEvento.IA_VOZ -> "ðŸ¤–" to "#00E5FF"
-                CategoriaEvento.SOCIAL_RPG -> "ðŸŽ®" to "#FFD600"
-                CategoriaEvento.ORDEM_REAL -> "ðŸ’¹" to "#22C55E"
-                CategoriaEvento.ALERTA -> "âš ï¸" to "#FF5252"
-                CategoriaEvento.SISTEMA -> "âš™ï¸" to "#94A3B8"
+                CategoriaEvento.MERCADO_MT5 -> "📈" to (if (tema.isLight) "#15803D" else "#00E676")
+                CategoriaEvento.IA_VOZ -> "🤖" to (if (tema.isLight) "#0284C7" else "#00E5FF")
+                CategoriaEvento.SOCIAL_RPG -> "🎮" to (if (tema.isLight) "#B45309" else "#FFD600")
+                CategoriaEvento.ORDEM_REAL -> "💹" to (if (tema.isLight) "#15803D" else "#22C55E")
+                CategoriaEvento.ALERTA -> "⚠️" to "#DC2626"
+                CategoriaEvento.SISTEMA -> "⚙️" to (if (tema.isLight) "#475569" else "#94A3B8")
             }
 
-            // Uma linha por evento: ícone + título · detalhe (elipsado) + hora.
             val resumo = if (ev.detalhe.isBlank()) ev.titulo else "${ev.titulo} · ${ev.detalhe}"
             val itemRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(10, 4, 10, 4)
-                minimumHeight = 26
+                setPadding(12, 6, 12, 6)
+                minimumHeight = 30
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 10f
-                    setColor(Color.parseColor("#0A0F1C"))
+                    setColor(tema.bgInput())
+                    setStroke(1, tema.borderCard())
                 }
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 3, 0, 3)
                 }
             }
+
             itemRow.addView(TextView(context).apply {
                 text = icone
                 textSize = 12f
                 setPadding(0, 0, 8, 0)
-                includeFontPadding = false
             })
+
             itemRow.addView(TextView(context).apply {
                 text = resumo
-                textSize = 11f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(corDestaque))
+                textSize = 11.5f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                includeFontPadding = false
+                setTextColor(Color.parseColor(corDestaque))
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             })
+
             itemRow.addView(TextView(context).apply {
-                text = ev.horaBr.take(5)
-                textSize = 9.5f
-                setTextColor(Color.parseColor("#64748B"))
-                setPadding(6, 0, 0, 0)
-                includeFontPadding = false
+                text = ev.horaBr
+                textSize = 10.5f
+                setTextColor(tema.textSecondary())
+                setPadding(8, 0, 0, 0)
             })
+
             listaContainer.addView(itemRow)
         }
     }
 }
-

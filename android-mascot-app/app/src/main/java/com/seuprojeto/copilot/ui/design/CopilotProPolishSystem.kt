@@ -90,7 +90,7 @@ object CopilotProPolishSystem {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(context, 20).toFloat()
-                    setColor(Color.parseColor("#0F172A"))
+                    setColor(temaGlobal.bgCard())
                     setStroke(1, Color.parseColor("#1E293B"))
                 }
             }
@@ -164,96 +164,45 @@ object CopilotProPolishSystem {
         perigo: Boolean = false,
         onClick: () -> Unit
     ): TextView {
-        val textoLimpo = formatarRotuloElegante(rotulo)
-        val corFundo = when {
-            perigo -> Color.parseColor("#2A0F18")
-            destaquePrimario -> Color.parseColor("#0D2B3E")
-            else -> Color.parseColor("#111A2E")
-        }
-        val corBorda = when {
-            perigo -> Color.parseColor("#FF2E54")
-            destaquePrimario -> Color.parseColor("#00E5FF")
-            else -> Color.parseColor("#1E2D4A")
-        }
-        val corTexto = when {
-            perigo -> Color.parseColor("#FF6B81")
-            destaquePrimario -> Color.parseColor("#00E5FF")
-            else -> Color.parseColor("#E2E8F0")
-        }
-
         return TextView(context).apply {
-            text = textoLimpo
+            text = formatarRotuloElegante(rotulo)
             textSize = 11.5f
-            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER
             includeFontPadding = false
-            typeface = FONTE_UI_LIMPA
-            setTextColor(corTexto)
-            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
-            minHeight = dp(context, ALTURA_BOTAO_DP)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(context, 10).toFloat()
-                setColor(corFundo)
-                setStroke(1, corBorda)
-            }
+            maxLines = 1
+            estilizarBotaoCompactoPro(context, this, destaquePrimario, perigo)
             setOnClickListener { onClick() }
         }
     }
-
-    /** Aplica o mesmo acabamento em um TextView/Button já existente. */
     fun estilizarBotaoCompactoPro(
         context: Context,
         view: TextView,
         destaquePrimario: Boolean = false,
         perigo: Boolean = false
     ) {
-        val corFundo = when {
-            perigo -> Color.parseColor("#2A0F18")
-            destaquePrimario -> Color.parseColor("#0D2B3E")
-            else -> Color.parseColor("#111A2E")
-        }
-        val corBorda = when {
-            perigo -> Color.parseColor("#FF2E54")
-            destaquePrimario -> Color.parseColor("#00E5FF")
-            else -> Color.parseColor("#1E2D4A")
-        }
-        val corTexto = when {
-            perigo -> Color.parseColor("#FF6B81")
-            destaquePrimario -> Color.parseColor("#00E5FF")
-            else -> Color.parseColor("#E2E8F0")
+        val estilo = when {
+            perigo -> AppGlobalThemeEngine.EstiloBotaoApp.PERIGO
+            destaquePrimario -> AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO
+            else -> AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
         }
         view.textSize = 11.5f
-        view.typeface = FONTE_UI_LIMPA
-        view.setTextColor(corTexto)
         view.includeFontPadding = false
         view.maxLines = 1
         view.ellipsize = TextUtils.TruncateAt.END
-        view.gravity = Gravity.CENTER
-        view.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+        AppGlobalThemeEngine.estilizarBotaoPadrao(context, view, estilo)
         view.minHeight = dp(context, ALTURA_BOTAO_DP)
-        view.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 10).toFloat()
-            setColor(corFundo)
-            setStroke(1, corBorda)
-        }
     }
-
-    /** 4. Título de seção discreto e elegante. */
-    fun criarTituloSecaoLimpo(context: Context, titulo: String): TextView {
+    fun criarTituloSecaoLimpo(context: Context, texto: String): TextView {
         return TextView(context).apply {
-            text = formatarRotuloElegante(titulo)
-            textSize = 12f
-            typeface = FONTE_UI_BOLD
-            includeFontPadding = false
-            setTextColor(Color.parseColor(COR_TEXTO_SUAVE))
-            setPadding(dp(context, 2), dp(context, 4), dp(context, 2), dp(context, 4))
+            this.text = texto.uppercase()
+            textSize = 10.5f
+            val tema = runCatching { AppGlobalThemeEngine.obterTemaAtual(context) }.getOrNull()
+            setTextColor(tema?.textPrimary() ?: Color.parseColor(COR_TEXTO_SUAVE))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(dp(context, 2), dp(context, 10), dp(context, 2), dp(context, 4))
         }
     }
-
-    /** CAIXA ALTA agressiva vira Capitalização limpa (Title Case). */
     fun formatarRotuloElegante(bruto: String): String {
         val limpo = bruto.trim()
         if (limpo.isEmpty()) return limpo

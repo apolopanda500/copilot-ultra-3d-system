@@ -9,6 +9,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.seuprojeto.copilot.CopilotDesignSystem
 import com.seuprojeto.copilot.automation.engine.V7HyperModules
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import com.seuprojeto.copilot.services.external.SocialMultiverseBridge
 import kotlinx.coroutines.CoroutineScope
@@ -109,7 +110,7 @@ class GlobalArenaSocialCard(
                         if (ok) {
                             inputMetaDuelo.setText("")
                             runCatching {
-                                MasterProgressionSystem.processarEventoReal(
+                                MasterProgressionSystem.registrarEvento(
                                     context,
                                     MasterProgressionSystem.EventoReal.INTERACAO_SOCIAL
                                 )
@@ -135,12 +136,13 @@ class GlobalArenaSocialCard(
                 val arr = json?.optJSONArray("ranking_top_20")
                 rankingContainer.removeAllViews()
                 if (arr == null || arr.length() == 0) {
+                    val tema = AppGlobalThemeEngine.obterTemaAtual(context)
                     rankingContainer.addView(
                         TextView(context).apply {
                             text = "Ninguém no ranking ainda."
                             textSize = 12f
                             typeface = Typeface.DEFAULT
-                            setTextColor(Color.parseColor("#64748B"))
+                            setTextColor(tema.textSecondary())
                             setPadding(12, 12, 12, 12)
                         }
                     )
@@ -156,6 +158,7 @@ class GlobalArenaSocialCard(
     }
 
     private fun criarCabecalhoRanking(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(ctx)
         orientation = LinearLayout.HORIZONTAL
         setPadding(10, 8, 10, 8)
         background = CopilotDesignSystem.createCard(ctx).background
@@ -169,11 +172,11 @@ class GlobalArenaSocialCard(
             setTextColor(cor)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, weight)
         }
-        addView(cel("#", 0.5f, Color.parseColor("#FFD600")))
-        addView(cel("JOGADOR", 2.6f, Color.parseColor("#94A3B8")))
-        addView(cel("NÍVEL", 0.8f, Color.parseColor("#94A3B8")))
-        addView(cel("XP", 1.4f, Color.parseColor("#94A3B8")))
-        addView(cel("ESQUADRÃO", 1.6f, Color.parseColor("#94A3B8")))
+        addView(cel("#", 0.5f, tema.accent()))
+        addView(cel("JOGADOR", 2.6f, tema.textSecondary()))
+        addView(cel("NÍVEL", 0.8f, tema.textSecondary()))
+        addView(cel("XP", 1.4f, tema.textSecondary()))
+        addView(cel("ESQUADRÃO", 1.6f, tema.textSecondary()))
     }
 
     private fun criarLinhaRanking(ctx: Context, pos: Int, item: JSONObject): LinearLayout =
@@ -181,20 +184,22 @@ class GlobalArenaSocialCard(
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(10, 7, 10, 7)
-            val fundo = if (pos % 2 == 0) 0xFF0F1626.toInt() else 0xFF0B0F19.toInt()
+            val tema = AppGlobalThemeEngine.obterTemaAtual(ctx)
+            val fundo = if (pos % 2 == 0) tema.bgCard() else tema.bgInput()
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = CopilotDesignSystem.dp(ctx, 8).toFloat()
                 setColor(fundo)
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, 2, 0, 2)
             }
             val corPos = when (pos) {
-                1 -> Color.parseColor("#FFD600")
-                2 -> Color.parseColor("#C0C0C0")
-                3 -> Color.parseColor("#CD7F32")
-                else -> Color.parseColor("#00E5FF")
+                1 -> Color.parseColor(if (tema.isLight) "#B45309" else "#FFD600")
+                2 -> Color.parseColor(if (tema.isLight) "#475569" else "#C0C0C0")
+                3 -> Color.parseColor(if (tema.isLight) "#B45309" else "#CD7F32")
+                else -> tema.accent()
             }
             fun cel(texto: String, weight: Float, cor: Int, bold: Boolean = false): TextView =
                 TextView(ctx).apply {
@@ -206,20 +211,29 @@ class GlobalArenaSocialCard(
                     maxLines = 1
                 }
             addView(cel(if (pos <= 3) listOf("①", "②", "③")[pos - 1] else "$pos", 0.5f, corPos, true))
-            addView(cel(item.optString("apelido", "piloto"), 2.6f, Color.parseColor("#F8FAFC"), true))
-            addView(cel("${item.optInt("nivel", 1)}", 0.8f, Color.parseColor("#7C4DFF")))
-            addView(cel("${item.optInt("xp", 0)}", 1.4f, Color.parseColor("#00E676")))
-            addView(cel(item.optString("cla", "—"), 1.6f, Color.parseColor("#3296FF")))
+            addView(cel(item.optString("apelido", "piloto"), 2.6f, tema.textPrimary(), true))
+            addView(cel("${item.optInt("nivel", 1)}", 0.8f, if (tema.isLight) Color.parseColor("#6D28D9") else Color.parseColor("#7C4DFF")))
+            addView(cel("${item.optInt("xp", 0)}", 1.4f, if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676")))
+            addView(cel(item.optString("cla", "—"), 1.6f, tema.accent()))
         }
 
-    private fun criarCampo(context: Context, dica: String): EditText =
-        EditText(context).apply {
+    private fun criarCampo(context: Context, dica: String): EditText {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        return EditText(context).apply {
             hint = dica
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = CopilotDesignSystem.dp(context, 8).toFloat()
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
+            }
             setPadding(24, 18, 24, 18)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 4, 0, 6)
+            }
         }
+    }
 
     private suspend fun getJson(path: String): JSONObject? = withContext(Dispatchers.IO) {
         try {
@@ -229,7 +243,9 @@ class GlobalArenaSocialCard(
                 readTimeout = 8000
             }
             if (conn.responseCode in 200..299) {
-                JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                SafeReadingGuard.parseJsonSeguro(
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                )
             } else null
         } catch (_: Exception) {
             null
@@ -250,5 +266,10 @@ class GlobalArenaSocialCard(
         } catch (_: Exception) {
             false
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDetachedFromWindow()
     }
 }
