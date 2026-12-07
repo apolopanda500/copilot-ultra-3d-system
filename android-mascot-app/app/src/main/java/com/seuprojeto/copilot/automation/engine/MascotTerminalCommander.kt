@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +35,7 @@ object MascotTerminalCommander {
     private const val LIMITE_NOS = 4000
     private const val TIMEOUT_MS = 25_000L
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val lockExecucao = Any()
 
     data class Resultado(
         val ok: Boolean,
@@ -63,13 +65,29 @@ object MascotTerminalCommander {
         val c = comando.trim()
         if (c.isEmpty()) return Resultado(false, false, false, false, "comando vazio")
 
-        log("Mascote no Terminal", "comando='$c'")
-
-        val svc = CopilotAccessibilityService.instance
-        if (svc == null) {
-            log("Mascote no Terminal", "acessibilidade desativada; usando ponte real in-app")
-            return executarPelaPonteInApp(c, digitadoVisual = false, falar, bubble)
+        // Proteção contra ANR: nunca bloquear a Main Thread com Thread.sleep
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            MainActivity.bridgeSelecionarTerminal()
+            val aceito = MainActivity.bridgeExecutarComando(c)
+            val r = Resultado(
+                ok = aceito,
+                digitado = false,
+                executado = aceito,
+                validado = aceito,
+                detalhe = if (aceito) "enviado via ponte assíncrona (main thread)" else "ponte indisponível"
+            )
+            avisar(r, c, falar, bubble)
+            return r
         }
+
+        synchronized(lockExecucao) {
+            log("Mascote no Terminal", "comando='$c'")
+
+            val svc = CopilotAccessibilityService.instance
+            if (svc == null) {
+                log("Mascote no Terminal", "acessibilidade desativada; usando ponte real in-app")
+                return executarPelaPonteInApp(c, digitadoVisual = false, falar, bubble)
+            }
 
         // 1) Contexto do app em primeiro plano + abrir Terminal
         MainActivity.bridgeSelecionarTerminal()
@@ -106,6 +124,7 @@ object MascotTerminalCommander {
         }
 
         // 4) Tocar no Run
+        val saidaAntes = runCatching { MainActivity.bridgeOutputTerminal() }.getOrDefault("")
         dormir(250L)
         val rootAgora = svc.rootInActiveWindow
         val executado = tocarRun(svc, rootAgora, campoReal)
@@ -118,7 +137,6 @@ object MascotTerminalCommander {
         }
 
         // 5) Validar resultado real
-        val saidaAntes = ""
         val validado = aguardarValidacao(c, saidaAntes)
         val resultado = Resultado(
             ok = executado && validado,
@@ -129,6 +147,7 @@ object MascotTerminalCommander {
         )
         avisar(resultado, c, falar, bubble)
         return resultado
+        }
     }
 
     // ------------------------------------------------------------------
@@ -177,23 +196,38 @@ object MascotTerminalCommander {
         val fila = ArrayDeque<AccessibilityNodeInfo>()
         fila.add(root)
         var visitados = 0
+        val ptBr = Locale("pt", "BR")
+
         while (fila.isNotEmpty() && visitados < LIMITE_NOS) {
             val n = fila.removeFirst()
             visitados++
-            val desc = n.contentDescription?.toString()?.trim()?.lowercase(Locale("pt", "BR")).orEmpty()
-            val rid = n.viewIdResourceName.orEmpty().lowercase(Locale("pt", "BR"))
-            if ((desc == CAMPO_DESC || rid.endsWith("/$CAMPO_DESC")) && n.isEditable) return n
-            if (desc == CAMPO_DESC || rid.endsWith("/$CAMPO_DESC")) {
-                // mesmo nao editavel, eh o alvo: tentar subir ate um editavel
+            val desc = n.contentDescription?.toString()?.trim()?.lowercase(ptBr).orEmpty()
+            val rid = n.viewIdResourceName.orEmpty().lowercase(ptBr)
+            val ehAlvo = desc == CAMPO_DESC || rid.endsWith("/$CAMPO_DESC")
+
+            if (ehAlvo && n.isEditable) {
+                fila.forEach { if (it !== root) reciclarSeNecessario(it) }
+                return n
+            }
+            if (ehAlvo) {
                 var p: AccessibilityNodeInfo? = n
                 var depth = 0
                 while (p != null && depth < 4) {
-                    if (p.isEditable) return p
-                    p = p.parent; depth++
+                    if (p.isEditable) {
+                        fila.forEach { if (it !== root) reciclarSeNecessario(it) }
+                        return p
+                    }
+                    p = p.parent
+                    depth++
                 }
+                fila.forEach { if (it !== root) reciclarSeNecessario(it) }
                 return n
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { fila.add(it) }
+            }
+            if (n !== root) reciclarSeNecessario(n)
         }
         return null
     }
@@ -239,28 +273,29 @@ object MascotTerminalCommander {
         return atual == comando || atual.trim() == comando.trim()
     }
 
-    /** Toca no botao Run real. */
+    /** Toca no botao Run real (AÇÃO única: ACTION_CLICK prioritário, toque físico só fallback). */
     private fun tocarRun(svc: CopilotAccessibilityService, root: AccessibilityNodeInfo?, campo: AccessibilityNodeInfo?): Boolean {
-        // Tenta ponte in-app primeiro para garantir execucao real E usa toque real como efeito visivel.
-        val raiz = root ?: svc.rootInActiveWindow
-        var candidato: AccessibilityNodeInfo? = null
-        if (raiz != null) candidato = acharBotaoRun(raiz, campo)
+        val raiz = root ?: svc.rootInActiveWindow ?: return false
+        val candidato = acharBotaoRun(raiz, campo) ?: return false
 
-        // Toque visivel + acao de acessibilidade
-        if (candidato != null) {
-            val r = Rect()
-            try { candidato.getBoundsInScreen(r) } catch (_: Exception) {}
-            // toque fisico para o usuario ver o mascote apertando
-            if (r.width() > 0 && r.height() > 0) svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
-            var alvo = candidato
-            var depth = 0
-            while (alvo != null && depth < 5 && !alvo.isClickable) { alvo = alvo.parent; depth++ }
-            val clicou = (alvo ?: candidato).performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            if (clicou) return true
-            return r.width() > 0 && r.height() > 0
+        val r = Rect()
+        try { candidato.getBoundsInScreen(r) } catch (_: Exception) {}
+
+        // 1) Prioriza ACTION_CLICK (evita duplo disparo)
+        var alvo: AccessibilityNodeInfo? = candidato
+        var depth = 0
+        while (alvo != null && depth < 5 && !alvo.isClickable) {
+            alvo = alvo.parent
+            depth++
         }
+        val clicou = runCatching { (alvo ?: candidato).performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+        if (clicou) return true
 
-        // Sem no encontrado: ponte real in-app
+        // 2) Fallback visual/físico apenas se ACTION_CLICK falhar
+        if (r.width() > 0 && r.height() > 0) {
+            svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
+            return true
+        }
         return false
     }
 
@@ -268,25 +303,36 @@ object MascotTerminalCommander {
         val fila = ArrayDeque<AccessibilityNodeInfo>()
         fila.add(root)
         var visitados = 0
+        val ptBr = Locale("pt", "BR")
         val campoRect = Rect()
-        try { campo?.getBoundsInScreen(campoRect) } catch (_: Exception) {}
+        runCatching { campo?.getBoundsInScreen(campoRect) }
+
         var melhor: AccessibilityNodeInfo? = null
+        var melhorScore = -1
+
         while (fila.isNotEmpty() && visitados < LIMITE_NOS) {
             val n = fila.removeFirst()
             visitados++
-            val texto = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim().lowercase(Locale("pt", "BR"))
-            val ehRun = texto == "run" || texto == "run\n" || texto.contains("run")
+            val texto = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim().lowercase(ptBr)
+            val ehRun = texto == "run" || texto == "executar" || texto.contains("run")
+            var manteve = false
+
             if (ehRun && (n.isClickable || n.className?.toString()?.contains("Button", true) == true)) {
-                val r = Rect(); n.getBoundsInScreen(r)
-                // preferir o Run logo abaixo do campo
-                if (melhor == null) { melhor = n }
-                else {
-                    val rm = Rect(); melhor?.getBoundsInScreen(rm)
-                    val scoreM = scoreRun(rm, campoRect); val scoreN = scoreRun(r, campoRect)
-                    if (scoreN > scoreM) melhor = n
+                val r = Rect()
+                runCatching { n.getBoundsInScreen(r) }
+                val scoreN = scoreRun(r, campoRect)
+                if (melhor == null || scoreN > melhorScore) {
+                    melhor?.let { if (it !== root) reciclarSeNecessario(it) }
+                    melhor = n
+                    melhorScore = scoreN
+                    manteve = true
                 }
             }
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+
+            for (i in 0 until n.childCount) {
+                n.getChild(i)?.let { fila.add(it) }
+            }
+            if (!manteve && n !== root) reciclarSeNecessario(n)
         }
         return melhor
     }
@@ -296,6 +342,13 @@ object MascotTerminalCommander {
         if (campo.width() > 0 && r.top >= campo.bottom - 8) s += 2
         if (r.width() > 0 && r.height() > 0) s += 1
         return s
+    }
+
+    private fun reciclarSeNecessario(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            runCatching { node.recycle() }
+        }
     }
 
     /** Espera a saida real do Terminal conter o eco do comando + algum resultado. */

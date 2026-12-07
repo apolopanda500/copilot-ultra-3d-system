@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
@@ -14,101 +16,137 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Locale
 
 object NetworkAndVpnPilotEngine {
 
     /**
-     * Lê o estado real de Wi-Fi, Dados Móveis, Bluetooth e Túnel VPN ativo no celular.
+     * Lê o estado real de Wi-Fi, Dados Móveis, validação de internet, Bluetooth e Túnel VPN ativo.
      */
     fun obterDiagnosticoRedeCompleto(context: Context): String {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val net = cm.activeNetwork
-        val caps = cm.getNetworkCapabilities(net)
+        val appCtx = context.applicationContext
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val net = cm?.activeNetwork
+        val caps = cm?.getNetworkCapabilities(net)
+
+        val validada = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val sufixoVal = if (caps != null && !validada) " (sem internet externa)" else ""
 
         val tipoConexao = when {
             caps == null -> "Sem conexão"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi conectado"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Dados Móveis (4G/5G)"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Cabo Ethernet"
-            else -> "Rede ativa"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi conectado$sufixoVal"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Dados Móveis (4G/5G)$sufixoVal"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Cabo Ethernet$sufixoVal"
+            else -> "Rede ativa$sufixoVal"
         }
 
         val vpnAtiva = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val btAtivo = try {
+        val btManager = appCtx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val btAtivo = runCatching {
             btManager?.adapter?.state == BluetoothAdapter.STATE_ON
-        } catch (_: SecurityException) {
-            false
-        }
+        }.getOrDefault(false)
 
         return "📡 Rede: $tipoConexao | VPN: ${if (vpnAtiva) "Ativa (Túnel protegido)" else "Desligada"} | Bluetooth: ${if (btAtivo) "Ligado" else "Desligado"}"
     }
 
     /**
-     * Mede a latência real (ping TCP em ms) para validar qualidade da internet.
+     * Mede a latência real (ping TCP em ms) com relógio monotônico e fallback de DNS.
      */
     suspend fun testarLatenciaRealMs(): String = withContext(Dispatchers.IO) {
-        return@withContext try {
-            val inicio = System.currentTimeMillis()
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress("1.1.1.1", 53), 3000)
+        val alvos = listOf("1.1.1.1" to "Cloudflare", "8.8.8.8" to "Google DNS")
+        for ((host, nome) in alvos) {
+            val ms = runCatching {
+                val inicio = SystemClock.elapsedRealtime()
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress(host, 53), 2_500)
+                }
+                (SystemClock.elapsedRealtime() - inicio).coerceAtLeast(1L)
+            }.getOrNull()
+
+            if (ms != null) {
+                return@withContext "⚡ Ping real: ${ms}ms ($nome respondendo)"
             }
-            val ms = System.currentTimeMillis() - inicio
-            "⚡ Ping real: ${ms}ms (Conexão respondendo)"
-        } catch (_: Exception) {
-            "⚠️ Sem resposta de internet externa no momento."
         }
+        "⚠️ Sem resposta de internet externa no momento."
     }
 
     /**
-     * Abre o painel rápido flutuante do Android para ligar/desligar Wi-Fi, Dados Móveis ou Bluetooth.
+     * Abre o painel rápido do Android para Wi-Fi, Dados Móveis ou Bluetooth com fallback seguro.
      */
     fun abrirPainelConectividade(context: Context, comando: String): String {
-        val low = comando.lowercase()
+        val appCtx = context.applicationContext
+        val low = comando.lowercase(Locale.ROOT)
         return when {
             low.contains("bluetooth") -> {
-                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                abrirIntentSegura(appCtx, Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS)
                 CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Rede", "Painel Bluetooth aberto")
                 "🔵 Abrindo painel de Bluetooth."
             }
             low.contains("dados moveis") || low.contains("dados móveis") || low.contains("rede movel") || low.contains("4g") || low.contains("5g") -> {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                val principal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Settings.Panel.ACTION_INTERNET_CONNECTIVITY
                 } else {
-                    Intent(Settings.ACTION_DATA_ROAMING_SETTINGS)
+                    Settings.ACTION_DATA_ROAMING_SETTINGS
                 }
-                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIRELESS_SETTINGS)
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Rede", "Painel Dados Móveis aberto")
                 "📶 Abrindo controle de Dados Móveis e Internet."
             }
             else -> {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Intent(Settings.Panel.ACTION_WIFI)
+                val principal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Settings.Panel.ACTION_WIFI
                 } else {
-                    Intent(Settings.ACTION_WIFI_SETTINGS)
+                    Settings.ACTION_WIFI_SETTINGS
                 }
-                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIFI_SETTINGS)
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Rede", "Painel Wi-Fi aberto")
                 "📡 Abrindo controle de Wi-Fi."
             }
         }
     }
 
+    private fun abrirIntentSegura(context: Context, acaoPrincipal: String, acaoFallback: String) {
+        val tentouPrincipal = runCatching {
+            context.startActivity(Intent(acaoPrincipal).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (!tentouPrincipal) {
+            runCatching {
+                context.startActivity(Intent(acaoFallback).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
     /**
-     * Abre o cliente VPN instalado (ex: SocksLite Pro) para conectar o túnel de rede.
+     * Abre o cliente VPN instalado (ou descobre dinamicamente qualquer cliente VPN no aparelho).
      */
-    fun abrirClienteVpnInstalado(context: Context, pacotePreferido: String = "com.sockslitepro.net"): String {
-        val pm = context.packageManager
-        val launch = pm.getLaunchIntentForPackage(pacotePreferido)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun abrirClienteVpnInstalado(context: Context, pacotePreferido: String = ""): String {
+        val appCtx = context.applicationContext
+        val pm = appCtx.packageManager
+
+        val pacoteAlvo = pacotePreferido.trim().ifEmpty {
+            runCatching {
+                val intentVpn = Intent(VpnService.SERVICE_INTERFACE)
+                pm.queryIntentServices(intentVpn, 0)
+                    .mapNotNull { it.serviceInfo?.packageName }
+                    .firstOrNull { it != appCtx.packageName && pm.getLaunchIntentForPackage(it) != null }
+            }.getOrNull().orEmpty()
         }
 
-        if (launch != null) {
-            context.startActivity(launch)
-            CentralEventHub.registrar(CategoriaEvento.SISTEMA, "VPN", "Cliente $pacotePreferido aberto")
-            return "🛡️ Abrindo SocksLite Pro para ativar o túnel de rede."
+        if (pacoteAlvo.isNotEmpty()) {
+            val launch = pm.getLaunchIntentForPackage(pacoteAlvo)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (launch != null && runCatching { appCtx.startActivity(launch) }.isSuccess) {
+                val labelApp = runCatching {
+                    val info = pm.getApplicationInfo(pacoteAlvo, 0)
+                    pm.getApplicationLabel(info).toString()
+                }.getOrDefault(pacoteAlvo)
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "VPN", "Cliente $labelApp aberto")
+                return "🛡️ Abrindo $labelApp para gerenciar o túnel VPN."
+            }
         }
 
-        // Fallback: abre configurações nativas de VPN do Android
-        context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return "🛡️ SocksLite Pro não encontrado; abrindo configurações de VPN do Android."
+        abrirIntentSegura(appCtx, Settings.ACTION_VPN_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS)
+        return "🛡️ Abrindo configurações nativas de VPN do Android."
     }
 }

@@ -2,6 +2,9 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
 import android.util.Base64
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -11,6 +14,16 @@ import java.net.URLEncoder
 
 object GitHubApiDirectEngine {
 
+    private const val PREFS_MODELOS = "copilot_free_models_2026"
+    private const val TIMEOUT_CONEXAO_MS = 12_000
+    private const val TIMEOUT_LEITURA_MS = 25_000
+
+    private fun obterTokenGitHub(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_MODELOS, Context.MODE_PRIVATE)
+        return sp.getString("key_github", "")?.trim().orEmpty()
+            .ifEmpty { sp.getString("key_github_classic", "")?.trim().orEmpty() }
+    }
+
     suspend fun commitEPushArquivoReal(
         context: Context,
         ownerRepo: String,
@@ -19,57 +32,99 @@ object GitHubApiDirectEngine {
         mensagemCommit: String,
         branch: String = "main"
     ): Result<String> = withContext(Dispatchers.IO) {
-        val token = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
-            .getString("key_github", "") ?: ""
-
+        val token = obterTokenGitHub(context)
         if (token.isBlank()) {
-            return@withContext Result.failure(Exception("Token GitHub não configurado."))
+            return@withContext Result.failure(Exception("Token GitHub não configurado. Use /key github <seu_token>."))
         }
 
-        try {
-            val encodedPath = caminhoNoRepo.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-            val apiUrl = "https://api.github.com/repos/$ownerRepo/contents/$encodedPath"
+        val repoLimpo = ownerRepo.trim().trim('/')
+        val caminhoLimpo = caminhoNoRepo.replace('\\', '/').trim().trimStart('/')
+        val branchLimpa = branch.trim().ifEmpty { "main" }
+        if (repoLimpo.isEmpty() || !repoLimpo.contains("/")) {
+            return@withContext Result.failure(Exception("Repositório inválido: '$ownerRepo'. Use o formato usuario/repositorio."))
+        }
+        if (caminhoLimpo.isEmpty() || caminhoLimpo.contains("..")) {
+            return@withContext Result.failure(Exception("Caminho de arquivo inválido no repositório: '$caminhoNoRepo'."))
+        }
 
-            var shaExistente: String? = null
-            val getConn = (URL("$apiUrl?ref=${URLEncoder.encode(branch, "UTF-8")}").openConnection() as HttpURLConnection).apply {
+        val encodedPath = caminhoLimpo.split("/")
+            .filter { it.isNotBlank() }
+            .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val apiUrl = "https://api.github.com/repos/$repoLimpo/contents/$encodedPath"
+
+        var shaExistente: String? = null
+        var getConn: HttpURLConnection? = null
+        try {
+            val refEnc = URLEncoder.encode(branchLimpa, "UTF-8")
+            getConn = (URL("$apiUrl?ref=$refEnc").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                connectTimeout = TIMEOUT_CONEXAO_MS
+                readTimeout = TIMEOUT_LEITURA_MS
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "CopilotUltra3D")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
             }
-            if (getConn.responseCode == 200) {
-                val existingJson = JSONObject(getConn.inputStream.bufferedReader().use { it.readText() })
-                shaExistente = existingJson.optString("sha", null)
+            when (val codeGet = getConn.responseCode) {
+                200 -> {
+                    val raw = getConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val existingJson = SafeReadingGuard.parseJsonSeguro(raw)
+                    shaExistente = existingJson?.optString("sha", "")?.takeIf { it.isNotBlank() }
+                }
+                401, 403 -> {
+                    return@withContext Result.failure(Exception("Token GitHub sem permissão de acesso ou expirado (HTTP $codeGet)."))
+                }
+                404 -> shaExistente = null
+                else -> {
+                    // arquivo pode não existir ou API retornou outro status; tenta PUT sem SHA
+                    shaExistente = null
+                }
             }
+        } catch (e: Exception) {
+            return@withContext Result.failure(Exception("Erro ao verificar arquivo no GitHub: ${e.message}"))
+        } finally {
+            runCatching { getConn?.disconnect() }
+        }
 
-            val putConn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+        var putConn: HttpURLConnection? = null
+        return@withContext try {
+            putConn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 doOutput = true
+                connectTimeout = TIMEOUT_CONEXAO_MS
+                readTimeout = TIMEOUT_LEITURA_MS
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "CopilotUltra3D")
+                setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
             }
 
             val base64Content = Base64.encodeToString(conteudoArquivo.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val body = JSONObject().apply {
-                put("message", mensagemCommit)
+                put("message", mensagemCommit.trim().ifEmpty { "update: $caminhoLimpo" })
                 put("content", base64Content)
-                put("branch", branch)
+                put("branch", branchLimpa)
                 if (!shaExistente.isNullOrBlank()) put("sha", shaExistente)
             }
             putConn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
-            if (putConn.responseCode in 200..201) {
-                val respJson = JSONObject(putConn.inputStream.bufferedReader().use { it.readText() })
-                val commitSha = respJson.optJSONObject("commit")?.optString("sha")?.take(7) ?: "ok"
-                Result.success("Commit & Push concluídos ($commitSha) em $branch → $caminhoNoRepo")
+            val codePut = putConn.responseCode
+            if (codePut in 200..201) {
+                val rawResp = putConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val respJson = SafeReadingGuard.parseJsonSeguro(rawResp)
+                val commitSha = respJson?.optJSONObject("commit")?.optString("sha", "")?.take(7)?.ifBlank { "ok" } ?: "ok"
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "GitHub Push ($commitSha)", "$repoLimpo → $caminhoLimpo")
+                Result.success("✅ Commit & Push concluídos ($commitSha) em $branchLimpa → $caminhoLimpo")
             } else {
-                val err = putConn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP ${putConn.responseCode}"
-                Result.failure(Exception("Falha no push: ${err.take(300)}"))
+                val errRaw = putConn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val msgErro = SafeReadingGuard.parseJsonSeguro(errRaw)?.optString("message", errRaw).orEmpty().ifBlank { "HTTP $codePut" }
+                Result.failure(Exception("Falha no push (HTTP $codePut): ${msgErro.take(240)}"))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(Exception("Erro de rede no push GitHub: ${e.message}"))
+        } finally {
+            runCatching { putConn?.disconnect() }
         }
     }
 }

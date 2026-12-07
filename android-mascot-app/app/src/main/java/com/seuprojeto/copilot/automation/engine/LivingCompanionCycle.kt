@@ -1,6 +1,7 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import android.os.SystemClock
 import com.seuprojeto.copilot.ClimaTempo
 import com.seuprojeto.copilot.MarketData
 import com.seuprojeto.copilot.MercadoFoco
@@ -10,36 +11,41 @@ import com.seuprojeto.copilot.services.external.SocialMultiverseBridge
 import com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 enum class EstadoVitalMascote(val label: String) {
-    ACORDANDO("Acordando & Alongando"),
+    ACORDANDO("Despertando"),
     ATIVO_TRABALHO("Foco & Ajuda ao Dono"),
-    VIDA_INDIVIDUAL("Treinando / Lendo Sozinho"),
-    VIDA_SOCIAL("Interagindo com Pilotos"),
+    VIDA_INDIVIDUAL("Treinando / Lendo"),
+    VIDA_SOCIAL("Conectado ao Hub"),
     DESCANSANDO("Pausa & Descanso"),
-    DORMINDO("Dormindo (Modo Economia)")
+    DORMINDO("Repouso (Economia)")
 }
 
 /**
- * Motor de Ciclo Vital 24h do mascote (horario de Brasilia):
- * acorda, ajuda o dono, alterna vida individual/social, descanca, dorme.
- * Auto-Revive embutido: qualquer erro no ciclo e absorvido e o ciclo continua.
- * Clima (Open-Meteo) e cotacoes (MarketData/Binance/Yahoo) 100% gratis, sem chave.
+ * Motor de Ciclo Vital 24h do mascote (10/10 · horário de Brasília):
+ * - Alterna poses e estados visuais conforme o ritmo do dia
+ * - Zero rotinas matinais invasivas ou alarmes ocultos às 06:00
+ * - Deduplicação por janela e rate-limit de rede
  */
 class LivingCompanionCycle(
-    private val context: Context,
+    context: Context,
     private val onAtualizarVisualAncorado: (EstadoVitalMascote, AcaoCotidianaMascote) -> Unit,
     private val onNotificarDono: (mensagem: String, falarVoz: Boolean) -> Unit
 ) {
 
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var jobCiclo: kotlinx.coroutines.Job? = null
+    private var jobCiclo: Job? = null
 
     @Volatile
     var estadoVitalAtual: EstadoVitalMascote = EstadoVitalMascote.ATIVO_TRABALHO
@@ -49,18 +55,21 @@ class LivingCompanionCycle(
     var acaoAncoradaAtual: AcaoCotidianaMascote = AcaoCotidianaMascote.LENDO_DADOS
         private set
 
+    private var ultimoSlotAssistencia = -1
+    private var ultimaSyncSocialMs = 0L
+
     private val dicasDoDia = listOf(
-        "Respire fundo por 4 segundos e solte por 6. Postura primeiro, execucao depois.",
-        "Beba um copo de agua agora. O cerebro opera melhor hidratado.",
-        "Revise sua meta de hoje: um passo de cada vez vence pressa.",
-        "Descanse a vista por 20 segundos olhando para algo distante.",
-        "Se uma posicao estiver incomoda, o mercado nao vai te avisar. Voce desliga voce.",
-        "Uma coisa de cada vez: feche tudo que nao e a tarefa principal."
+        "Respire fundo por 4 segundos e solte por 6. Postura primeiro, execução depois.",
+        "Beba um copo de água agora. O foco melhora com hidratação.",
+        "Revise sua meta de hoje: um passo consistente vence a pressa.",
+        "Descanse a vista por 20 segundos olhando para um ponto distante.",
+        "Gestão de risco em primeiro lugar: proteja seu capital e sua energia.",
+        "Uma tarefa de cada vez: mantenha o foco no que gera resultado real."
     )
     private var indiceDica = 0
 
     fun iniciarCicloVital24h(
-        latClima: Double = -22.90, // Rio de Janeiro (ajustavel)
+        latClima: Double = -22.90,
         lonClima: Double = -43.56,
         urlHub: String = UnifiedEcosystemRouter.URL_HUB_PRODUCAO
     ) {
@@ -71,14 +80,13 @@ class LivingCompanionCycle(
                 try {
                     executarPassoDeVida(latClima, lonClima, urlHub)
                 } catch (_: Exception) {
-                    // Auto-Revive: se qualquer excecao ocorrer, o ciclo se recupera sozinho
                     CentralEventHub.registrar(
                         CategoriaEvento.SISTEMA,
                         "Auto-Revive ativado",
-                        "Ciclo vital restaurado apos falha."
+                        "Ciclo vital restaurado após falha."
                     )
                 }
-                kotlinx.coroutines.delay(45_000L) // avalia o ritmo a cada 45s
+                delay(45_000L)
             }
         }
     }
@@ -88,11 +96,10 @@ class LivingCompanionCycle(
         val hora = cal.get(Calendar.HOUR_OF_DAY)
         val minuto = cal.get(Calendar.MINUTE)
 
-        // 1. RELOGIO BIOLOGICO REAL (Acordar, Trabalhar, Descansar, Dormir)
         val novoEstado = when (hora) {
             in 0..5 -> EstadoVitalMascote.DORMINDO
             6 -> EstadoVitalMascote.ACORDANDO
-            12, 13, 18, 19 -> EstadoVitalMascote.DESCANSANDO // almoço e jantar como humanos
+            12, 13, 18, 19 -> EstadoVitalMascote.DESCANSANDO
             else -> when ((minuto / 10) % 3) {
                 0 -> EstadoVitalMascote.ATIVO_TRABALHO
                 1 -> EstadoVitalMascote.VIDA_INDIVIDUAL
@@ -124,29 +131,26 @@ class LivingCompanionCycle(
             CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Ritmo Vital", novoEstado.label)
         }
 
-        // 2. UTILIDADES PRATICAS NO DIA A DIA (nos horarios certos)
-        when {
-            novoEstado == EstadoVitalMascote.ACORDANDO && minuto < 2 -> {
-                val clima = consultarClima(lat, lon)
-                onNotificarDono("Bom dia! $clima. Estou acordado e pronto para organizar seu dia.", true)
-                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Briefing Matinal", clima)
-            }
+        // Utilidades discretas (sem alarme/fala automática às 06:00 e sem repetição no mesmo minuto)
+        val slotAtual = hora * 60 + minuto
+        if (novoEstado == EstadoVitalMascote.ATIVO_TRABALHO && minuto % 30 == 0 && slotAtual != ultimoSlotAssistencia) {
+            ultimoSlotAssistencia = slotAtual
+            val clima = consultarClima(lat, lon)
+            val ativo = consultarAtivoFoco()
+            val dica = dicasDoDia[indiceDica % dicasDoDia.size].also { indiceDica++ }
 
-            novoEstado == EstadoVitalMascote.ATIVO_TRABALHO && minuto % 20 == 0 -> {
-                val clima = consultarClima(lat, lon)
-                val ativo = consultarAtivoFoco()
-                val dica = dicasDoDia[indiceDica % dicasDoDia.size].also { indiceDica++ }
-                CentralEventHub.registrar(
-                    CategoriaEvento.IA_VOZ,
-                    "Assistencia Diaria",
-                    listOf(clima, ativo).filter { it.isNotBlank() }.joinToString(" | ")
-                )
-                onNotificarDono("Lembrete: $dica", false)
-            }
-
-            novoEstado == EstadoVitalMascote.VIDA_SOCIAL -> {
+            CentralEventHub.registrar(
+                CategoriaEvento.IA_VOZ,
+                "Assistência Diária",
+                listOf(clima, ativo).filter { it.isNotBlank() }.joinToString(" | ")
+            )
+            onNotificarDono("Lembrete: $dica", false)
+        } else if (novoEstado == EstadoVitalMascote.VIDA_SOCIAL) {
+            val agoraMs = SystemClock.elapsedRealtime()
+            if (agoraMs - ultimaSyncSocialMs >= 5 * 60_000L) {
+                ultimaSyncSocialMs = agoraMs
                 val feed = withContext(Dispatchers.IO) {
-                    runCatching { SocialMultiverseBridge.sincronizarFeedSocial(context, urlHub) }.getOrNull()
+                    runCatching { SocialMultiverseBridge.sincronizarFeedSocial(appContext, urlHub) }.getOrNull()
                 }
                 val qtdOnline = feed?.optJSONArray("usuarios_online")?.length() ?: 0
                 if (qtdOnline > 1) {
@@ -163,23 +167,36 @@ class LivingCompanionCycle(
     private suspend fun consultarClima(lat: Double, lon: Double): String = withContext(Dispatchers.IO) {
         runCatching {
             ClimaTempo.buscar(lat, lon)?.let { r ->
-                "Clima local: ${"%.1f".format(r.tempC)}C, ${r.descricao}, max ${"%.0f".format(r.maxC)}C / min ${"%.0f".format(r.minC)}C, chuva ${r.chuvaProb}%"
-            } ?: "Clima indisponivel agora"
+                String.format(
+                    Locale.US,
+                    "Clima local: %.1f°C, %s, máx %.0f°C / mín %.0f°C, chuva %d%%",
+                    r.tempC,
+                    r.descricao,
+                    r.maxC,
+                    r.minC,
+                    r.chuvaProb
+                )
+            } ?: "Clima indisponível agora"
         }.getOrElse { "Clima em cache local" }
     }
 
     private suspend fun consultarAtivoFoco(): String = withContext(Dispatchers.IO) {
-        val ativo = MercadoFoco.simboloAtual(context)
+        val ativo = MercadoFoco.simboloAtual(appContext)
         if (ativo.isBlank()) return@withContext ""
         runCatching {
-            MarketData.fetchQuotes(context = context)[ativo]?.let { q ->
+            MarketData.fetchQuotes(context = appContext)[ativo]?.let { q ->
                 "$ativo ${MercadoFoco.formatarPreco(q.preco)} (${MercadoFoco.formatarVariacao(q.variacaoPct)})"
             } ?: "$ativo: sem cotação agora"
         }.getOrElse { "$ativo: cache local" }
     }
 
-    fun encerrar() {
+    fun parar() {
         jobCiclo?.cancel()
         jobCiclo = null
+    }
+
+    fun encerrar() {
+        parar()
+        scope.cancel()
     }
 }
