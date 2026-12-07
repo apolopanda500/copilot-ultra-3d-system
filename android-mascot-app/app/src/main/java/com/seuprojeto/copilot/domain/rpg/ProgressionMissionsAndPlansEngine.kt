@@ -8,6 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 enum class CicloMissao(val id: String, val labelCurto: String) {
     DIARIA("DIA", "Hoje"),
@@ -42,6 +43,7 @@ enum class PlanoJornada(val id: String, val icone: String, val nome: String, val
 object ProgressionMissionsAndPlansEngine {
 
     private const val PREFS = "copilot_missions_plans_v12"
+    private val TZ_BR: TimeZone = TimeZone.getTimeZone("America/Sao_Paulo")
 
     val PASSIVAS_POR_NIVEL = listOf(
         HabilidadePassivaNivel("PAS_1", "⚡", "Reflexo Rápido", "-15% latência na voz", 1),
@@ -108,20 +110,21 @@ object ProgressionMissionsAndPlansEngine {
 
     fun obterPlanoAtivo(context: Context): PlanoJornada {
         val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("plano_jornada_id", PlanoJornada.EXPLORADOR_247.id)
-        return PlanoJornada.values().firstOrNull { it.id == id } ?: PlanoJornada.EXPLORADOR_247
+        return PlanoJornada.entries.firstOrNull { it.id == id } ?: PlanoJornada.EXPLORADOR_247
     }
 
     fun selecionarPlanoJornada(context: Context, plano: PlanoJornada) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("plano_jornada_id", plano.id).commit()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("plano_jornada_id", plano.id).apply()
         CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Plano Ativo", "${plano.icone} ${plano.nome}")
     }
 
     private fun gerarChaveTemporal(ciclo: CicloMissao): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(TZ_BR)
+        val agora = Date()
         return when (ciclo) {
-            CicloMissao.DIARIA -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            CicloMissao.DIARIA -> SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TZ_BR }.format(agora)
             CicloMissao.SEMANAL -> "${cal.get(Calendar.YEAR)}-W${cal.get(Calendar.WEEK_OF_YEAR)}"
-            CicloMissao.MENSAL -> SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+            CicloMissao.MENSAL -> SimpleDateFormat("yyyy-MM", Locale.US).apply { timeZone = TZ_BR }.format(agora)
             CicloMissao.ANUAL -> "${cal.get(Calendar.YEAR)}"
         }
     }

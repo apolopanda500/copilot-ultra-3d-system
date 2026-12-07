@@ -1,13 +1,3 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System - RealProgressionEngine
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- */
-
 package com.seuprojeto.copilot.domain.rpg
 
 import android.content.Context
@@ -50,7 +40,7 @@ object RealProgressionEngine {
         ObjetivoNivel(7, "Comandante de Frota", 1900, "Interagir com outros pilotos online no Hub.", "Emblema Social & Bônus de Equipe"),
         ObjetivoNivel(8, "Guardião do Núcleo", 2500, "Manter consistência diária sem falhas.", "Armadura Lendária"),
         ObjetivoNivel(9, "Arquiteto de Elite", 3200, "Dominar automações e personalizar vozes IA.", "Asas / Propulsores Máximos"),
-        ObjetivoNivel(10, "Entidade Soberana Ultra", 4000, "Atingir maestria total de XP comprovado.", "Modo Ultra Completo Liberado")
+        ObjetivoNivel(10, "Entidade Soberana", 4000, "Atingir maestria total de XP comprovado.", "Maestria Soberana Completa Liberada")
     )
 
     enum class AcaoRealXp(val descricao: String, val pontos: Int) {
@@ -74,8 +64,8 @@ object RealProgressionEngine {
     }
 
     /**
-     * Registra XP real de uma ação comprovada, sobe de nível se atingir a meta e grava no histórico.
-     * Retorna true se houve subida de nível.
+     * Registra XP real de uma ação comprovada, sincroniza com o MasterProgressionSystem
+     * e grava no histórico auditável. Retorna true se houve subida de nível.
      */
     @Synchronized
     fun registrarAcaoReal(context: Context, acao: AcaoRealXp): Boolean {
@@ -102,17 +92,16 @@ object RealProgressionEngine {
             .putInt(KEY_XP_TOTAL, xpTotal)
             .apply()
 
+        // Mantém o sistema mestre de 25 níveis sincronizado
+        runCatching { MasterProgressionSystem.adicionarXp(context, acao.pontos, acao.descricao) }
+
         salvarLogAuditoria(context, acao.descricao, acao.pontos)
         return subiuNivel
     }
 
     private fun salvarLogAuditoria(context: Context, fonte: String, pontos: Int) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val array = try {
-            JSONArray(prefs.getString(KEY_LOG, "[]"))
-        } catch (_: Exception) {
-            JSONArray()
-        }
+        val array = runCatching { JSONArray(prefs.getString(KEY_LOG, "[]")) }.getOrDefault(JSONArray())
 
         val sdf = SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).apply {
             timeZone = TimeZone.getTimeZone("America/Sao_Paulo")
@@ -133,11 +122,7 @@ object RealProgressionEngine {
 
     fun listarUltimosGanhosReais(context: Context): List<RegistroXpReal> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val array = try {
-            JSONArray(prefs.getString(KEY_LOG, "[]"))
-        } catch (_: Exception) {
-            return emptyList()
-        }
+        val array = runCatching { JSONArray(prefs.getString(KEY_LOG, "[]")) }.getOrNull() ?: return emptyList()
         return List(array.length()) { i ->
             val obj = array.getJSONObject(i)
             RegistroXpReal(

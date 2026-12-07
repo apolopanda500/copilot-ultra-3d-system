@@ -23,7 +23,7 @@ object CloudProgressSyncEngine {
         "copilot_prefs",
         "copilot_living_xp_v12",
         "copilot_missions_plans_v12",
-        "copilot_master_progression",
+        "copilot_master_progression_v6",
         "copilot_gender_real_v10",
         "copilot_visual_v8",
         "copilot_visual_theme_v12",
@@ -34,7 +34,9 @@ object CloudProgressSyncEngine {
         "copilot_corner_anchor_v12",
         "copilot_body_shape_v12",
         "copilot_rpg_skill_tree_v2",
-        "copilot_resizable_layout_v1"
+        "copilot_resizable_layout_v1",
+        "copilot_life",
+        "copilot_real_progression_v5"
     )
 
     suspend fun salvarProgressoOnlineCompleto(

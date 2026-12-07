@@ -14,8 +14,8 @@ import com.seuprojeto.copilot.data.memory.CentralEventHub
  *  - Adulto   (20 dias)
  *  - Maduro   (30 dias)
  *  - Sábio    (39 dias)
- * Ao chegar no fim, o mascote renasce: guarda o legado (memória + XP simbólico)
- * e recomeça como filhote de uma nova geração. Nada é apagado do progresso RPG.
+ * Total: 100 dias por geração. Ao chegar no fim, o mascote renasce guardando
+ * o legado (memória + XP) e recomeça como filhote da nova geração.
  */
 enum class FaseVida(
     val titulo: String,
@@ -37,7 +37,7 @@ data class CicloVida(
     val diasTotais: Int,
     val diasParaRenascar: Int
 ) {
-    /** Ex.: "Adulto · dia 4 de 20 · 2ª vida" */
+    /** Ex.: "🔥 Adulto · dia 4 de 20 · 2ª vida" */
     fun resumo(): String {
         val vida = if (geracao <= 1) "1ª vida" else "${geracao}ª vida"
         return "${fase.emoji} ${fase.titulo} · dia $diaNaFase de ${fase.dias} · $vida"
@@ -82,11 +82,10 @@ object MascotLifeCycle {
         var geracao = p.getInt(KEY_GERACAO, 1).coerceAtLeast(1)
         var legado = p.getInt(KEY_LEGADO, 0)
 
-        val totalDiasCiclo = FaseVida.values().sumOf { it.dias }
+        val totalDiasCiclo = FaseVida.entries.sumOf { it.dias }
         var dias = ((agora - inicio) / DIA_MS).toInt().coerceAtLeast(0)
         var renasceu = false
 
-        // Fim da vida → renascimento (quantas vezes for necessário).
         while (dias >= totalDiasCiclo) {
             dias -= totalDiasCiclo
             inicio += totalDiasCiclo * DIA_MS
@@ -110,8 +109,8 @@ object MascotLifeCycle {
 
         var restante = dias
         var fase = FaseVida.SABIO
-        var diaNaFase = 0
-        for (f in FaseVida.values()) {
+        var diaNaFase = 1
+        for (f in FaseVida.entries) {
             if (restante < f.dias) {
                 fase = f
                 diaNaFase = restante + 1
@@ -132,7 +131,7 @@ object MascotLifeCycle {
         return ciclo
     }
 
-    /** Fase atual sem forçar renascimento a cada frame (cache de 1 min). */
+    /** Fase atual sem forçar recálculo a cada frame (cache de 1 min). */
     fun faseAtual(context: Context): FaseVida = atualizar(context).fase
 
     fun esquecerCache() {
