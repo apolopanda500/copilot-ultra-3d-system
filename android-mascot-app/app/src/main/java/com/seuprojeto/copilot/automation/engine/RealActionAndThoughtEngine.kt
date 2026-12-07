@@ -2,9 +2,10 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
 import android.os.BatteryManager
+import android.os.SystemClock
+import com.seuprojeto.copilot.CopilotSettings
 import com.seuprojeto.copilot.MarketData
 import com.seuprojeto.copilot.MercadoFoco
-import com.seuprojeto.copilot.ScreenEventLog
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.data.memory.HumanMirroringEngine
@@ -12,43 +13,51 @@ import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import com.seuprojeto.copilot.services.external.SocialMultiverseBridge
 import com.seuprojeto.copilot.ui.design.AcaoCotidianaMascote
 import com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 /**
- * Motor de Pensamentos & Ações Reais (Anti-Repetição):
- *  - Filas embaralhadas sem reposição (gestos só repetem após esgotar os outros)
- *  - Últimas 25 frases bloqueadas (nenhum pensamento parecido retorna)
- *  - Só pensa/fala quando há um FATO REAL novo (preço mexeu, mensagem real,
- *    backup concluído, mudança na tela, bateria baixa)
+ * Motor de Pensamentos & Ações Reais (10/10):
+ *  - Filas embaralhadas sem reposição
+ *  - Checa cooldown antes de gastar tokens de IA
+ *  - Zero balões/falas matinais invasivas às 06:00
+ *  - Ativa economia real de bateria uma única vez quando <= 20%
  */
 class RealActionAndThoughtEngine(
-    private val context: Context,
+    context: Context,
     private val humanMirror: HumanMirroringEngine,
     private val consultarIaReal: suspend (prompt: String, contexto: String) -> String,
     private val onExecutarMovimentoUnico: (MovimentoDivertido, AcaoCotidianaMascote) -> Unit,
     private val onExibirPensamentoReal: (texto: String, falarVoz: Boolean) -> Unit
 ) {
 
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var jobVivo: Job? = null
 
-    // 1. Filas sem repetição (só repete após esgotar todas as opções diferentes)
     private val filaMovimentos = ArrayDeque<MovimentoDivertido>()
     private val filaAcoes = ArrayDeque<AcaoCotidianaMascote>()
-
-    // 2. Histórico das últimas 25 frases para bloquear pensamentos repetidos
     private val ultimosPensamentos = ArrayDeque<String>(25)
 
-    // 3. Rastreador de dados reais para não comentar o mesmo fato duas vezes
-    // Último preço por ativo em foco (nunca assume BTC/XAU fixo).
     private val ultimoPrecoPorAtivo = mutableMapOf<String, Double>()
     private var ultimaMensagemSocialId: String = ""
     private var ultimoTextoTela: String = ""
     private var ciclosDesdeUltimoBackup: Int = 0
     private var ultimoXpVisto: Int = -1
     private var ultimoNivelVisto: Int = -1
-    private var ultimoBaloaoExibidoMs: Long = 0L
+    private var ultimoBalaoElapsedMs: Long = 0L
+    private var jaAvisouBateriaBaixa: Boolean = false
 
     fun iniciarOperacaoRealTempoReal(
         obterModoAtual: () -> String,
@@ -74,97 +83,89 @@ class RealActionAndThoughtEngine(
     }
 
     private suspend fun executarCicloRealUnico(modo: String, textoTela: String, urlHub: String) {
-        // PASSO A: movimento e ação cotidiana GARANTIDAMENTE diferentes
         val movUnico = proximoMovimentoSemRepetir()
         val acaoUnica = proximaAcaoSemRepetir()
         withContext(Dispatchers.Main) {
             onExecutarMovimentoUnico(movUnico, acaoUnica)
         }
 
-        // PASSO B: executa uma AÇÃO REAL útil no sistema (não apenas observa)
-        val fatoRealExecutado = executarTarefaRealNoSistema(modo, textoTela, urlHub)
+        val fatoRealExecutado = executarTarefaRealNoSistema(textoTela, urlHub) ?: return
 
-        // PASSO C: pensa em cima do fato real que acabou de acontecer
-        if (fatoRealExecutado != null) {
-            val perfilDono = humanMirror.gerarPromptDeEspelhamentoHumano()
-            val proibidas = ultimosPensamentos.take(8).joinToString(" | ")
+        // Verifica cooldown ANTES de consultar IA (economia real de tokens e rede)
+        val agoraElapsed = SystemClock.elapsedRealtime()
+        if (ultimoBalaoElapsedMs > 0L && (agoraElapsed - ultimoBalaoElapsedMs) < 180_000L) {
+            return
+        }
 
-            val promptVivo = """
-                Fato real que acabou de acontecer: $fatoRealExecutado
-                $perfilDono
-                Escreva UM único pensamento em português do Brasil, em primeira pessoa, com no máximo 12 palavras.
-                Reaja apenas a esse fato real, de forma natural e específica.
-                Proibido: listas, emojis, aspas, jargão de sistema, frases de assistente
-                ("estou aqui para ajudar", "como posso ajudar", "sistemas operacionais") e repetir/parafrasear: [$proibidas].
-            """.trimIndent()
+        val perfilDono = humanMirror.gerarPromptDeEspelhamentoHumano()
+        val proibidas = ultimosPensamentos.take(8).joinToString(" | ")
 
-            val pensamentoBruto = withContext(Dispatchers.IO) {
-                consultarIaReal(promptVivo, "Modo=$modo")
-            }.trim()
+        val promptVivo = """
+            Fato real que acabou de acontecer: $fatoRealExecutado
+            $perfilDono
+            Escreva UM único pensamento em português do Brasil, em primeira pessoa, com no máximo 12 palavras.
+            Reaja apenas a esse fato real, de forma natural e específica.
+            Proibido: listas, emojis, aspas, jargão de sistema, frases de assistente
+            ("estou aqui para ajudar", "como posso ajudar", "sistemas operacionais") e repetir/parafrasear: [$proibidas].
+        """.trimIndent()
 
-            val pensamentoLimpo = limparPensamento(pensamentoBruto)
-            val ehGenerico = padraoGenerico(pensamentoLimpo)
+        val pensamentoBruto = withContext(Dispatchers.IO) {
+            runCatching { consultarIaReal(promptVivo, "Modo=$modo") }.getOrDefault("")
+        }.trim()
 
-            val pensamento = when {
-                pensamentoLimpo.isNotBlank() && !ehGenerico -> pensamentoLimpo
-                else -> gerarPensamentoContextualReal(
-                    modo = modo,
-                    nivel = MasterProgressionSystem.obterNivel(context),
-                    xp = MasterProgressionSystem.obterXpAtual(context)
-                )
-            }.trim()
+        val pensamentoLimpo = limparPensamento(pensamentoBruto)
+        val pensamento = when {
+            pensamentoLimpo.isNotBlank() && !padraoGenerico(pensamentoLimpo) -> pensamentoLimpo
+            else -> gerarPensamentoContextualReal(
+                modo = modo,
+                nivel = runCatching { MasterProgressionSystem.obterNivel(appContext) }.getOrDefault(1),
+                xp = runCatching { MasterProgressionSystem.obterXpAtual(appContext) }.getOrDefault(0)
+            )
+        }.trim()
 
-            // Cooldown mínimo de 3 minutos entre balões espontâneos
-            val agora = System.currentTimeMillis()
-            val dentroDoCooldown = agora - ultimoBaloaoExibidoMs < 180_000L
-
-            if (pensamento.isNotBlank() && !isFraseRepetida(pensamento) && !dentroDoCooldown) {
-                registrarPensamentoUnico(pensamento)
-                ultimoBaloaoExibidoMs = agora
-                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Ação & Pensamento Real", pensamento)
-                val falar = (modo != "LIVRE" && modo != "ESTUDO")
-                withContext(Dispatchers.Main) {
-                    onExibirPensamentoReal(pensamento, falar)
-                }
+        if (pensamento.isNotBlank() && !isFraseRepetida(pensamento)) {
+            registrarPensamentoUnico(pensamento)
+            ultimoBalaoElapsedMs = SystemClock.elapsedRealtime()
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Ação & Pensamento Real", pensamento)
+            val falar = CopilotSettings.vozAtiva && (modo != "LIVRE" && modo != "ESTUDO")
+            withContext(Dispatchers.Main) {
+                onExibirPensamentoReal(pensamento, falar)
             }
         }
     }
 
-    /** Executa tarefas reais de verdade; retorna a descrição do que foi feito. */
-    private suspend fun executarTarefaRealNoSistema(modo: String, textoTela: String, urlHub: String): String? {
+    private suspend fun executarTarefaRealNoSistema(textoTela: String, urlHub: String): String? {
         ciclosDesdeUltimoBackup++
 
-        // 1. Mensagens reais de outros pilotos no Hub
         val feed = withContext(Dispatchers.IO) {
-            runCatching { SocialMultiverseBridge.sincronizarFeedSocial(context, urlHub) }.getOrNull()
+            runCatching { SocialMultiverseBridge.sincronizarFeedSocial(appContext, urlHub) }.getOrNull()
         }
         val mural = feed?.optJSONArray("mural_global")
         if (mural != null && mural.length() > 0) {
-            val topo = mural.getJSONObject(0)
-            val assinaturaMsg = "${topo.optString("hora")}_${topo.optString("remetente_nome")}"
-            if (assinaturaMsg != ultimaMensagemSocialId &&
-                topo.optString("remetente_id") != SocialMultiverseBridge.obterIdUnicoUsuario(context)
-            ) {
-                ultimaMensagemSocialId = assinaturaMsg
-                val autor = topo.optString("remetente_nome")
-                val msg = topo.optString("conteudo")
-                CentralEventHub.registrar(CategoriaEvento.SOCIAL_RPG, "Recebido de $autor", msg)
-                return "O piloto $autor acabou de enviar no mural global: '$msg'"
+            val topo = mural.optJSONObject(0)
+            if (topo != null) {
+                val assinaturaMsg = "${topo.optString("hora")}_${topo.optString("remetente_nome")}"
+                if (assinaturaMsg != ultimaMensagemSocialId &&
+                    topo.optString("remetente_id") != SocialMultiverseBridge.obterIdUnicoUsuario(appContext)
+                ) {
+                    ultimaMensagemSocialId = assinaturaMsg
+                    val autor = topo.optString("remetente_nome")
+                    val msg = topo.optString("conteudo")
+                    CentralEventHub.registrar(CategoriaEvento.SOCIAL_RPG, "Recebido de $autor", msg)
+                    return "O piloto $autor acabou de enviar no mural global: '$msg'"
+                }
             }
         }
 
-        // 2. Variação REAL do ativo em foco (só reage se o preço realmente mexeu)
-        val ativoFoco = MercadoFoco.simboloAtual(context)
+        val ativoFoco = MercadoFoco.simboloAtual(appContext)
         if (ativoFoco.isNotBlank()) {
             val quote = buscarQuoteReal(ativoFoco)
             if (quote != null && quote.preco > 0.0) {
                 val anterior = ultimoPrecoPorAtivo[ativoFoco] ?: 0.0
                 val variacaoPct = if (anterior > 0.0) (quote.preco - anterior) / anterior * 100.0 else 0.0
-                val limitePct = 0.12
-                if (anterior > 0.0 && kotlin.math.abs(variacaoPct) >= limitePct) {
+                if (anterior > 0.0 && kotlin.math.abs(variacaoPct) >= 0.12) {
                     ultimoPrecoPorAtivo[ativoFoco] = quote.preco
-                    val subiu = variacaoPct > 0
-                    val direcao = if (subiu) "subiu" else "caiu"
+                    val direcao = if (variacaoPct > 0) "subiu" else "caiu"
                     val pctFmt = MercadoFoco.formatarVariacao(kotlin.math.abs(variacaoPct))
                     val precoFmt = MercadoFoco.formatarPreco(quote.preco)
                     CentralEventHub.registrar(
@@ -178,18 +179,19 @@ class RealActionAndThoughtEngine(
             }
         }
 
-        // 3. Auto-Backup criptografado: só a cada 100 ciclos (~30 min) E quando o XP mudou
         if (ciclosDesdeUltimoBackup >= 100) {
             ciclosDesdeUltimoBackup = 0
-            val nivel = MasterProgressionSystem.obterNivel(context)
-            val xp = MasterProgressionSystem.obterXpAtual(context)
+            val nivel = runCatching { MasterProgressionSystem.obterNivel(appContext) }.getOrDefault(1)
+            val xp = runCatching { MasterProgressionSystem.obterXpAtual(appContext) }.getOrDefault(0)
             if (xp != ultimoXpVisto || nivel != ultimoNivelVisto) {
                 ultimoXpVisto = xp
                 ultimoNivelVisto = nivel
                 val saveJson = """{"nivel":$nivel,"xp":$xp,"ts":${System.currentTimeMillis()}}"""
-                val okBackup = V7HyperModules.sincronizarBackupZeroKnowledge(
-                    context, urlHub, saveJson, SocialMultiverseBridge.obterIdUnicoUsuario(context) + "_PQC"
-                )
+                val okBackup = runCatching {
+                    V7HyperModules.sincronizarBackupZeroKnowledge(
+                        appContext, urlHub, saveJson, SocialMultiverseBridge.obterIdUnicoUsuario(appContext) + "_PQC"
+                    )
+                }.getOrDefault(false)
                 if (okBackup) {
                     CentralEventHub.registrar(
                         CategoriaEvento.SISTEMA,
@@ -201,14 +203,18 @@ class RealActionAndThoughtEngine(
             }
         }
 
-        // 4. Bateria real fora do padrão (prioridade sobre conteúdo de tela)
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val bm = appContext.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val batPct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
-        if (batPct in 1..20) {
+        if (batPct in 1..20 && !jaAvisouBateriaBaixa) {
+            jaAvisouBateriaBaixa = true
+            if (!NotificationAndBatteryOptimizer.modoEconomiaAtivo) {
+                NotificationAndBatteryOptimizer.alternarModoEconomiaBateria(appContext)
+            }
             return "A bateria do aparelho está em $batPct%, ativei o modo de economia inteligente."
+        } else if (batPct > 25) {
+            jaAvisouBateriaBaixa = false
         }
 
-        // 5. Reage ao conteúdo real visível na tela — apenas quando muda de verdade.
         val trechoLimpo = textoTela.trim().take(90)
         if (trechoLimpo.length > 15 && trechoLimpo != ultimoTextoTela) {
             ultimoTextoTela = trechoLimpo
@@ -218,10 +224,9 @@ class RealActionAndThoughtEngine(
         return null
     }
 
-    /** Pensamento contextual baseado em estado local real; silêncio quando nada é relevante. */
     private fun gerarPensamentoContextualReal(modo: String, nivel: Int, xp: Int): String {
-        val hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val ativo = MercadoFoco.simboloAtual(context)
+        val hora = Calendar.getInstance(TimeZone.getTimeZone("America/Sao_Paulo")).get(Calendar.HOUR_OF_DAY)
+        val ativo = MercadoFoco.simboloAtual(appContext)
         return when {
             modo == "TRADERS" && ativo.isNotBlank() ->
                 listOf(
@@ -235,11 +240,11 @@ class RealActionAndThoughtEngine(
                 listOf("Turno em andamento — de olho nas recompensas.", "Lendo a tela do jogo.").random()
             modo == "ESTUDO" ->
                 listOf("Foco ativo — ambiente limpo.", "Concentração total no que importa agora.").random()
-            hora in 6..11 ->
+            hora in 8..11 ->
                 listOf(
-                    "Bom ritmo pela manhã — Nível $nivel, $xp XP.",
-                    "Dia começando: um passo de cada vez.",
-                    "Manhã produtiva, tudo no lugar."
+                    "Ritmo firme — Nível $nivel, $xp XP.",
+                    "Um passo consistente de cada vez.",
+                    "Tudo organizado por aqui."
                 ).random()
             hora in 12..17 ->
                 listOf(
@@ -247,17 +252,16 @@ class RealActionAndThoughtEngine(
                     "Meio do dia: checando o essencial.",
                     "Tarde estável, seguimos."
                 ).random()
-            hora in 18..23 ->
+            hora in 18..22 ->
                 listOf(
                     "Noite tranquila — sistemas estáveis.",
-                    "Fim do dia: revisando o essencial.",
+                    "Revisando o essencial do dia.",
                     "Tudo em ordem por aqui."
                 ).random()
-            else -> "" // Madrugada: silêncio, sem balão
+            else -> "" // Madrugada e início da manhã (00h–07h): silêncio total
         }
     }
 
-    /** Normaliza o pensamento: remove rótulos, primeira frase, limita tamanho. */
     private fun limparPensamento(bruto: String): String {
         var t = bruto.replace("\r\n", "\n").trim()
         val rotulos = listOf("Pensamento:", "pensamento:", "Resposta:", "resposta:", "Fato:", "fato:")
@@ -268,10 +272,9 @@ class RealActionAndThoughtEngine(
         return t
     }
 
-    /** Bloqueia respostas de infraestrutura/assistente genérico disfarçadas de pensamento. */
     private fun padraoGenerico(texto: String): Boolean {
         if (texto.isBlank()) return true
-        val low = texto.lowercase()
+        val low = texto.lowercase(Locale.ROOT)
         return listOf(
             "operando localmente", "modo offline", "sigo acompanhando",
             "estou aqui para", "como posso ajudar", "em que posso ajudar",
@@ -284,7 +287,7 @@ class RealActionAndThoughtEngine(
     private fun proximoMovimentoSemRepetir(): MovimentoDivertido {
         if (filaMovimentos.isEmpty()) {
             filaMovimentos.addAll(
-                MovimentoDivertido.values()
+                MovimentoDivertido.entries
                     .filter { it != MovimentoDivertido.NENHUM }
                     .shuffled()
             )
@@ -294,15 +297,15 @@ class RealActionAndThoughtEngine(
 
     private fun proximaAcaoSemRepetir(): AcaoCotidianaMascote {
         if (filaAcoes.isEmpty()) {
-            filaAcoes.addAll(AcaoCotidianaMascote.values().toList().shuffled())
+            filaAcoes.addAll(AcaoCotidianaMascote.entries.shuffled())
         }
         return filaAcoes.removeFirst()
     }
 
     private fun isFraseRepetida(nova: String): Boolean {
-        val normNova = nova.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val normNova = nova.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
         return ultimosPensamentos.any { antiga ->
-            val normAntiga = antiga.lowercase().replace(Regex("[^a-z0-9]"), "")
+            val normAntiga = antiga.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
             normNova == normAntiga || (normNova.length > 12 && normAntiga.contains(normNova.take(15)))
         }
     }
@@ -313,11 +316,16 @@ class RealActionAndThoughtEngine(
     }
 
     private suspend fun buscarQuoteReal(ativo: String): MarketData.Quote? = withContext(Dispatchers.IO) {
-        runCatching { MarketData.fetchQuotes(context = context)[ativo] }.getOrNull()
+        runCatching { MarketData.fetchQuotes(context = appContext)[ativo] }.getOrNull()
+    }
+
+    fun parar() {
+        jobVivo?.cancel()
+        jobVivo = null
     }
 
     fun encerrar() {
-        jobVivo?.cancel()
-        jobVivo = null
+        parar()
+        scope.cancel()
     }
 }
