@@ -69,6 +69,7 @@ object TradingViewProWorkspaceEngine {
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     fun abrirModalIndicadoresTv(context: Context, onRedesenharGrafico: () -> Unit) {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -77,8 +78,8 @@ object TradingViewProWorkspaceEngine {
             setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor("#131722"))
-                setStroke(2, Color.parseColor("#2A2E39"))
+                setColor(tema.bgCard())
+                setStroke(2, tema.borderCard())
             }
         }
         card.addView(LinearLayout(context).apply {
@@ -133,6 +134,12 @@ object TradingViewProWorkspaceEngine {
         dialog.show()
     }
 
+    private val paintGridReuse = Paint().apply { strokeWidth = 1.2f }
+    private val paintLinhaAtualReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.8f; pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f) }
+    private val paintTagBgReuse = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paintTagTxtReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 20f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+    private val rectTagReuse = RectF()
+
     fun desenharGradeEEtiquetaPrecoAtual(
         canvas: Canvas,
         larguraCandles: Float,
@@ -143,18 +150,17 @@ object TradingViewProWorkspaceEngine {
         corAltaOuBaixa: Int
     ) {
         if (mostrarGrade) {
-            val paintGrid = Paint().apply { color = temaAtual.corGrade; strokeWidth = 1.2f }
-            for (i in 1..4) { val gy = (alturaGrafico / 5f) * i; canvas.drawLine(0f, gy, larguraCandles, gy, paintGrid) }
-            for (j in 1..4) { val gx = (larguraCandles / 5f) * j; canvas.drawLine(gx, 0f, gx, alturaGrafico, paintGrid) }
+            paintGridReuse.color = temaAtual.corGrade
+            for (i in 1..4) { val gy = (alturaGrafico / 5f) * i; canvas.drawLine(0f, gy, larguraCandles, gy, paintGridReuse) }
+            for (j in 1..4) { val gx = (larguraCandles / 5f) * j; canvas.drawLine(gx, 0f, gx, alturaGrafico, paintGridReuse) }
         }
         if (mostrarLinhaPrecoAtual && yPrecoAtual in 12f..(alturaGrafico - 12f)) {
-            val paintLinhaAtual = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corAltaOuBaixa; strokeWidth = 1.8f; pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f) }
-            canvas.drawLine(0f, yPrecoAtual, larguraCandles, yPrecoAtual, paintLinhaAtual)
-            val paintTagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corAltaOuBaixa }
-            val paintTagTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 20f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
-            val rectTag = RectF(larguraCandles + 2f, yPrecoAtual - 15f, larguraTotal - 2f, yPrecoAtual + 15f)
-            canvas.drawRoundRect(rectTag, 4f, 4f, paintTagBg)
-            canvas.drawText("%.2f".format(precoAtual), larguraCandles + 8f, yPrecoAtual + 7f, paintTagTxt)
+            paintLinhaAtualReuse.color = corAltaOuBaixa
+            canvas.drawLine(0f, yPrecoAtual, larguraCandles, yPrecoAtual, paintLinhaAtualReuse)
+            paintTagBgReuse.color = corAltaOuBaixa
+            rectTagReuse.set(larguraCandles + 2f, yPrecoAtual - 15f, larguraTotal - 2f, yPrecoAtual + 15f)
+            canvas.drawRoundRect(rectTagReuse, 4f, 4f, paintTagBgReuse)
+            canvas.drawText("%.2f".format(precoAtual), larguraCandles + 8f, yPrecoAtual + 7f, paintTagTxtReuse)
         }
     }
 }

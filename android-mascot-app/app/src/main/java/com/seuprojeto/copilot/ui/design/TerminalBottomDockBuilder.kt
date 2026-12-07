@@ -35,10 +35,10 @@ object TerminalBottomDockBuilder {
         val rowInput = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(context, 6)) }
         val btnAnexo = TextView(context).apply {
             text = "Anexo"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF"))
-            setPadding(dp(context, 9), dp(context, 7), dp(context, 9), dp(context, 7)); background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#111C30")); setStroke(1, Color.parseColor("#1E3A5F")) }; setOnClickListener { onAnexarArquivo() }
+            setPadding(dp(context, 9), dp(context, 7), dp(context, 9), dp(context, 7)); background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgInput()); setStroke(1, Color.parseColor("#1E3A5F")) }; setOnClickListener { onAnexarArquivo() }
         }
         campoInput.apply {
-            hint = "Comando, /ajuda ou pergunte algo..."; textSize = 12.5f; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")); background = null; setPadding(dp(context, 10), dp(context, 6), dp(context, 8), dp(context, 6)); imeOptions = EditorInfo.IME_ACTION_SEND; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            hint = "Comando, /ajuda ou pergunte algo..."; textSize = 12.5f; setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary()); setHintTextColor(Color.parseColor("#64748B")); background = null; setPadding(dp(context, 10), dp(context, 6), dp(context, 8), dp(context, 6)); imeOptions = EditorInfo.IME_ACTION_SEND; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
         }
         val btnEnviar = TextView(context).apply {
@@ -49,7 +49,7 @@ object TerminalBottomDockBuilder {
 
         val rowTools = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun micro(rotulo: String, cor: Int, onClick: () -> Unit): TextView = TextView(context).apply {
-            text = rotulo; textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor); setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#0F182B")); setStroke(1, Color.parseColor("#1E3254")) }; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }; setOnClickListener { onClick() }
+            text = rotulo; textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(cor); setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5)); background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgInput()); setStroke(1, Color.parseColor("#1E3254")) }; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }; setOnClickListener { onClick() }
         }
 
         rowTools.addView(micro("↑", Color.parseColor("#FACC15")) { val h = TerminalSuperPowerAddon.obterComandoAnterior(); if (h != null) { campoInput.setText(h); campoInput.setSelection(campoInput.text.length) } })

@@ -273,7 +273,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 val alta = !item.variacaoPct.startsWith("-") && item.variacaoPct != "--"
                 refV.get()?.setTextColor(
                     when {
-                        item.variacaoPct == "--" -> Color.parseColor("#94A3B8")
+                        item.variacaoPct == "--" -> AppGlobalThemeEngine.obterTemaAtual(context).textSecondary()
                         alta -> Color.parseColor("#00E676")
                         else -> Color.parseColor("#FF5252")
                     }
@@ -436,7 +436,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 6).toFloat()
-                    setColor(Color.parseColor("#131C2E"))
+                    setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgInput())
                     setStroke(1, Color.parseColor("#253859"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -501,11 +501,11 @@ object Mt5ProfitMarketSuiteBuilder {
         fun pintarTfs() {
             tfViews.forEach { tv ->
                 val sel = tfIdCanonico(tv.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
-                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#94A3B8"))
+                tv.setTextColor(if (sel) Color.WHITE else AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
                 tv.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 6).toFloat()
-                    setColor(if (sel) Color.parseColor("#2563EB") else Color.parseColor("#0F172A"))
-                    setStroke(1, if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#1E3254"))
+                    setColor(if (sel) Color.parseColor("#2563EB") else AppGlobalThemeEngine.obterTemaAtual(context).bgCard())
+                    setStroke(1, if (sel) Color.parseColor("#38BDF8") else AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
             }
         }
@@ -549,7 +549,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 drawBtns.forEach { b ->
                     val f = b.tag as? FerramentaEstudoGrafico
                     val ativo = f != null && ChartInteractiveDrawingToolsEngine.ferramentaAtiva == f
-                    b.setTextColor(if (ativo) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
+                    b.setTextColor(if (ativo) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
                     b.background = GradientDrawable().apply {
                         cornerRadius = dp(context, 6).toFloat()
                         setColor(if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#101827"))
@@ -668,12 +668,12 @@ object Mt5ProfitMarketSuiteBuilder {
             text = txt
             textSize = 10f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 8).toFloat()
-                setColor(Color.parseColor("#0F172A"))
-                setStroke(1, Color.parseColor("#334155"))
+                setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgCard())
+                setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -700,7 +700,7 @@ object Mt5ProfitMarketSuiteBuilder {
         rowTamanho.addView(TextView(context).apply {
             text = "Tamanho:"
             textSize = 9.5f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
             setPadding(0, 0, dp(context, 8), 0)
         })
         rowTamanho.addView(btnTam("Gráfico -") { aplicarAlturaChart(-30) })
@@ -715,7 +715,7 @@ object Mt5ProfitMarketSuiteBuilder {
             text = "Fluxo Profit: 55% Comprador · 45% Vendedor"
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
             setPadding(0, dp(context, 6), 0, dp(context, 3))
         }
         val barPressao = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -805,7 +805,7 @@ object Mt5ProfitMarketSuiteBuilder {
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 7).toFloat()
                 setColor(Color.argb(170,10,16,29))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, 0, 0, dp(context, 6))
@@ -833,7 +833,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#132038"))
-                    setStroke(1, Color.parseColor("#1E3254"))
+                    setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
                 addView(celulaTab(context, "SÍMODO", 1.20f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "PREÇO", 1.00f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
@@ -851,7 +851,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 val isSel = item.simbolo.equals(selecionadoAgora, true)
                 val alta = !item.variacaoPct.startsWith("-") && item.variacaoPct != "--"
                 val corVar = when {
-                    item.variacaoPct == "--" -> Color.parseColor("#94A3B8")
+                    item.variacaoPct == "--" -> AppGlobalThemeEngine.obterTemaAtual(context).textSecondary()
                     alta -> Color.parseColor("#00E676")
                     else -> Color.parseColor("#FF5252")
                 }
@@ -866,7 +866,7 @@ object Mt5ProfitMarketSuiteBuilder {
                     setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
                     background = GradientDrawable().apply {
                         setColor(if (isSel) Color.parseColor("#13284A") else if (idx % 2 == 0) Color.parseColor("#0B1220") else Color.parseColor("#0F182B"))
-                        setStroke(1, if (isSel) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
+                        setStroke(1, if (isSel) Color.parseColor("#00E5FF") else AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                     }
                     addView(celulaTab(context, item.simbolo, 1.20f, Gravity.START, if (isSel) Color.parseColor("#00E5FF") else Color.WHITE, bold = true))
                     addView(tvPreco)
@@ -918,7 +918,7 @@ object Mt5ProfitMarketSuiteBuilder {
                     categoriaAtiva = c
                     catBtns.forEach { b ->
                         val s = b.text.toString().equals(categoriaAtiva, true)
-                        b.setTextColor(if (s) Color.WHITE else Color.parseColor("#94A3B8"))
+                        b.setTextColor(if (s) Color.WHITE else AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
                         b.background = GradientDrawable().apply {
                             cornerRadius = dp(context, 6).toFloat()
                             setColor(if (s) Color.parseColor("#2563EB") else Color.parseColor("#0A101D"))

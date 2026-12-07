@@ -125,7 +125,7 @@ object MascotCatalogAndValidationPanel {
                 btn.background = GradientDrawable().apply {
                     cornerRadius = dp(context, 7).toFloat()
                     setColor(Color.parseColor(if (sel) CIANO else "#111B2E"))
-                    setStroke(1, Color.parseColor(BORDA))
+                    setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
             }
         }
