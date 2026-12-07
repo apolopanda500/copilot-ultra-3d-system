@@ -249,15 +249,19 @@ object MestreUnificadoToggleCard {
         })
 
         val txtSub = TextView(context).apply {
-            text = "Ativo: ${temaAtual.nomeExibicao} · Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
+            text = "Ativo: ${temaAtual.nomeExibicao} - Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
             textSize = 10f
             setTextColor(temaAtual.textSecondary())
             setPadding(0, 0, 0, dp(8))
         }
         card.addView(txtSub)
 
-        val rowTemas = LinearLayout(context).apply {
+        val rowTemas1 = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val rowTemas2 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, dp(4), 0, 0)
+            }
         }
         val btns = mutableListOf<Pair<TemaGlobalApp, TextView>>()
 
@@ -266,8 +270,7 @@ object MestreUnificadoToggleCard {
                 val ativo = (t == selecionado)
                 tv.setTextColor(
                     when {
-                        ativo && t == TemaGlobalApp.CLARO_LIGHT -> Color.WHITE
-                        ativo -> Color.parseColor("#04101C")
+                        ativo -> if (selecionado.isLight || t.isLight) Color.WHITE else Color.parseColor("#04101C")
                         else -> selecionado.textPrimary()
                     }
                 )
@@ -279,7 +282,7 @@ object MestreUnificadoToggleCard {
             }
         }
 
-        for (t in TemaGlobalApp.entries) {
+        TemaGlobalApp.entries.forEachIndexed { index, t ->
             val btn = TextView(context).apply {
                 text = t.nomeExibicao
                 textSize = 9.5f
@@ -293,16 +296,17 @@ object MestreUnificadoToggleCard {
                 setOnClickListener {
                     if (AppGlobalThemeEngine.obterTemaAtual(context) == t) return@setOnClickListener
                     AppGlobalThemeEngine.salvarTemaAtual(context, t)
-                    txtSub.text = "Ativo: ${t.nomeExibicao} · Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
+                    txtSub.text = "Ativo: ${t.nomeExibicao} - Aplicado em Núcleo, Arena, Terminal, Mercado e Ajustes"
                     pintarBotoes(t)
                     onTemaAlterado(t)
                 }
             }
             btns.add(t to btn)
-            rowTemas.addView(btn)
+            if (index < 3) rowTemas1.addView(btn) else rowTemas2.addView(btn)
         }
         pintarBotoes(temaAtual)
-        card.addView(rowTemas)
+        card.addView(rowTemas1)
+        card.addView(rowTemas2)
 
         return card
     }
@@ -387,10 +391,17 @@ object MestreUnificadoToggleCard {
         sw.trackTintList = ColorStateList.valueOf(corTrack)
     }
 
-    private fun criarCardBase(context: Context, destaqueCiano: Boolean): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
-        background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.argb(185,12,19,36)); setStroke(dp(context, 2), if (destaqueCiano) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
+    private fun criarCardBase(context: Context, destaqueCiano: Boolean): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 12).toFloat()
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), if (destaqueCiano) tema.accent() else tema.borderCard())
+            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
+        }
     }
 }
