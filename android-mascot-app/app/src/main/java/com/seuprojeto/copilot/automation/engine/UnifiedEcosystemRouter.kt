@@ -1,28 +1,27 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System - UnifiedEcosystemRouter
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- */
-
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import com.seuprojeto.copilot.CopilotSettings
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 import com.seuprojeto.copilot.services.external.SocialMultiverseBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.LinkedHashSet
 
 object UnifiedEcosystemRouter {
 
-    const val URL_HUB_PRODUCAO = "https://copilot-ultra-3d-hub.onrender.com"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    const val URL_HUB_PRODUCAO = "https://onrender.com"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mensagensJaEntregues = LinkedHashSet<String>()
 
     @Volatile
     var onNotificarMascoteUi: ((mensagem: String, falarVoz: Boolean) -> Unit)? = null
@@ -33,8 +32,31 @@ object UnifiedEcosystemRouter {
     @Volatile
     var onAcionarVozViaNotificacao: (() -> Unit)? = null
 
+    fun limparCallbacksUi() {
+        onNotificarMascoteUi = null
+        onAtualizarCardsTela = null
+        onAcionarVozViaNotificacao = null
+    }
+
+    private fun notificarNaMainThread(mensagem: String, falarVoz: Boolean) {
+        val podeFalar = falarVoz && CopilotSettings.vozAtiva
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { onNotificarMascoteUi?.invoke(mensagem, podeFalar) }
+        } else {
+            mainHandler.post { runCatching { onNotificarMascoteUi?.invoke(mensagem, podeFalar) } }
+        }
+    }
+
+    private fun atualizarCardsNaMainThread() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { onAtualizarCardsTela?.invoke() }
+        } else {
+            mainHandler.post { runCatching { onAtualizarCardsTela?.invoke() } }
+        }
+    }
+
     /**
-     * Ponto único para registrar qualquer conquista real, evoluir nível e avisar o mascote.
+     * Ponto único para registrar qualquer conquista real, evoluir nível e avisar o mascote (10/10).
      * Retorna true se houve subida de nível.
      */
     fun registrarEventoRealEAtualizarTudo(
@@ -42,67 +64,86 @@ object UnifiedEcosystemRouter {
         evento: MasterProgressionSystem.EventoReal,
         detalheOpcional: String? = null
     ): Boolean {
-        val novidades = MasterProgressionSystem.processarEventoReal(context, evento)
-        val patente = MasterProgressionSystem.obterPatenteAtual(context)
-        val xpAtual = MasterProgressionSystem.obterXpAtual(context)
+        val appCtx = context.applicationContext
+        val novidades = MasterProgressionSystem.registrarEvento(appCtx, evento)
+        val xpAtual = MasterProgressionSystem.obterXpAtual(appCtx)
 
-        // Notifica subida de nível e conquistas primeiro
         novidades.filter { it.startsWith("⬆️ NÍVEL") }.forEach { n ->
-            onNotificarMascoteUi?.invoke("🏆 $n", true)
+            notificarNaMainThread("🏆 $n", true)
         }
         novidades.filter { it.startsWith("🏅") }.forEach { n ->
-            onNotificarMascoteUi?.invoke(n, true)
+            notificarNaMainThread(n, true)
         }
 
         if (novidades.isEmpty() && !detalheOpcional.isNullOrBlank()) {
-            onNotificarMascoteUi?.invoke("✨ +${evento.xpBase} XP • $detalheOpcional", false)
+            notificarNaMainThread("✨ +${evento.xpBase} XP • $detalheOpcional", false)
         } else if (novidades.isEmpty()) {
-            onNotificarMascoteUi?.invoke("✨ +${evento.xpBase} XP ($xpAtual/total)", false)
+            notificarNaMainThread("✨ +${evento.xpBase} XP ($xpAtual XP total)", false)
         }
 
-        onAtualizarCardsTela?.invoke()
+        atualizarCardsNaMainThread()
         return novidades.any { it.startsWith("⬆️ NÍVEL") }
     }
 
     /**
-     * Monta o pacote oficial de telemetria real enviado a cada pulso para o Hub no Render.
+     * Monta o pacote oficial de telemetria real enviado a cada pulso para o Hub.
      */
     fun gerarPayloadTelemetriaReal(context: Context, modoAtual: String): JSONObject {
-        val patente = MasterProgressionSystem.obterPatenteAtual(context)
+        val appCtx = context.applicationContext
+        val patente = MasterProgressionSystem.obterPatenteAtual(appCtx)
         return JSONObject().apply {
-            put("apelido", SocialMultiverseBridge.obterApelido(context))
+            put("apelido", SocialMultiverseBridge.obterApelido(appCtx))
             put("modo", modoAtual)
             put("nivelRpg", patente.nivel)
             put("patente", patente.titulo)
-            put("xpAtual", MasterProgressionSystem.obterXpAtual(context))
+            put("xpAtual", MasterProgressionSystem.obterXpAtual(appCtx))
             put("xpProximoNivel", patente.xpNecessario)
             put("metaAtual", patente.requisitoDesafio)
         }
     }
 
     /**
-     * Verifica mensagens diretas enviadas por outros usuários online e entrega no mascote.
+     * Verifica mensagens diretas enviadas por outros usuários online sem duplicar entregas.
      */
     fun verificarMensagensDeOutrosPilotos(context: Context, urlHub: String = URL_HUB_PRODUCAO) {
+        val appCtx = context.applicationContext
         scope.launch {
-            val feed = SocialMultiverseBridge.sincronizarFeedSocial(context, urlHub) ?: return@launch
+            val feed = runCatching { SocialMultiverseBridge.sincronizarFeedSocial(appCtx, urlHub) }.getOrNull()
+                ?: return@launch
             val diretas = feed.optJSONArray("novas_mensagens_diretas") ?: return@launch
 
             for (i in 0 until diretas.length()) {
                 val msgObj = diretas.optJSONObject(i) ?: continue
                 val remetente = msgObj.optString("remetente_nome", "Piloto")
                 val tipo = msgObj.optString("tipo", "MENSAGEM")
-                val conteudo = msgObj.optString("conteudo", "")
+                val conteudo = msgObj.optString("conteudo", "").trim()
+                if (conteudo.isEmpty()) continue
+
+                val assinatura = msgObj.optString("id", "${remetente}_${tipo}_${conteudo.hashCode()}")
+                val inedita = synchronized(mensagensJaEntregues) {
+                    if (assinatura in mensagensJaEntregues) false
+                    else {
+                        if (mensagensJaEntregues.size >= 80) {
+                            mensagensJaEntregues.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+                        }
+                        mensagensJaEntregues.add(assinatura)
+                        true
+                    }
+                }
+                if (!inedita) continue
 
                 if (tipo == "PRESENTE_XP") {
-                    registrarEventoRealEAtualizarTudo(
-                        context,
-                        MasterProgressionSystem.EventoReal.INTERACAO_SOCIAL,
-                        "Presente recebido de $remetente!"
-                    )
+                    withContext(Dispatchers.Main) {
+                        registrarEventoRealEAtualizarTudo(
+                            appCtx,
+                            MasterProgressionSystem.EventoReal.INTERACAO_SOCIAL,
+                            "Presente recebido de $remetente!"
+                        )
+                    }
                 }
 
-                onNotificarMascoteUi?.invoke("💬 Mensagem de $remetente: $conteudo", true)
+                CentralEventHub.registrar(CategoriaEvento.SOCIAL_RPG, "Direta de $remetente", conteudo.take(120))
+                notificarNaMainThread("💬 Mensagem de $remetente: $conteudo", true)
             }
         }
     }

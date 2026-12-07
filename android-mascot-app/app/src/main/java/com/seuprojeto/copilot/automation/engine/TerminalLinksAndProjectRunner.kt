@@ -8,26 +8,28 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
-/** Links, teste vivo e limpeza real. Nada é marcado como testado sem verificação física. */
+/** Links, teste vivo e limpeza real (10/10). Nada é marcado como testado sem verificação física. */
 object TerminalLinksAndProjectRunner {
 
     suspend fun testarProjetoAoVivo(context: Context, nomeOuCaminho: String): String = withContext(Dispatchers.IO) {
         val t0 = SystemClock.elapsedRealtime()
+        val appCtx = context.applicationContext
         val alvo = nomeOuCaminho.trim()
-        val ws = File(context.applicationContext.filesDir, "copilot_workspace").apply { mkdirs() }
+        val ws = File(appCtx.filesDir, "copilot_workspace").apply { mkdirs() }
+
         val candidato = if (alvo.isEmpty()) {
             ws.walkTopDown()
-                .filter { it.isFile && !it.path.contains(".lixeira") && it.name != "terminal_sessions_persist.json" }
+                .filter { it.isFile && !it.path.contains(".lixeira") && !it.name.endsWith(".bak") && it.name != "terminal_sessions_persist.json" }
                 .maxByOrNull { it.lastModified() }
         } else {
-            OmniFileUniverseEngine.localizarArquivoGlobal(context.applicationContext, alvo)
-                ?: resolverCaminho(ws, context.applicationContext.filesDir, alvo)?.takeIf { it.exists() }
+            OmniFileUniverseEngine.localizarArquivoGlobal(appCtx, alvo)
+                ?: resolverCaminho(ws, appCtx.filesDir, alvo)?.takeIf { it.exists() }
         }
 
         if (candidato == null || !candidato.exists()) {
@@ -35,29 +37,55 @@ object TerminalLinksAndProjectRunner {
         }
 
         val sb = StringBuilder("TESTE AO VIVO DE PROJETO: ${candidato.name}\n")
-        val arquivos = if (candidato.isDirectory) candidato.walkTopDown().filter { it.isFile }.toList() else listOf(candidato)
+        val arquivos = if (candidato.isDirectory) {
+            candidato.walkTopDown().filter { it.isFile && !it.path.contains(".lixeira") && !it.name.endsWith(".bak") }.toList()
+        } else {
+            listOf(candidato)
+        }
         var erros = 0
         var totalBytes = 0L
 
         for (arq in arquivos) {
             val tam = arq.length()
             totalBytes += tam
-            if (tam == 0L) { sb.appendLine("- ${arq.name}: vazio (0 bytes)"); erros++; continue }
-            val ext = arq.extension.lowercase()
+            if (tam == 0L) {
+                sb.appendLine("- ${arq.name}: vazio (0 bytes)")
+                erros++
+                continue
+            }
+            val ext = arq.extension.lowercase(Locale.ROOT)
             val status = when (ext) {
-                "json" -> try {
-                    val texto = arq.readText(Charsets.UTF_8)
-                    if (texto.trim().startsWith("[")) JSONArray(texto) else JSONObject(texto)
-                    "JSON válido (${tam}B)"
-                } catch (e: Exception) { erros++; "JSON inválido: ${e.message.orEmpty().take(60)}" }
+                "json" -> {
+                    val texto = arq.readText(Charsets.UTF_8).trim()
+                    val valido = if (texto.startsWith("[")) {
+                        SafeReadingGuard.parseJsonArraySeguro(texto) != null
+                    } else {
+                        SafeReadingGuard.parseJsonSeguro(texto) != null
+                    }
+                    if (valido) {
+                        "JSON válido (${tam}B)"
+                    } else {
+                        erros++
+                        "JSON inválido ou malformado"
+                    }
+                }
                 "html", "htm" -> {
                     val html = arq.readText(Charsets.UTF_8)
-                    if (html.contains("</html>", true) || html.contains("</body>", true)) "HTML5 íntegro (${tam}B)" else "HTML parcial (${tam}B)"
+                    if (html.contains("</html>", true) || html.contains("</body>", true)) {
+                        "HTML5 íntegro (${tam}B)"
+                    } else {
+                        "HTML parcial (${tam}B)"
+                    }
                 }
-                "kt", "java", "js", "ts" -> {
+                "kt", "kts", "java", "js", "jsx", "ts", "tsx", "mq5", "mqh" -> {
                     val code = arq.readText(Charsets.UTF_8)
-                    val abre = code.count { it == '{' }; val fecha = code.count { it == '}' }
-                    if (abre != fecha) { erros++; "chaves desbalanceadas ({=$abre, }=$fecha)" } else "sintaxe estrutural OK (${code.lines().size} linhas, ${tam}B)"
+                    val erroLexico = PolyglotBigProjectEngine.validarSintaxeBasica(arq.name, code)
+                    if (erroLexico != null) {
+                        erros++
+                        erroLexico
+                    } else {
+                        "sintaxe estrutural OK (${code.lines().size} linhas, ${tam}B)"
+                    }
                 }
                 else -> "arquivo íntegro (${tam}B)"
             }
@@ -65,7 +93,7 @@ object TerminalLinksAndProjectRunner {
             sb.appendLine("  ${arq.absolutePath}")
         }
 
-        val segs = "%.2f".format((SystemClock.elapsedRealtime() - t0) / 1000.0)
+        val segs = String.format(Locale.US, "%.2f", (SystemClock.elapsedRealtime() - t0) / 1000.0)
         sb.appendLine("Resultado: ${arquivos.size} arquivo(s), ${totalBytes / 1024} KB, erros=$erros, tempo=${segs}s")
         sb.append("Toque em qualquer caminho dourado acima para abrir ou compartilhar.")
         CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Teste Projeto (${candidato.name})", "erros=$erros, ${segs}s")
@@ -76,11 +104,35 @@ object TerminalLinksAndProjectRunner {
         val app = context.applicationContext
         val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val antes = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem / (1024L * 1024L)
-        var bytes = 0L; var removidos = 0
+        var bytes = 0L
+        var removidos = 0
 
-        app.cacheDir.walkTopDown().forEach { f -> if (f.isFile) { bytes += f.length(); if (f.delete()) removidos++ } }
+        listOfNotNull(app.cacheDir, app.externalCacheDir).forEach { dirCache ->
+            if (dirCache.exists()) {
+                dirCache.walkBottomUp().forEach { f ->
+                    if (f != dirCache && f.isFile) {
+                        val tam = f.length()
+                        if (f.delete()) {
+                            bytes += tam
+                            removidos++
+                        }
+                    }
+                }
+            }
+        }
+
         val lixeira = File(app.filesDir, "copilot_workspace/.lixeira")
-        if (lixeira.exists()) lixeira.walkTopDown().forEach { f -> if (f.isFile) { bytes += f.length(); if (f.delete()) removidos++ } }
+        if (lixeira.exists()) {
+            lixeira.walkBottomUp().forEach { f ->
+                if (f != lixeira && f.isFile) {
+                    val tam = f.length()
+                    if (f.delete()) {
+                        bytes += tam
+                        removidos++
+                    }
+                }
+            }
+        }
 
         System.gc()
         val depois = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem / (1024L * 1024L)
@@ -99,9 +151,20 @@ object TerminalLinksAndProjectRunner {
             ?: return "Arquivo não encontrado: $caminhoOuNome"
         if (!UniversalFilePersistenceManager.verificarArquivo(arquivo)) return "Arquivo não encontrado ou vazio: $caminhoOuNome"
 
+        val authority = "${app.packageName}.fileprovider"
         return try {
-            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", arquivo)
-            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(arquivo.extension.lowercase()) ?: "*/*"
+            val arquivoParaUri = runCatching {
+                FileProvider.getUriForFile(app, authority, arquivo)
+                arquivo
+            }.getOrElse {
+                val pastaView = File(app.cacheDir, "view_media_tmp").apply { mkdirs() }
+                val copia = File(pastaView, arquivo.name)
+                arquivo.copyTo(copia, overwrite = true)
+                copia
+            }
+
+            val uri = FileProvider.getUriForFile(app, authority, arquivoParaUri)
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(arquivo.extension.lowercase(Locale.ROOT)) ?: "*/*"
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -116,6 +179,10 @@ object TerminalLinksAndProjectRunner {
     fun resolverCaminho(workspace: File, filesDir: File, raw: String): File? {
         val clean = raw.trim().trim('"', '\'').removeSuffix(".").replace('\\', '/')
         if (clean.isBlank()) return null
+
+        val wsCanon = workspace.canonicalPath
+        val filesCanon = filesDir.canonicalPath
+
         val expanded = when {
             clean.startsWith("~/copilot_workspace") -> File(clean.replaceFirst("~/copilot_workspace", workspace.absolutePath))
             clean.startsWith("~/") -> File(clean.replaceFirst("~/", filesDir.absolutePath + File.separator))
@@ -128,6 +195,10 @@ object TerminalLinksAndProjectRunner {
             File(filesDir, clean.removePrefix("~/")),
             File(filesDir, clean.removePrefix("~/copilot_workspace/"))
         )
-        return candidates.firstOrNull { it.exists() }?.canonicalFile
+        return candidates.firstOrNull { cand ->
+            if (!cand.exists()) return@firstOrNull false
+            val canon = runCatching { cand.canonicalPath }.getOrNull() ?: return@firstOrNull false
+            canon.startsWith(wsCanon) || canon.startsWith(filesCanon)
+        }?.canonicalFile
     }
 }

@@ -1,29 +1,33 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Registro LOCAL da última ordem enviada pelo Copilot (/operar).
  *
- * Existe apenas para responder "a ordem saiu?" enquanto o hub nao devolve a
- * confirmacao do MT5. Nao guarda chave, saldo, ticket nem dado de conta — so o
- * payload de envio, o horario e o status do disparo. Leitura pura no Terminal:
- * nao consulta rede e nao mexe em posicao.
+ * Existe apenas para responder "a ordem saiu?" enquanto o hub não devolve a
+ * confirmação do MT5. Não guarda chave, saldo, ticket nem dado de conta — só o
+ * payload de envio, o horário e o status do disparo.
  */
 object UltimaOrdemRegistro {
 
-    const val STATUS_ENVIADO = "enviado ao hub (sem confirmacao do MT5)"
-    const val STATUS_FALHOU = "nao enviado (servico do mascote inativo)"
-    const val STATUS_LOCAL = "nao enviado (modo local ativo)"
-    const val STATUS_REDE = "falha de rede (nao chegou ao hub)"
+    const val STATUS_ENVIADO = "enviado ao hub (sem confirmação do MT5)"
+    const val STATUS_FALHOU = "não enviado (serviço do mascote inativo)"
+    const val STATUS_LOCAL = "não enviado (modo local ativo)"
+    const val STATUS_REDE = "falha de rede (não chegou ao hub)"
 
     private const val PREF = "copilot_ultima_ordem"
     private const val K_HORA = "hora_ms"
     private const val K_PAYLOAD = "payload"
     private const val K_STATUS = "status"
+
+    private val TZ_BR = TimeZone.getTimeZone("America/Sao_Paulo")
 
     data class Ordem(val horaMs: Long, val payload: String, val status: String)
 
@@ -32,38 +36,42 @@ object UltimaOrdemRegistro {
 
     /** Grava o disparo. Chamado no exato momento do envio (ou da falha de envio). */
     fun registrar(context: Context, payload: String, status: String) {
-        try {
+        val pLimpo = payload.trim()
+        if (pLimpo.isEmpty()) return
+        runCatching {
             prefs(context).edit()
                 .putLong(K_HORA, System.currentTimeMillis())
-                .putString(K_PAYLOAD, payload)
+                .putString(K_PAYLOAD, pLimpo.take(500))
                 .putString(K_STATUS, status)
                 .apply()
-        } catch (_: Exception) {
+            val ativo = campo(pLimpo, "ativo") ?: "?"
+            CentralEventHub.registrar(CategoriaEvento.MERCADO_MT5, "Ordem ($ativo)", status)
         }
     }
 
     fun limpar(context: Context) {
-        try {
+        runCatching {
             prefs(context).edit().clear().apply()
-        } catch (_: Exception) {
         }
     }
 
-    /** Refina o status depois da resposta HTTP, sem apagar payload nem horario originais. */
+    /** Refina o status depois da resposta HTTP, sem apagar payload nem horário originais. */
     fun atualizarStatus(context: Context, status: String) {
-        try {
+        runCatching {
             val p = prefs(context)
             if (p.getLong(K_HORA, 0L) <= 0L) return
             p.edit().putString(K_STATUS, status).apply()
-        } catch (_: Exception) {
+            val payload = p.getString(K_PAYLOAD, "").orEmpty()
+            val ativo = campo(payload, "ativo") ?: "?"
+            CentralEventHub.registrar(CategoriaEvento.MERCADO_MT5, "Status Ordem ($ativo)", status)
         }
     }
 
-    /** Traduz o codigo HTTP do hub para um status honesto (o hub exige token: 401). */
+    /** Traduz o código HTTP do hub para um status honesto (o hub exige token: 401). */
     fun statusDoHttp(codigo: Int): String = when {
         codigo == 401 || codigo == 403 -> "hub recusou ($codigo - exige token)"
         codigo == 5203 -> "hub sem mercado (5203)"
-        codigo in 200..299 -> "hub recebeu; aguardando confirmacao do MT5"
+        codigo in 200..299 -> "hub recebeu; aguardando confirmação do MT5"
         else -> "hub recusou (HTTP $codigo)"
     }
 
@@ -83,17 +91,17 @@ object UltimaOrdemRegistro {
     }
 
     private fun lado(payload: String): String =
-        payload.split(" ").filter { it.isNotBlank() }.getOrNull(2)?.uppercase().orEmpty().ifBlank { "?" }
+        payload.split(" ").filter { it.isNotBlank() }.getOrNull(2)?.uppercase(Locale.US).orEmpty().ifBlank { "?" }
 
     private fun horaFormatada(ms: Long): String =
-        SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("pt", "BR")).format(Date(ms))
+        SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("pt", "BR")).apply { timeZone = TZ_BR }.format(Date(ms))
 
     /** Uma linha curta para encaixar no /status. */
     fun linhaCurta(context: Context): String {
         val o = ler(context) ?: return "nenhuma ordem enviada neste aparelho"
         val ativo = campo(o.payload, "ativo") ?: "?"
         val lote = campo(o.payload, "lote") ?: "?"
-        val hora = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).format(Date(o.horaMs))
+        val hora = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).apply { timeZone = TZ_BR }.format(Date(o.horaMs))
         return "${lado(o.payload)} $ativo $lote · $hora · ${o.status}"
     }
 
@@ -112,25 +120,25 @@ object UltimaOrdemRegistro {
         val alvoTxt = when {
             alvoUsd != null -> "Alvo: $alvoUsd USD"
             tpPts != null -> "TP: $tpPts pts"
-            else -> "Alvo: nao definido (manual)"
+            else -> "Alvo: não definido (manual)"
         }
         val slTxt = when {
             slPts != null -> "SL: $slPts pts"
             semStop -> "SL: SEM STOP"
-            else -> "SL: nao informado"
+            else -> "SL: não informado"
         }
 
         return buildString {
-            appendLine("🧾 ULTIMA ORDEM ENVIADA (registro local do Copilot)")
-            appendLine("• Hora: ${horaFormatada(o.horaMs)} (horario do aparelho)")
+            appendLine("🧾 ÚLTIMA ORDEM ENVIADA (registro local do Copilot)")
+            appendLine("• Hora: ${horaFormatada(o.horaMs)} (Brasília)")
             appendLine("• Ativo: $ativo · Lado: ${lado(o.payload)} · Lote: $lote")
             appendLine("• $alvoTxt")
             appendLine("• $slTxt")
             appendLine("• Status: ${o.status}")
             appendLine("• Payload: ${o.payload}")
             appendLine()
-            appendLine("⚠️ Isto registra o ENVIO, nao a confirmacao de execucao do MT5.")
-            appendLine("   Posicao, preco e P/L reais: MT5 → aba Negociacao/Trade.")
+            appendLine("⚠️ Isto registra o ENVIO, não a confirmação de execução do MT5.")
+            appendLine("   Posição, preço e P/L reais: MT5 → aba Negociação/Trade.")
             append("/ordem limpar  → apaga este registro")
         }
     }
