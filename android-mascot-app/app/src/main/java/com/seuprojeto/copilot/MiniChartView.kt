@@ -877,8 +877,19 @@ private fun sp(v: Float) = v * d * 0.96f
         canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
-        val yPrecoAtualTag = yOf(closes[fimDados - 1]).toFloat()
+        // Grid horizontal + eixo de preço à direita.
+        val precoAtual = closes[fimDados - 1]
+        val yAtualReal = yOf(precoAtual).toFloat()
+        val yPrecoAtualTag = yAtualReal
             .coerceIn(topo + dp(10f), precoBottom - dp(10f))
+        val corAtual = if (fimDados >= 2 && precoAtual >= closes[fimDados - 2]) {
+            if (isLightAxis) Color.parseColor("#15803D") else Color.parseColor("#22C55E")
+        } else {
+            if (isLightAxis) Color.parseColor("#B91C1C") else Color.parseColor("#EF4444")
+        }
+
+        // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
+        val gridPaintAtual = Paint(gridPaint).apply { color = Color.parseColor("#94A3B8"); strokeWidth = max(1f, d * 0.6f) }
         val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"); strokeWidth = dp(1f)
         }
@@ -891,6 +902,31 @@ private fun sp(v: Float) = v * d * 0.96f
                 canvas.drawText(fmtPrice(preco), w - dp(4f), y + dp(3f), axisPaint)
             }
         }
+
+        // Preço atual destacado: linha pontilhada + tag no eixo direito.
+        if (yAtualReal in topo..precoBottom) {
+            val linhaAtualPaint = Paint(gridPaintAtual).apply {
+                color = corAtual
+                strokeWidth = max(1f, d * 0.7f)
+                pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
+            }
+            canvas.drawLine(padLeft, yAtualReal, right, yAtualReal, linhaAtualPaint)
+        }
+        canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, Paint(tickPaint).apply { color = corAtual; strokeWidth = dp(1.2f) })
+        val atualTag = RectF(right + dp(1f), yPrecoAtualTag - dp(7f), w - dp(2f), yPrecoAtualTag + dp(7f))
+        tagBgPaint.color = corAtual
+        canvas.drawRoundRect(atualTag, dp(3f), dp(3f), tagBgPaint)
+        canvas.drawText(
+            fmtPrice(precoAtual),
+            w - dp(4f),
+            atualTag.centerY() + dp(3f),
+            Paint(axisPaint).apply {
+                color = Color.WHITE
+                textSize = sp(8.5f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.RIGHT
+            }
+        )
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
         val passosTempo = 4

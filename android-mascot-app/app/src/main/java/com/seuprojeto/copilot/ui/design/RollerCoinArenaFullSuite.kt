@@ -158,7 +158,7 @@ object RollerCoinArenaFullSuite {
         val txtEnergiaTitulo = TextView(context).apply {
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnRecharge = TextView(context).apply {
@@ -196,12 +196,13 @@ object RollerCoinArenaFullSuite {
 
         val txtFeedback = TextView(context).apply {
             textSize = 10.5f
-            setTextColor(Color.parseColor("#00E676"))
+            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).accent())
             setPadding(dp(context, 4), 0, dp(context, 4), dp(context, 8))
         }
         container.addView(txtFeedback)
 
         // ---------------- 4. PROGRESSÃO POR USO REAL (SEM MISSÕES ARTIFICIAIS) ----------------
+        val temaCardUso = AppGlobalThemeEngine.obterTemaAtual(context)
         val cardUsoReal = criarCardRc(context, "#1E3254")
         cardUsoReal.addView(titulo(context, "EVOLUÇÃO POR USO REAL DO COPILOT"))
         listOf(
@@ -214,8 +215,11 @@ object RollerCoinArenaFullSuite {
             cardUsoReal.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
-                background = GradientDrawable().apply { setColor(if (idx % 2 == 0) Color.parseColor("#0A101D") else Color.parseColor("#0E1628")); setStroke(1, Color.parseColor("#1E3254")) }
-                addView(TextView(context).apply { text = acao; textSize = 10f; setTextColor(Color.parseColor("#CBD5E1")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f) })
+                background = GradientDrawable().apply {
+                    setColor(if (idx % 2 == 0) temaCardUso.bgCard() else temaCardUso.bgInput())
+                    setStroke(1, temaCardUso.borderCard())
+                }
+                addView(TextView(context).apply { text = acao; textSize = 10f; setTextColor(temaCardUso.textPrimary()); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f) })
                 addView(TextView(context).apply { text = recompensa; textSize = 10f; gravity = Gravity.END; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#00E676")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.8f) })
             })
         }
@@ -265,12 +269,13 @@ object RollerCoinArenaFullSuite {
                     val rig = RollerCoinStyleRackAndXpEngine.CATALOGO_RIGS.getOrNull(idxRig) ?: break
                     val equipado = hud.rigsEquipadosIds.contains(rig.id)
                     val slotCard = LinearLayout(context).apply {
+                        val temaSlot = AppGlobalThemeEngine.obterTemaAtual(context)
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
                         background = GradientDrawable().apply {
                             cornerRadius = dp(context, 10).toFloat()
-                            setColor(if (equipado) Color.argb(210, 10, 30, 52) else Color.argb(170, 10, 16, 29))
-                            setStroke(dp(context, if (equipado) 2 else 1), if (equipado) Color.parseColor("#00E5FF") else Color.parseColor("#253859"))
+                            setColor(if (equipado) temaSlot.bgCard() else temaSlot.bgInput())
+                            setStroke(dp(context, if (equipado) 2 else 1), if (equipado) temaSlot.accent() else temaSlot.borderCard())
                         }
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
 
@@ -278,7 +283,7 @@ object RollerCoinArenaFullSuite {
                             text = if (equipado) "● ${rig.nome}" else "○ ${rig.nome}"
                             textSize = 10.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (equipado) Color.WHITE else Color.parseColor("#CBD5E1"))
+                            setTextColor(if (equipado) temaSlot.textPrimary() else temaSlot.textSecondary())
                             maxLines = 1
                         })
                         val pStr = when {
@@ -393,12 +398,13 @@ object RollerCoinArenaFullSuite {
                 } else if (isAttachedToWindow && isShown) postInvalidateOnAnimation()
             }
         }.apply {
+            val tema = AppGlobalThemeEngine.obterTemaAtual(context)
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(android.graphics.Color.argb(165, 12, 19, 36))
-                setStroke(dp(context, 2), android.graphics.Color.parseColor(corBordaHex))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
