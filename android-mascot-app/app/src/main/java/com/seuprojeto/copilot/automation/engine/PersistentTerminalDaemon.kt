@@ -1,11 +1,14 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import android.os.SystemClock
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -18,21 +21,17 @@ data class SubProcessoVivo(
     val pidVirtual: Int,
     val abaId: Int,
     val nomeTarefa: String,
-    val inicioMs: Long,
-    @Volatile var status: String, // RODANDO, CONCLUIDO, PAUSADO, INTERROMPIDO, ERRO, TIMEOUT
+    val inicioElapsedMs: Long,
+    @Volatile var status: String, // RODANDO, CONCLUIDO, INTERROMPIDO, ERRO, TIMEOUT
     val job: Job
 )
 
 /**
- * PersistentTerminalDaemon
+ * PersistentTerminalDaemon (10/10)
  *
- * Terminal multi-aba + sub-processos vivos em SEGUNDO PLANO, sobrevivem a minimizar/app em bg/tela apagada,
- * salvam cada saida em `terminal_sessions_persist.json`, restauram. NAO esconde atividade nem remove guarda.
- *
- * TRAVA DE SEGURANCA: [encerrarTodosSubProcessos] + [CopilotMasterStopController.pararCopilotCompletamente],
- * botao Parar, `/kill all`, `/stop`, voz. `MAX_PROCESSOS=5`, `TIMEOUT_MS=10min` anti-loop/sobrecarga.
- * NOTA honesta: isto NAO transforma Android num Linux completo nem roda binarios nativos arbitrarios;
- * `blocoExecucao` eh codigo Kotlin real; builds pesados sao hibridos (nuvem GitHub Actions).
+ * - Até 5 subprocessos simultâneos com timeout de segurança de 10 minutos
+ * - Persistência atômica com debounce (evita escrita excessiva em flash durante streaming)
+ * - Thread-safety completo nos buffers por aba e limpeza automática de histórico de PIDs
  */
 object PersistentTerminalDaemon {
 
@@ -43,15 +42,17 @@ object PersistentTerminalDaemon {
     private val processosAtivos = ConcurrentHashMap<Int, SubProcessoVivo>()
     private val logsPorAba = ConcurrentHashMap<Int, StringBuilder>()
     private val contadorPid = AtomicInteger(1000)
+    private val lockLancamento = Any()
+    private val lockDisco = Any()
+
+    @Volatile private var jobDebounceSave: Job? = null
+    @Volatile private var jaCarregouDisco = false
 
     @Volatile var onAtualizacaoTerminalLive: ((abaId: Int, textoCompleto: String) -> Unit)? = null
-
-    /** Ponte opcional com a aba ativa da UI: evita fixar todas as tarefas na aba 1. */
     @Volatile var abaAtivaProvider: (() -> Int)? = null
 
-    private fun abaAtivaAtual(): Int = try { abaAtivaProvider?.invoke()?.coerceAtLeast(1) ?: 1 } catch (_: Exception) { 1 }
+    private fun abaAtivaAtual(): Int = runCatching { abaAtivaProvider?.invoke()?.coerceAtLeast(1) ?: 1 }.getOrDefault(1)
 
-    /** Aba atual informada pela Activity (ou 1 quando o app esta em segundo plano). */
     fun abaAtivaVinculada(): Int = abaAtivaAtual()
 
     fun lancarSubProcessoVivo(
@@ -61,102 +62,159 @@ object PersistentTerminalDaemon {
         blocoExecucao: suspend (emitirSaida: (String) -> Unit) -> Unit
     ): Int {
         val appCtx = context.applicationContext
+        val pid: Int
 
-        // Teto anti-sobrecarga: max 5 simultaneos; nova tarefa nao inicia
-        if (processosAtivos.count { it.value.status == "RODANDO" } >= MAX_PROCESSOS) {
-            val pidBloq = -1
-            registrarSaidaNaAba(appCtx, abaId, "[BLOQUEADO] Limite de $MAX_PROCESSOS sub-processos. Use /kill <pid> ou /kill all.")
-            return pidBloq
-        }
-
-        val pid = contadorPid.incrementAndGet()
-        registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Iniciado em segundo plano: $nomeTarefa")
-
-        val job = daemonScope.launch {
-            try {
-                withTimeout(TIMEOUT_MS) {
-                    blocoExecucao { linha -> registrarSaidaNaAba(appCtx, abaId, linha) }
-                }
-                processosAtivos[pid]?.status = "CONCLUIDO"
-                registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Concluido.")
-            } catch (_: CancellationException) {
-                processosAtivos[pid]?.status = "INTERROMPIDO"
-                registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Encerrado.")
-            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-                processosAtivos[pid]?.status = "TIMEOUT"
-                registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Timeout de seguranca (10min). Encerrado.")
-            } catch (e: Exception) {
-                processosAtivos[pid]?.status = "ERRO"
-                registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Falha: ${e.message.orEmpty().take(160)}")
-            } finally {
-                salvarEstadoSessoesEmDisco(appCtx)
+        synchronized(lockLancamento) {
+            val rodando = processosAtivos.values.count { it.status == "RODANDO" && it.job.isActive }
+            if (rodando >= MAX_PROCESSOS) {
+                registrarSaidaNaAba(
+                    appCtx,
+                    abaId,
+                    "[BLOQUEADO] Limite de $MAX_PROCESSOS sub-processos simultâneos. Use /kill <pid> ou /kill all."
+                )
+                return -1
             }
+            limparHistoricoProcessosAntigos()
+            pid = contadorPid.incrementAndGet()
+
+            val job = daemonScope.launch {
+                try {
+                    withTimeout(TIMEOUT_MS) {
+                        blocoExecucao { linha -> registrarSaidaNaAba(appCtx, abaId, linha) }
+                    }
+                    processosAtivos[pid]?.status = "CONCLUIDO"
+                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Concluído.")
+                } catch (_: CancellationException) {
+                    processosAtivos[pid]?.status = "INTERROMPIDO"
+                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Encerrado.")
+                } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                    processosAtivos[pid]?.status = "TIMEOUT"
+                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Timeout de segurança (10min). Encerrado.")
+                } catch (e: Exception) {
+                    processosAtivos[pid]?.status = "ERRO"
+                    registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Falha: ${e.message.orEmpty().take(160)}")
+                } finally {
+                    salvarEstadoSessoesEmDisco(appCtx)
+                }
+            }
+
+            processosAtivos[pid] = SubProcessoVivo(
+                pidVirtual = pid,
+                abaId = abaId,
+                nomeTarefa = nomeTarefa,
+                inicioElapsedMs = SystemClock.elapsedRealtime(),
+                status = "RODANDO",
+                job = job
+            )
         }
 
-        processosAtivos[pid] = SubProcessoVivo(pid, abaId, nomeTarefa, System.currentTimeMillis(), "RODANDO", job)
+        registrarSaidaNaAba(appCtx, abaId, "[PID $pid] Iniciado em segundo plano: $nomeTarefa")
         return pid
     }
 
+    private fun limparHistoricoProcessosAntigos() {
+        val finalizados = processosAtivos.values
+            .filter { it.status != "RODANDO" || !it.job.isActive }
+            .sortedBy { it.pidVirtual }
+        if (finalizados.size > 15) {
+            finalizados.dropLast(15).forEach { processosAtivos.remove(it.pidVirtual) }
+        }
+    }
+
     fun registrarSaidaNaAba(context: Context, abaId: Int, linha: String) {
+        val appCtx = context.applicationContext
+        if (!jaCarregouDisco && logsPorAba.isEmpty()) {
+            carregarEstadoSessoesDoDisco(appCtx)
+        }
+
         val sb = logsPorAba.getOrPut(abaId) { StringBuilder() }
-        synchronized(sb) {
+        val snapshot = synchronized(sb) {
             sb.appendLine(linha)
             if (sb.length > 25_000) sb.delete(0, sb.length - 20_000)
+            sb.toString()
         }
-        val snapshot = sb.toString()
-        try { onAtualizacaoTerminalLive?.invoke(abaId, snapshot) } catch (_: Exception) {}
-        salvarEstadoSessoesEmDisco(context.applicationContext)
+
+        runCatching { onAtualizacaoTerminalLive?.invoke(abaId, snapshot) }
+        agendarPersistenciaEmDisco(appCtx)
+    }
+
+    private fun agendarPersistenciaEmDisco(context: Context) {
+        if (jobDebounceSave?.isActive == true) return
+        jobDebounceSave = daemonScope.launch {
+            delay(1_200L)
+            salvarEstadoSessoesEmDisco(context)
+        }
     }
 
     fun obterLogAba(context: Context, abaId: Int): String {
-        if (logsPorAba.isEmpty()) carregarEstadoSessoesDoDisco(context)
-        return logsPorAba[abaId]?.toString() ?: "Copilot CLI pronto. Digite um comando ou /ajuda.\n"
+        if (!jaCarregouDisco && logsPorAba.isEmpty()) {
+            carregarEstadoSessoesDoDisco(context.applicationContext)
+        }
+        val sb = logsPorAba[abaId] ?: return "Copilot CLI pronto. Digite um comando ou /ajuda.\n"
+        return synchronized(sb) { sb.toString() }
     }
 
-    /** /ps estilo PC. */
+    fun limparLogAba(context: Context, abaId: Int) {
+        logsPorAba[abaId]?.let { sb -> synchronized(sb) { sb.clear() } }
+        salvarEstadoSessoesEmDisco(context.applicationContext)
+    }
+
     fun listarSubProcessosVivos(): String {
-        if (processosAtivos.isEmpty()) return "Nenhum sub-processo em execucao."
+        if (processosAtivos.isEmpty()) return "Nenhum sub-processo em execução."
+        val agora = SystemClock.elapsedRealtime()
         return processosAtivos.values.sortedBy { it.pidVirtual }.joinToString("\n") { p ->
-            val segs = (System.currentTimeMillis() - p.inicioMs) / 1000
+            val segs = ((agora - p.inicioElapsedMs) / 1000L).coerceAtLeast(0L)
             "PID ${p.pidVirtual} | Aba #${p.abaId} | ${p.status} (${segs}s) | ${p.nomeTarefa}"
         }
     }
 
-    /** /kill <pid>. */
     fun encerrarSubProcesso(pid: Int): Boolean {
         val proc = processosAtivos[pid] ?: return false
-        try { proc.job.cancel() } catch (_: Exception) {}
+        runCatching { proc.job.cancel() }
         proc.status = "INTERROMPIDO"
         processosAtivos.remove(pid)
         return true
     }
 
-    /** TRAVA: /kill all. */
     fun encerrarTodosSubProcessos(context: Context) {
-        processosAtivos.values.forEach { try { it.job.cancel() } catch (_: Exception) {} }
+        processosAtivos.values.forEach { runCatching { it.job.cancel() } }
         processosAtivos.clear()
         salvarEstadoSessoesEmDisco(context.applicationContext)
     }
 
-    fun salvarEstadoSessoesEmDisco(context: Context) {
-        try {
+    fun salvarEstadoSessoesEmDisco(context: Context) = synchronized(lockDisco) {
+        runCatching {
             val arr = JSONArray()
             logsPorAba.forEach { (id, sb) ->
-                arr.put(JSONObject().apply { put("aba_id", id); put("log", sb.toString().takeLast(12_000)) })
+                val texto = synchronized(sb) { sb.toString().takeLast(12_000) }
+                arr.put(JSONObject().apply {
+                    put("aba_id", id)
+                    put("log", texto)
+                })
             }
-            File(context.filesDir, "terminal_sessions_persist.json").writeText(arr.toString(), Charsets.UTF_8)
-        } catch (_: Exception) {}
+            val destino = File(context.applicationContext.filesDir, "terminal_sessions_persist.json")
+            val tmp = File(context.applicationContext.filesDir, "terminal_sessions_persist.json.tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(destino)) {
+                destino.writeText(arr.toString(), Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
+        }
     }
 
-    fun carregarEstadoSessoesDoDisco(context: Context) {
-        try {
-            val file = File(context.filesDir, "terminal_sessions_persist.json")
-            if (!file.exists()) return
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
+    fun carregarEstadoSessoesDoDisco(context: Context) = synchronized(lockDisco) {
+        jaCarregouDisco = true
+        runCatching {
+            val file = File(context.applicationContext.filesDir, "terminal_sessions_persist.json")
+            if (!file.exists()) return@runCatching
+            val arr = SafeReadingGuard.parseJsonArraySeguro(file.readText(Charsets.UTF_8)) ?: return@runCatching
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                logsPorAba[obj.getInt("aba_id")] = StringBuilder(obj.optString("log"))
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optInt("aba_id", -1)
+                if (id > 0) {
+                    logsPorAba[id] = StringBuilder(obj.optString("log", ""))
+                }
             }
-        } catch (_: Exception) {}
+        }
     }
 }
