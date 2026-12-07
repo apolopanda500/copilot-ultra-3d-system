@@ -101,10 +101,16 @@ object ApexMultiAgentOrchestrator {
         if (arquivos.length() > 0) {
             for (i in 0 until arquivos.length()) {
                 val item = arquivos.optJSONObject(i) ?: continue
-                val caminho = item.optString("caminho").trim()
+                val caminho = item.optString("caminho").trim().trimStart('/', '\\')
                 val codigo = item.optString("conteudo")
                 if (caminho.isBlank() || codigo.isBlank()) continue
                 val alvo = File(workspace, caminho)
+                val workspaceRoot = workspace.canonicalPath + File.separator
+                val alvoCanon = alvo.canonicalPath
+                if (alvoCanon != workspace.canonicalPath && !alvoCanon.startsWith(workspaceRoot)) {
+                    onProgresso("BLOCK", "Caminho bloqueado (fora do workspace): $caminho")
+                    continue
+                }
                 alvo.parentFile?.mkdirs()
                 if (alvo.exists()) {
                     File(alvo.parentFile, "${alvo.name}.bak").writeText(alvo.readText(Charsets.UTF_8), Charsets.UTF_8)
@@ -125,6 +131,8 @@ object ApexMultiAgentOrchestrator {
         val i = raw.indexOf('{')
         val f = raw.lastIndexOf('}')
         if (i < 0 || f <= i) return null
-        return try { JSONObject(raw.substring(i, f + 1)) } catch (_: Exception) { null }
+        val candidato = raw.substring(i, f + 1)
+        return com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(candidato)
+            ?: try { JSONObject(candidato) } catch (_: Exception) { null }
     }
 }

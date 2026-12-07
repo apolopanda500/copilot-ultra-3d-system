@@ -114,12 +114,17 @@ class AlwaysOnlineLiveEngine(
         var conn: HttpURLConnection? = null
         try {
             val endpoint = "${urlHubNuvem.trimEnd('/')}/heartbeat"
+            val token = try {
+                val prefs = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                prefs.getString("byok_copilot_hub_token", null) ?: prefs.getString("copilot_hub_token", null)
+            } catch (_: Exception) { null }
             conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 6000
                 readTimeout = 8000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                if (!token.isNullOrBlank()) setRequestProperty("X-Copilot-Token", token)
             }
 
             val corpo = JSONObject().apply {

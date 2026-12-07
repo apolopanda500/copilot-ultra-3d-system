@@ -81,23 +81,35 @@ object AndroidExternalExecutionBridge {
         sb.appendLine("1. Armazenamento Físico (R/W): ${if (diskOk) "✅ PASS" else "❌ FAIL"}")
 
         val netStatus = try {
-            val conn = (URL("https://www.google.com/generate_204").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 5_000
-                readTimeout = 5_000
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("https://www.google.com/generate_204").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5_000
+                    readTimeout = 5_000
+                }
+                val code = conn.responseCode
+                if (code in 200..299 || code == 204) "PASS (HTTP $code)" else "WARN HTTP $code"
+            } finally {
+                conn?.disconnect()
             }
-            if (conn.responseCode in 200..299 || conn.responseCode == 204) "✅ PASS (HTTP ${conn.responseCode})" else "⚠️ HTTP ${conn.responseCode}"
-        } catch (e: Exception) { "❌ FAIL (${e.javaClass.simpleName})" }
+        } catch (e: Exception) { "FAIL (${e.javaClass.simpleName})" }
         sb.appendLine("2. Conectividade Externa: $netStatus")
 
         val hubUrl = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
             .getString("hub_url", "https://copilot-ultra-3d-hub.onrender.com") ?: ""
         val hubStatus = try {
-            val conn = (URL("$hubUrl/health").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 12_000
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL("$hubUrl/health").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 12_000
+                }
+                val code = conn.responseCode
+                if (code == 200) "PASS (Online)" else "WARN HTTP $code"
+            } finally {
+                conn?.disconnect()
             }
-            if (conn.responseCode == 200) "✅ PASS (Online)" else "⚠️ HTTP ${conn.responseCode}"
-        } catch (_: Exception) { "⏳ Cold-start / Timeout" }
+        } catch (_: Exception) { "FAIL (Cold-start / Timeout)" }
         sb.appendLine("3. Hub Nuvem ($hubUrl): $hubStatus")
 
         val overlayOk = Settings.canDrawOverlays(context)
