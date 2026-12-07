@@ -44,24 +44,32 @@ object TerminalModelsShowcasePanel {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
+    /** Modelos Groq gratuitos prioritários, exibidos no topo quando descobertos/configurados. */
+    private val MODELOS_GROQ_PRIORIDADE = listOf(
+        "llama-3.3-70b-versatile",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b"
+    )
+
     fun criarBarraSeletorModelosTerminal(
         context: Context,
         onModeloAlterado: (String) -> Unit
     ): TextView {
         val sp = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val nomeAtual = sp.getString("modelo_ativo_nome", "Pollinations Coder (Zero-Key)") ?: "Pollinations Coder (Zero-Key)"
         return TextView(context).apply {
             text = "🤖 IA: $nomeAtual  •  Ver modelos ▾"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(tema.accent())
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(context, 8).toFloat()
-                setColor(Color.parseColor("#0B1628"))
-                setStroke(dp(context, 1), Color.parseColor("#1E3A5F"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 1), tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -77,6 +85,7 @@ object TerminalModelsShowcasePanel {
     }
 
     fun abrirPainelTodosModelos(context: Context, onModeloSelecionado: (String) -> Unit) {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -89,8 +98,8 @@ object TerminalModelsShowcasePanel {
             setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 14).toFloat()
-                setColor(Color.parseColor("#0E1525"))
-                setStroke(dp(context, 2), Color.parseColor("#1E3A5F"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.borderCard())
             }
         }
 
@@ -101,13 +110,13 @@ object TerminalModelsShowcasePanel {
                 text = "Modelos de IA disponíveis"
                 textSize = 14f
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(tema.textPrimary())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(TextView(context).apply {
                 text = "✕"
                 textSize = 14f
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(tema.textSecondary())
                 setPadding(dp(context, 8), dp(context, 4), dp(context, 4), dp(context, 4))
                 setOnClickListener { dialog.dismiss() }
             })
@@ -116,7 +125,7 @@ object TerminalModelsShowcasePanel {
         card.addView(TextView(context).apply {
             text = "Zero-Key = pronto de fábrica. Chave opcional = grátis pelo provedor, você cola sua própria chave."
             textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(tema.textSecondary())
             setPadding(0, dp(context, 4), 0, dp(context, 10))
         })
 
@@ -124,13 +133,13 @@ object TerminalModelsShowcasePanel {
             text = "🔄 Sincronizar Modelos Ao Vivo"
             textSize = 11f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#00E5FF"))
+            setTextColor(tema.accent())
             gravity = Gravity.CENTER
             setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 8).toFloat()
-                setColor(Color.parseColor("#0B1628"))
-                setStroke(1, Color.parseColor("#1E3A5F"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { bottomMargin = dp(context, 8) }
@@ -171,18 +180,32 @@ object TerminalModelsShowcasePanel {
                 }
             }
 
+            // Prioridade: modelos Groq gratuitos pedidos pelo usuário, quando já descobertos.
+            todos.sortWith(
+                compareBy(
+                    { mod -> if (mod.provedorKey == "groq" && mod.id in MODELOS_GROQ_PRIORIDADE) 0 else 1 },
+                    { mod -> if (mod.exigeChaveOpcional) 1 else 0 },
+                    { mod -> mod.nome.lowercase() }
+                )
+            )
+
             for (mod in todos) {
                 val chaveSalva = !mod.exigeChaveOpcional || sp.getString("key_${mod.provedorKey}", "").orEmpty().isNotBlank()
                 val isAtivo = modeloAtivoId == mod.id || sp.getString("modelo_ativo_id", "") == mod.id
+                val isPrioridadeGroq = mod.provedorKey == "groq" && mod.id in MODELOS_GROQ_PRIORIDADE
                 val badge = when {
                     isAtivo -> "● ATIVO"
+                    isPrioridadeGroq && !mod.exigeChaveOpcional -> "✓ GROQ GRÁTIS"
+                    isPrioridadeGroq && chaveSalva -> "✓ GROQ PRONTA"
+                    isPrioridadeGroq -> "GROQ GRÁTIS (opcional)"
                     !mod.exigeChaveOpcional -> "✓ PRONTO (SEM CHAVE)"
                     chaveSalva -> "✓ CHAVE CONFIGURADA"
                     else -> "+ CHAVE GRÁTIS OPCIONAL"
                 }
                 val corBadge = when {
-                    isAtivo || !mod.exigeChaveOpcional || chaveSalva -> Color.parseColor("#00E676")
-                    else -> Color.parseColor("#38BDF8")
+                    isPrioridadeGroq -> tema.accent()
+                    isAtivo || !mod.exigeChaveOpcional || chaveSalva -> if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676")
+                    else -> tema.accentAlt()
                 }
 
                 val item = LinearLayout(context).apply {
@@ -190,8 +213,8 @@ object TerminalModelsShowcasePanel {
                     setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
                     background = GradientDrawable().apply {
                         cornerRadius = dp(context, 10).toFloat()
-                        setColor(if (isAtivo) Color.parseColor("#11263E") else Color.parseColor("#0A101D"))
-                        setStroke(dp(context, if (isAtivo) 2 else 1), if (isAtivo) Color.parseColor("#00E5FF") else Color.parseColor("#1E293B"))
+                        setColor(if (isAtivo) tema.bgInput() else tema.bgCard())
+                        setStroke(dp(context, if (isAtivo) 2 else 1), if (isAtivo) tema.accent() else tema.borderCard())
                     }
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                         .apply { setMargins(0, 0, 0, dp(context, 6)) }
@@ -203,7 +226,7 @@ object TerminalModelsShowcasePanel {
                             text = mod.nome
                             textSize = 12.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(Color.WHITE)
+                            setTextColor(tema.textPrimary())
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         addView(TextView(context).apply {
@@ -216,7 +239,7 @@ object TerminalModelsShowcasePanel {
                     addView(TextView(context).apply {
                         text = mod.descricaoClara
                         textSize = 11f
-                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextColor(tema.textSecondary())
                         setPadding(0, dp(context, 3), 0, 0)
                     })
                     setOnClickListener {

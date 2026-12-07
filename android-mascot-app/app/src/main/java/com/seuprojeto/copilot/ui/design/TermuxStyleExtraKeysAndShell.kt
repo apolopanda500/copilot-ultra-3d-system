@@ -25,6 +25,7 @@ object TermuxStyleExtraKeysAndShell {
         campoInput: EditText,
         onCancelarOuEsc: () -> Unit
     ): HorizontalScrollView {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(0, dp(context, 4), 0, dp(context, 4))
@@ -49,14 +50,14 @@ object TermuxStyleExtraKeysAndShell {
                     when (tecla) {
                         "ESC" -> Color.parseColor("#FF5252")
                         "↑", "↓", "HOME", "END" -> Color.parseColor("#00E5FF")
-                        else -> Color.parseColor("#E2E8F0")
+                        else -> tema.textPrimary()
                     }
                 )
                 setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 5).toFloat()
-                    setColor(Color.parseColor("#131C2E"))
-                    setStroke(1, Color.parseColor("#253859"))
+                    setColor(tema.bgInput())
+                    setStroke(1, tema.borderCard())
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,

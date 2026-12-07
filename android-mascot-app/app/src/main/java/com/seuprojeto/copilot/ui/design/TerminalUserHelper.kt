@@ -77,14 +77,11 @@ object TerminalUserHelper {
                 textSize = 11f
                 maxLines = 1
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setPadding(20, 10, 20, 10)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 24f
-                    setColor(Color.parseColor("#131D31"))
-                    setStroke(1, Color.parseColor("#253759"))
-                }
+                AppGlobalThemeEngine.estilizarBotaoPadrao(
+                    context,
+                    this,
+                    AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                )
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

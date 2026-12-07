@@ -47,7 +47,8 @@ class SocialCommunityCard(
             CopilotDesignSystem.dp(context, 16), 0,
             CopilotDesignSystem.dp(context, 16), CopilotDesignSystem.dp(context, 16)
         )
-        setBackgroundColor(CopilotDesignSystem.COLOR_BG)
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        setBackgroundColor(tema.bgRoot())
 
         val card = CopilotDesignSystem.createCard(context)
         addView(card)
@@ -74,9 +75,9 @@ class SocialCommunityCard(
         inputApelido = EditText(context).apply {
             hint = "Seu apelido público (ex: Comandante_RJ)"
             setText(SocialMultiverseBridge.obterApelido(context))
-            setTextColor(Color.WHITE)
-            setHintTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setBackgroundColor(Color.parseColor("#0D1424"))
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            setBackgroundColor(tema.bgInput())
             setPadding(CopilotDesignSystem.dp(context, 12), CopilotDesignSystem.dp(context, 10), CopilotDesignSystem.dp(context, 12), CopilotDesignSystem.dp(context, 10))
         }
         card.addView(inputApelido)
@@ -126,9 +127,9 @@ class SocialCommunityCard(
 
         inputMensagemSocial = EditText(context).apply {
             hint = "Escreva algo para a turma..."
-            setTextColor(Color.WHITE)
-            setHintTextColor(CopilotDesignSystem.COLOR_TEXT_MUTED)
-            setBackgroundColor(Color.parseColor("#0D1424"))
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            setBackgroundColor(tema.bgInput())
             setPadding(CopilotDesignSystem.dp(context, 12), CopilotDesignSystem.dp(context, 10), CopilotDesignSystem.dp(context, 12), CopilotDesignSystem.dp(context, 10))
         }
         card.addView(inputMensagemSocial)
@@ -167,6 +168,11 @@ class SocialCommunityCard(
         )
 
         atualizarDadosNaTela()
+    }
+
+    override fun onDetachedFromWindow() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDetachedFromWindow()
     }
 
     fun atualizarDadosNaTela() {

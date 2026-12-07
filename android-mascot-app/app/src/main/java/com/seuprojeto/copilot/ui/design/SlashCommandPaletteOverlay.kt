@@ -60,8 +60,8 @@ object SlashCommandPaletteOverlay {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 8).toFloat()
-                setColor(Color.parseColor("#141414"))
-                setStroke(dp(context, 1), Color.parseColor("#2E2E2E"))
+                setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgCard())
+                setStroke(dp(context, 1), AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
             }
             addView(scrollLista, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -97,6 +97,11 @@ object SlashCommandPaletteOverlay {
 
         fun renderizar(queryRaw: String) {
             listaRows.removeAllViews()
+            val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+            (container.background as? GradientDrawable)?.apply {
+                setColor(tema.bgCard())
+                setStroke(dp(context, 1), tema.borderCard())
+            }
             val filtro = queryRaw.trim().lowercase()
             if (!filtro.startsWith("/") || filtro.contains(" ")) { dismiss(); return }
 
@@ -120,13 +125,16 @@ object SlashCommandPaletteOverlay {
                     isClickable = true
                     isFocusable = true
                     setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
-                    setBackgroundColor(if (focado) Color.parseColor("#E08A5E") else Color.TRANSPARENT)
+                    setBackgroundColor(if (focado) tema.accent() else Color.TRANSPARENT)
                 }
                 row.addView(TextView(context).apply {
                     text = def.comando
                     textSize = 13f
                     typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                    setTextColor(if (focado) Color.parseColor("#121212") else Color.parseColor("#F1F5F9"))
+                    setTextColor(
+                        if (focado) (if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+                        else tema.textPrimary()
+                    )
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.38f)
                 })
                 row.addView(TextView(context).apply {
@@ -134,7 +142,10 @@ object SlashCommandPaletteOverlay {
                     textSize = 11.5f
                     maxLines = 1
                     typeface = Typeface.MONOSPACE
-                    setTextColor(if (focado) Color.parseColor("#1E1E1E") else Color.parseColor("#9CA3AF"))
+                    setTextColor(
+                        if (focado) (if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
+                        else tema.textSecondary()
+                    )
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.62f)
                 })
                 row.setOnClickListener {

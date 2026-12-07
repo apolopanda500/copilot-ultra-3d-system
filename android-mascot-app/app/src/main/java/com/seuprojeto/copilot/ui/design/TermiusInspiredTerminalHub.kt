@@ -72,7 +72,18 @@ object TermiusInspiredTerminalHub {
 
     private fun abrirDialogoNovoHost(context: Context, onExecutarComando: (String) -> Unit) {
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 16), dp(context, 8), dp(context, 16), 0) }
-        fun campo(hint: String): EditText = EditText(context).apply { this.hint = hint; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")) }
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        fun campo(hint: String): EditText = EditText(context).apply {
+            this.hint = hint
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 8).toFloat()
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
+            }
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+        }
         val nome = campo("Nome (ex: VPS Prod)")
         val user = campo("Usuário (ex: root)")
         val host = campo("Host/IP (ex: 1.2.3.4)")
@@ -158,9 +169,22 @@ object TermiusInspiredTerminalHub {
     }
 
     private fun abrirDialogoNovoSnippet(context: Context) {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 16), dp(context, 8), dp(context, 16), 0) }
-        val nome = EditText(context).apply { hint = "Nome do snippet"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")) }
-        val cmd = EditText(context).apply { hint = "Comando (ex: ls -la / uname -a)"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#64748B")) }
+        val nome = EditText(context).apply {
+            hint = "Nome do snippet"
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(tema.bgInput()); setStroke(1, tema.borderCard()) }
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+        }
+        val cmd = EditText(context).apply {
+            hint = "Comando (ex: ls -la / uname -a)"
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(tema.bgInput()); setStroke(1, tema.borderCard()) }
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+        }
         box.addView(nome); box.addView(cmd)
         AlertDialog.Builder(context).setTitle("Novo snippet").setView(box)
             .setPositiveButton("Salvar") { _, _ ->
