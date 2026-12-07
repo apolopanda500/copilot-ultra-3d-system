@@ -29,6 +29,7 @@ class WorkModesSelectorCard(
 
         val dp10 = CopilotDesignSystem.dp(context, 10)
         val dp14 = CopilotDesignSystem.dp(context, 14)
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
 
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -36,8 +37,8 @@ class WorkModesSelectorCard(
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = CopilotDesignSystem.dp(context, 16).toFloat()
-                setColor(Color.parseColor("#0F1626"))
-                setStroke(CopilotDesignSystem.dp(context, 1), Color.parseColor("#1E2D4A"))
+                setColor(tema.bgCard())
+                setStroke(CopilotDesignSystem.dp(context, 1), tema.borderCard())
             }
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, dp10, 0, dp10)
@@ -49,13 +50,13 @@ class WorkModesSelectorCard(
             text = "COPILOT VIVO"
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#00E676"))
+            setTextColor(tema.accent())
         }
         card.addView(tituloSecao)
 
         txtPlanoAtivo = TextView(context).apply {
             textSize = 12.5f
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(tema.textPrimary())
             setPadding(0, dp10, 0, 0)
         }
         card.addView(txtPlanoAtivo)
@@ -63,7 +64,7 @@ class WorkModesSelectorCard(
         val dica = TextView(context).apply {
             text = "Acompanha a tela em tempo real, sem interferir. Quando você acionar, ele ajuda com tudo."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#9FB0C7"))
+            setTextColor(tema.textSecondary())
             setPadding(0, CopilotDesignSystem.dp(context, 6), 0, 0)
         }
         card.addView(dica)
@@ -73,7 +74,7 @@ class WorkModesSelectorCard(
 
     fun atualizarVisualSemPiscar() {
         SmartWorkModesEngine.garantirCopilotVivo(context)
-        txtPlanoAtivo.text = "● Ativo • acompanhando em tempo real\nPronto para ajudar quando você acionar."
+        txtPlanoAtivo.text = "Ativo • acompanhando em tempo real\nPronto para ajudar quando você acionar."
         onAtualizarAvatar()
     }
 }

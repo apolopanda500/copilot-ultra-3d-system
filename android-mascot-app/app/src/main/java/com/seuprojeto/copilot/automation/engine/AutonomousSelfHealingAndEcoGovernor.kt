@@ -275,10 +275,11 @@ object AutonomousSelfHealingAndEcoGovernor {
     }
 
     /** Consulta a última release oficial no GitHub Releases (silencioso). */
-    private fun verificarUltimaReleaseGitHub(): String {
+    fun verificarUltimaReleaseGitHub(): String {
+        var conn: HttpURLConnection? = null
         return try {
             val url = URL("https://api.github.com/repos/$REPO_GITHUB/releases/latest")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                 connectTimeout = 5_000
@@ -290,6 +291,8 @@ object AutonomousSelfHealingAndEcoGovernor {
             if (tag.isNotEmpty()) "Release remota: $tag" else ""
         } catch (_: Exception) {
             ""
+        } finally {
+            conn?.disconnect()
         }
     }
 }
