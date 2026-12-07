@@ -316,18 +316,20 @@ object MascotCatalogAndValidationPanel {
     }
 
     private fun linhaTitulo(context: Context, texto: String) = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         text = texto
         textSize = 10.5f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        setTextColor(Color.parseColor("#CBD5E1"))
+        setTextColor(tema.textSecondary())
         setPadding(0, dp(context, 8), 0, dp(context, 3))
     }
 
     private fun chipTitulo(context: Context, texto: String) = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         text = texto
         textSize = 12.5f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        setTextColor(Color.WHITE)
+        setTextColor(tema.textPrimary())
     }
 
     private fun linhaChips(context: Context, build: (LinearLayout) -> Unit): HorizontalScrollView {
@@ -346,15 +348,16 @@ object MascotCatalogAndValidationPanel {
         habilitado: Boolean,
         onClick: () -> Unit
     ) = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         text = texto
         textSize = 9.5f
         gravity = Gravity.CENTER
         typeface = Typeface.create("sans-serif-medium", if (selecionado) Typeface.BOLD else Typeface.NORMAL)
         setTextColor(
             when {
-                selecionado -> Color.parseColor("#04101C")
-                !habilitado -> Color.parseColor("#64748B")
-                else -> Color.parseColor("#E2E8F0")
+                selecionado -> if (tema.isLight) Color.WHITE else Color.parseColor("#04101C")
+                !habilitado -> tema.textSecondary()
+                else -> tema.textPrimary()
             }
         )
         setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
@@ -362,12 +365,12 @@ object MascotCatalogAndValidationPanel {
             cornerRadius = dp(context, 7).toFloat()
             setColor(
                 when {
-                    selecionado -> Color.parseColor(CIANO)
-                    !habilitado -> Color.parseColor("#0A101D")
-                    else -> Color.parseColor("#132238")
+                    selecionado -> tema.accent()
+                    !habilitado -> tema.bgInput()
+                    else -> tema.bgCard()
                 }
             )
-            setStroke(1, Color.parseColor(if (selecionado) CIANO else BORDA))
+            setStroke(1, if (selecionado) tema.accent() else tema.borderCard())
         }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
