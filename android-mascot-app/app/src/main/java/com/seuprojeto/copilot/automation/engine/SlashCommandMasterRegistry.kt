@@ -261,7 +261,11 @@ object SlashCommandMasterRegistry {
 
         // 2e. SETUP PRÉ-OPERAÇÃO (tudo visível, pouco digitar)
         if (token == "/setup" || token == "/analise" || token == "/analisar") {
-            val ativo = (arg.ifBlank { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifBlank { "BTCUSD" } }).trim().uppercase()
+            val ativo = arg.ifBlank {
+                Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context)
+                    .ifBlank { com.seuprojeto.copilot.MercadoFoco.simboloAtual(context) }
+            }.trim().uppercase(java.util.Locale.US)
+            if (ativo.isBlank()) return "Uso: /setup <ATIVO> (ex.: /setup XAUUSD ou selecione um ativo na aba Mercado)"
             val q = try { com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[ativo] } catch (_: Exception) { null }
             val preco = q?.preco ?: 0.0
             val varPct = q?.variacaoPct ?: 0.0
@@ -302,7 +306,10 @@ object SlashCommandMasterRegistry {
                     "XRP" -> "XRPUSD"
                     "DOGE" -> "DOGEUSD"
                     "XAU", "GOLD", "OURO" -> "XAUUSD"
-                    "" -> runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifBlank { "BTCUSD" } }.getOrDefault("BTCUSD")
+                    "" -> runCatching {
+                        Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context)
+                            .ifBlank { com.seuprojeto.copilot.MercadoFoco.simboloAtual(context) }
+                    }.getOrDefault("")
                     else -> x
                 }
             }
@@ -501,33 +508,41 @@ object SlashCommandMasterRegistry {
         if (token == "/data" || token == "/hoje") {
             return "📅 " + java.text.SimpleDateFormat("dd/MM/yyyy (EEEE)", java.util.Locale("pt", "BR")).format(java.util.Date())
         }
-        if (token == "/baixar" || token == "/download") {
+                if (token == "/baixar" || token == "/download") {
             if (arg.isBlank()) return "Uso: /baixar <url> [nome_do_arquivo]"
             return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                var conn: java.net.HttpURLConnection? = null
                 try {
-                    val url = arg.substringBefore(" ").let { if (it.startsWith("http")) it else "https://$it" }
-                    val nome = arg.substringAfter(" ", "").trim().ifBlank {
-                        url.substringAfterLast('/').substringBefore('?').ifBlank { "download_${System.currentTimeMillis()}" }
+                    val urlStr = arg.substringBefore(" ").let { if (it.startsWith("http")) it else "https://$it" }
+                    val nomeBruto = arg.substringAfter(" ", "").trim().ifBlank {
+                        urlStr.substringAfterLast('/').substringBefore('?').ifBlank { "download_${System.currentTimeMillis()}" }
                     }
-                    val client = okhttp3.OkHttpClient()
-                    val req = okhttp3.Request.Builder().url(url).header("User-Agent", "CopilotUltra3D/13.0").build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@withContext "⚠️ HTTP ${resp.code} ao baixar $url"
-                        val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-                        dir.mkdirs()
-                        val saida = File(dir, nome)
-                        resp.body?.byteStream()?.use { entrada -> saida.outputStream().use { saida2 -> entrada.copyTo(saida2) } }
-                        "⬇️ Baixado: ${saida.name} (${saida.length() / 1024} KB) em ${saida.absolutePath}"
+                    val nomeSeguro = nomeBruto.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('.').ifBlank { "download_${System.currentTimeMillis()}" }
+                    conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 12_000
+                        readTimeout = 25_000
+                        setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                     }
+                    val code = conn.responseCode
+                    if (code !in 200..299) return@withContext "⚠️ HTTP $code ao baixar $urlStr"
+                    val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+                    val saida = File(dir, nomeSeguro)
+                    conn.inputStream.use { entrada -> saida.outputStream().use { out -> entrada.copyTo(out) } }
+                    "⬇️ Baixado: ${saida.name} (${saida.length() / 1024} KB) em ${saida.absolutePath}"
                 } catch (e: Exception) {
                     "⚠️ Falha no download: ${e.message}"
+                } finally {
+                    runCatching { conn?.disconnect() }
                 }
             }
         }
         if (token == "/sha256") {
             if (arg.isBlank()) return "Uso: /sha256 <arquivo>"
-            val alvo = File(AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context), arg)
-            if (!alvo.isFile) return "⚠️ Arquivo não encontrado: ${alvo.absolutePath}"
+            val raiz = AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context)
+            val alvo = File(raiz, arg.trim().trimStart('/'))
+            if (!alvo.canonicalPath.startsWith(raiz.canonicalPath) || !alvo.isFile) {
+                return "⚠️ Arquivo inválido ou não encontrado no projeto ativo: $arg"
+            }
             val md = java.security.MessageDigest.getInstance("SHA-256")
             alvo.inputStream().use { ins ->
                 val buf = ByteArray(8192)
@@ -537,9 +552,10 @@ object SlashCommandMasterRegistry {
                     md.update(buf, 0, n)
                 }
             }
-            return "🔐 SHA-256(${alvo.name}) = " + md.digest().joinToString("") { "%02x".format(it) }
+            return "🔐 SHA-256(${alvo.name}) = " + md.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
         }
-        if (token == "/buscar" || token == "/grep") {
+
+if (token == "/buscar" || token == "/grep") {
             if (arg.isBlank()) return "Uso: /buscar <texto>"
             val raiz = AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context)
             val achados = raiz.walkTopDown()
@@ -633,9 +649,8 @@ object SlashCommandMasterRegistry {
                 return "🧹 Memória conversacional da sessão reiniciada."
             }
             "/calc" -> {
-                val exprLimpa = arg.replace(",", ".").replace("\\s+".toRegex(), "")
-                val r = avaliarExpressaoSimples(exprLimpa)
-                return if (r != null) "⚡ Resultado: $exprLimpa = $r" else "Uso: /calc (1450 * 0.15) + 85"
+                if (arg.isBlank()) return "Uso: /calc (1450 * 0.15) + 85"
+                return "⚡ Resultado: ${GoogleUniversalAssistantTools.calcularExpressao(arg)}"
             }
             "/rm" -> {
                 if (arg.isEmpty() || arg.contains("..")) return "Uso: /rm <caminho_arquivo_no_projeto>"
@@ -708,25 +723,4 @@ object SlashCommandMasterRegistry {
         }.trim()
     }
 
-    private fun avaliarExpressaoSimples(expr: String): Double? {
-        return try {
-            val clean = expr.replace(",", ".").replace("\\s+".toRegex(), "")
-            val tokens = Regex("(?<=[+\\-*/()])|(?=[+\\-*/()])").split(clean).filter { it.isNotEmpty() }
-            if (tokens.size == 3) {
-                val a = tokens[0].toDoubleOrNull() ?: return null
-                val op = tokens[1]
-                val b = tokens[2].toDoubleOrNull() ?: return null
-                when (op) {
-                    "+" -> a + b
-                    "-" -> a - b
-                    "*" -> a * b
-                    "/" -> if (b != 0.0) a / b else null
-                    else -> null
-                }
-            } else null
-        } catch (_: Exception) {
-            null
-        }
-    }
 }
-
