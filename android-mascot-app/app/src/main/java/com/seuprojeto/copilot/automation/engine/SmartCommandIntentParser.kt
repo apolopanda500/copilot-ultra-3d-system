@@ -1,74 +1,98 @@
 package com.seuprojeto.copilot.automation.engine
 
+import java.util.Locale
+
 object SmartCommandIntentParser {
 
     /**
-     * Normaliza comandos naturais e apelidos em português para ações reais imediatas,
-     * mesmo sem barra '/' ou com variações de escrita.
+     * Normaliza comandos naturais e apelidos em português para ações reais imediatas (10/10),
+     * preservando argumentos limpos sem depender de caixa alta/baixa.
      */
     fun normalizarComandoNatural(entradaRaw: String): String {
         val txt = entradaRaw.trim()
-        val low = txt.lowercase()
+        if (txt.isEmpty()) return ""
+        val low = txt.lowercase(Locale.ROOT)
 
         return when {
             // 1. Ajuda & Guia completo
-            low in setOf("/ajuda", "ajuda", "comandos", "menu", "o que voce faz", "o que você faz") -> "/help"
+            low in setOf("/ajuda", "ajuda", "comandos", "menu", "o que voce faz", "o que você faz") -> "/ajuda"
 
             // 2. Repositórios & GitHub
             low == "/repositorio" || low == "/repo" || low.contains("meu repositorio") || low.contains("meus repositorios") ->
-                "/sys repo_status"
+                "/git status"
             low.startsWith("/repositorio ") || low.startsWith("/repo ") ->
                 "/clone " + txt.substringAfter(" ").trim()
 
             // 3. Geração de Fotos / Imagens HD
-            low.startsWith("criar foto") || low.startsWith("crie uma foto") ||
+            low.startsWith("criar foto") || low.startsWith("crie uma foto") || low.startsWith("crie foto") ||
             low.startsWith("gerar foto") || low.startsWith("gerar imagem") ||
-            low.startsWith("criar imagem") || low.startsWith("desenhe ") ->
-                "/img " + txt.substringAfter(" ").removePrefix("uma ").removePrefix("foto ").removePrefix("imagem ").removePrefix("de ").trim()
+            low.startsWith("criar imagem") || low.startsWith("crie uma imagem") || low.startsWith("desenhe ") -> {
+                val desc = txt.replaceFirst(
+                    Regex("^(criar|crie|gerar|desenhe)\\s+(uma\\s+|um\\s+)?(foto|imagem)?\\s*(de\\s+|do\\s+|da\\s+)?", RegexOption.IGNORE_CASE),
+                    ""
+                ).trim()
+                if (desc.isEmpty()) "/img" else "/img $desc"
+            }
 
-            // 4. Artefatos reais (Canvas Studio) — tipo explícito quando o texto indica
+            // 4. Artefatos reais (Canvas Studio)
+            low in setOf("canvas", "meus canvas", "ver canvas", "listar canvas") ->
+                "/canvas listar"
             low.startsWith("criar script") || low.startsWith("crie um script") || low.startsWith("gerar script") ||
             low.startsWith("criar um script") || low.startsWith("crie script") ->
-                "/canvas script " + txt
-
+                "/canvas script $txt"
             low.startsWith("criar jogo") || low.startsWith("crie um jogo") || low.startsWith("criar game") || low.startsWith("crie jogo") ->
-                "/canvas jogo " + txt
+                "/canvas jogo $txt"
             low.startsWith("criar dashboard") || low.startsWith("criar painel") || low.startsWith("crie um dashboard") ||
             low.startsWith("criar um dashboard") || low.startsWith("crie dashboard") || low.startsWith("crie um painel") ->
-                "/canvas dashboard " + txt
+                "/canvas dashboard $txt"
             low.startsWith("criar site") || low.startsWith("crie um site") || low.startsWith("criar landing") || low.startsWith("crie site") ->
-                "/canvas site " + txt
+                "/canvas site $txt"
             low.startsWith("criar documento") || low.startsWith("crie um documento") || low.startsWith("crie documento") || low.startsWith("gerar documento") ->
-                "/canvas documento " + txt
+                "/canvas documento $txt"
             low.startsWith("criar planilha") || low.startsWith("crie uma planilha") || low.startsWith("crie planilha") ->
-                "/canvas planilha " + txt
+                "/canvas planilha $txt"
             low.startsWith("criar api") || low.startsWith("crie uma api") || low.startsWith("crie api") ->
-                "/canvas api " + txt
+                "/canvas api $txt"
             low.startsWith("criar bot") || low.startsWith("crie um bot") || low.startsWith("crie bot") ->
-                "/canvas bot " + txt
+                "/canvas bot $txt"
             low.startsWith("criar app web") || low.startsWith("criar aplicativo") || low.startsWith("crie um app web") || low.startsWith("crie um aplicativo") ->
-                "/canvas app " + txt
+                "/canvas app $txt"
             low.startsWith("canvas ") ->
                 "/canvas " + txt.substringAfter(" ").trim()
 
-            low.startsWith("criar app") || low.startsWith("crie um app") || low.startsWith("crie app") ->
-                "/criarapp " + txt.removePrefix("crie um app").removePrefix("criar app").removePrefix("crie app").trim()
+            low.startsWith("criar app") || low.startsWith("crie um app") || low.startsWith("crie app") -> {
+                val desc = txt.replaceFirst(
+                    Regex("^(criar|crie)\\s+(um\\s+)?app\\s*(de\\s+|para\\s+)?", RegexOption.IGNORE_CASE),
+                    ""
+                ).trim()
+                val slug = desc.split(Regex("\\s+"))
+                    .firstOrNull { it.length >= 3 }
+                    ?.lowercase(Locale.ROOT)
+                    ?.replace(Regex("[^a-z0-9_]"), "")
+                    .orEmpty()
+                    .ifEmpty { "app_${System.currentTimeMillis() / 1000}" }
+                if (desc.isEmpty()) "/criarapp" else "/criarapp $slug $desc"
+            }
             low.startsWith("criar projeto") || low.startsWith("crie um projeto") || low.startsWith("crie projeto") ->
                 "/newproject projeto_${System.currentTimeMillis() / 1000} $txt"
 
-            // 5. Pesquisas Estilo Google
+            // 5. Pesquisas & Atalhos de Sistema
             low.startsWith("pesquise ") || low.startsWith("pesquisar ") || low.startsWith("busque ") ||
             low.startsWith("o que e ") || low.startsWith("o que é ") || low.startsWith("quem e ") || low.startsWith("quem é ") ->
                 "/search $txt"
 
-            // 6. Cálculos & Conversões
-            low.startsWith("calcule ") || low.startsWith("quanto e ") || low.startsWith("quanto é ") ->
-                "/calc " + txt.substringAfter(" ").removePrefix("e ").removePrefix("é ").trim()
+            low.startsWith("calcule ") || low.startsWith("quanto e ") || low.startsWith("quanto é ") -> {
+                val expr = txt.replaceFirst(Regex("^(calcule|quanto\\s+[eé])\\s+", RegexOption.IGNORE_CASE), "").trim()
+                "/calc $expr"
+            }
 
-            // 7. Hardware, Rede & Limpeza
-            low.contains("status do celular") || low.contains("temperatura") || low.contains("uso de ram") -> "/hw"
-            low.contains("limpar memoria") || low.contains("limpar memória") || low.contains("otimizar tudo") -> "/turbo"
-            low.contains("testar internet") || low.contains("velocidade rede") -> "/net"
+            low in setOf("apps", "meus apps", "listar apps", "aplicativos") -> "/apps"
+            low in setOf("modelos", "listar modelos", "trocar modelo") -> "/modelos"
+            low in setOf("backup", "fazer backup", "salvar backup") -> "/backup"
+            low in setOf("restaurar", "restaurar backup") -> "/restaurar"
+            low.contains("status do celular") || low.contains("temperatura") || low.contains("uso de ram") -> "/status"
+            low.contains("limpar memoria") || low.contains("limpar memória") || low.contains("otimizar tudo") -> "/limpar"
+            low.contains("testar internet") || low.contains("velocidade rede") -> "/ping 8.8.8.8"
 
             else -> txt
         }
