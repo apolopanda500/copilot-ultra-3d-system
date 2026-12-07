@@ -771,11 +771,33 @@ def system_version():
 
 
 @app.get("/mt5/pull")
-def mt5_pull(x_token: str = Header(None)):
+def mt5_pull(x_token: str = Header(None), simbolo: str = None):
     _validar_token(x_token)
     if not fila_ordens_online:
         return {"status": "IDLE"}
-    ordem = fila_ordens_online.pop(0)
+
+    # 06/12/2026 - CORRECAO DE ENTREGA: a fila e UNICA e cada grafico do MT5 faz
+    # o seu poll. Sem filtrar, o primeiro grafico a perguntar consumia a ordem
+    # de outro simbolo e o EA a descartava ("comando ignorado | ativo=..."),
+    # perdendo a ordem. MEDIDO em 06/12/2026 23:40:47 com a ordem SELL BTCUSD
+    # id fe4bbdae-... entregue ao grafico DOGEUSD.
+    # O EA passa a enviar ?simbolo=<o seu _Symbol>; a ordem so sai da fila para
+    # quem e o dono dela. CLOSE_ALL (e ativo=ALL) valem para qualquer grafico.
+    alvo = str(simbolo or "").upper().strip()
+    if alvo:
+        escolhido = None
+        for i, o in enumerate(fila_ordens_online):
+            if not isinstance(o, dict):
+                continue
+            ativo_o = str(o.get("ativo", "")).upper().strip()
+            if o.get("acao") == "CLOSE_ALL" or ativo_o in ("ALL", alvo):
+                escolhido = i
+                break
+        if escolhido is None:
+            return {"status": "IDLE", "para": alvo}
+        ordem = fila_ordens_online.pop(escolhido)
+    else:
+        ordem = fila_ordens_online.pop(0)
     # Marca como entregue ao consumidor (EA) e persiste fila restante
     if isinstance(ordem, dict):
         ordem = {**ordem, "status": "ENTREGUE_EA", "entregue_em": time.time()}
