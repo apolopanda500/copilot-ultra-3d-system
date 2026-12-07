@@ -30,7 +30,11 @@ object NetworkAndVpnPilotEngine {
         val caps = cm?.getNetworkCapabilities(net)
 
         val validada = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        val sufixoVal = if (caps != null && !validada) " (sem internet externa)" else ""
+        val sufixoVal = when {
+            caps == null -> ""
+            validada -> " (validado)"
+            else -> " (local / internet não validada)"
+        }
 
         val tipoConexao = when {
             caps == null -> "Sem conexão"
@@ -88,7 +92,7 @@ object NetworkAndVpnPilotEngine {
                 } else {
                     Settings.ACTION_DATA_ROAMING_SETTINGS
                 }
-                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIRELESS_SETTINGS)
+                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)
                 CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Rede", "Painel Dados Móveis aberto")
                 "📶 Abrindo controle de Dados Móveis e Internet."
             }
@@ -98,21 +102,25 @@ object NetworkAndVpnPilotEngine {
                 } else {
                     Settings.ACTION_WIFI_SETTINGS
                 }
-                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIFI_SETTINGS)
+                abrirIntentSegura(appCtx, principal, Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS)
                 CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Rede", "Painel Wi-Fi aberto")
                 "📡 Abrindo controle de Wi-Fi."
             }
         }
     }
 
-    private fun abrirIntentSegura(context: Context, acaoPrincipal: String, acaoFallback: String) {
-        val tentouPrincipal = runCatching {
-            context.startActivity(Intent(acaoPrincipal).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.isSuccess
-        if (!tentouPrincipal) {
-            runCatching {
-                context.startActivity(Intent(acaoFallback).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+    private fun abrirIntentSegura(
+        context: Context,
+        acaoPrincipal: String,
+        acaoFallback: String,
+        acaoFallbackExtra: String? = null
+    ) {
+        val acoes = listOfNotNull(acaoPrincipal, acaoFallback, acaoFallbackExtra).distinct()
+        for (acao in acoes) {
+            val aberto = runCatching {
+                context.startActivity(Intent(acao).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (aberto) return
         }
     }
 
@@ -123,13 +131,23 @@ object NetworkAndVpnPilotEngine {
         val appCtx = context.applicationContext
         val pm = appCtx.packageManager
 
-        val pacoteAlvo = pacotePreferido.trim().ifEmpty {
-            runCatching {
-                val intentVpn = Intent(VpnService.SERVICE_INTERFACE)
-                pm.queryIntentServices(intentVpn, 0)
-                    .mapNotNull { it.serviceInfo?.packageName }
-                    .firstOrNull { it != appCtx.packageName && pm.getLaunchIntentForPackage(it) != null }
-            }.getOrNull().orEmpty()
+        val pacotePreferidoLimpo = pacotePreferido.trim()
+        val pacotesVpnInstalados = runCatching {
+            val intentVpn = Intent(VpnService.SERVICE_INTERFACE)
+            pm.queryIntentServices(intentVpn, 0)
+                .mapNotNull { it.serviceInfo?.packageName }
+                .filter { it != appCtx.packageName }
+                .distinct()
+        }.getOrDefault(emptyList())
+
+        fun launchIntent(pacote: String): Intent? = runCatching {
+            pm.getLaunchIntentForPackage(pacote)
+        }.getOrNull()
+
+        val pacoteAlvo = if (pacotePreferidoLimpo.isNotEmpty() && launchIntent(pacotePreferidoLimpo) != null) {
+            pacotePreferidoLimpo
+        } else {
+            pacotesVpnInstalados.firstOrNull { launchIntent(it) != null }.orEmpty()
         }
 
         if (pacoteAlvo.isNotEmpty()) {

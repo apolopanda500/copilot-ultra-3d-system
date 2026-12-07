@@ -180,6 +180,16 @@ class CopilotProAgentCore(private val context: Context) {
             return MultiAssetRealtimeStreamEngine.definirAlertaPreco(context, simbolo, alvo, direcaoAcima)
         }
 
+        if (cmdLow == "@removerbot" || cmdLow == "/removerbot") {
+            return "Uso: @removerbot <@nome>"
+        }
+        if (cmdLow.startsWith("@removerbot ") || cmdLow.startsWith("/removerbot ")) {
+            val args = cmdTrim.substringAfter(" ").trim()
+            val handle = args.substringBefore(" ").trim()
+            if (handle.isBlank()) return "Uso: @removerbot <@nome>"
+            return MultiBotAndPoeStyleHub.removerBotPersonalizado(context, handle)
+        }
+
         if (cmdLow.startsWith("@criarbot ") || cmdLow.startsWith("/criarbot ")) {
             val args = cmdTrim.substringAfter(" ").trim()
             val handle = args.substringBefore(" ")

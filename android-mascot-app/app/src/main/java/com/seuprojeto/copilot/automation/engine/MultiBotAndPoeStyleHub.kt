@@ -25,6 +25,17 @@ object MultiBotAndPoeStyleHub {
         "@workspace", "@market", "@screen", "@terminal", "@criarbot", "@removerbot", "@comparar", "@bots"
     )
 
+    private fun handleNormalizado(handleRaw: String): String {
+        val limpo = handleRaw.lowercase(Locale.ROOT).trim()
+            .replace(Regex("[^a-z0-9_@]"), "")
+        return if (limpo.startsWith("@")) limpo else "@$limpo"
+    }
+
+    private fun handleReservado(handle: String): Boolean {
+        val h = handle.lowercase(Locale.ROOT).trim()
+        return h in HANDLES_RESERVADOS || BOTS_NATIVOS.any { it.handle.equals(h, ignoreCase = true) }
+    }
+
     private val BOTS_NATIVOS = listOf(
         BotEspecialista(
             "@dev",
@@ -56,7 +67,7 @@ object MultiBotAndPoeStyleHub {
             val obj = arr.optJSONObject(i) ?: continue
             val h = obj.optString("handle", "").trim()
             val p = obj.optString("prompt", "").trim()
-            if (h.isNotEmpty() && p.isNotEmpty()) {
+            if (h.isNotEmpty() && p.isNotEmpty() && !handleReservado(h)) {
                 custom.add(
                     BotEspecialista(
                         handle = h,
@@ -71,14 +82,13 @@ object MultiBotAndPoeStyleHub {
     }
 
     fun criarBotPersonalizado(context: Context, handleRaw: String, instrucaoRaw: String): String {
-        val limpo = handleRaw.lowercase(Locale.ROOT).trim().replace(Regex("[^a-z0-9_@]"), "")
-        val handle = if (limpo.startsWith("@")) limpo else "@$limpo"
+        val handle = handleNormalizado(handleRaw)
         val instrucao = instrucaoRaw.trim()
 
         if (handle.length < 3 || instrucao.isEmpty()) {
             return "Uso: @criarbot <@nome> <instrução de personalidade do bot>"
         }
-        if (handle in HANDLES_RESERVADOS || BOTS_NATIVOS.any { it.handle.equals(handle, ignoreCase = true) }) {
+        if (handleReservado(handle)) {
             return "⚠️ O identificador '$handle' é reservado pelo sistema. Escolha outro nome (ex.: @mentor, @revisor)."
         }
 
@@ -102,10 +112,12 @@ object MultiBotAndPoeStyleHub {
     }
 
     fun removerBotPersonalizado(context: Context, handleRaw: String): String {
-        val limpo = handleRaw.lowercase(Locale.ROOT).trim()
-        val handle = if (limpo.startsWith("@")) limpo else "@$limpo"
+        val handle = handleNormalizado(handleRaw)
         if (BOTS_NATIVOS.any { it.handle.equals(handle, ignoreCase = true) }) {
             return "⚠️ '$handle' é um especialista nativo do sistema e não pode ser removido."
+        }
+        if (handle in HANDLES_RESERVADOS) {
+            return "⚠️ '$handle' é reservado pelo sistema e não pode ser removido."
         }
         val appCtx = context.applicationContext
         val sp = appCtx.getSharedPreferences(PREFS_BOTS, Context.MODE_PRIVATE)

@@ -3,7 +3,11 @@ package com.seuprojeto.copilot.automation.engine
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -167,7 +171,7 @@ object MultiAssetRealtimeStreamEngine {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
-                    val o = JSONObject(text)
+                    val o = SafeReadingGuard.parseJsonSeguro(text) ?: return
                     val preco = o.optString("c", "0").toDoubleOrNull() ?: return
                     if (preco <= 0.0) return
                     val varPct = o.optString("P", "0").toDoubleOrNull() ?: 0.0
@@ -261,13 +265,17 @@ object MultiAssetRealtimeStreamEngine {
         carregarAlertas(context)
         val simbolo = normalizar(simboloRaw)
         val removido = alertas.remove(simbolo) != null
-        if (removido) salvarAlertas(context)
+        if (removido) {
+            salvarAlertas(context)
+            cancelarMonitorAlertasSeVazio()
+        }
         return if (removido) "Alerta de $simbolo removido." else "Nenhum alerta ativo para $simbolo."
     }
 
     fun limparAlertas(context: Context): String {
         alertas.clear()
         context.getSharedPreferences(PREFS_ALERTAS, Context.MODE_PRIVATE).edit().clear().apply()
+        cancelarMonitorAlertasSeVazio()
         return "Todos os alertas de preço foram removidos."
     }
 
@@ -283,12 +291,17 @@ object MultiAssetRealtimeStreamEngine {
 
     private fun iniciarMonitorAlertas(context: Context) {
         contextoApp = context.applicationContext
+        if (alertas.isEmpty()) {
+            cancelarMonitorAlertasSeVazio()
+            return
+        }
         if (alertaJob?.isActive == true) return
         alertaJob = scope.launch {
-            while (isActive) {
+            while (isActive && alertas.isNotEmpty()) {
                 val ctx = contextoApp
-                if (ctx != null && alertas.isNotEmpty()) {
+                if (ctx != null && OfflineResilienceAndLocalEngine.temInternetAtiva(ctx)) {
                     for (a in alertas.values.toList()) {
+                        if (!alertas.containsKey(a.simbolo)) continue
                         // Ativo em streaming já é verificado no próprio tick.
                         if (a.simbolo == simboloStreamingAtual) continue
                         val preco = buscarPrecoParaAlerta(a.simbolo) ?: continue
@@ -298,46 +311,66 @@ object MultiAssetRealtimeStreamEngine {
                         )
                     }
                 }
+                if (alertas.isEmpty()) break
                 delay(intervaloAlertaMs)
             }
+            cancelarMonitorAlertasSeVazio()
         }
+    }
+
+    private fun cancelarMonitorAlertasSeVazio() {
+        if (alertas.isNotEmpty()) return
+        alertaJob?.cancel()
+        alertaJob = null
     }
 
     private fun verificarDisparoAlerta(tick: TickTempoReal) {
         val regra = alertas[tick.simbolo] ?: return
         val atingiu = if (regra.acima) tick.preco >= regra.alvo else tick.preco <= regra.alvo
         if (!atingiu) return
-        alertas.remove(tick.simbolo)
+        if (!alertas.remove(tick.simbolo, regra)) return
+        val detalhe = "Alvo ${regra.alvo} atingido em ${tick.preco} às ${tick.horaFormatadaMs} (${tick.fonte})"
+        runCatching {
+            CentralEventHub.registrar(CategoriaEvento.ALERTA, "$CANAL_ALERTA: ${tick.simbolo}", detalhe)
+        }
+        cancelarMonitorAlertasSeVazio()
         contextoApp?.let { ctx ->
             runCatching { salvarAlertas(ctx) }
             runCatching {
                 RealtimeNotificationCommandCenter.atualizarProgressoEmTempoReal(
                     ctx,
                     "🔔 $CANAL_ALERTA: ${tick.simbolo}",
-                    "Alvo ${regra.alvo} atingido em ${tick.preco} às ${tick.horaFormatadaMs} (${tick.fonte})",
+                    detalhe,
                     100
                 )
             }
         }
     }
 
-    private suspend fun buscarPrecoParaAlerta(simbolo: String): Double? {
+    private suspend fun buscarPrecoParaAlerta(simbolo: String): Double? = withContext(Dispatchers.IO) {
         val par = parBinance(simbolo)
         if (par != null) {
-            return try {
-                val conn = (URL("https://api.binance.com/api/v3/ticker/24hr?symbol=${par.uppercase()}")
+            try {
+                val conn = (URL("https://api.binance.com/api/v3/ticker/24hr?symbol=${par.uppercase(Locale.US)}")
                     .openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4_000
                     readTimeout = 4_000
                 }
-                if (conn.responseCode != 200) return null
-                val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                o.optString("lastPrice", "0").toDoubleOrNull()
+                try {
+                    if (conn.responseCode != 200) return@withContext null
+                    val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    SafeReadingGuard.parseJsonSeguro(raw)
+                        ?.optString("lastPrice", "0")
+                        ?.toDoubleOrNull()
+                } finally {
+                    conn.disconnect()
+                }
             } catch (_: Exception) {
                 null
             }
+        } else {
+            buscarCotacaoYahoo(tickerYahoo(simbolo))?.first
         }
-        return buscarCotacaoYahoo(tickerYahoo(simbolo))?.first
     }
 
     private fun carregarAlertas(context: Context) {
@@ -346,7 +379,7 @@ object MultiAssetRealtimeStreamEngine {
         try {
             val raw = context.getSharedPreferences(PREFS_ALERTAS, Context.MODE_PRIVATE)
                 .getString("alertas_json", "[]") ?: "[]"
-            val arr = JSONArray(raw)
+            val arr = SafeReadingGuard.parseJsonArraySeguro(raw) ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val s = normalizar(o.optString("simbolo", ""))
@@ -387,15 +420,15 @@ object MultiAssetRealtimeStreamEngine {
     }
 
     private fun normalizar(simbolo: String): String =
-        simbolo.trim().uppercase().replace("-", "").replace("/", "").replace("_", "")
+        simbolo.trim().uppercase(Locale.US).replace("-", "").replace("/", "").replace("_", "")
 
     private fun parBinance(simboloRaw: String): String? {
         val s = normalizar(simboloRaw)
         if (s.isBlank()) return null
         return when {
-            s.endsWith("USDT") && s.removeSuffix("USDT") in basesCripto -> s.lowercase();
-            s.endsWith("USD") && s.removeSuffix("USD") in basesCripto -> s.removeSuffix("USD").lowercase() + "usdt"
-            s in basesCripto -> s.lowercase() + "usdt"
+            s.endsWith("USDT") && s.removeSuffix("USDT") in basesCripto -> s.lowercase(Locale.US);
+            s.endsWith("USD") && s.removeSuffix("USD") in basesCripto -> s.removeSuffix("USD").lowercase(Locale.US) + "usdt"
+            s in basesCripto -> s.lowercase(Locale.US) + "usdt"
             else -> null
         }
     }
@@ -439,30 +472,32 @@ object MultiAssetRealtimeStreamEngine {
     }
 
     /** Consulta leve do Yahoo Chart v8: retorna (preço, variação %) ou null. */
-    private suspend fun buscarCotacaoYahoo(ticker: String): Pair<Double, Double>? {
-        return try {
+    private suspend fun buscarCotacaoYahoo(ticker: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
             val tickerEnc = URLEncoder.encode(ticker, "UTF-8").replace("+", "%20")
             val url = URL("https://query1.finance.yahoo.com/v8/finance/chart/$tickerEnc?interval=1m&range=1d&includePrePost=false")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) CopilotUltra3D/13.0")
                 setRequestProperty("Accept", "application/json")
                 connectTimeout = 4_000
                 readTimeout = 4_000
             }
-            if (conn.responseCode != 200) return null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val meta = JSONObject(body)
-                .getJSONObject("chart")
-                .getJSONArray("result")
-                .getJSONObject(0)
-                .getJSONObject("meta")
+            if (conn?.responseCode != 200) return@withContext null
+            val body = conn?.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val chart = SafeReadingGuard.parseJsonSeguro(body)?.optJSONObject("chart") ?: return@withContext null
+            val result = chart.optJSONArray("result") ?: return@withContext null
+            if (result.length() == 0) return@withContext null
+            val meta = result.optJSONObject(0)?.optJSONObject("meta") ?: return@withContext null
             val preco = meta.optDouble("regularMarketPrice", 0.0)
-            if (preco <= 0.0) return null
+            if (preco <= 0.0) return@withContext null
             val prev = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", preco))
             val varPct = if (prev > 0.0) ((preco - prev) / prev) * 100.0 else 0.0
             preco to varPct
         } catch (_: Exception) {
             null
+        } finally {
+            conn?.disconnect()
         }
     }
 }

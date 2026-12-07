@@ -33,7 +33,11 @@ object MultimodalStudioCreatorEngine {
         largura: Int = 1024,
         altura: Int = 1024
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (descricaoUsuario.isBlank()) {
+            return@withContext Result.failure(Exception("Informe a descrição da imagem a ser gerada."))
+        }
         try {
+            val appCtx = context.applicationContext
             val promptVisual = try {
                 FreeModels2026Router.gerarCodigoOuResposta(
                     context = context,
@@ -51,11 +55,20 @@ object MultimodalStudioCreatorEngine {
                 readTimeout = 35_000
                 setRequestProperty("User-Agent", "CopilotUltra3D-Studio/12.0")
             }
+            try {
             if (conn.responseCode !in 200..299) {
                 return@withContext Result.failure(Exception("HTTP ${conn.responseCode} ao gerar imagem."))
             }
 
             val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) {
+                return@withContext Result.failure(Exception("O provedor não retornou uma imagem válida."))
+            }
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+                return@withContext Result.failure(Exception("O provedor não retornou uma imagem válida."))
+            }
             val nomeFoto = "Copilot_Foto_${System.currentTimeMillis() / 1000}.jpg"
             val salvo = RealStorageVaultHelper.salvarBytes(
                 context, bytes, nomeFoto, "CopilotStudio",
@@ -64,9 +77,12 @@ object MultimodalStudioCreatorEngine {
             val arquivoGarantido = salvo.arquivo
             UniversalFilePersistenceManager.registrarCriacao(context, arquivoGarantido, UniversalFilePersistenceManager.TipoArquivo.IMAGEM)
 
-            try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
+            try { MasterProgressionSystem.registrarEvento(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
             CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Foto Criada", salvo.caminhoAbsoluto)
             Result.success(arquivoGarantido)
+            } finally {
+                conn.disconnect()
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -112,7 +128,7 @@ object MultimodalStudioCreatorEngine {
             val arquivoFinal = salvo.arquivo
             UniversalFilePersistenceManager.registrarCriacao(context, arquivoFinal, UniversalFilePersistenceManager.TipoArquivo.DOCUMENTO)
 
-            try { MasterProgressionSystem.processarEventoReal(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
+            try { MasterProgressionSystem.registrarEvento(context, MasterProgressionSystem.EventoReal.MISSAO_CONCLUIDA) } catch (_: Exception) {}
             CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Documento ${formato.uppercase()}", salvo.caminhoAbsoluto)
             Result.success(arquivoFinal)
         } catch (e: Exception) {
@@ -158,6 +174,7 @@ object MultimodalStudioCreatorEngine {
 
     private fun gravarPdfNativo(destino: File, titulo: String, texto: String) {
         val pdf = PdfDocument()
+        try {
         val paintHeader = Paint().apply { color = Color.parseColor("#0A1428") }
         val paintTitulo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -190,7 +207,9 @@ object MultimodalStudioCreatorEngine {
             numPag++
         }
         FileOutputStream(destino).use { pdf.writeTo(it) }
-        pdf.close()
+        } finally {
+            runCatching { pdf.close() }
+        }
     }
 
     private fun codificarMp4ComSurface(saida: File, fundo: Bitmap?, cenas: List<String>, segundos: Int) {
@@ -204,30 +223,71 @@ object MultimodalStudioCreatorEngine {
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
-        val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = encoder.createInputSurface()
-        encoder.start()
-        val muxer = MediaMuxer(saida.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        var trackIdx = -1
+        var encoder: MediaCodec? = null
+        var surface: android.view.Surface? = null
+        var muxer: MediaMuxer? = null
         var started = false
-        val info = MediaCodec.BufferInfo()
-        val paintFaixa = Paint().apply { color = Color.argb(140, 6, 12, 26) }
-        val paintLegenda = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 40f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
+
         try {
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            encoder = codec
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val inputSurface = codec.createInputSurface()
+            surface = inputSurface
+            codec.start()
+            val mp4Muxer = MediaMuxer(saida.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mp4Muxer
+            var trackIdx = -1
+            val info = MediaCodec.BufferInfo()
+            val paintFaixa = Paint().apply { color = Color.argb(140, 6, 12, 26) }
+            val paintLegenda = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 40f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val rectDestino = RectF()
+
+            fun drainEncoder(endOfStream: Boolean) {
+                if (endOfStream) codec.signalEndOfInputStream()
+                while (true) {
+                    val outIdx = codec.dequeueOutputBuffer(info, if (endOfStream) 5000 else 2000)
+                    if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        break
+                    } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        if (!started) {
+                            trackIdx = mp4Muxer.addTrack(codec.outputFormat)
+                            mp4Muxer.start()
+                            started = true
+                        }
+                    } else if (outIdx >= 0) {
+                        val buf = codec.getOutputBuffer(outIdx)
+                        if (buf == null) {
+                            codec.releaseOutputBuffer(outIdx, false)
+                            continue
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0
+                        if (info.size > 0 && started) {
+                            buf.position(info.offset)
+                            buf.limit(info.offset + info.size)
+                            mp4Muxer.writeSampleData(trackIdx, buf, info)
+                        }
+                        val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (eos) break
+                    }
+                }
+            }
+
             for (f in 0 until totalFrames) {
-                val canvas: Canvas = surface.lockCanvas(null)
+                val canvas: Canvas = inputSurface.lockCanvas(null)
                 try {
-                    if (fundo != null) {
+                    if (fundo != null && !fundo.isRecycled) {
                         val zoom = 1f + (f.toFloat() / totalFrames) * 0.06f
                         val dw = w * zoom
                         val dh = h * zoom
-                        canvas.drawBitmap(fundo, null, RectF((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f), null)
+                        rectDestino.set((w - dw) / 2f, (h - dh) / 2f, (w + dw) / 2f, (h + dh) / 2f)
+                        canvas.drawBitmap(fundo, null, rectDestino, null)
                     } else {
                         canvas.drawColor(Color.parseColor("#080E1E"))
                     }
@@ -235,50 +295,17 @@ object MultimodalStudioCreatorEngine {
                     val cenaAtual = cenas[((f * cenas.size) / totalFrames).coerceIn(0, cenas.lastIndex)]
                     canvas.drawText(cenaAtual.take(32), w / 2f, h * 0.79f, paintLegenda)
                 } finally {
-                    surface.unlockCanvasAndPost(canvas)
+                    inputSurface.unlockCanvasAndPost(canvas)
                 }
-                while (true) {
-                    val outIdx = encoder.dequeueOutputBuffer(info, 2000)
-                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        trackIdx = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
-                        started = true
-                    } else if (outIdx >= 0) {
-                        val buf = encoder.getOutputBuffer(outIdx)
-                        if (buf != null && info.size > 0 && started) {
-                            buf.position(info.offset)
-                            buf.limit(info.offset + info.size)
-                            info.presentationTimeUs = (f * 1_000_000L) / fps
-                            muxer.writeSampleData(trackIdx, buf, info)
-                        }
-                        encoder.releaseOutputBuffer(outIdx, false)
-                    } else break
-                }
+                drainEncoder(false)
             }
-            encoder.signalEndOfInputStream()
-            // drain remaining
-            var drain = true
-            while (drain) {
-                val outIdx = encoder.dequeueOutputBuffer(info, 5000)
-                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    if (!started) { trackIdx = muxer.addTrack(encoder.outputFormat); muxer.start(); started = true }
-                } else if (outIdx >= 0) {
-                    val buf = encoder.getOutputBuffer(outIdx)
-                    if (buf != null && info.size > 0 && started) {
-                        buf.position(info.offset)
-                        buf.limit(info.offset + info.size)
-                        muxer.writeSampleData(trackIdx, buf, info)
-                    }
-                    val eos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                    encoder.releaseOutputBuffer(outIdx, false)
-                    if (eos) drain = false
-                } else drain = false
-            }
+            drainEncoder(true)
         } finally {
-            try { encoder.stop() } catch (_: Exception) {}
-            try { encoder.release() } catch (_: Exception) {}
-            try { if (started) muxer.stop() } catch (_: Exception) {}
-            try { muxer.release() } catch (_: Exception) {}
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { surface?.release() } catch (_: Exception) {}
+            if (started) { try { muxer?.stop() } catch (_: Exception) {} }
+            try { muxer?.release() } catch (_: Exception) {}
         }
     }
 

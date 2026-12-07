@@ -1,6 +1,8 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -35,6 +37,26 @@ import kotlin.math.sin
  */
 object MultimediaStudioGeneratorEngine {
 
+    private fun quebrarLinhasSimples(texto: String, maxChars: Int): List<String> {
+        val out = mutableListOf<String>()
+        for (paragrafo in texto.lines()) {
+            var atual = StringBuilder()
+            paragrafo.trim().split(Regex("\\s+")).forEach { palavra ->
+                if (palavra.isEmpty()) return@forEach
+                if (atual.isEmpty()) {
+                    atual.append(palavra)
+                } else if (atual.length + 1 + palavra.length <= maxChars) {
+                    atual.append(' ').append(palavra)
+                } else {
+                    out.add(atual.toString())
+                    atual = StringBuilder(palavra)
+                }
+            }
+            if (atual.isNotEmpty()) out.add(atual.toString())
+        }
+        return out
+    }
+
     private fun obterPastaMidia(context: Context): File =
         File(context.filesDir, "copilot_workspace/midia").apply { mkdirs() }
 
@@ -57,15 +79,19 @@ object MultimediaStudioGeneratorEngine {
         prompt: String,
         onProgresso: (Int, String) -> Unit
     ): String = withContext(Dispatchers.IO) {
+        if (prompt.isBlank()) return@withContext "Uso: /foto <descrição da imagem>"
+        val tema = prompt.trim()
         val t0 = System.currentTimeMillis()
         onProgresso(20, "Alocando canvas 1080x1080...")
 
         val w = 1080
         val h = 1080
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val outFile = File(obterPastaMidia(context), "foto_${System.currentTimeMillis()}.png")
         val canvas = Canvas(bmp)
+        try {
 
-        val low = prompt.lowercase()
+        val low = tema.lowercase(Locale.ROOT)
         val (c1, c2, cAccent) = when {
             low.contains("cyber") || low.contains("neon") -> Triple(Color.parseColor("#050816"), Color.parseColor("#1E1B4B"), Color.parseColor("#00E5FF"))
             low.contains("ouro") || low.contains("bitcoin") || low.contains("trader") -> Triple(Color.parseColor("#090D16"), Color.parseColor("#1F2937"), Color.parseColor("#FACC15"))
@@ -80,7 +106,7 @@ object MultimediaStudioGeneratorEngine {
 
         onProgresso(55, "Renderizando camadas geométricas e luz...")
         val pStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
-        val seed = prompt.hashCode()
+        val seed = tema.hashCode()
         for (i in 1..18) {
             val alpha = 35 + (i * 9) % 130
             pStroke.color = Color.argb(alpha, Color.red(cAccent), Color.green(cAccent), Color.blue(cAccent))
@@ -107,16 +133,24 @@ object MultimediaStudioGeneratorEngine {
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
-        canvas.drawText(prompt.take(42).uppercase(), w * 0.5f, h - 110f, pTxt)
+        val linhasTitulo = quebrarLinhasSimples(tema, maxChars = 32).take(3)
+        val alturaLinha = 42f
+        var yTitulo = h - 110f - ((linhasTitulo.size - 1) * alturaLinha) / 2f
+        for (linha in linhasTitulo) {
+            canvas.drawText(linha.uppercase(Locale.ROOT), w * 0.5f, yTitulo, pTxt)
+            yTitulo += alturaLinha
+        }
         pTxt.textSize = 24f
         pTxt.color = cAccent
         canvas.drawText("COPILOT ULTRA 3D STUDIO · 1080x1080 PNG", w * 0.5f, h - 65f, pTxt)
 
         onProgresso(85, "Codificando PNG no disco...")
-        val outFile = File(obterPastaMidia(context), "foto_${System.currentTimeMillis()}.png")
         FileOutputStream(outFile).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 100, fos) }
-        bmp.recycle()
+        } finally {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
 
+        CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Foto PNG Gerada", outFile.name)
         val pubPath = copiarParaDownloadsPublico(outFile)
         val ms = System.currentTimeMillis() - t0
         "🖼️ [FOTO REAL GERADA · ${ms}ms]\n• Arquivo: ${outFile.name} (${outFile.length() / 1024} KB · 1080x1080)\n• Salvo em: $pubPath"
@@ -129,42 +163,56 @@ object MultimediaStudioGeneratorEngine {
         textoFala: String,
         onProgresso: (Int, String) -> Unit
     ): String = withContext(Dispatchers.Main) {
+        if (textoFala.isBlank()) return@withContext "Uso: /audio <texto para narrar em português>"
+        val fala = textoFala.trim()
         val t0 = System.currentTimeMillis()
         onProgresso(25, "Inicializando sintetizador neural PT-BR...")
-        val outFile = File(obterPastaMidia(context), "audio_${System.currentTimeMillis()}.wav")
+        val appCtx = context.applicationContext
+        val outFile = File(obterPastaMidia(appCtx), "audio_${System.currentTimeMillis()}.wav")
 
         val sucesso = suspendCancellableCoroutine<Boolean> { cont ->
             var tts: TextToSpeech? = null
-            tts = TextToSpeech(context.applicationContext) { status ->
+            fun encerrar(ok: Boolean) {
+                runCatching { tts?.shutdown() }
+                if (cont.isActive) cont.resume(ok)
+            }
+
+            tts = TextToSpeech(appCtx) { status ->
                 if (status != TextToSpeech.SUCCESS) {
-                    tts?.shutdown()
-                    if (cont.isActive) cont.resume(false)
+                    encerrar(false)
                     return@TextToSpeech
                 }
-                tts?.language = Locale("pt", "BR")
+                val motor = tts ?: run {
+                    encerrar(false)
+                    return@TextToSpeech
+                }
+                runCatching { motor.language = Locale("pt", "BR") }
                 val uttId = "UTT_${System.currentTimeMillis()}"
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                motor.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         onProgresso(60, "Sintetizando ondas sonoras WAV...")
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        tts?.shutdown()
-                        if (cont.isActive) cont.resume(true)
+                        encerrar(true)
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        tts?.shutdown()
-                        if (cont.isActive) cont.resume(false)
+                        encerrar(false)
+                    }
+
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        if (interrupted) encerrar(false)
                     }
                 })
-                val res = tts?.synthesizeToFile(textoFala, Bundle(), outFile, uttId)
-                if (res != TextToSpeech.SUCCESS) {
-                    tts?.shutdown()
-                    if (cont.isActive) cont.resume(false)
-                }
+                val res = runCatching {
+                    motor.synthesizeToFile(fala.take(1500), Bundle(), outFile, uttId)
+                }.getOrDefault(TextToSpeech.ERROR)
+                if (res != TextToSpeech.SUCCESS) encerrar(false)
             }
+
+            cont.invokeOnCancellation { runCatching { tts?.shutdown() } }
         }
 
         if (!sucesso || !outFile.exists() || outFile.length() == 0L) {
@@ -174,9 +222,9 @@ object MultimediaStudioGeneratorEngine {
         onProgresso(90, "Copiando WAV para Downloads...")
         val pubPath = withContext(Dispatchers.IO) { copiarParaDownloadsPublico(outFile) }
         val ms = System.currentTimeMillis() - t0
-        "🔊 [ÁUDIO WAV REAL GERADO · ${ms}ms]\n• Arquivo: ${outFile.name} (${outFile.length() / 1024} KB)\n• Texto: \"${textoFala.take(80)}\"\n• Salvo em: $pubPath"
+        CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Áudio WAV Gerado", outFile.name)
+        "🔊 [ÁUDIO WAV REAL GERADO · ${ms}ms]\n• Arquivo: ${outFile.name} (${outFile.length() / 1024} KB)\n• Texto: \"${fala.take(80)}\"\n• Salvo em: $pubPath"
     }
-
     // ----------------------------------------------------------------- VÍDEO
 
     suspend fun gerarVideoRealMp4(
@@ -184,12 +232,19 @@ object MultimediaStudioGeneratorEngine {
         tituloCena: String,
         onProgresso: (Int, String) -> Unit
     ): String = withContext(Dispatchers.IO) {
+        val cena = tituloCena.trim()
+        if (cena.isEmpty()) return@withContext "Uso: /video <título da cena>"
         val t0 = System.currentTimeMillis()
         val width = 720
         val height = 1280
         val fps = 30
         val totalFrames = 120 // 4 segundos reais a 30 FPS
         val outFile = File(obterPastaMidia(context), "video_${System.currentTimeMillis()}.mp4")
+
+        var encoder: MediaCodec? = null
+        var inputSurface: android.view.Surface? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
 
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -199,17 +254,23 @@ object MultimediaStudioGeneratorEngine {
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
 
-            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val inputSurface = encoder.createInputSurface()
-            encoder.start()
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            encoder = codec
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = codec.createInputSurface()
+            inputSurface = surface
+            codec.start()
 
-            val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val mp4Muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mp4Muxer
             var trackIndex = -1
-            var muxerStarted = false
             val bufferInfo = MediaCodec.BufferInfo()
 
-            val paintBg = Paint(Paint.ANTI_ALIAS_FLAG)
+            val shaderFundo = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                Color.parseColor("#060A14"), Color.parseColor("#0B1F3A"), Shader.TileMode.CLAMP
+            )
+            val paintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = shaderFundo }
             val paintNeon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 4f
@@ -223,75 +284,80 @@ object MultimediaStudioGeneratorEngine {
             }
 
             fun drainEncoder(endOfStream: Boolean) {
-                if (endOfStream) encoder.signalEndOfInputStream()
+                if (endOfStream) codec.signalEndOfInputStream()
                 while (true) {
-                    val outIdx = encoder.dequeueOutputBuffer(bufferInfo, 10_000L)
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
                     if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
                         if (!endOfStream) break
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        trackIndex = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
+                        if (!muxerStarted) {
+                            trackIndex = mp4Muxer.addTrack(codec.outputFormat)
+                            mp4Muxer.start()
+                            muxerStarted = true
+                        }
                     } else if (outIdx >= 0) {
-                        val encodedData = encoder.getOutputBuffer(outIdx) ?: continue
+                        val encodedData = codec.getOutputBuffer(outIdx)
+                        if (encodedData == null) {
+                            codec.releaseOutputBuffer(outIdx, false)
+                            continue
+                        }
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                             bufferInfo.size = 0
                         }
                         if (bufferInfo.size != 0 && muxerStarted) {
                             encodedData.position(bufferInfo.offset)
                             encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                            muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                            mp4Muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
                         }
-                        encoder.releaseOutputBuffer(outIdx, false)
+                        codec.releaseOutputBuffer(outIdx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                     }
                 }
             }
 
+            val cx = width * 0.5f
+            val cy = height * 0.45f
+            val tituloUpper = cena.take(28).uppercase(Locale.ROOT)
             for (frame in 0 until totalFrames) {
                 if (frame % 24 == 0) {
                     val pct = 15 + ((frame.toFloat() / totalFrames) * 75).toInt()
                     onProgresso(pct, "Codificando frame ${frame + 1}/$totalFrames (H.264)...")
                 }
-                val canvas = inputSurface.lockCanvas(null)
-                paintBg.shader = LinearGradient(
-                    0f, 0f, width.toFloat(), height.toFloat(),
-                    Color.parseColor("#060A14"), Color.parseColor("#0B1F3A"), Shader.TileMode.CLAMP
-                )
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paintBg)
-                paintBg.shader = null
-                val cx = width * 0.5f
-                val cy = height * 0.45f
-                val ang = Math.toRadians(frame * 6.0)
-                for (ring in 1..6) {
-                    val r = 60f + ring * 45f + (sin(ang + ring) * 18.0).toFloat()
-                    paintNeon.color = if (ring % 2 == 0) Color.parseColor("#00E676") else Color.parseColor("#00E5FF")
-                    canvas.drawCircle(cx + (cos(ang) * 20).toFloat(), cy, r, paintNeon)
+                val canvas = surface.lockCanvas(null)
+                try {
+                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paintBg)
+                    val ang = Math.toRadians(frame * 6.0)
+                    val offsetCx = cx + (cos(ang) * 20).toFloat()
+                    for (ring in 1..6) {
+                        val r = 60f + ring * 45f + (sin(ang + ring) * 18.0).toFloat()
+                        paintNeon.color = if (ring % 2 == 0) Color.parseColor("#00E676") else Color.parseColor("#00E5FF")
+                        canvas.drawCircle(offsetCx, cy, r, paintNeon)
+                    }
+                    paintTxt.textSize = 42f
+                    paintTxt.color = Color.WHITE
+                    canvas.drawText(tituloUpper, cx, height * 0.76f, paintTxt)
+                    paintTxt.textSize = 26f
+                    paintTxt.color = Color.parseColor("#94A3B8")
+                    canvas.drawText("FRAME ${frame + 1}/$totalFrames · 30 FPS H.264", cx, height * 0.81f, paintTxt)
+                } finally {
+                    surface.unlockCanvasAndPost(canvas)
                 }
-                paintTxt.textSize = 42f
-                paintTxt.color = Color.WHITE
-                canvas.drawText(tituloCena.take(28).uppercase(), cx, height * 0.76f, paintTxt)
-                paintTxt.textSize = 26f
-                paintTxt.color = Color.parseColor("#94A3B8")
-                canvas.drawText("FRAME ${frame + 1}/$totalFrames · 30 FPS H.264", cx, height * 0.81f, paintTxt)
-                inputSurface.unlockCanvasAndPost(canvas)
                 drainEncoder(false)
             }
 
             drainEncoder(true)
-            encoder.stop()
-            encoder.release()
-            inputSurface.release()
-            if (muxerStarted) {
-                muxer.stop()
-                muxer.release()
-            }
-
             val pubPath = copiarParaDownloadsPublico(outFile)
             val ms = System.currentTimeMillis() - t0
+            CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Vídeo MP4 Renderizado", outFile.name)
             "🎬 [VÍDEO MP4 REAL RENDERIZADO · ${ms}ms]\n• Arquivo: ${outFile.name} (${outFile.length() / 1024} KB · 720x1280 · 30 FPS)\n• Salvo em: $pubPath"
         } catch (e: Exception) {
             "⚠️ Falha ao renderizar MP4 via MediaCodec: ${e.message}"
+        } finally {
+            try { encoder?.stop() } catch (_: Exception) {}
+            try { encoder?.release() } catch (_: Exception) {}
+            try { inputSurface?.release() } catch (_: Exception) {}
+            if (muxerStarted) { try { muxer?.stop() } catch (_: Exception) {} }
+            try { muxer?.release() } catch (_: Exception) {}
         }
     }
 }
