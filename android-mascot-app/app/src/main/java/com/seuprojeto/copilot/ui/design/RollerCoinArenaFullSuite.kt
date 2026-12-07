@@ -199,6 +199,7 @@ object RollerCoinArenaFullSuite {
             setTextColor(Color.parseColor("#00E676"))
             setPadding(dp(context, 4), 0, dp(context, 4), dp(context, 8))
         }
+        container.addView(txtFeedback)
 
         // ---------------- 4. PROGRESSÃO POR USO REAL (SEM MISSÕES ARTIFICIAIS) ----------------
         val cardUsoReal = criarCardRc(context, "#1E3254")
@@ -361,10 +362,11 @@ object RollerCoinArenaFullSuite {
     }
 
     private fun titulo(context: Context, texto: String) = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         text = texto
         textSize = 12.5f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        setTextColor(Color.WHITE)
+        setTextColor(tema.textPrimary())
         setPadding(0, 0, 0, dp(context, 6))
     }
 

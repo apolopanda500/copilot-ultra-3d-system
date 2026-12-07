@@ -145,23 +145,67 @@ object NucleoRealTabBuilder {
 
     fun pararAtualizacaoAoVivo() { tickerAtivo?.let { handlerVivo.removeCallbacks(it) }; tickerAtivo = null }
 
-    private fun criarCard(context: Context, destaque: Boolean): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(context,12), dp(context,10), dp(context,12), dp(context,10))
-        background = GradientDrawable().apply { cornerRadius = dp(context,12).toFloat(); setColor(Color.parseColor("#0C1324")); setStroke(dp(context,2), if (destaque) Color.parseColor("#00B8D4") else Color.parseColor("#1E3254")) }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0,0,0,dp(context,8)) }
+    private fun criarCard(context: Context, destaque: Boolean): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 12).toFloat()
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), if (destaque) tema.accent() else tema.borderCard())
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(context, 8)) }
+        }
     }
 
-    private fun criarLinha(context: Context, chave: String, valor: TextView, par: Boolean): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(context,34); setPadding(dp(context,8), dp(context,6), dp(context,8), dp(context,6))
-        background = GradientDrawable().apply { setColor(if (par) Color.parseColor("#0A101D") else Color.parseColor("#0E1628")); setStroke(1, Color.parseColor("#1E3254")) }
-        addView(TextView(context).apply { text = chave; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#94A3B8")); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f) })
-        valor.apply { textSize = 11f; gravity = Gravity.END; typeface = Typeface.MONOSPACE; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f) }; addView(valor)
+    private fun criarLinha(context: Context, chave: String, valor: TextView, par: Boolean): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(context, 34)
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+            background = GradientDrawable().apply {
+                setColor(if (par) tema.bgInput() else tema.bgCard())
+                setStroke(1, tema.borderCard())
+            }
+            addView(TextView(context).apply {
+                text = chave
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(tema.textSecondary())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f)
+            })
+            valor.apply {
+                textSize = 11f
+                gravity = Gravity.END
+                typeface = Typeface.MONOSPACE
+                setTextColor(tema.textPrimary())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f)
+            }
+            addView(valor)
+        }
     }
 
-    private fun criarBotao(context: Context, rotulo: String, corTexto: Int, corFundo: Int, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = rotulo; textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(corTexto)
-        setPadding(dp(context,10), dp(context,9), dp(context,10), dp(context,9))
-        background = GradientDrawable().apply { cornerRadius = dp(context,8).toFloat(); setColor(corFundo); setStroke(1, Color.parseColor("#25426E")) }
-        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3,0,3,0) }; setOnClickListener { onClick() }
+    private fun criarBotao(context: Context, rotulo: String, corTexto: Int, corFundo: Int, onClick: () -> Unit): TextView {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val primario = corFundo == Color.parseColor("#2962FF")
+        return TextView(context).apply {
+            text = rotulo
+            textSize = 11.5f
+            AppGlobalThemeEngine.estilizarBotaoPadrao(
+                context,
+                this,
+                if (primario) AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+            )
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(3, 0, 3, 0)
+            }
+            setOnClickListener { onClick() }
+        }
     }
 }

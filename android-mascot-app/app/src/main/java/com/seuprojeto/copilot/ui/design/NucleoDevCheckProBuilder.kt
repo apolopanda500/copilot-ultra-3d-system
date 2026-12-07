@@ -218,14 +218,15 @@ object NucleoDevCheckProBuilder {
                 val maxMhz = lerFreqCoreMhz(coreId, "cpuinfo_max_freq").coerceAtLeast(1)
                 val pct = if (curMhz > 0) ((curMhz * 100) / maxMhz).coerceIn(5, 100) else 0
 
-                val boxCore = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(context, 7).toFloat()
-                        setColor(Color.argb(170,10,16,29))
-                        setStroke(1, Color.parseColor("#1E3254"))
-                    }
+                    val temaCore = AppGlobalThemeEngine.obterTemaAtual(context)
+                    val boxCore = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(context, 7).toFloat()
+                            setColor(temaCore.bgInput())
+                            setStroke(1, temaCore.borderCard())
+                        }
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         setMargins(2, 0, 2, 0)
                     }
@@ -268,11 +269,12 @@ object NucleoDevCheckProBuilder {
         val diskUsadoGb = (diskTotalGb - diskLivreGb).coerceAtLeast(0.0)
         val diskPct = if (diskTotalGb > 0) ((diskUsadoGb * 100.0) / diskTotalGb).toInt() else 0
 
+        val temaMem = AppGlobalThemeEngine.obterTemaAtual(context)
         val tvRam = TextView(context).apply {
-            text = "MEMÃ“RIA RAM: $ramUsadaMb MB / $ramTotalMb MB ($ramPct%)"
+            text = "MEMÓRIA RAM: $ramUsadaMb MB / $ramTotalMb MB ($ramPct%)"
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.WHITE)
+            setTextColor(temaMem.textPrimary())
         }
         val pbRam = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -709,13 +711,14 @@ object NucleoDevCheckProBuilder {
     }
 
     private fun criarCardDc(context: Context, corBordaHex: String): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 10).toFloat()
-                setColor(Color.argb(185,12,19,36))
-                setStroke(dp(context, 2), Color.parseColor(corBordaHex))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -725,18 +728,19 @@ object NucleoDevCheckProBuilder {
     }
 
     private fun criarLinhaSpec(context: Context, chave: String, valor: String): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
             background = GradientDrawable().apply {
-                setColor(Color.argb(170,10,16,29))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
             addView(TextView(context).apply {
                 text = chave
                 textSize = 10.5f
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(tema.textSecondary())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             addView(TextView(context).apply {
@@ -744,7 +748,7 @@ object NucleoDevCheckProBuilder {
                 textSize = 10.5f
                 gravity = Gravity.END
                 typeface = Typeface.MONOSPACE
-                setTextColor(Color.WHITE)
+                setTextColor(tema.textPrimary())
                 tag = "spec_value"
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
             })
@@ -755,15 +759,11 @@ object NucleoDevCheckProBuilder {
         return TextView(context).apply {
             text = rotulo
             textSize = 10.5f
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor(corBgHex))
-                setStroke(1, Color.parseColor("#233862"))
-            }
+            AppGlobalThemeEngine.estilizarBotaoPadrao(
+                context,
+                this,
+                AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO
+            )
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(2, 0, 2, 0)
             }
@@ -771,3 +771,4 @@ object NucleoDevCheckProBuilder {
         }
     }
 }
+

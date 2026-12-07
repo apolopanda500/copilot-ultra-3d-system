@@ -38,6 +38,10 @@ object MultiSessionWorkloadMonitor {
         if (!listeners.contains(l)) listeners.add(l)
     }
 
+    fun removerListener(l: () -> Unit) {
+        listeners.remove(l)
+    }
+
     fun iniciarSessao(sessaoIdx: Int, tarefa: String, etapaInicial: String = "Iniciando...") {
         val idx = sessaoIdx.coerceIn(0, 4)
         estados[idx] = StatusSessaoParalela(
@@ -177,7 +181,12 @@ object MultiSessionWorkloadMonitor {
             }
         }
 
-        registrarListener { atualizarUi() }
+        val listenerRef: () -> Unit = { atualizarUi() }
+        registrarListener(listenerRef)
+        card.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { registrarListener(listenerRef); atualizarUi() }
+            override fun onViewDetachedFromWindow(v: View) { removerListener(listenerRef) }
+        })
         return card
     }
 }

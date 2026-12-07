@@ -25,6 +25,7 @@ class RpgConstellationTreeView(
     private var fase = 0f
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pathEscudoReuso = Path()
     private val paintTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -102,7 +103,8 @@ class RpgConstellationTreeView(
                     RpgSkillTreeAndGestureSyncEngine.criarPathPoligono(pt.x, pt.y, rBase * 1.22f, 6, 30f), paintFill
                 )
                 FormaNoRpg.ESCUDO -> {
-                    val pathEscudo = Path().apply {
+                    pathEscudoReuso.reset()
+                    pathEscudoReuso.apply {
                         moveTo(pt.x - rBase, pt.y - rBase * 0.9f)
                         lineTo(pt.x + rBase, pt.y - rBase * 0.9f)
                         lineTo(pt.x + rBase * 0.85f, pt.y + rBase * 0.3f)
@@ -110,7 +112,7 @@ class RpgConstellationTreeView(
                         lineTo(pt.x - rBase * 0.85f, pt.y + rBase * 0.3f)
                         close()
                     }
-                    canvas.drawPath(pathEscudo, paintFill)
+                    canvas.drawPath(pathEscudoReuso, paintFill)
                 }
                 FormaNoRpg.ESTRELA_OMEGA -> canvas.drawPath(
                     RpgSkillTreeAndGestureSyncEngine.criarPathPoligono(pt.x, pt.y, rBase * 1.35f, 8, fase * 0.4f), paintFill

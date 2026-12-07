@@ -955,7 +955,7 @@ object Mt5ProfitMarketSuiteBuilder {
                         }
                         ChartProAnalyticsOverlay.mostrarEma9e21 = false
                         ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
-                        IndicatorScriptEngine.limparTodosScripts()
+                        IndicatorScriptEngine.limparTodosScripts(context)
                     }
                 }
                 chartView.postInvalidate()

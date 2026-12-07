@@ -39,6 +39,13 @@ data class HabilidadeRpgNode(
  */
 object RpgSkillTreeAndGestureSyncEngine {
 
+    private val paintGesto = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f
+    }
+    private val pathGesto = Path()
+    private val rectGesto = RectF()
+
     private const val PREFS = "copilot_rpg_skill_tree_v2"
     private const val KEY_NO_ATIVO = "habilidade_equipada_id"
     private const val KEY_GESTO_ATIVO = "gesto_mascote_ativo"
@@ -101,10 +108,11 @@ object RpgSkillTreeAndGestureSyncEngine {
     ) {
         val gesto = obterGestoAtualMascote(context)
         if (gesto == GestoMascoteHabilidade.PADRAO) return
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
+        val paint = paintGesto
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2.5f
+        paint.pathEffect = null
+        paint.shader = null
         val rad = Math.toRadians(faseDeg.toDouble())
 
         when (gesto) {
@@ -147,15 +155,15 @@ object RpgSkillTreeAndGestureSyncEngine {
     }
 
     fun criarPathPoligono(cx: Float, cy: Float, raio: Float, lados: Int, rotDeg: Float): Path {
-        val p = Path()
+        pathGesto.reset()
         val rotRad = Math.toRadians(rotDeg.toDouble())
         for (i in 0 until lados) {
             val ang = rotRad + i * (2.0 * Math.PI / lados)
             val x = cx + (raio * cos(ang)).toFloat()
             val y = cy + (raio * sin(ang)).toFloat()
-            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            if (i == 0) pathGesto.moveTo(x, y) else pathGesto.lineTo(x, y)
         }
-        p.close()
-        return p
+        pathGesto.close()
+        return pathGesto
     }
 }

@@ -93,7 +93,7 @@ object MestreUnificadoToggleCard {
         colTextos.addView(TextView(context).apply { text = "MODO COMPLETO UNIFICADO"; textSize = 13.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE) })
 
         fun gerarResumoStatus(ativo: Boolean): String = if (ativo) {
-            "Ativo: IA, Voz, Auto-Resume, Skills, Esportes, Web e Notificação Viva.\n" +
+            "Ativo: IA, Voz, Auto-Resume, Skills, Esportes, Web.\n" +
                 "Sobreposição: ${if (overlayOk) "Liberada" else "Pendente"} · Acessibilidade: ${if (accOk) "Conectada" else "Opcional"}"
         } else "Sistema pausado. Ative o interruptor para ligar todos os modos."
 

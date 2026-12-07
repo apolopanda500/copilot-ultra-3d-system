@@ -62,36 +62,40 @@ object MascotCustomProfileAndPowerHub {
     }
 
     fun criarCardPerfilEPoderMascote(context: Context, onPerfilAtualizado: () -> Unit): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.argb(185, 12, 19, 36))
-                setStroke(dp(context, 2), Color.parseColor("#00E5FF"))
+                setColor(tema.bgCard())
+                setStroke(dp(context, 2), tema.accent())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, dp(context, 8)) }
         }
 
         val rowTop = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val colInfo = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-        val txtNome = TextView(context).apply { textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE) }
-        val txtTitulo = TextView(context).apply { textSize = 11f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#00E5FF")); setPadding(0, dp(context, 2), 0, dp(context, 2)) }
-        val txtEspecialidade = TextView(context).apply { textSize = 10f; setTextColor(Color.parseColor("#94A3B8")) }
+        val txtNome = TextView(context).apply { textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(tema.textPrimary()) }
+        val txtTitulo = TextView(context).apply { textSize = 11f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(tema.accent()); setPadding(0, dp(context, 2), 0, dp(context, 2)) }
+        val txtEspecialidade = TextView(context).apply { textSize = 10f; setTextColor(tema.textSecondary()) }
         colInfo.addView(txtNome); colInfo.addView(txtTitulo); colInfo.addView(txtEspecialidade)
 
         val btnEditar = TextView(context).apply {
             text = "Editar Perfil"; textSize = 10.5f; gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#04101C"))
-            setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#00E5FF")) }
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
+        AppGlobalThemeEngine.estilizarBotaoPadrao(context, btnEditar, AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO)
         rowTop.addView(colInfo); rowTop.addView(btnEditar); card.addView(rowTop)
 
         val txtPoderBoost = TextView(context).apply {
-            textSize = 10.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#00E676"))
+            textSize = 10.5f; typeface = Typeface.MONOSPACE; setTextColor(if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676"))
             setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(Color.argb(170, 10, 16, 29)); setStroke(1, Color.parseColor("#1E3254")) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 7).toFloat()
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
+            }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 8), 0, 0) }
         }
         card.addView(txtPoderBoost)

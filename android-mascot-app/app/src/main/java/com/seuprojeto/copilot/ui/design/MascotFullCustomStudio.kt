@@ -30,17 +30,18 @@ object MascotFullCustomStudio {
     ): LinearLayout {
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
 
         val txtConfirmacao = TextView(context).apply {
             text = "Toque para personalizar em tempo real (mudança real no mascote)."
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#00E676"))
+            setTextColor(if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676"))
             setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
-                setColor(Color.argb(170, 10, 16, 29))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -66,6 +67,7 @@ object MascotFullCustomStudio {
 
         fun renderizarOpcoes() {
             gradeItens.removeAllViews()
+            val tema = AppGlobalThemeEngine.obterTemaAtual(context)
 
             val listaOpcoes: List<OpcaoReal> = when (categoriaAtiva) {
                 "CORPO" -> {
@@ -156,29 +158,29 @@ object MascotFullCustomStudio {
                         setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
                         background = GradientDrawable().apply {
                             cornerRadius = dp(context, 8).toFloat()
-                            setColor(if (op.ativo) Color.parseColor("#112947") else Color.parseColor("#0A101D"))
-                            setStroke(dp(context, if (op.ativo) 2 else 1), if (op.ativo) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254"))
+                            setColor(if (op.ativo) tema.bgCard() else tema.bgInput())
+                            setStroke(dp(context, if (op.ativo) 2 else 1), if (op.ativo) tema.accent() else tema.borderCard())
                         }
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) }
                         addView(TextView(context).apply {
                             text = op.label
                             textSize = 10.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (op.ativo) Color.WHITE else Color.parseColor("#CBD5E1"))
+                            setTextColor(tema.textPrimary())
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         addView(TextView(context).apply {
                             text = if (op.ativo) "ON" else "OFF"
                             textSize = 9.5f
                             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            setTextColor(if (op.ativo) Color.parseColor("#00E676") else Color.parseColor("#38BDF8"))
+                            setTextColor(if (op.ativo) tema.accent() else tema.textSecondary())
                         })
                         setOnClickListener {
                             op.aplicar()
                             espelhoView.aplicarAparenciaSalva()
                             espelhoView.invalidate()
                             txtConfirmacao.text = "✓ Aplicado: ${op.label}"
-                            txtConfirmacao.setTextColor(Color.parseColor("#00E676"))
+                            txtConfirmacao.setTextColor(if (tema.isLight) Color.parseColor("#15803D") else Color.parseColor("#00E676"))
                             renderizarOpcoes()
                             onAplicado(op.label)
                         }
@@ -200,17 +202,18 @@ object MascotFullCustomStudio {
                 setOnClickListener {
                     categoriaAtiva = id
                     catBtns.forEach { (k, b) ->
-                        val sel = k == categoriaAtiva
-                        b.setTextColor(if (sel) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"))
-                        b.background = GradientDrawable().apply {
-                            cornerRadius = dp(context, 6).toFloat()
-                            setColor(if (sel) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D"))
-                        }
+                        AppGlobalThemeEngine.estilizarBotaoPadrao(
+                            context,
+                            b,
+                            if (k == categoriaAtiva) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO
+                            else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                        )
                     }
                     renderizarOpcoes()
                 }
             }
             catBtns.add(id to tv)
+            AppGlobalThemeEngine.estilizarBotaoPadrao(context, tv, AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO)
             rowCats.addView(tv)
         }
         catBtns.firstOrNull()?.second?.performClick()

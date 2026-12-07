@@ -67,6 +67,31 @@ object ChartInteractiveDrawingToolsEngine {
         limparSelecao()
     }
 
+    /** Remove um estudo individual pelo índice atual (lista já re-renderiza depois). */
+    fun removerEstudo(simbolo: String, index: Int) {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return
+        if (index !in lista.indices) return
+        lista.removeAt(index)
+        rascunhoAtual = null
+        if (selecionadoSimbolo == chave || selecionadoSimbolo == simbolo.uppercase()) {
+            limparSelecao()
+        }
+        if (lista.isEmpty()) estudosPorAtivo.remove(chave)
+    }
+
+    /** Remove um estudo individual pelo id interno, robusto contra re-ordenação. */
+    fun removerEstudoPorId(simbolo: String, id: String) {
+        val chave = simbolo.uppercase()
+        val lista = estudosPorAtivo[chave] ?: return
+        val idx = lista.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        lista.removeAt(idx)
+        rascunhoAtual = null
+        if (selecionadoSimbolo == chave) limparSelecao()
+        if (lista.isEmpty()) estudosPorAtivo.remove(chave)
+    }
+
     fun limparEstudosDoAtivo(simbolo: String) {
         estudosPorAtivo[simbolo.uppercase()]?.clear()
         rascunhoAtual = null

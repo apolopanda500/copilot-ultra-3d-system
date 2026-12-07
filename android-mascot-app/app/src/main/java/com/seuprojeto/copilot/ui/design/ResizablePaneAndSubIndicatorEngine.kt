@@ -249,21 +249,22 @@ object ResizablePaneAndSubIndicatorEngine {
         chaveGrafico: String = "mercado_chart_principal",
         onAtualizarCanvas: () -> Unit
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 7).toFloat()
-                setColor(Color.parseColor("#0A101D"))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(0, dp(context, 4), 0, dp(context, 2))
             }
         }
         val txtInfo = TextView(context).apply {
-            textSize = 9.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 9.5f; typeface = Typeface.MONOSPACE; setTextColor(tema.textSecondary())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         fun atualizarLabel() {
@@ -273,12 +274,10 @@ object ResizablePaneAndSubIndicatorEngine {
         }
         atualizarLabel()
 
-        fun miniBtn(rotulo: String, corHex: String, onClick: () -> Unit): TextView = TextView(context).apply {
+        fun miniBtn(rotulo: String, @Suppress("UNUSED_PARAMETER") corHex: String, onClick: () -> Unit): TextView = TextView(context).apply {
             text = rotulo; textSize = 9.5f; maxLines = 1
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor(corHex))
+            AppGlobalThemeEngine.estilizarBotaoPadrao(context, this, AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO)
             setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 5).toFloat(); setColor(Color.parseColor("#131C2E")); setStroke(1, Color.parseColor("#253859")) }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 3), 0, 0, 0) }
             setOnClickListener { onClick(); atualizarLabel(); onAtualizarCanvas() }
         }

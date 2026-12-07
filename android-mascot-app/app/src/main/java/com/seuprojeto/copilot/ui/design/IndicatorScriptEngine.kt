@@ -51,6 +51,7 @@ object IndicatorScriptEngine {
         val low = code.lowercase()
         var adicionados = 0
         val ajustes = mutableListOf<String>()
+        var codeParaChartReal = code
 
         Regex("""ema\s*\(\s*close\s*,\s*(\d+)\s*\)""").findAll(low).forEachIndexed { idx, m ->
             val p = m.groupValues[1].toIntOrNull()?.coerceIn(2, 500) ?: 9
@@ -85,26 +86,86 @@ object IndicatorScriptEngine {
             val n = Regex("""(\d+)""").find(low)?.value?.toIntOrNull()?.coerceIn(2, 200) ?: 14
             if (low.contains("media") || low.contains("média") || low.contains("ma")) {
                 scriptsAtivos.add(ScriptPlotadoGrafico("SMA($n)", "SMA", n, null, "#00E676")); adicionados++; ajustes.add("Convertido para SMA($n)")
+                codeParaChartReal = "sma($n)"
             } else {
                 scriptsAtivos.add(ScriptPlotadoGrafico("EMA($n)", "EMA", n, null, "#00E676")); adicionados++; ajustes.add("Script não reconhecido: aplicado EMA($n) como fallback")
+                codeParaChartReal = "ema($n)"
             }
         }
 
         val aj = if (ajustes.isNotEmpty()) " Ajustes: ${ajustes.joinToString("; ")}" else ""
+        // Espelha no armazenamento persistente unificado (ChartRealScriptEngine):
+        // painel de Camadas Ativas + persistência entre sessões. O motor leve em
+        // memória (scriptsAtivos) permanece; nada é removido.
+        runCatching { ChartRealScriptEngine.compilarEAdicionarScript(context, codeParaChartReal) }
         return "Script aplicado ($adicionados).$aj"
     }
 
-    fun limparTodosScripts() { scriptsAtivos.clear() }
-    fun removerScript(index: Int) { if (index in scriptsAtivos.indices) scriptsAtivos.removeAt(index) }
+    fun limparTodosScripts(context: Context? = null) {
+        scriptsAtivos.clear()
+        if (context != null) runCatching { ChartRealScriptEngine.limparTodosScripts(context) }
+    }
+    fun removerScript(index: Int, context: Context? = null) {
+        if (index !in scriptsAtivos.indices) return
+        val removido = scriptsAtivos.removeAt(index)
+        if (context != null) removerNoChartReal(context, removido)
+    }
+
+    /** Remove persistente + espelho em memória de um script EMA/SMA/BB/HLine adicionado pelo Indicator. */
+    fun removerScriptUnificadaPorId(context: Context, scriptId: String) {
+        val persistido = runCatching {
+            ChartRealScriptEngine.listarScriptsAtivos(context).firstOrNull { it.id == scriptId }
+        }.getOrNull()
+        if (persistido != null) {
+            val tituloIndicator = persistidoTituloParaIndicador(persistido.titulo)
+            val idx = scriptsAtivos.indexOfFirst { sc ->
+                sc.nome == persistido.titulo ||
+                    sc.nome == tituloIndicator ||
+                    persistidoTitulo(sc) == persistido.titulo
+            }
+            if (idx >= 0) scriptsAtivos.removeAt(idx)
+        }
+        runCatching { ChartRealScriptEngine.removerScriptPorId(context, scriptId) }
+    }
+
+    /** Remove no armazenamento persistente a entrada espelhada por [removido]. */
+    private fun removerNoChartReal(context: Context, removido: ScriptPlotadoGrafico) {
+        runCatching {
+            val persistidos = ChartRealScriptEngine.listarScriptsAtivos(context)
+            val alvo = persistidoTitulo(removido)
+            val match = persistidos.firstOrNull { it.titulo == removido.nome }
+                ?: persistidos.firstOrNull { it.titulo == alvo }
+                ?: persistidos.firstOrNull { persistidoTituloParaIndicador(it.titulo) == removido.nome }
+            if (match != null) ChartRealScriptEngine.removerScriptPorId(context, match.id)
+        }
+    }
+
+    private fun persistidoTitulo(sc: ScriptPlotadoGrafico): String {
+        return when {
+            sc.tipoLinha == "BB" -> sc.nome.replaceFirst("BB(", "Bollinger(")
+            sc.tipoLinha == "LINHA_FIXA" -> sc.nome.replaceFirst("HLine ", "Linha ")
+            else -> sc.nome
+        }
+    }
+
+    private fun persistidoTituloParaIndicador(titulo: String): String {
+        return when {
+            titulo.startsWith("Bollinger(") -> titulo.replaceFirst("Bollinger(", "BB(")
+            titulo.startsWith("Linha ") -> titulo.replaceFirst("Linha ", "HLine ")
+            else -> titulo
+        }
+    }
 
     fun desenharScriptsNoCanvas(
         canvas: Canvas, candles: List<CandleOhlcPonto>, larguraCandles: Float, alturaGrafico: Float,
-        minPreco: Float, maxPreco: Float, passoX: Float, offsetX: Float
+        minPreco: Float, maxPreco: Float, passoX: Float, offsetX: Float,
+        pularUnificados: Boolean = false
     ) {
         if (scriptsAtivos.isEmpty() || candles.size < 3 || maxPreco <= minPreco) return
         val range = maxPreco - minPreco
         fun precoParaY(p: Float): Float = alturaGrafico - ((p - minPreco) / range) * alturaGrafico
         for (sc in scriptsAtivos) {
+            if (pularUnificados && sc.tipoLinha in setOf("EMA", "SMA", "BB", "LINHA_FIXA")) continue
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = try { Color.parseColor(sc.corHex) } catch (_: Exception) { Color.CYAN }
                 style = Paint.Style.STROKE; strokeWidth = 2.2f
@@ -192,40 +253,78 @@ object IndicatorScriptEngine {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val dp12 = (12 * context.resources.displayMetrics.density).toInt()
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp12, dp12, dp12, dp12)
-            background = GradientDrawable().apply { cornerRadius = dp12.toFloat(); setColor(Color.parseColor("#131722")); setStroke(2, Color.parseColor("#2962FF")) }
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp12, dp12, dp12, dp12)
+            background = GradientDrawable().apply {
+                cornerRadius = dp12.toFloat()
+                setColor(tema.bgCard())
+                setStroke(2, tema.accent())
+            }
         }
-        card.addView(TextView(context).apply { text = "Editor de Scripts (compatível + auto-correção)"; textSize = 13.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE) })
-        card.addView(TextView(context).apply { text = "Funções: ema(close,9) sma(close,20) rsi(close,14) bb(close,20,2) vwap() macd(12,26,9) donchian(20) hline(123.45)"; textSize = 10f; setTextColor(Color.parseColor("#94A3B8")); setPadding(0,4,0,8) })
+        card.addView(TextView(context).apply {
+            text = "Editor de Scripts (compatível + auto-correção)"
+            textSize = 13.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.textPrimary())
+        })
+        card.addView(TextView(context).apply {
+            text = "Funções: ema(close,9) sma(close,20) rsi(close,14) bb(close,20,2) vwap() macd(12,26,9) donchian(20) hline(123.45)"
+            textSize = 10f
+            setTextColor(tema.textSecondary())
+            setPadding(0, 4, 0, 8)
+        })
         val editor = EditText(context).apply {
-            setText(TEMPLATES_PRONTOS.first().second); textSize = 11.5f; typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor("#D1D4DC")); setBackgroundColor(Color.parseColor("#0B0E17")); setPadding(dp12, dp12, dp12, dp12); minLines = 5
+            setText(TEMPLATES_PRONTOS.first().second)
+            textSize = 11.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(tema.textPrimary())
+            background = GradientDrawable().apply {
+                cornerRadius = 8f
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
+            }
+            setPadding(dp12, dp12, dp12, dp12)
+            minLines = 5
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp12, 0, dp12) }
         }
         card.addView(editor)
-        val txtAtivos = TextView(context).apply { textSize=10f; setTextColor(Color.parseColor("#00E676")); text = "Ativos: " + if (scriptsAtivos.isEmpty()) "nenhum" else scriptsAtivos.joinToString { it.nome } }
+        val txtAtivos = TextView(context).apply {
+            textSize = 10f
+            setTextColor(tema.accent())
+            text = "Ativos: " + if (scriptsAtivos.isEmpty()) "nenhum" else scriptsAtivos.joinToString { it.nome }
+        }
         card.addView(txtAtivos)
         val rowTpl = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val scrollTpl = ScrollView(context) // not needed; use horizontal feel by wrapping
         for ((titulo, tpl) in TEMPLATES_PRONTOS.take(5)) {
             rowTpl.addView(TextView(context).apply {
-                text = titulo; textSize = 10f; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#38BDF8"))
-                setPadding(6, 6, 6, 6); background = GradientDrawable().apply { cornerRadius = 8f; setColor(Color.parseColor("#1E222D")) }
+                text = titulo; textSize = 10f; gravity = Gravity.CENTER; setTextColor(tema.textSecondary())
+                setPadding(6, 6, 6, 6)
+                background = GradientDrawable().apply {
+                    cornerRadius = 8f
+                    setColor(tema.bgInput())
+                    setStroke(1, tema.borderCard())
+                }
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(2, 0, 2, 0) }
                 setOnClickListener { editor.setText(tpl) }
             })
         }
         card.addView(rowTpl)
         val rowAcoes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp12, 0, 0) }
-        fun btn(txt: String, color: Int, weight: Float, onClick: () -> Unit) = TextView(context).apply {
-            text = txt; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(10, 10, 10, 10); background = GradientDrawable().apply { cornerRadius = 8f; setColor(color) }
-            layoutParams = LinearLayout.LayoutParams(0, -2, weight).apply { setMargins(0, 0, 6, 0) }; setOnClickListener { onClick() }
+        fun btn(txt: String, estilo: AppGlobalThemeEngine.EstiloBotaoApp, weight: Float, onClick: () -> Unit): TextView {
+            val btnView = TextView(context).apply {
+                text = txt; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, -2, weight).apply { setMargins(0, 0, 6, 0) }
+                setOnClickListener { onClick() }
+            }
+            AppGlobalThemeEngine.estilizarBotaoPadrao(context, btnView, estilo)
+            return btnView
         }
-        rowAcoes.addView(btn("Aplicar", Color.parseColor("#2962FF"), 1.1f) { val msg = compilarEPlotarScript(context, editor.text.toString()); txtAtivos.text = "Ativos: " + if (scriptsAtivos.isEmpty()) "nenhum" else scriptsAtivos.joinToString { it.nome }; onScriptAplicado(msg) })
-        rowAcoes.addView(btn("Limpar", Color.parseColor("#7F1D1D"), 0.8f) { limparTodosScripts(); txtAtivos.text = "Ativos: nenhum"; onScriptAplicado("Scripts removidos.") })
-        rowAcoes.addView(btn("Fechar", Color.parseColor("#1E222D"), 0.7f) { dialog.dismiss() })
+        rowAcoes.addView(btn("Aplicar", AppGlobalThemeEngine.EstiloBotaoApp.PRIMARIO, 1.1f) { val msg = compilarEPlotarScript(context, editor.text.toString()); txtAtivos.text = "Ativos: " + if (scriptsAtivos.isEmpty()) "nenhum" else scriptsAtivos.joinToString { it.nome }; onScriptAplicado(msg) })
+        rowAcoes.addView(btn("Limpar", AppGlobalThemeEngine.EstiloBotaoApp.PERIGO, 0.8f) { limparTodosScripts(context); txtAtivos.text = "Ativos: nenhum"; onScriptAplicado("Scripts removidos.") })
+        rowAcoes.addView(btn("Fechar", AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO, 0.7f) { dialog.dismiss() })
         card.addView(rowAcoes)
         dialog.setContentView(card)
         dialog.window?.setLayout((context.resources.displayMetrics.widthPixels * 0.94).toInt(), -2)

@@ -63,17 +63,23 @@ class MasterProgressionCard(
         val gradeTitulos = CopilotDesignSystem.createGridRow(context, 2)
         MasterProgressionSystem.listarTitulosDesbloqueados(context).forEach { titulo ->
             val equipado = titulo == tituloAtivo
-            gradeTitulos.addView(
-                CopilotDesignSystem.createPrimaryButton(
+            val btn = CopilotDesignSystem.createPrimaryButton(
+                context,
+                if (equipado) "✅ $titulo" else titulo,
+                if (equipado) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_SURFACE_ALT
+            ) {
+                MasterProgressionSystem.equiparTitulo(context, titulo)
+                renderizarConteudo()
+                onEstadoAlterado()
+            }
+            (btn as? TextView)?.let {
+                AppGlobalThemeEngine.estilizarBotaoPadrao(
                     context,
-                    if (equipado) "✅ $titulo" else titulo,
-                    if (equipado) CopilotDesignSystem.COLOR_ULTRA else CopilotDesignSystem.COLOR_SURFACE_ALT
-                ) {
-                    MasterProgressionSystem.equiparTitulo(context, titulo)
-                    renderizarConteudo()
-                    onEstadoAlterado()
-                }
-            )
+                    it,
+                    if (equipado) AppGlobalThemeEngine.EstiloBotaoApp.ATIVO_SELECIONADO else AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO
+                )
+            }
+            gradeTitulos.addView(btn)
         }
         card.addView(gradeTitulos)
 

@@ -134,9 +134,9 @@ object MascotCatalogAndValidationPanel {
 
         // ---------------- CORPOS (12) ----------------
         val nivelGamer = runCatching { MascotGamerProgression.getStats(context).level }.getOrDefault(1)
-        card.addView(linhaTitulo(context, "Corpos (${MascotCorpos.desbloqueadosPara(nivelGamer).size}/${com.seuprojeto.copilot.MascotCorpo.values().size} liberados · nível $nivelGamer)"))
+        card.addView(linhaTitulo(context, "Corpos (${MascotCorpos.desbloqueadosPara(nivelGamer).size}/${com.seuprojeto.copilot.MascotCorpo.entries.size} liberados · nível $nivelGamer)"))
         card.addView(linhaChips(context) { linha ->
-            com.seuprojeto.copilot.MascotCorpo.values().forEach { corpo ->
+            com.seuprojeto.copilot.MascotCorpo.entries.forEach { corpo ->
                 val liberado = corpo.nivelMinimo <= nivelGamer
                 val atual = CopilotSettings.corpoId == corpo.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${corpo.rotulo} · Nv.${corpo.nivelMinimo}", atual, liberado) {
@@ -154,9 +154,9 @@ object MascotCatalogAndValidationPanel {
         })
 
         // ---------------- ROUPAS (12) ----------------
-        card.addView(linhaTitulo(context, "Trajes/Roupas (${MascotRoupas.desbloqueadasPara(nivelGamer).size}/${com.seuprojeto.copilot.MascotRoupa.values().size} liberados)"))
+        card.addView(linhaTitulo(context, "Trajes/Roupas (${MascotRoupas.desbloqueadasPara(nivelGamer).size}/${com.seuprojeto.copilot.MascotRoupa.entries.size} liberados)"))
         card.addView(linhaChips(context) { linha ->
-            com.seuprojeto.copilot.MascotRoupa.values().forEach { roupa ->
+            com.seuprojeto.copilot.MascotRoupa.entries.forEach { roupa ->
                 val liberado = roupa.nivelMinimo <= nivelGamer
                 val atual = CopilotSettings.roupaId == roupa.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${roupa.rotulo} · Nv.${roupa.nivelMinimo}", atual, liberado) {
@@ -195,7 +195,7 @@ object MascotCatalogAndValidationPanel {
                             s.appearanceId = ap.id
                             s.gender = ap.gender.name
                         }
-                        CopilotSettings.tipoIndex = TiposMascote.values().indexOf(ap.baseTipo)
+                        CopilotSettings.tipoIndex = TiposMascote.entries.indexOf(ap.baseTipo)
                         prefs.edit().putBoolean("corpo_completo_ativo", false).putString("feedback", "Aparência equipada: ${ap.name}").apply()
                     }.onFailure {
                         prefs.edit().putString("feedback", "Falha ao aplicar aparência: ${it.message}").apply()
@@ -208,7 +208,7 @@ object MascotCatalogAndValidationPanel {
         // ---------------- EQUIPAMENTOS ----------------
         card.addView(linhaTitulo(context, "Equipamentos (traje, cabeça e costas)"))
         card.addView(linhaChips(context) { linha ->
-            ConjuntoRoupaMascote.values().forEach { item ->
+            ConjuntoRoupaMascote.entries.forEach { item ->
                 val atual = prefs.getString("gear_roupa_id", "CYBER_ARMOR") == item.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${item.nome}", atual, true) {
                     prefs.edit().putString("gear_roupa_id", item.id)
@@ -218,7 +218,7 @@ object MascotCatalogAndValidationPanel {
             }
         })
         card.addView(linhaChips(context) { linha ->
-            AcessorioCabecaMascote.values().forEach { item ->
+            AcessorioCabecaMascote.entries.forEach { item ->
                 val atual = prefs.getString("gear_cabeca_id", "VISOR") == item.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${item.nome}", atual, true) {
                     prefs.edit().putString("gear_cabeca_id", item.id)
@@ -228,7 +228,7 @@ object MascotCatalogAndValidationPanel {
             }
         })
         card.addView(linhaChips(context) { linha ->
-            CostasAsasMascote.values().forEach { item ->
+            CostasAsasMascote.entries.forEach { item ->
                 val atual = prefs.getString("gear_costas_id", "ASAS") == item.id
                 linha.addView(chip(context, "${if (atual) "● " else ""}${item.nome}", atual, true) {
                     prefs.edit().putString("gear_costas_id", item.id)
@@ -307,7 +307,7 @@ object MascotCatalogAndValidationPanel {
             "Traje/roupa equipado" to CopilotSettings.roupaId.isNotBlank(),
             "Aparência do catálogo ativa" to (perfil?.appearanceId?.isNotBlank() == true),
             "Equipamento do inventário ativo" to MascotInventory.equipados(context).isNotEmpty(),
-            "Missão diária resgatada hoje" to MascotInventory.missoesConcluidasHoje(context).isNotEmpty(),
+            "Habilidade RPG equipada" to (RpgSkillTreeAndGestureSyncEngine.obterHabilidadeAtiva(context).id.isNotBlank()),
             "XP/ nível real (sem clique vazio)" to (MasterProgressionSystem.obterXpAtual(context) > 0 && nivelGamer >= 1)
         )
         val aprovados = itens.count { it.second }

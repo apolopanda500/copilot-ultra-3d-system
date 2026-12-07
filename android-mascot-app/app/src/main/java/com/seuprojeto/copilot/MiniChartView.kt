@@ -1105,7 +1105,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 minPreco = lastMinVal.toFloat(),
                 maxPreco = lastMaxVal.toFloat(),
                 passoX = slot,
-                offsetX = padLeft + slot / 2f
+                offsetX = padLeft + slot / 2f,
+                pularUnificados = true   // EMA/SMA/BB/HLine ja vao no ChartRealScriptEngine
             )
             canvas.restore()
 
