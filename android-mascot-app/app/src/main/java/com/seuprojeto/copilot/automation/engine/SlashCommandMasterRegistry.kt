@@ -73,6 +73,7 @@ object SlashCommandMasterRegistry {
         DefinicaoComandoSlash("/disco", "Sistema Real", "/disco", "Espaço em disco real e tamanho do workspace do app"),
         DefinicaoComandoSlash("/cron", "Sistema Real", "/cron [seg] <comando> | /cron stop", "Agenda um comando real em loop (ex.: /cron 10 uptime) ou lista os alarmes"),
         DefinicaoComandoSlash("/pip", "Sistema Real", "/pip", "Ativa a Mini Tela Flutuante (Picture-in-Picture) do Terminal"),
+        DefinicaoComandoSlash("/ia", "Mercado", "/ia <ativo>", "Deixa a IA do EA decidir o lado (compra/venda) e operar o ativo"),
         DefinicaoComandoSlash("/operar", "Mercado", "/operar <ativo> <compra|venda> <lote>", "Prepara ordem real com diálogo de confirmação antes de enviar"),
         DefinicaoComandoSlash("/ordem", "Mercado", "/ordem [limpar]", "Mostra a última ordem enviada ao hub (hora, ativo, lado, lote, alvo e status de confirmação)"),
         DefinicaoComandoSlash("/apps", "Android", "/apps [filtro]", "Lista dinamicamente todos os aplicativos instalados no aparelho"),
@@ -284,6 +285,47 @@ object SlashCommandMasterRegistry {
                 appendLine("1 toque (copiar/colar):")
                 append("/operar $ativo ${if (direcao=="COMPRA") "alta" else "baixa"} 0.01 alvo 2 semstop")
             }.trim()
+        }
+
+        // 2f0. IA DECIDE O LADO (/ia) - 06/12/2026, regra do dono:
+        // "EU NAO SEI BUY OU SELL, quero a IA decidindo".
+        // O app nao escolhe lado nenhum: envia AI_ENTRY e o EA roda o pipeline
+        // dele (IA + filtros + risco). Se a IA estiver neutra/abaixo do piso,
+        // nada abre e o journal diz por que.
+        if (token == "/ia" || token == "/auto" || token == "/ai") {
+            fun normalizarAtivoIa(a: String): String {
+                val x = a.trim().uppercase().replace("/", "")
+                return when (x) {
+                    "BTC", "BITCOIN" -> "BTCUSD"
+                    "ETH", "ETHEREUM" -> "ETHUSD"
+                    "SOL", "SOLANA" -> "SOLUSD"
+                    "XRP" -> "XRPUSD"
+                    "DOGE" -> "DOGEUSD"
+                    "XAU", "GOLD", "OURO" -> "XAUUSD"
+                    "" -> runCatching { com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.obterAtivoFocado(context).ifBlank { "BTCUSD" } }.getOrDefault("BTCUSD")
+                    else -> x
+                }
+            }
+            val ativo = normalizarAtivoIa(arg.trim().split(" ").filter { it.isNotBlank() }.firstOrNull() ?: "")
+            if (ativo.isBlank()) {
+                return "Uso: /ia <ativo>\nEx.: /ia BTCUSD | /ia SOLUSD\nO EA decide o lado (compra/venda) pela IA dele; se a IA estiver neutra, nada abre."
+            }
+            val payload = "ABRIR ORDEM AI_ENTRY ativo $ativo estrategia IA_DECIDE_LADO motor IA_SCRIPT_REAL origem copilot_terminal"
+            val act = context as? android.app.Activity
+            if (act == null) {
+                return "Comando pronto (sem Activity para confirmar): $payload"
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.app.AlertDialog.Builder(act)
+                    .setTitle("Deixar a IA operar $ativo?")
+                    .setMessage("Ativo: $ativo\nLado (compra/venda): decidido pela IA do EA\nLote/alvo/stop: regra do EA (0.01 | sem stop ate +2 USD | trava +0.50 | alvo 4 USD)\n\nSe a IA estiver neutra ou abaixo do piso, nada abre.\n\nPayload: $payload")
+                    .setPositiveButton("Enviar") { _, _ ->
+                        com.seuprojeto.copilot.MascotOverlayService.enviarOrdemReal(payload, context)
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+            return "IA preparada para operar $ativo. Confirme no dialogo; o lado sera decidido pela IA do EA."
         }
 
         // 2f. OPERAR TENDENCIA REAL: IA + motor real + estrategia (sem comando solto de compra/venda)

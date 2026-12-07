@@ -140,7 +140,7 @@ _ULTRA_ORDEM_LIMIT = None if ULTRA_UNLIMITED_TRADING else MAX_ORDENS_MINUTO_ULTR
 # Modo corrente para o framework de tools saber se estamos em ULTRA_SECRET
 _CURRENT_MODE = "NORMAL"
 
-ACOES_VALIDAS = {"BUY", "SELL", "CLOSE_ALL"}
+ACOES_VALIDAS = {"BUY", "SELL", "CLOSE_ALL", "AI_ENTRY"}
 BROKERS_MT5 = {"MT5", "XP", "BTG", "CLEAR", "GENIAL", "RICO", "MODAL", "TERRA", "ICMARKETS", "EXNESS", "XM", "HFM", "PEPPERSTONE"}
 
 def _normalizar_ordem(acao: str, ativo: str, volume: float, sl: int = 0, tp: int = 0, corretora: str = "MT5", origem: str = "hub") -> dict:
@@ -151,6 +151,15 @@ def _normalizar_ordem(acao: str, ativo: str, volume: float, sl: int = 0, tp: int
     if acao_n == "CLOSE_ALL":
         volume_n, sl_n, tp_n = 0.0, 0, 0
         ativo_n = ativo_n or "ALL"
+    elif acao_n == "AI_ENTRY":
+        # 06/12/2026 - REGRA DO DONO: "EU NAO SEI BUY OU SELL, quero a IA
+        # decidindo". AI_ENTRY nao traz lado nem lote: o EA decide o lado pelo
+        # pipeline dele (IA + filtros + risco) e o lote pelos inputs dele. Por
+        # isso volume/stops ficam a zero e o ativo e OBRIGATORIO (um comando =
+        # um grafico dono do ativo).
+        volume_n, sl_n, tp_n = 0.0, 0, 0
+        if ativo_n in ("", "ALL"):
+            raise ValueError("AI_ENTRY exige um ativo especifico")
     else:
         try:
             volume_n = float(volume)

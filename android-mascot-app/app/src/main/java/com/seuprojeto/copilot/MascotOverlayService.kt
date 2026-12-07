@@ -1949,10 +1949,20 @@ class MascotOverlayService : Service() {
                 return if (i >= 0) tokens.getOrNull(i + 1) else null
             }
             val iOrdem = tokens.indexOf("ORDEM")
-            val acao = (if (iOrdem >= 0) tokens.getOrNull(iOrdem + 1) else tokens.getOrNull(2))
-                ?.takeIf { it == "BUY" || it == "SELL" || it == "CLOSE_ALL" }
+            // 06/12/2026 - REGRA DO DONO: "EU NAO SEI BUY OU SELL, quero a IA
+            // decidindo". AI_ENTRY (aliases IA/AUTO) nao traz lado: o EA decide
+            // o lado pelo pipeline dele. BUY/SELL continuam a existir, mas o
+            // caminho normal passa a ser "deixa a IA escolher".
+            val acaoBruto = (if (iOrdem >= 0) tokens.getOrNull(iOrdem + 1) else tokens.getOrNull(2))
+                ?.uppercase()
+            val acao = when (acaoBruto) {
+                "BUY", "SELL", "CLOSE_ALL" -> acaoBruto
+                "AI_ENTRY", "IA", "AUTO", "AUTO_ENTRY" -> "AI_ENTRY"
+                else -> null
+            }
             val ativo = campo("ATIVO").orEmpty().trim('/')
-            val volume = (campo("LOTE") ?: "0.01").replace(",", ".").toDoubleOrNull() ?: 0.01
+            val volume = if (acao == "AI_ENTRY") 0.0
+                         else (campo("LOTE") ?: "0.01").replace(",", ".").toDoubleOrNull() ?: 0.01
             val sl = campo("SLPTS")?.toIntOrNull() ?: 0
             val tp = campo("TPPTS")?.toIntOrNull() ?: 0
 
