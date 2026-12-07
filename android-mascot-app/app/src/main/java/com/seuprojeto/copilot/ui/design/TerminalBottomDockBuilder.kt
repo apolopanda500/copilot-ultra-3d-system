@@ -25,9 +25,10 @@ object TerminalBottomDockBuilder {
         onLimparVisorAba: () -> Unit,
         onNotificarStatus: (String) -> Unit
     ): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val dockRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
-            background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(Color.parseColor("#0B1220")); setStroke(dp(context, 2), Color.parseColor("#233862")) }
+            background = GradientDrawable().apply { cornerRadius = dp(context, 12).toFloat(); setColor(tema.bgCard()); setStroke(dp(context, 2), tema.borderCard()) }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(context, 6), 0, 0) }
         }
 
