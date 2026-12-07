@@ -136,7 +136,8 @@ object ChartFullscreenAndLiveNewsAddon {
         simboloAtual: String,
         onTrocarTimeframe: (String) -> Unit,
         onAbrirIndicadores: () -> Unit = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } },
-        onAbrirScripts: () -> Unit = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } }
+        onAbrirScripts: () -> Unit = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
+        onSincronizarAoSair: () -> Unit = {}
     ) {
         val parentOriginal = chartView.parent as? ViewGroup ?: return
         val indexOriginal = parentOriginal.indexOfChild(chartView)
@@ -320,6 +321,7 @@ object ChartFullscreenAndLiveNewsAddon {
             chartView.layoutParams = paramsOriginais
             if (indexOriginal in 0..parentOriginal.childCount) parentOriginal.addView(chartView, indexOriginal) else parentOriginal.addView(chartView)
             chartView.postInvalidate(); chartView.invalidate()
+            runCatching { onSincronizarAoSair() }
         }
         dialog.show()
     }

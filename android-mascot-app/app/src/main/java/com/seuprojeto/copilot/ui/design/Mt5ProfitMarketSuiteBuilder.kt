@@ -364,6 +364,51 @@ object Mt5ProfitMarketSuiteBuilder {
         // =========================================================================
         val cardChart = criarCardDark(context, "#1E3A8A")
 
+        val painelCamadasAtivas = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(context, 4), 0, dp(context, 2))
+        }
+        fun atualizarPainelCamadas() {
+            painelCamadasAtivas.removeAllViews()
+            val temaAtual = AppGlobalThemeEngine.obterTemaAtual(context)
+            val simbNow = obterAtivoFocado(context)
+            val inds = TradingViewProWorkspaceEngine.LISTA_INDICADORES.filter { it.ativo }.map { it.id to it.nome }
+            val scs = ChartRealScriptEngine.listarScriptsAtivos(context).map { "SC:${it.id}" to it.titulo }
+            val des = ChartInteractiveDrawingToolsEngine.listarEstudosDoAtivo(simbNow).mapIndexed { idx, d -> "DR:$idx" to d.tipo.name }
+            val lista = inds + scs + des
+
+            if (lista.isEmpty()) {
+                painelCamadasAtivas.addView(TextView(context).apply {
+                    text = "Camadas ativas: nenhuma (use Indicadores, Script ou Ferramentas)"
+                    textSize = 9.5f
+                    setTextColor(temaAtual.textSecondary())
+                })
+                return
+            }
+            val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((chave, rotulo) in lista) {
+                val chip = TextView(context).apply {
+                    text = "$rotulo  ✕"
+                    textSize = 9.5f
+                    AppGlobalThemeEngine.estilizarBotaoPadrao(context, this, AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
+                    setOnClickListener {
+                        when {
+                            chave.startsWith("SC:") -> ChartRealScriptEngine.removerScriptPorId(context, chave.removePrefix("SC:"))
+                            chave.startsWith("DR:") -> ChartInteractiveDrawingToolsEngine.removerEstudo(simbNow, chave.removePrefix("DR:").toIntOrNull() ?: -1)
+                            else -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == chave }?.ativo = false
+                        }
+                        chartView.postInvalidate()
+                        atualizarPainelCamadas()
+                    }
+                }
+                row.addView(chip)
+            }
+            scroll.addView(row)
+            painelCamadasAtivas.addView(scroll)
+        }
+        atualizarPainelCamadas()
         val rowTopTools = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -438,7 +483,8 @@ object Mt5ProfitMarketSuiteBuilder {
                 simboloAtual = obterAtivoFocado(context),
                 onTrocarTimeframe = onTrocarTimeframe,
                 onAbrirIndicadores = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } },
-                onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } }
+                onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
+                onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
             )
         })
         cardChart.addView(rowTopTools)
@@ -662,6 +708,8 @@ object Mt5ProfitMarketSuiteBuilder {
         rowTamanho.addView(btnTam("Indicador -") { aplicarRatioIndicador(-0.03f) })
         rowTamanho.addView(btnTam("Indicador +") { aplicarRatioIndicador(0.03f) })
         cardChart.addView(rowTamanho)
+
+        cardChart.addView(painelCamadasAtivas)
 
         val txtPressao = TextView(context).apply {
             text = "Fluxo Profit: 55% Comprador · 45% Vendedor"
@@ -1653,3 +1701,4 @@ object Mt5ProfitMarketSuiteBuilder {
         }
     }
 }
+

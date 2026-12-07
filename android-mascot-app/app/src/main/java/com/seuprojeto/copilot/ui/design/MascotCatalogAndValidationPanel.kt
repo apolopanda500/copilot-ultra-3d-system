@@ -58,13 +58,14 @@ object MascotCatalogAndValidationPanel {
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
 
+        val temaCard = AppGlobalThemeEngine.obterTemaAtual(context)
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 12).toFloat()
-                setColor(Color.parseColor(FUNDO))
-                setStroke(dp(context, 2), Color.parseColor(BORDA))
+                setColor(temaCard.bgCard())
+                setStroke(dp(context, 2), temaCard.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -73,12 +74,12 @@ object MascotCatalogAndValidationPanel {
         }
         root.addView(card)
 
-        card.addView(chipTitulo(context, "🧬 CATÁLOGO DO MASCOTE · VALIDAÇÃO 10/10"))
+        card.addView(chipTitulo(context, "CATÁLOGO DO MASCOTE • VALIDAÇÃO 10/10"))
 
         val txtChecklist = TextView(context).apply {
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.parseColor(CINZA))
+            setTextColor(temaCard.textSecondary())
             setPadding(0, 0, 0, dp(context, 6))
         }
         card.addView(txtChecklist)
