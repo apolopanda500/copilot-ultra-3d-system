@@ -408,10 +408,13 @@ object ChartFullscreenAndLiveNewsAddon {
             scrollTf.scrollTo(x, 0)
         }
 
+
         // 2. BARRA DE FERRAMENTAS & INDICADORES (compacta, sem sobrepor o canvas)
+        // Recolhida por padrão: o gráfico ocupa 100% da altura; 🛠 na topBar expande sob demanda.
         val toolsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFocusable = false
+            visibility = View.GONE
             setBackgroundColor(bgBarra)
             setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -462,6 +465,12 @@ object ChartFullscreenAndLiveNewsAddon {
             chartView.invalidate()
         })
         toolsScroll.addView(rowTools)
+
+        // Botão compacto que expande/recolhe a barra de ferramentas sob demanda.
+        val btnToggleTools = pill("🛠", cianoLive, Color.parseColor("#111827")) {
+            toolsScroll.visibility = if (toolsScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        topBar.addView(btnToggleTools)
 
         // Barra de ferramentas recolhida por padrão (estilo live): o botão 🛠 expande quando o usuário desenha.
         toolsScroll.visibility = View.GONE

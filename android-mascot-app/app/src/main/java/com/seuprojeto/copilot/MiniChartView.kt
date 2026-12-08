@@ -207,6 +207,7 @@ private fun sp(v: Float) = v * d * 0.96f
     }
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#B4C4DA"); textSize = sp(9.5f); textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
     }
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#8A9BB3"); textSize = sp(8.5f); textAlign = Paint.Align.CENTER
@@ -262,6 +263,25 @@ private fun sp(v: Float) = v * d * 0.96f
     private val scrollBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val scrollFgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val comparePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.5f, d * 1.2f); color = Color.parseColor("#FF9100") }
+
+    // Throttle de ticks de rede: durante gesto (pan/pinch) redesenha a cada frame;
+    // fora de gesto, agrupa ticks em ~15 FPS (65 ms) em vez de invalidar a cada pacote.
+    private var emGestoToque = false
+    private var tickInvalidatePend = false
+    private val tickInvalidateRunnable = Runnable {
+        tickInvalidatePend = false
+        postInvalidateOnAnimation()
+    }
+
+    private fun invalidateCoalescedDeTick() {
+        if (emGestoToque) {
+            postInvalidateOnAnimation()
+            return
+        }
+        if (tickInvalidatePend) return
+        tickInvalidatePend = true
+        postDelayed(tickInvalidateRunnable, 65L)
+    }
     private val chipCenterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val emptyTitlePaint = Paint(textPaint).apply { textSize = sp(13f); color = Color.parseColor("#F87171") }
     private val areaFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -383,6 +403,7 @@ private fun sp(v: Float) = v * d * 0.96f
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    emGestoToque = true
                     pararFling()
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
@@ -456,6 +477,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    emGestoToque = false
                     removeCallbacks(longPressRunnable)
                     val wasCrosshairDrag = arrastandoCrosshair
                     val wasPinching = isPinching
@@ -541,6 +563,9 @@ private fun sp(v: Float) = v * d * 0.96f
         velocityTracker?.recycle()
         velocityTracker = null
         removeCallbacks(longPressRunnable)
+        removeCallbacks(tickInvalidateRunnable)
+        tickInvalidatePend = false
+        emGestoToque = false
         runCatching { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = null }
         super.onDetachedFromWindow()
     }
@@ -625,7 +650,7 @@ private fun sp(v: Float) = v * d * 0.96f
             if (seguirAoVivoSempre) offsetXCandles = -8f
             else if (offsetXCandles != -8f) offsetXCandles += 1f
             clampOffset()
-            postInvalidateOnAnimation()
+            invalidateCoalescedDeTick()
             return
         }
         fun setAt(list: List<Double>, idx: Int, v: Double): List<Double> {
@@ -636,7 +661,7 @@ private fun sp(v: Float) = v * d * 0.96f
         closes = setAt(closes, last, preco)
         if (last in highs.indices) highs = setAt(highs, last, maxOf(highs[last], preco))
         if (last in lows.indices) lows = setAt(lows, last, minOf(lows[last], preco))
-        postInvalidateOnAnimation()
+        invalidateCoalescedDeTick()
     }
 
     private fun inferIntervalMs(): Long {
@@ -959,7 +984,7 @@ private fun sp(v: Float) = v * d * 0.96f
         tickPaint.strokeWidth = dp(1f)
         axisPaint.color = if (isLightAxis) Color.parseColor("#5B6B82") else Color.parseColor("#8FA3BF")
         axisPaint.textSize = sp(9.5f)
-        axisPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        gridPaint.color = Color.argb(26, 148, 163, 184)
         run {
             // Quantidade de divisões se adapta à altura útil e ao zoom atual:
             // quanto mais afastado o zoom, menos rótulos e com valores "redondos".
@@ -975,11 +1000,11 @@ private fun sp(v: Float) = v * d * 0.96f
                 guarda++
                 val y = yOf(valor).toFloat()
                 if (y in (topo + dp(1f))..(precoBottom - dp(1f))) {
-                    gridPaint.color = Color.argb(26, 148, 163, 184)
                     canvas.drawLine(padLeft, y, right, y, gridPaint)
-                    canvas.drawLine(right, y, right + dp(5f), y, tickPaint)
+                    canvas.drawLine(right, y, right + dp(3f), y, tickPaint)
                     val rotulo = fmtPrice(valor)
-                    val longeDaEtiqueta = kotlin.math.abs(y - yPrecoAtualTag) >= dp(18f)
+                    // Folga maior abaixo da etiqueta: ali fica o relógio em ms sob o badge.
+                    val longeDaEtiqueta = y < yPrecoAtualTag - dp(18f) || y > yPrecoAtualTag + dp(26f)
                     val longeDoAnterior = kotlin.math.abs(y - ultimoY) >= alturaTexto
                     if (longeDaEtiqueta && longeDoAnterior && rotulo != ultimoTexto) {
                         canvas.drawText(rotulo, w - dp(5f), y + dp(3f), axisPaint)
@@ -997,7 +1022,7 @@ private fun sp(v: Float) = v * d * 0.96f
             linhaAtualPaint.color = Color.argb(185, Color.red(corAtual), Color.green(corAtual), Color.blue(corAtual))
             canvas.drawLine(padLeft, yAtualReal, right, yAtualReal, linhaAtualPaint)
         }
-        canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, tickPaint.apply { color = corAtual; strokeWidth = dp(1.2f) })
+        canvas.drawLine(right, yPrecoAtualTag, right + dp(3f), yPrecoAtualTag, tickPaint.apply { color = corAtual; strokeWidth = dp(1.2f) })
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
         val passosTempo = 4
@@ -1157,16 +1182,19 @@ private fun sp(v: Float) = v * d * 0.96f
         canvas.drawRoundRect(rectTmp, dp(4f), dp(4f), tagBgPaint)
         tagTextPaint.textSize = sp(9.5f)
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
-        // horário real da última atualização de preço (à esquerda do eixo, sem sobrepor)
+        // Relógio em ms sob o badge, dentro da coluna do eixo (nunca sobre os rótulos da escala,
+        // que já pulam a faixa yTag-18dp..yTag+26dp). Perto da borda inferior, vai para cima do badge.
         run {
             val hh = fmtClockMs.format(Date())
-            val bx2 = right - dp(4f)
-            val by2 = (yTag - dp(13f)).coerceAtLeast(dp(22f))
-            val tw2 = clockPaint.measureText(hh)
-            clockBgPaint.color = Color.argb(160, 15, 23, 42)
-            rectTmp.set(bx2 - tw2 - dp(5f), by2 - dp(8f), bx2 + dp(1f), by2 + dp(3f))
-            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), clockBgPaint)
-            canvas.drawText(hh, bx2, by2, clockPaint)
+            val clockH = dp(12f)
+            var clockTop = yTag + dp(10f)
+            if (clockTop + clockH > precoBottom - dp(2f)) clockTop = yTag - dp(10f) - clockH
+            clockTop = clockTop.coerceAtLeast(topo)
+            clockBgPaint.color = if (isLightAxis) Color.parseColor("#E2E8F0") else Color.parseColor("#0F172A")
+            rectTmp.set(w - axisW + dp(2f), clockTop, w - dp(2f), clockTop + clockH)
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), clockBgPaint)
+            val baselineClock = rectTmp.centerY() - (clockPaint.descent() + clockPaint.ascent()) / 2f
+            canvas.drawText(hh, w - dp(5f), baselineClock, clockPaint)
         }
 
 

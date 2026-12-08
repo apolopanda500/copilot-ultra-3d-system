@@ -127,24 +127,37 @@ object MarketData {
         } catch (_: Exception) { null }
     }
 
+    /**
+     * Bases públicas oficiais da Binance: a principal pode sofrer bloqueio regional
+     * (geo-restrição/ISP); `api.binance.vision` é o espelho público de dados de
+     * mercado da própria Binance e responde sem esse bloqueio.
+     */
+    private val BINANCE_BASES = listOf("https://api.binance.com", "https://api.binance.vision")
+
     /** Cotações cripto em tempo real via Binance (lastPrice + priceChangePercent). */
     private fun binanceQuotes(): Map<String, Quote> {
-        val out = mutableMapOf<String, Quote>()
-        return try {
-            val symbols = BINANCE.values.joinToString(",") { "\"$it\"" }
-            val url = "https://api.binance.com/api/v3/ticker/24hr?symbols=[$symbols]"
-            client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
-                if (!res.isSuccessful) return emptyMap()
-                val arr = org.json.JSONArray(res.body?.string().orEmpty())
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val sym = o.optString("symbol")
-                    val display = BINANCE.entries.firstOrNull { it.value == sym }?.key ?: continue
-                    out[display] = Quote(display, o.optDouble("lastPrice", 0.0), o.optDouble("priceChangePercent", 0.0))
+        val symbols = BINANCE.values.joinToString(",") { "\"$it\"" }
+        for (base in BINANCE_BASES) {
+            try {
+                val url = "$base/api/v3/ticker/24hr?symbols=[$symbols]"
+                val out = client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                    if (!res.isSuccessful) return@use mutableMapOf<String, Quote>()
+                    val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                    val m = mutableMapOf<String, Quote>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        val sym = o.optString("symbol")
+                        val display = BINANCE.entries.firstOrNull { it.value == sym }?.key ?: continue
+                        m[display] = Quote(display, o.optDouble("lastPrice", 0.0), o.optDouble("priceChangePercent", 0.0))
+                    }
+                    m
                 }
+                if (out.isNotEmpty()) return out
+            } catch (_: Exception) {
+                // Falha de rede/DNS nesta base: tenta o espelho na próxima volta.
             }
-            out
-        } catch (_: Exception) { out }
+        }
+        return emptyMap()
     }
 
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(10)
@@ -177,6 +190,18 @@ object MarketData {
             try { future.get(12, TimeUnit.SECONDS)?.let { quotes[display] = it } } catch (_: Exception) {}
         }
         quotes.putAll(binanceQuotes())
+        // Cripto em paralelo via Yahoo (símbolos reais do universo) apenas para os pares
+        // que a Binance não entregou: a lista de criptos nunca fica vazia por bloqueio de uma fonte.
+        val cripto = UNIVERSO["CRIPTO"].orEmpty()
+        val faltantes = cripto.filter { it.first !in quotes }
+        if (faltantes.isNotEmpty()) {
+            val futurosCripto = faltantes.map { (display, yahooSymbol) ->
+                display to pool.submit<Quote?> { yahooQuote(yahooSymbol)?.copy(nome = display) }
+            }
+            for ((display, future) in futurosCripto) {
+                try { future.get(12, TimeUnit.SECONDS)?.let { quotes[display] = it } } catch (_: Exception) {}
+            }
+        }
         if (quotes.isNotEmpty()) {
             synchronized(quotesCacheLock) { quotesCache = CacheEntry(agora, quotes) }
             if (context != null) salvarQuotesCacheOffline(context, quotes)
@@ -420,32 +445,39 @@ object MarketData {
         return agregar(direto, tf.fatorAgregacao, tf.id)
     }
 
-    /** Cripto: klines reais da Binance (OHLCV) em qualquer timeframe. */
+    /** Cripto: klines reais da Binance (OHLCV) em qualquer timeframe, com failover para o espelho oficial. */
     private fun binanceCandles(displaySymbol: String, tf: Timeframe): Candles {
         val pair = BINANCE[displaySymbol] ?: return vazioCandles
-        return try {
-            val limite = when (tf.id) {
-                "1m" -> 300; "5m", "15m" -> 300; "1h" -> 300; "4h" -> 300; else -> 200
-            }
-            val url = "https://api.binance.com/api/v3/klines?symbol=$pair&interval=${tf.binanceInterval}&limit=$limite"
-            client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
-                if (!res.isSuccessful) return vazioCandles
-                val arr = org.json.JSONArray(res.body?.string().orEmpty())
-                val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
-                val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
-                val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
-                for (i in 0 until arr.length()) {
-                    val k = arr.optJSONArray(i) ?: continue
-                    if (k.length() < 6) continue
-                    o += k.optDouble(1, Double.NaN); h += k.optDouble(2, Double.NaN)
-                    l += k.optDouble(3, Double.NaN); c += k.optDouble(4, Double.NaN)
-                    v += k.optDouble(5, 0.0); t += k.optLong(0, 0L)
+        val limite = when (tf.id) {
+            "1m", "5m", "15m", "1h", "4h" -> 300; else -> 200
+        }
+        fun tentar(base: String): Candles? {
+            return try {
+                val url = "$base/api/v3/klines?symbol=$pair&interval=${tf.binanceInterval}&limit=$limite"
+                client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                    val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+                    val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+                    val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+                    for (i in 0 until arr.length()) {
+                        val k = arr.optJSONArray(i) ?: continue
+                        if (k.length() < 6) continue
+                        o += k.optDouble(1, Double.NaN); h += k.optDouble(2, Double.NaN)
+                        l += k.optDouble(3, Double.NaN); c += k.optDouble(4, Double.NaN)
+                        v += k.optDouble(5, 0.0); t += k.optLong(0, 0L)
+                    }
+                    val limpo = Candles(o, h, l, c, v, t, "Binance", tf.id)
+                    if (limpo.open.any { it.isNaN() }) return@use null
+                    if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
                 }
-                val limpo = Candles(o, h, l, c, v, t, "Binance", tf.id)
-                if (limpo.open.any { it.isNaN() }) return vazioCandles
-                return if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
-            }
-        } catch (_: Exception) { vazioCandles }
+            } catch (_: Exception) { null }
+        }
+        for (base in BINANCE_BASES) {
+            val r = tentar(base)
+            if (r != null && r.valido) return r
+        }
+        return vazioCandles
     }
 
     /**
