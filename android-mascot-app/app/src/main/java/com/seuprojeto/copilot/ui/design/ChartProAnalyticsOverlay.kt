@@ -231,7 +231,7 @@ object ChartProAnalyticsOverlay {
         val y30 = bottom - (30f / 100f) * h
         canvas.drawLine(8f, y70, larguraCandles - 8f, y70, paintRsiZone)
         canvas.drawLine(8f, y30, larguraCandles - 8f, y30, paintRsiZone)
-        canvas.drawText("RSI14", 12f, top + 16f, paintRsiTxt)
+        canvas.drawText("RSI(14)", (offsetX - passoX / 2f).coerceAtLeast(2f), top + 16f, paintRsiTxt)
         canvas.drawText("70", larguraCandles - 34f, y70 - 2f, paintRsiTxt)
         canvas.drawText("30", larguraCandles - 34f, y30 - 2f, paintRsiTxt)
 
@@ -285,7 +285,7 @@ object ChartProAnalyticsOverlay {
         fun y(v: Float): Float = top + h / 2f - (v / maxAbs) * (h / 2f * 0.9f)
         val y0 = y(0f)
         canvas.drawLine(8f, y0, larguraCandles - 8f, y0, paintRsiZone)
-        canvas.drawText("MACD", 12f, top + 14f, paintRsiTxt)
+        canvas.drawText("MACD", (offsetX - passoX / 2f).coerceAtLeast(2f), top + 14f, paintRsiTxt)
         val pathM = Path(); val pathS = Path(); var im=false; var isS=false
         for (i in 26 until candles.size) {
             val x = offsetX + i * passoX

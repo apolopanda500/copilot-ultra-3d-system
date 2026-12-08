@@ -64,7 +64,7 @@ object InstitutionalOrderflowTerminalEngine {
     @Volatile private var tentativasReconexao = 0
     @Volatile private var ultimoEmitMs = 0L
     private const val EMIT_MIN_MS = 250L
-    private const val MAX_RECONEXOES = 5
+    private const val MAX_RECONEXOES = 100000 // praticamente ilimitado: terminal 24/7 não morre após 5 falhas
 
     private val niveisDom = LinkedList<NivelDom>()
     private val tradesRecentes = LinkedList<TradeExecutado>()

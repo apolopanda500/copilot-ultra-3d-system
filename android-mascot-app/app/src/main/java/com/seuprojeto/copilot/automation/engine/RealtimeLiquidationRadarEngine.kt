@@ -107,7 +107,7 @@ object RealtimeLiquidationRadarEngine {
     @Volatile private var reconectarAgendado = false
     @Volatile private var tentativasReconexao = 0
     private var reconexaoRunnable: Runnable? = null
-    private const val MAX_RECONEXOES = 5
+    private const val MAX_RECONEXOES = 100000 // praticamente ilimitado: radar 24/7 não morre após 5 falhas
 
     @Volatile var totalLongLiquidadoUsd: Double = 0.0
         private set

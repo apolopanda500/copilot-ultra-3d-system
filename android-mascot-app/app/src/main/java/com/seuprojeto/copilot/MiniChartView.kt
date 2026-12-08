@@ -160,7 +160,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
     private val headerH get() = dp(62f)
     private val timeAxisH get() = dp(18f)
-    private val axisW get() = dp(82f)
+    private val axisW get() = dp(48f)
     private val padLeft get() = dp(8f)
 
     // ---------------- Paints ----------------
@@ -613,57 +613,71 @@ private fun sp(v: Float) = v * d * 0.96f
         if (range <= 0.0 || precoBottom <= topo) return
         val precoH = precoBottom - topo
 
-        val agoraMs = android.os.SystemClock.elapsedRealtime()
-        if (agoraMs - lateralHeatCacheMs >= 1000L) {
-            lateralHeatCacheMs = agoraMs
-            val baseAtivo = symbol.replace("-", "").replace("/", "").uppercase(Locale.US)
-                .removeSuffix("USDT").removeSuffix("USD")
-            val niveis = ArrayList<Pair<Double, Double>>(32)
-            val todasLiqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
-            val liqsAtivo = todasLiqs.filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
-            (if (liqsAtivo.isNotEmpty()) liqsAtivo else todasLiqs).forEach { liq ->
-                if (liq.preco in minVal..maxVal && liq.valorUsd > 0.0) niveis += liq.preco to liq.valorUsd
+        data class NivelCalor(val preco: Double, val valorUsd: Double)
+        val niveis = ArrayList<NivelCalor>(64)
+        val baseAtivo = symbol.replace("-", "").replace("/", "").uppercase(Locale.US)
+            .removeSuffix("USDT").removeSuffix("USD")
+
+        runCatching {
+            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
+            val filtradas = liqs.filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
+            for (item in (if (filtradas.isNotEmpty()) filtradas else liqs)) {
+                if (item.preco in minVal..maxVal && item.valorUsd > 0.0) niveis.add(NivelCalor(item.preco, item.valorUsd))
             }
-            runCatching { com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterClustersSnapshot() }
-                .getOrNull()?.forEach { c ->
-                    if (c.preco in minVal..maxVal && c.valorUsd > 0.0) niveis += c.preco to c.valorUsd
-                }
-            lateralHeatCache = niveis.sortedByDescending { it.second }.take(16)
         }
-        val fonte = lateralHeatCache.filter { it.first in minVal..maxVal }
-        if (fonte.isEmpty()) return
-        val maxUsd = fonte.maxOf { it.second }.coerceAtLeast(1.0)
-        val bandaH = dp(13f)
+        if (niveis.size < 6) {
+            runCatching {
+                for (c in com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterClustersSnapshot()) {
+                    if (c.preco in minVal..maxVal && c.valorUsd > 0.0) niveis.add(NivelCalor(c.preco, c.valorUsd))
+                }
+            }
+        }
+        if (niveis.isEmpty()) {
+            runCatching {
+                val dom = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot()
+                for (n in dom) {
+                    val usdBid = n.qtdBid * n.preco
+                    val usdAsk = n.qtdAsk * n.preco
+                    val v = max(usdBid, usdAsk)
+                    if (n.preco in minVal..maxVal && v > 0.0) niveis.add(NivelCalor(n.preco, v))
+                }
+            }
+        }
+
+        if (niveis.isEmpty()) return
+        val maxUsd = niveis.maxOf { it.valorUsd }.coerceAtLeast(1.0)
+        val bandaH = dp(10f)
         var ultimoYDesenhado = Float.NEGATIVE_INFINITY
-        for ((precoNivel, valorUsd) in fonte) {
-            val y = (topo + ((maxVal - precoNivel) / range) * precoH).toFloat()
+
+        for (item in niveis.sortedByDescending { it.valorUsd }.take(20)) {
+            val y = (topo + ((maxVal - item.preco) / range) * precoH).toFloat()
             if (y < topo + bandaH || y > precoBottom - bandaH) continue
-            if (abs(y - ultimoYDesenhado) < bandaH + dp(2f)) continue
+            if (abs(y - ultimoYDesenhado) < bandaH + dp(1f)) continue
 
-            val ratio = (valorUsd / maxUsd).toFloat().coerceIn(0f, 1f)
+            val ratio = (item.valorUsd / maxUsd).toFloat().coerceIn(0f, 1f)
             val (corFundo, corBorda, corTexto) = when {
-                ratio >= 0.72f -> Triple(Color.argb(165, 250, 204, 21), Color.parseColor("#FACC15"), Color.parseColor("#090D16"))
-                ratio >= 0.40f -> Triple(Color.argb(135, 0, 229, 255), Color.parseColor("#00E5FF"), Color.parseColor("#E0F7FA"))
-                else -> Triple(Color.argb(125, 124, 58, 237), Color.parseColor("#A78BFA"), Color.parseColor("#EDE9FE"))
+                ratio >= 0.75f -> Triple(Color.argb(220, 245, 158, 11), Color.parseColor("#FCD34D"), Color.parseColor("#111827"))
+                ratio >= 0.45f -> Triple(Color.argb(190, 14, 165, 233), Color.parseColor("#38BDF8"), Color.parseColor("#F0F9FF"))
+                else -> Triple(Color.argb(170, 124, 58, 237), Color.parseColor("#A78BFA"), Color.parseColor("#F5F3FF"))
             }
-            val larguraBarra = ((axisRight - axisLeft - dp(4f)) * (0.48f + ratio * 0.52f))
-            rectTmp.set(axisLeft + dp(2f), y - bandaH / 2f, axisLeft + dp(2f) + larguraBarra, y + bandaH / 2f)
 
+            rectTmp.set(axisLeft + dp(1f), y - bandaH / 2f, axisRight - dp(1f), y + bandaH / 2f)
             lateralHeatBgPaint.color = corFundo
-            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), lateralHeatBgPaint)
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), lateralHeatBgPaint)
             lateralHeatBorderPaint.color = corBorda
-            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), lateralHeatBorderPaint)
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), lateralHeatBorderPaint)
 
-            val valorFmt = if (valorUsd >= 1_000_000.0) {
-                String.format(Locale.US, "$%.1fM", valorUsd / 1_000_000.0)
-            } else {
-                String.format(Locale.US, "$%.0fK", valorUsd / 1_000.0)
-            }
+            val valorFmt = if (item.valorUsd >= 1_000_000.0) String.format(Locale.US, "$%.1fM", item.valorUsd / 1_000_000.0)
+            else String.format(Locale.US, "$%.0fK", item.valorUsd / 1_000.0)
+            lateralHeatTxtPaint.textSize = sp(6.8f)
             lateralHeatTxtPaint.color = corTexto
             val baseline = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
-            canvas.drawText(valorFmt, axisLeft + dp(5f), baseline, lateralHeatTxtPaint)
+            canvas.drawText(valorFmt, axisLeft + dp(2f), baseline, lateralHeatTxtPaint)
 
-            if (lateralHeatCount < lateralHeatYs.size) lateralHeatYs[lateralHeatCount++] = y
+            if (lateralHeatCount < lateralHeatYs.size) {
+                lateralHeatYs[lateralHeatCount] = y
+                lateralHeatCount++
+            }
             ultimoYDesenhado = y
         }
     }
@@ -1063,7 +1077,7 @@ private fun sp(v: Float) = v * d * 0.96f
             volMediaPaint.color = Color.parseColor("#F59E0B")
             ema9Paint.color = Color.parseColor("#F59E0B")
         }
-        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#070B14")
+        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#0B1220")
         canvas.drawRect(right, topo, w, baseTotal, axisBgPaint)
         bordaEixoPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#182234")
         bordaEixoPaint.strokeWidth = dp(1f)

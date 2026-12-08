@@ -867,6 +867,26 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 _FUSO_BR = _tz(_td(hours=-3))
 _COPILOT_TOKEN = os.environ.get("COPILOT_TOKEN", "").strip()
+
+
+def _token_confere(x_copilot_token: Optional[str] = None, x_token: Optional[str] = None, authorization: Optional[str] = None) -> bool:
+    """Aceita X-Copilot-Token, x-token ou Authorization: Bearer <token> igualmente."""
+    if not _COPILOT_TOKEN:
+        return True
+    for cand in (x_copilot_token, x_token):
+        if cand and cand.strip() == _COPILOT_TOKEN:
+            return True
+    if authorization:
+        auth = authorization.strip()
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip() == _COPILOT_TOKEN
+        return auth == _COPILOT_TOKEN
+    return False
+
+
+def _exigir_token(x_copilot_token: Optional[str] = None, x_token: Optional[str] = None, authorization: Optional[str] = None):
+    if not _token_confere(x_copilot_token, x_token, authorization):
+        raise HTTPException(status_code=401, detail="Token inválido ou ausente (X-Copilot-Token). Informe o COPILOT_TOKEN configurado no Render.")
 _STATE_FILE = _Path(__file__).resolve().parent / "hub_persistent_state.json"
 
 _ESTADO_DISPOSITIVOS: Dict[str, Any] = {}
@@ -919,8 +939,7 @@ class ComandoPayload(BaseModel):
     origem: str = "CONSOLE_WEB"
 
 
-@app.get("/api/live-snapshot")
-def live_snapshot():
+def _snapshot_dados():
     agora = time.time()
     dispositivos = {}
     for dev_id, info in _ESTADO_DISPOSITIVOS.items():
@@ -937,6 +956,12 @@ def live_snapshot():
         "fila_pendentes": list(_FILA_COMANDOS_MASCOTE),
         "historico": list(_HISTORICO_EVENTOS),
     }
+
+
+@app.get("/api/live-snapshot")
+def live_snapshot(x_copilot_token: Optional[str] = Header(default=None), x_token: Optional[str] = Header(default=None), authorization: Optional[str] = Header(default=None)):
+    _exigir_token(x_copilot_token, x_token, authorization)
+    return _snapshot_dados()
 
 
 @app.post("/heartbeat")
@@ -965,9 +990,8 @@ def heartbeat_android(payload: HeartbeatPayload):
 
 
 @app.post("/comando")
-def comando_mascote(cmd: ComandoPayload, x_copilot_token: Optional[str] = Header(default=None)):
-    if _COPILOT_TOKEN and x_copilot_token != _COPILOT_TOKEN:
-        raise HTTPException(status_code=401, detail="Token inválido ou ausente (X-Copilot-Token)")
+def comando_mascote(cmd: ComandoPayload, x_copilot_token: Optional[str] = Header(default=None), x_token: Optional[str] = Header(default=None), authorization: Optional[str] = Header(default=None)):
+    _exigir_token(x_copilot_token, x_token, authorization)
     with _LOCK_MASCOTE:
         item = {
             "comando": cmd.comando.upper(),
@@ -987,7 +1011,7 @@ def comando_mascote(cmd: ComandoPayload, x_copilot_token: Optional[str] = Header
 
 @app.get("/mascote/fila")
 def mascote_fila_status():
-    return live_snapshot()
+    return _snapshot_dados()
 
 
 # ============================================================================
@@ -1075,7 +1099,7 @@ def painel_v5():
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Copilot Ultra 3D — Command Center v10.1</title>
+<title>Copilot Ultra 3D — Command Center v13.0</title>
 <style>
 :root{--bg:#060911;--card:#0F1626;--border:#1E2D4A;--cyan:#00E5FF;--purple:#7C4DFF;--gold:#FFD600;--green:#00E676;--red:#FF1744;--text:#F8FAFC;--muted:#94A3B8}
 *{box-sizing:border-box}
@@ -1109,7 +1133,7 @@ input,select{width:100%;background:#080C16;border:1px solid var(--border);color:
 <body>
 <div class="wrap">
 <div class="header">
-<h1>🛰️ COPILOT ULTRA 3D — COMMAND CENTER v10.1</h1>
+<h1>🛰️ COPILOT ULTRA 3D — COMMAND CENTER v13.0</h1>
 <div class="clock" id="relogioBr">Sincronizando BRT...</div>
 </div>
 
@@ -1132,7 +1156,9 @@ input,select{width:100%;background:#080C16;border:1px solid var(--border);color:
 <option value="RADAR">📡 Varredura de Radar</option>
 </select>
 <input type="text" id="cmdTexto" placeholder="Digite a mensagem para o mascote falar..." />
-<input type="password" id="cmdToken" placeholder="Token de segurança (opcional)" />
+<input type="password" id="cmdToken" placeholder="Token de segurança (X-Copilot-Token)" />
+<button class="btn-send" onclick="salvarToken()">🔑 Salvar Token</button>
+<p id="tokenStatus" class="muted" style="margin-top:6px;"></p>
 <button class="btn-send" onclick="enviarCustom()">ENVIAR PARA O MASCOTE AGORA</button>
 <p id="feedbackEnvio" class="muted" style="margin-top:10px;"></p>
 </div>
@@ -1145,16 +1171,36 @@ input,select{width:100%;background:#080C16;border:1px solid var(--border);color:
 
 <script>
 const tokenInput = document.getElementById('cmdToken');
+const tokenStatus = document.getElementById('tokenStatus');
+function atualizarStatusToken() {
+    const t = tokenInput.value.trim();
+    if (tokenStatus) {
+        tokenStatus.innerText = t ? '🔑 Token salvo neste navegador' : '🔒 Informe o token (COPILOT_TOKEN do Render)';
+        tokenStatus.style.color = t ? '#00E676' : '#FACC15';
+    }
+}
+function salvarToken() {
+    localStorage.setItem('copilot_hub_token', tokenInput.value.trim());
+    atualizarStatusToken();
+    atualizarPainel();
+}
+function tokenHeaders(extra) {
+    const h = Object.assign({}, extra || {});
+    const t = tokenInput.value.trim();
+    if (t) { h['X-Copilot-Token'] = t; h['x-token'] = t; }
+    return h;
+}
 tokenInput.value = localStorage.getItem('copilot_hub_token') || '';
+tokenInput.addEventListener('input', () => { localStorage.setItem('copilot_hub_token', tokenInput.value.trim()); atualizarStatusToken(); });
 tokenInput.addEventListener('change', () => localStorage.setItem('copilot_hub_token', tokenInput.value.trim()));
+atualizarStatusToken();
 
 async function enviarParaHub(comando, payload) {
     const feedback = document.getElementById('feedbackEnvio');
     const token = tokenInput.value.trim();
     feedback.innerText = '⏳ Transmitindo para o Hub...';
     try {
-        const headers = { 'Content-Type': 'application/json' };
-        if (token) headers['X-Copilot-Token'] = token;
+        const headers = tokenHeaders({ 'Content-Type': 'application/json' });
         const res = await fetch('/comando', {
             method: 'POST',
             headers: headers,
@@ -1164,8 +1210,10 @@ async function enviarParaHub(comando, payload) {
             feedback.innerText = '✅ [' + comando + '] "' + payload + '" enviado! Entrega no próximo pulso.';
             atualizarPainel();
         } else {
-            const err = await res.json();
-            feedback.innerText = '❌ Bloqueado: ' + (err.detail || res.status);
+            const err = await res.json().catch(() => ({}));
+            feedback.innerText = res.status === 401
+                ? '🔒 Bloqueado (401): informe o COPILOT_TOKEN configurado no Render para liberar o controle remoto.'
+                : '❌ Bloqueado: ' + (err.detail || res.status);
         }
     } catch (e) {
         feedback.innerText = '❌ Erro de rede ao contactar o servidor.';
@@ -1181,7 +1229,11 @@ function enviarCustom() {
 }
 async function atualizarPainel() {
     try {
-        const res = await fetch('/api/live-snapshot');
+        const res = await fetch('/api/live-snapshot', { headers: tokenHeaders() });
+        if (res.status === 401) {
+            document.getElementById('listaLogs').innerHTML = '<li class="muted">🔒 Informe o COPILOT_TOKEN configurado no Render (campo acima) para ver o dispositivo conectado.</li>';
+            return;
+        }
         if (!res.ok) return;
         const data = await res.json();
         document.getElementById('relogioBr').innerText = '🕒 ' + data.servidor_br;
@@ -1375,9 +1427,8 @@ def listar_duelos():
 
 
 @app.post("/v7/mt5/escudo")
-def configurar_escudo_mt5(dados: EscudoNoticiasPayload, x_copilot_token: Optional[str] = Header(default=None)):
-    if _COPILOT_TOKEN and x_copilot_token != _COPILOT_TOKEN:
-        raise HTTPException(status_code=401, detail="Token invalido ou ausente (X-Copilot-Token).")
+def configurar_escudo_mt5(dados: EscudoNoticiasPayload, x_copilot_token: Optional[str] = Header(default=None), x_token: Optional[str] = Header(default=None), authorization: Optional[str] = Header(default=None)):
+    _exigir_token(x_copilot_token, x_token, authorization)
     ESCUDO_NOTICIAS_MT5["ativo"] = dados.ativo
     ESCUDO_NOTICIAS_MT5["motivo"] = dados.motivo
     ESCUDO_NOTICIAS_MT5["ate_timestamp"] = time.time() + (dados.minutos_duracao * 60) if dados.ativo else 0

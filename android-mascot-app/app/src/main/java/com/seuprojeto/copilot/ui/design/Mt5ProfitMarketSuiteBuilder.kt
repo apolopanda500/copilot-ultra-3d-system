@@ -109,6 +109,24 @@ object Mt5ProfitMarketSuiteBuilder {
         return if (salvo.isNotEmpty()) salvo else fallback
     }
 
+    private val BASES_STREAM_BINANCE = setOf(
+        "BTC", "ETH", "BNB", "XRP", "SOL", "ADA", "DOGE", "AVAX", "DOT", "LINK", "LTC", "TRX",
+        "MATIC", "SHIB", "ATOM", "ETC", "XLM", "BCH", "FIL", "APT", "ARB", "OP", "NEAR", "INJ"
+    )
+
+    /** Símbolo cujo book real (@depth20/@aggTrade) alimenta DOM/Trades.
+     *  Ativos sem par na Binance (Forex/commodities) usam BTCUSDT como referência rotulada. */
+    fun simboloStreamDom(simbolo: String): String {
+        val limpo = simbolo.trim().uppercase().replace("-", "").replace("/", "")
+        val base = limpo.removeSuffix("USDT").removeSuffix("USD")
+        return if (base in BASES_STREAM_BINANCE) limpo else "BTCUSD"
+    }
+
+    fun domEhReferenciaCripto(simbolo: String): Boolean {
+        val limpo = simbolo.trim().uppercase().replace("-", "").replace("/", "")
+        return simboloStreamDom(simbolo) != limpo
+    }
+
     fun salvarAtivoFocado(context: Context, simbolo: String) {
         val limpo = simbolo.trim().uppercase()
         if (limpo.isNotEmpty()) {
@@ -701,7 +719,7 @@ object Mt5ProfitMarketSuiteBuilder {
             root.addView(criarPainelInstitucionalOrderflow(context, simboloTerminal, onAtualizarGrafico))
             if (simboloTerminal.isNotBlank()) {
                 com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-                    .iniciarStreamOrderflow(context, simboloTerminal, onAtualizarGrafico)
+                    .iniciarStreamOrderflow(context, simboloStreamDom(simboloTerminal), onAtualizarGrafico)
             }
         }
 
@@ -764,7 +782,7 @@ object Mt5ProfitMarketSuiteBuilder {
         cardQuotes.addView(rowHeadQuotes)
 
         val edtBusca = EditText(context).apply {
-            hint = "Buscar símbodo no MetaTrader / Profit..."
+            hint = "Buscar símbolo no MetaTrader / Profit..."
             textSize = 11f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#64748B"))
@@ -858,7 +876,7 @@ object Mt5ProfitMarketSuiteBuilder {
                         onSelecionarAtivo(item.simbolo)
                         if (item.simbolo.isNotBlank()) {
                             com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-                                .iniciarStreamOrderflow(context, item.simbolo) {
+                                .iniciarStreamOrderflow(context, simboloStreamDom(item.simbolo)) {
                                     chartView.postInvalidate()
                                     chartView.invalidate()
                                 }
@@ -1657,7 +1675,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val card = criarCardDark(context, "#00C2A8")
 
         val titulo = TextView(context).apply {
-            text = "TERMINAL INSTITUCIONAL · DOM / TRADES (${simbolo.ifBlank { "--" }})"
+            text = if (domEhReferenciaCripto(simbolo)) "TERMINAL INSTITUCIONAL · DOM / TRADES (BTCUSDT · Ref. Live)" else "TERMINAL INSTITUCIONAL · DOM / TRADES (${simbolo.ifBlank { "--" }})"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.accent())
@@ -1964,7 +1982,7 @@ object Mt5ProfitMarketSuiteBuilder {
             precoGigante.text = if (preco > 0.0 && preco.isFinite()) formatarPreco(preco) else "--"
             val total = orderflow.totalBidsDom + orderflow.totalAsksDom
             val imbalance = if (total > 0.0) orderflow.imbalancePctDom.toString() + "%" else "--"
-            domHeader.text = "DOM · Imbalance $imbalance · Bids ${formatarQtd(orderflow.totalBidsDom)} | Livro | Price | Asks ${formatarQtd(orderflow.totalAsksDom)}"
+            domHeader.text = "DOM · Imbalance $imbalance · Bids ${formatarQtd(orderflow.totalBidsDom)} | Livro | Price | Asks ${formatarQtd(orderflow.totalAsksDom)}" + if (domEhReferenciaCripto(simboloPainel())) " · BTCUSDT Ref." else ""
             domHeader.setTextColor(if (orderflow.totalBidsDom >= orderflow.totalAsksDom) corVerde else corVermelho)
             val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
             infoTopo.text = "Imbalance $imbalance · LONG LIQ ${formatarK(liqs.totalLongLiquidadoUsd)} · SHORT LIQ ${formatarK(liqs.totalShortLiquidadoUsd)}"
@@ -2052,7 +2070,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 if (!card.isAttachedToWindow) return
                 pulsos++
                 val sym = simboloPainel()
-                titulo.text = "TERMINAL INSTITUCIONAL · DOM / TRADES (${sym.ifBlank { "--" }})"
+                titulo.text = if (domEhReferenciaCripto(sym)) "TERMINAL INSTITUCIONAL · DOM / TRADES (BTCUSDT · Ref. Live)" else "TERMINAL INSTITUCIONAL · DOM / TRADES (${sym.ifBlank { "--" }})"
                 atualizarDom(); atualizarTrades(); atualizarTopoEIntel()
                 onAtualizarGrafico()
 

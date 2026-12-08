@@ -235,6 +235,7 @@ object ChartFullscreenAndLiveNewsAddon {
             return TextView(context).apply {
                 text = rotulo
                 textSize = 10.5f
+                includeFontPadding = false
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
@@ -564,7 +565,7 @@ object ChartFullscreenAndLiveNewsAddon {
         }
         topBar.addView(btnCalor)
 
-        val btnCopilot = pill("🤖", cianoAtivo, Color.parseColor("#111827")) {
+        val btnCopilot = pill("🤖 IA", cianoAtivo, Color.parseColor("#111827")) {
             copilotPanel.visibility = if (copilotPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
         topBar.addView(btnCopilot)
@@ -597,7 +598,7 @@ object ChartFullscreenAndLiveNewsAddon {
         chartContainer.addView(chartView)
 
         main.addView(topBar)
-        main.addView(painelCopilot)
+        main.addView(copilotPanel)
         main.addView(toolsScroll)
         main.addView(chartContainer)
         root.addView(main)
