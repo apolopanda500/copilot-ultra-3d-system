@@ -6,6 +6,9 @@ on:
     tags: [ "v*" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   validate-hub-python:
     runs-on: ubuntu-latest
@@ -98,5 +101,64 @@ jobs:
           files: ${{ env.APK_RELEASE_PATH }}
           fail_on_unmatched_files: true
           overwrite_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A cada push na main, atualiza a release "latest" com o APK de nome fixo,
+      # para o botao do topo do README baixar direto (releases/latest/download/...).
+      - name: Preparar APK com nome fixo para download direto
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        shell: bash
+        run: |
+          APK_SRC="android-mascot-app/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_SRC"
+          cp "$APK_SRC" Copilot-Ultra-3D.apk
+
+      - name: Publicar APK na release latest (download direto do README)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Copilot Ultra 3D - Ultima Versao (APK Direto)"
+          body: |
+            Download direto com 1 clique (Android): baixe o arquivo `Copilot-Ultra-3D.apk` abaixo e instale no celular.
+            - Commit: ${{ github.sha }}
+            - Versoes nomeadas: aba Releases (v13.0.0, v12.5.0, ...)
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: |
+            Copilot-Ultra-3D.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Preparar APK com nome fixo para download direto
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        shell: bash
+        run: |
+          APK_PATH=$(find android-mascot-app/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK_PATH"
+          cp "$APK_PATH" Copilot-Ultra-3D.apk
+          echo "APK direto pronto: $APK_PATH -> Copilot-Ultra-3D.apk"
+
+      - name: Publicar APK no GitHub Releases (latest, 1 clique)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Copilot Ultra 3D — Ultima versao (APK direto)"
+          body: |
+            Download direto (Android): baixe o arquivo **Copilot-Ultra-3D.apk** abaixo e instale no celular.
+            - Commit: ${{ github.sha }}
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: true
+          files: |
+            Copilot-Ultra-3D.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
