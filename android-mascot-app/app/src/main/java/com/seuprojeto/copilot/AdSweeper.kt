@@ -11,6 +11,7 @@
 package com.seuprojeto.copilot
 
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.math.abs
 
@@ -25,6 +26,21 @@ import kotlin.math.abs
  *  5. Apps pessoais (WhatsApp, YouTube, banco...) nunca entram.
  */
 object AdSweeper {
+
+    /** Recicla nós nativos em APIs antigas (<33) para evitar vazamento nos BFS de tela. */
+    private fun reciclarSeguro(node: AccessibilityNodeInfo?) {
+        if (node == null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+        @Suppress("DEPRECATION")
+        runCatching { node.recycle() }
+    }
+
+    /** Drena a fila de BFS reciclando o que sobrou (nunca o root, que é do serviço). */
+    private fun esvaziar(fila: ArrayDeque<AccessibilityNodeInfo>, root: AccessibilityNodeInfo?) {
+        while (fila.isNotEmpty()) {
+            val n = fila.removeFirst()
+            if (n !== root) reciclarSeguro(n)
+        }
+    }
 
     private val MARCAS_DE_AD = listOf(
         "unityads", "vungle", "applovin", "pangle", "adcolony", "ironsource",
@@ -126,22 +142,32 @@ object AdSweeper {
         while (fila.isNotEmpty() && visitados < 250) {
             val n = fila.removeFirst()
             visitados++
-            val viewId = n.viewIdResourceName?.lowercase().orEmpty()
-            if (viewId.contains("ad_container") || viewId.contains("adview") ||
-                viewId.contains("ad_frame") || viewId.contains("interstitial") ||
-                viewId.contains("rewarded_ad") || viewId.contains("native_ad")
-            ) return true
-            val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
-            if (txt.contains("patrocinado") || txt.contains("publicidade") ||
-                txt.contains("anúncio") || txt.contains("anuncio") ||
-                txt.contains("advertisement") || txt.contains("skip in") ||
-                // Interstitiais de oferta/cassino que fingem ser recompensa:
-                txt.contains("jogo responsável") || txt.contains("jogo responsavel") ||
-                txt.contains("cadastre-se agora") || txt.contains("cadastre se agora") ||
-                txt.contains("bônus grátis") || txt.contains("bonus gratis") ||
-                txt.contains("baixe agora") || txt.contains("baixar agora")
-            ) return true
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            try {
+                val viewId = n.viewIdResourceName?.lowercase().orEmpty()
+                if (viewId.contains("ad_container") || viewId.contains("adview") ||
+                    viewId.contains("ad_frame") || viewId.contains("interstitial") ||
+                    viewId.contains("rewarded_ad") || viewId.contains("native_ad")
+                ) {
+                    esvaziar(fila, root)
+                    return true
+                }
+                val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+                if (txt.contains("patrocinado") || txt.contains("publicidade") ||
+                    txt.contains("anúncio") || txt.contains("anuncio") ||
+                    txt.contains("advertisement") || txt.contains("skip in") ||
+                    // Interstitiais de oferta/cassino que fingem ser recompensa:
+                    txt.contains("jogo responsável") || txt.contains("jogo responsavel") ||
+                    txt.contains("cadastre-se agora") || txt.contains("cadastre se agora") ||
+                    txt.contains("bônus grátis") || txt.contains("bonus gratis") ||
+                    txt.contains("baixe agora") || txt.contains("baixar agora")
+                ) {
+                    esvaziar(fila, root)
+                    return true
+                }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            } finally {
+                if (n !== root) reciclarSeguro(n)
+            }
         }
         return false
     }
@@ -173,9 +199,13 @@ object AdSweeper {
         while (fila.isNotEmpty() && visitados < 250) {
             val n = fila.removeFirst()
             visitados++
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
-            val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
-            if (MARCADORES_INFO.any { txt.contains(it) }) achados++
+            try {
+                for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+                val txt = (n.text?.toString().orEmpty() + " " + n.contentDescription?.toString().orEmpty()).lowercase()
+                if (MARCADORES_INFO.any { txt.contains(it) }) achados++
+            } finally {
+                if (n !== root) reciclarSeguro(n)
+            }
         }
         return achados >= 1
     }
@@ -248,6 +278,10 @@ object AdSweeper {
     ): String? {
         if (!CopilotSettings.fecharAnuncios) return null
         if (root == null) return null
+        if (CopilotCoreState.isSystemPaused) return null
+        if (ctx != null && com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
+                .foiParadoManualmente(ctx.applicationContext)
+        ) return null
         if (ehAppPessoal(pkg)) {
             resetarEspera()
             return null
@@ -287,22 +321,23 @@ object AdSweeper {
         while (fila.isNotEmpty() && visitados < 400) {
             val n = fila.removeFirst()
             visitados++
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
-            val txt = n.text?.toString()?.trim().orEmpty()
-            val desc = n.contentDescription?.toString()?.trim().orEmpty()
-            val rotulo = txt.ifEmpty { desc }
-            if (rotulo.isEmpty() || ehArmadilha(rotulo)) continue
-            if (!ehFechar(rotulo) && rotulo.length > 2) continue
-            if (!ehFechar(rotulo) && !(rotulo == "x" || rotulo == "✕" || rotulo == "×" || rotulo == "✖" || rotulo == "⨉" || rotulo == "╳")) continue
-            if (!n.isClickable && n.parent?.isClickable != true) continue
+            try {
+                for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+                val txt = n.text?.toString()?.trim().orEmpty()
+                val desc = n.contentDescription?.toString()?.trim().orEmpty()
+                val rotulo = txt.ifEmpty { desc }
+                if (rotulo.isEmpty() || ehArmadilha(rotulo)) continue
+                if (!ehFechar(rotulo) && rotulo.length > 2) continue
+                if (!ehFechar(rotulo) && !(rotulo == "x" || rotulo == "✕" || rotulo == "×" || rotulo == "✖" || rotulo == "⨉" || rotulo == "╳")) continue
+                if (!n.isClickable && n.parent?.isClickable != true) continue
 
-            val r = Rect()
-            n.getBoundsInScreen(r)
-            if (r.width() <= 0 || r.height() <= 0) continue
-            if (r.width() > larguraTela * 0.22f || r.height() > alturaTela * 0.22f) continue
+                val r = Rect()
+                n.getBoundsInScreen(r)
+                if (r.width() <= 0 || r.height() <= 0) continue
+                if (r.width() > larguraTela * 0.22f || r.height() > alturaTela * 0.22f) continue
 
-            val chave = "${rotulo.lowercase()}|${r.centerX()}|${r.centerY()}"
-            if (bloqueado(chave, ctx, pkg)) continue
+                val chave = "${rotulo.lowercase()}|${r.centerX()}|${r.centerY()}"
+                if (bloqueado(chave, ctx, pkg)) continue
 
             // nota: canto + pequeno + no topo = melhor
             val centroX = r.centerX()
@@ -316,7 +351,10 @@ object AdSweeper {
                 val d = Math.hypot((centroX - aprendida.first).toDouble(), (centroY - aprendida.second).toDouble())
                 if (d < 80.0) nota += 40
             }
-            candidatos.add(Candidato(rotulo, r, nota))
+                candidatos.add(Candidato(rotulo, r, nota))
+            } finally {
+                if (n !== root) reciclarSeguro(n)
+            }
         }
 
         val melhor = candidatos.maxByOrNull { it.nota } ?: return null
