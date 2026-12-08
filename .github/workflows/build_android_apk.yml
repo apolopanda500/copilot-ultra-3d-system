@@ -115,8 +115,9 @@ jobs:
           test -f "$APK_SRC"
           cp "$APK_SRC" Copilot-Ultra-3D.apk
 
-      # Releases atuais sao imutaveis (asset nao pode ser trocado apos publicar),
-      # por isso a release "latest" e recriada a cada push na main via gh CLI.
+      # Releases sao imutaveis: nao da para reusar a mesma tag nem trocar asset.
+      # Cada push cria uma release latest-<timestamp-sha> marcada como --latest
+      # (a URL /releases/latest/download/... resolve para ela) e apaga as anteriores.
       - name: Publicar APK na release latest (download direto do README)
         if: github.ref == 'refs/heads/main'
         working-directory: .
@@ -124,8 +125,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest Copilot-Ultra-3D.apk \
+          for old in $(gh release list -L 50 --json tagName --jq '.[] | select(.tagName | startswith("latest-")) | .tagName'); do
+            gh release delete "$old" --yes --cleanup-tag || true
+          done
+          NEW_TAG="latest-$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          gh release create "$NEW_TAG" Copilot-Ultra-3D.apk \
             --title "Copilot Ultra 3D - Ultima Versao (APK Direto)" \
             --notes "Download direto com 1 clique (Android): baixe o arquivo Copilot-Ultra-3D.apk abaixo e instale no celular.
           - Commit: ${{ github.sha }}
