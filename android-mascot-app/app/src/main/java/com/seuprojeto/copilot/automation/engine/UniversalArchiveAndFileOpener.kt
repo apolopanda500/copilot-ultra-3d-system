@@ -2,6 +2,7 @@ package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
 import android.content.Intent
+import android.os.Environment
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
@@ -10,10 +11,13 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 object UniversalArchiveAndFileOpener {
+
+    private const val MAX_BYTES_EXTRACAO = 250L * 1024L * 1024L // 250 MB (proteção anti-ZipBomb)
 
     private val EXTENSOES_TEXTO_CODIGO = setOf(
         "txt", "md", "kt", "kts", "java", "py", "mq5", "mqh", "js", "ts", "tsx", "jsx",
@@ -23,43 +27,35 @@ object UniversalArchiveAndFileOpener {
 
     private val EXTENSOES_ZIP_COMPATIVEL = setOf("zip", "jar", "apk", "epub", "aar")
 
-    /**
-     * Ponto único para abrir, inspecionar ou extrair qualquer arquivo (ZIP, RAR, ISO, 7Z, TAR, GZ, Tools, Mídia, Docs).
-     */
     fun abrirOuExtrairArquivo(context: Context, caminhoOuNome: String, extrair: Boolean = true): String {
-        val arquivo = localizarArquivo(context, caminhoOuNome)
+        val appCtx = context.applicationContext
+        val arquivo = localizarArquivo(appCtx, caminhoOuNome)
             ?: return "⚠️ Arquivo não encontrado: '$caminhoOuNome'. Verifique o nome com /ls ou na pasta Downloads."
 
-        val ext = arquivo.extension.lowercase()
+        val ext = arquivo.extension.lowercase(Locale.ROOT)
         CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Abrir Arquivo ($ext)", arquivo.name)
 
         return when {
-            // 1. Pacotes ZIP / APK / JAR / EPUB -> Extração e listagem nativa completa
             ext in EXTENSOES_ZIP_COMPATIVEL -> {
-                if (extrair) extrairPacoteZip(context, arquivo) else listarConteudoZip(arquivo)
+                if (extrair) extrairPacoteZip(appCtx, arquivo) else listarConteudoZip(arquivo)
             }
-
-            // 2. Arquivos GZIP (.gz / .tgz)
-            ext == "gz" || ext == "tgz" -> extrairGzip(context, arquivo)
-
-            // 3. Imagens ISO-9660 (.iso) -> Leitura de metadados + abertura no sistema
-            ext == "iso" -> inspecionarIsoEAbrirExterno(context, arquivo)
-
-            // 4. Arquivos RAR / 7Z -> Valida assinatura, verifica se é ZIP renomeado ou abre no app externo
-            ext == "rar" || ext == "7z" -> abrirRarOu7z(context, arquivo)
-
-            // 5. Ferramentas, Scripts & Códigos -> Leitura direta numerada no Terminal
+            ext == "gz" || ext == "tgz" -> extrairGzip(appCtx, arquivo)
+            ext == "iso" -> inspecionarIsoEAbrirExterno(appCtx, arquivo)
+            ext == "rar" || ext == "7z" -> abrirRarOu7z(appCtx, arquivo)
             ext in EXTENSOES_TEXTO_CODIGO -> {
-                val linhas = arquivo.readLines(Charsets.UTF_8)
-                val preview = linhas.take(80).mapIndexed { i, l ->
-                    "${(i + 1).toString().padStart(3, ' ')} | $l"
-                }.joinToString("\n")
-                val avisoCorte = if (linhas.size > 80) "\n... (${linhas.size - 80} linhas restantes)" else ""
-                "📄 ${arquivo.name} (${linhas.size} linhas):\n$preview$avisoCorte"
+                runCatching {
+                    arquivo.bufferedReader(Charsets.UTF_8).useLines { seq ->
+                        val amostra = seq.take(81).toList()
+                        val temMais = amostra.size > 80
+                        val preview = amostra.take(80).mapIndexed { i, l ->
+                            "${(i + 1).toString().padStart(3, ' ')} | $l"
+                        }.joinToString("\n")
+                        val avisoCorte = if (temMais) "\n... (arquivo com mais de 80 linhas; use /ler ${arquivo.name} 81 200)" else ""
+                        "📄 ${arquivo.name} (${arquivo.length() / 1024} KB):\n$preview$avisoCorte"
+                    }
+                }.getOrElse { "⚠️ Falha ao ler texto de '${arquivo.name}': ${it.message}" }
             }
-
-            // 6. Qualquer outro arquivo (PDF, MP4, MP3, WAV, JPG, PNG, EXE, etc.) -> Abre via FileProvider
-            else -> abrirComAplicativoExterno(context, arquivo)
+            else -> abrirComAplicativoExterno(appCtx, arquivo)
         }
     }
 
@@ -74,11 +70,14 @@ object UniversalArchiveAndFileOpener {
         val noWorkspace = File(workspace, limpo)
         if (noWorkspace.exists() && noWorkspace.isFile) return noWorkspace
 
-        // Busca recursiva por nome parcial no workspace e nas pastas do app
-        val achadoWs = workspace.walkTopDown().firstOrNull { it.isFile && it.name.equals(limpo, ignoreCase = true) }
-        if (achadoWs != null) return achadoWs
+        if (workspace.exists()) {
+            val achadoWs = workspace.walkTopDown()
+                .filter { it.isFile && !it.path.contains(".lixeira") }
+                .firstOrNull { it.name.equals(limpo, ignoreCase = true) }
+            if (achadoWs != null) return achadoWs
+        }
 
-        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val noDownloads = File(downloads, limpo)
         if (noDownloads.exists() && noDownloads.isFile) return noDownloads
 
@@ -91,7 +90,7 @@ object UniversalArchiveAndFileOpener {
             ZipInputStream(BufferedInputStream(FileInputStream(arquivoZip))).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null && itens.size < 60) {
-                    val kb = "%.1f".format(entry.size.coerceAtLeast(0L) / 1024.0)
+                    val kb = String.format(Locale.US, "%.1f", entry.size.coerceAtLeast(0L) / 1024.0)
                     itens.add(if (entry.isDirectory) "📁 ${entry.name}" else "📄 ${entry.name} ($kb KB)")
                     entry = zis.nextEntry
                 }
@@ -99,7 +98,7 @@ object UniversalArchiveAndFileOpener {
             if (itens.isEmpty()) "Pacote ${arquivoZip.name} está vazio."
             else "📦 Conteúdo de ${arquivoZip.name}:\n${itens.joinToString("\n")}"
         } catch (e: Exception) {
-            "Erro ao ler pacote ${arquivoZip.name}: ${e.message}"
+            "⚠️ Erro ao ler pacote ${arquivoZip.name}: ${e.message}"
         }
     }
 
@@ -109,29 +108,42 @@ object UniversalArchiveAndFileOpener {
                 context.filesDir,
                 "copilot_workspace/extraidos/${arquivoZip.nameWithoutExtension}"
             ).apply { mkdirs() }
-            val destinoCanonico = pastaDestino.canonicalPath
+            val destinoPrefixo = pastaDestino.canonicalPath + File.separator
 
             var arquivosExtraidos = 0
+            var bytesTotais = 0L
+            val buf = ByteArray(8192)
+
             ZipInputStream(BufferedInputStream(FileInputStream(arquivoZip))).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val novoArquivo = File(pastaDestino, entry.name)
-                    // Proteção obrigatória contra Zip-Slip
-                    if (!novoArquivo.canonicalPath.startsWith(destinoCanonico)) {
+                    val canon = novoArquivo.canonicalPath
+                    if (canon != pastaDestino.canonicalPath && !canon.startsWith(destinoPrefixo)) {
                         throw SecurityException("Entrada ZIP fora do diretório permitido: ${entry.name}")
                     }
                     if (entry.isDirectory) {
                         novoArquivo.mkdirs()
                     } else {
                         novoArquivo.parentFile?.mkdirs()
-                        FileOutputStream(novoArquivo).use { fos -> zis.copyTo(fos) }
+                        FileOutputStream(novoArquivo).use { fos ->
+                            while (true) {
+                                val n = zis.read(buf)
+                                if (n <= 0) break
+                                bytesTotais += n
+                                if (bytesTotais > MAX_BYTES_EXTRACAO) {
+                                    throw SecurityException("Limite máximo de descompressão excedido (250 MB).")
+                                }
+                                fos.write(buf, 0, n)
+                            }
+                        }
                         arquivosExtraidos++
                     }
                     zis.closeEntry()
                     entry = zis.nextEntry
                 }
             }
-            "✅ Extraído '${arquivoZip.name}' ($arquivosExtraidos arquivo(s)) em:\n${pastaDestino.absolutePath}"
+            "✅ Extraído '${arquivoZip.name}' ($arquivosExtraidos arquivo(s), ${bytesTotais / 1024} KB) em:\n${pastaDestino.absolutePath}"
         } catch (e: Exception) {
             "⚠️ Falha ao extrair '${arquivoZip.name}': ${e.message}"
         }
@@ -142,19 +154,30 @@ object UniversalArchiveAndFileOpener {
             val pastaDestino = File(context.filesDir, "copilot_workspace/extraidos").apply { mkdirs() }
             val nomeSaida = arquivoGz.nameWithoutExtension.ifEmpty { "${arquivoGz.name}.out" }
             val arquivoSaida = File(pastaDestino, nomeSaida)
+            var bytesTotais = 0L
+            val buf = ByteArray(8192)
 
             GZIPInputStream(BufferedInputStream(FileInputStream(arquivoGz))).use { gis ->
-                FileOutputStream(arquivoSaida).use { fos -> gis.copyTo(fos) }
+                FileOutputStream(arquivoSaida).use { fos ->
+                    while (true) {
+                        val n = gis.read(buf)
+                        if (n <= 0) break
+                        bytesTotais += n
+                        if (bytesTotais > MAX_BYTES_EXTRACAO) {
+                            throw SecurityException("Limite máximo de descompressão excedido (250 MB).")
+                        }
+                        fos.write(buf, 0, n)
+                    }
+                }
             }
-            "✅ Arquivo GZIP descompactado em:\n${arquivoSaida.absolutePath}"
+            "✅ Arquivo GZIP descompactado (${bytesTotais / 1024} KB) em:\n${arquivoSaida.absolutePath}"
         } catch (e: Exception) {
             "⚠️ Erro ao descompactar GZIP: ${e.message}"
         }
     }
 
     private fun inspecionarIsoEAbrirExterno(context: Context, arquivoIso: File): String {
-        val mb = "%.2f".format(arquivoIso.length() / (1024.0 * 1024.0))
-        // Verifica assinatura padrão ISO-9660 ("CD001" no offset 0x8001)
+        val mb = String.format(Locale.US, "%.2f", arquivoIso.length() / (1024.0 * 1024.0))
         var ehIsoValida = false
         try {
             FileInputStream(arquivoIso).use { fis ->
@@ -173,7 +196,6 @@ object UniversalArchiveAndFileOpener {
     }
 
     private fun abrirRarOu7z(context: Context, arquivo: File): String {
-        // Verifica assinatura mágica: muitos arquivos baixados como .rar são na verdade ZIP (PK\x03\x04)
         try {
             FileInputStream(arquivo).use { fis ->
                 val header = ByteArray(4)
@@ -192,19 +214,28 @@ object UniversalArchiveAndFileOpener {
     }
 
     fun abrirComAplicativoExterno(context: Context, arquivo: File, mimeForcado: String? = null): String {
+        val appCtx = context.applicationContext
         return try {
-            val authority = "${context.packageName}.fileprovider"
-            val uri = FileProvider.getUriForFile(context, authority, arquivo)
+            val authority = "${appCtx.packageName}.fileprovider"
+            val arquivoParaUri = runCatching {
+                FileProvider.getUriForFile(appCtx, authority, arquivo)
+                arquivo
+            }.getOrElse {
+                val pastaTmp = File(appCtx.cacheDir, "open_external_tmp").apply { mkdirs() }
+                val copia = File(pastaTmp, arquivo.name)
+                arquivo.copyTo(copia, overwrite = true)
+                copia
+            }
+            val uri = FileProvider.getUriForFile(appCtx, authority, arquivoParaUri)
             val mime = mimeForcado ?: MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(arquivo.extension.lowercase()) ?: "*/*"
-
+                .getMimeTypeFromExtension(arquivo.extension.lowercase(Locale.ROOT)) ?: "*/*"
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Abrir ${arquivo.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            appCtx.startActivity(Intent.createChooser(intent, "Abrir ${arquivo.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "📂 Abrindo '${arquivo.name}' (${arquivo.absolutePath}) no visualizador do Android."
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "ℹ️ Arquivo localizado em: ${arquivo.absolutePath} (nenhum app externo associado para .${arquivo.extension})."
         }
     }

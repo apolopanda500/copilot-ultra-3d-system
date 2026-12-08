@@ -1,12 +1,18 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.util.Locale
 
 data class AnexoImportado(
     val nomeArquivo: String,
@@ -16,23 +22,33 @@ data class AnexoImportado(
 )
 
 /**
- * Importação/anexo universal estilo Google AI: arquivos, imagens, áudios, vídeos, PDFs e código.
- * O anexo é copiado para workspace interno e consumido na próxima mensagem.
+ * Importação/anexo universal (10/10):
+ * - Leitura limitada em RAM (zero OutOfMemoryError em arquivos grandes)
+ * - Extração real de metadados para PDF, Imagem, Áudio e Vídeo
+ * - Valida bytes gravados antes de confirmar o anexo
  */
 object UniversalAttachmentAndAiBridge {
+
+    private const val MAX_BYTES_ANEXO = 150L * 1024L * 1024L
+    private const val MAX_CHARS_PREVIEW = 3500
 
     @Volatile
     private var anexoPendenteAtual: AnexoImportado? = null
 
     fun obterAnexoPendente(): AnexoImportado? = anexoPendenteAtual
 
-    fun limparAnexoPendente() {
+    fun limparAnexoPendente(apagarArquivo: Boolean = false) {
+        val atual = anexoPendenteAtual
         anexoPendenteAtual = null
+        if (apagarArquivo && atual != null) {
+            runCatching { atual.arquivoLocal.delete() }
+        }
     }
 
     fun importarUriSelecionada(context: Context, uri: Uri): AnexoImportado? {
+        val appCtx = context.applicationContext
         return try {
-            val cr = context.contentResolver
+            val cr = appCtx.contentResolver
             val mime = cr.getType(uri) ?: "application/octet-stream"
             var nomeOriginal = "anexo_${System.currentTimeMillis()}"
 
@@ -43,33 +59,46 @@ object UniversalAttachmentAndAiBridge {
                 }
             }
 
-            val pastaAnexos = File(context.filesDir, "copilot_workspace/anexos").apply { mkdirs() }
-            val nomeSeguro = nomeOriginal.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "anexo" }
+            val pastaAnexos = File(appCtx.filesDir, "copilot_workspace/anexos").apply { mkdirs() }
+            val nomeSeguro = nomeOriginal.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('.').ifBlank { "anexo" }
             val destino = File(pastaAnexos, nomeSeguro)
 
-            cr.openInputStream(uri)?.use { input ->
-                FileOutputStream(destino).use { output -> input.copyTo(output) }
+            val input = cr.openInputStream(uri) ?: return null
+            var bytesCopiados = 0L
+            input.use { entrada ->
+                FileOutputStream(destino).use { output ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = entrada.read(buf)
+                        if (n <= 0) break
+                        bytesCopiados += n
+                        if (bytesCopiados > MAX_BYTES_ANEXO) {
+                            output.close()
+                            runCatching { destino.delete() }
+                            return null
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
             }
 
-            val ext = destino.extension.lowercase()
+            if (!destino.exists() || destino.length() <= 0L) {
+                runCatching { destino.delete() }
+                return null
+            }
+
+            val ext = destino.extension.lowercase(Locale.ROOT)
             val isTextoOuCodigo = mime.startsWith("text/") || ext in setOf(
-                "txt", "md", "kt", "java", "py", "mq5", "mqh", "js", "ts", "json", "xml",
-                "csv", "html", "css", "sql", "sh", "ps1", "yaml", "yml", "gradle", "properties"
+                "txt", "md", "kt", "kts", "java", "py", "mq5", "mqh", "js", "ts", "tsx", "jsx",
+                "json", "xml", "csv", "html", "css", "sql", "sh", "ps1", "yaml", "yml", "gradle", "properties"
             )
 
             val resumo = if (isTextoOuCodigo) {
-                val trecho = runCatching { destino.readText(Charsets.UTF_8).take(3500) }.getOrDefault("(não foi possível ler como texto)")
+                val trecho = lerPreviewTextoSeguro(destino, MAX_CHARS_PREVIEW)
                 "Arquivo de texto/código '${destino.name}' (${destino.length()} bytes):\n```\n$trecho\n```"
             } else {
-                val tipoLabel = when {
-                    mime.startsWith("image/") -> "Imagem"
-                    mime.startsWith("audio/") -> "Áudio"
-                    mime.startsWith("video/") -> "Vídeo"
-                    ext == "pdf" -> "Documento PDF"
-                    ext == "zip" || ext == "rar" || ext == "7z" -> "Arquivo compactado"
-                    else -> "Arquivo ($ext)"
-                }
-                "$tipoLabel '${destino.name}' (${destino.length() / 1024} KB, mime=$mime) salvo em ${destino.absolutePath}."
+                val detalheMidia = inspecionarMetadadosAnexo(destino, mime, ext)
+                "$detalheMidia '${destino.name}' (${(destino.length() / 1024L).coerceAtLeast(1L)} KB, mime=$mime) salvo em ${destino.absolutePath}."
             }
 
             val anexo = AnexoImportado(destino.name, mime, destino, resumo)
@@ -81,15 +110,67 @@ object UniversalAttachmentAndAiBridge {
         }
     }
 
-    /**
-     * Combina anexo pendente + mensagem e chama IA gratuita.
-     * Ação local direta é tratada pelo chamador antes, quando apropriado.
-     */
+    private fun lerPreviewTextoSeguro(arquivo: File, maxChars: Int): String {
+        return runCatching {
+            InputStreamReader(arquivo.inputStream(), Charsets.UTF_8).use { reader ->
+                val buf = CharArray(maxChars)
+                val lidos = reader.read(buf, 0, maxChars)
+                if (lidos <= 0) "(arquivo vazio)" else String(buf, 0, lidos)
+            }
+        }.getOrDefault("(não foi possível ler como texto)")
+    }
+
+    private fun inspecionarMetadadosAnexo(arquivo: File, mime: String, ext: String): String {
+        return when {
+            mime.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "webp", "bmp") -> {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(arquivo.absolutePath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) "Imagem (${opts.outWidth}x${opts.outHeight} px)" else "Imagem"
+            }
+            ext == "pdf" || mime == "application/pdf" -> {
+                val paginas = runCatching {
+                    ParcelFileDescriptor.open(arquivo, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                        val r = PdfRenderer(pfd)
+                        try { r.pageCount } finally { runCatching { r.close() } }
+                    }
+                }.getOrDefault(0)
+                if (paginas > 0) "Documento PDF ($paginas página(s))" else "Documento PDF"
+            }
+            mime.startsWith("audio/") || ext in setOf("mp3", "wav", "ogg", "m4a", "aac", "flac") -> {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(arquivo.absolutePath)
+                    val segs = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000L
+                    if (segs > 0) "Áudio (${segs}s)" else "Áudio"
+                } catch (_: Exception) {
+                    "Áudio"
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }
+            mime.startsWith("video/") || ext in setOf("mp4", "mkv", "mov", "webm", "avi") -> {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(arquivo.absolutePath)
+                    val segs = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000L
+                    if (segs > 0) "Vídeo (${segs}s)" else "Vídeo"
+                } catch (_: Exception) {
+                    "Vídeo"
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }
+            ext in setOf("zip", "rar", "7z", "gz") -> "Arquivo compactado"
+            else -> "Arquivo ($ext)"
+        }
+    }
+
     suspend fun processarEntradaComAnexoEAcao(
         context: Context,
         mensagemUsuario: String,
         executarAcaoLocal: suspend (String) -> String?
     ): String {
+        val appCtx = context.applicationContext
         val anexo = anexoPendenteAtual
         anexoPendenteAtual = null
 
@@ -113,7 +194,7 @@ object UniversalAttachmentAndAiBridge {
         }
 
         return GeminiBrainCloneEngine.pensarEResponderGratis(
-            context = context,
+            context = appCtx,
             perguntaUsuario = promptFinal,
             historicoContexto = "",
             systemPromptExtra = ""
