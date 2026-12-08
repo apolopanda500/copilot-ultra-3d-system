@@ -23,6 +23,11 @@ data class ResultadoGanhoXpGamer(
 object GamerXpAndStreakEngine {
     private const val PREFS_GAMER = "copilot_gamer_streak_v12"
 
+    /**
+     * Leitura + gravação do streak precisam ser atômicas: dois turnos simultâneos
+     * (UI + daemon) poderiam incrementar o streak duas vezes no mesmo dia.
+     */
+    @Synchronized
     fun atualizarStreakDiario(context: Context): Pair<Int, Float> {
         val sp = context.getSharedPreferences(PREFS_GAMER, Context.MODE_PRIVATE)
         val tzBr = TimeZone.getTimeZone("America/Sao_Paulo")

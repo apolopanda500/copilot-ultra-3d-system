@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 object SocialMultiverseBridge {
 
@@ -80,7 +81,10 @@ object SocialMultiverseBridge {
     suspend fun sincronizarFeedSocial(context: Context, urlHub: String): JSONObject? = withContext(Dispatchers.IO) {
         val conn = runCatching {
             val meuId = obterIdUnicoUsuario(context)
-            val endpoint = "${urlHub.trimEnd('/')}/social/feed/$meuId"
+            // O ID vem do cofre local e pode conter caracteres fora da URL (espaço,
+            // acento): sem encode o HttpURLConnection lança e o feed nunca carrega.
+            val idSeguro = runCatching { URLEncoder.encode(meuId, "UTF-8") }.getOrDefault(meuId)
+            val endpoint = "${urlHub.trimEnd('/')}/social/feed/$idSeguro"
             (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 6000

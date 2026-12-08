@@ -71,7 +71,12 @@ object MascotLifeCycle {
         return agora
     }
 
-    /** Lê o ciclo atual. Renova automaticamente quando o fim chega. */
+    /**
+     * Lê o ciclo atual. Renova automaticamente quando o fim chega.
+     * Sincronizado: duas chamadas concorrentes não podem renascer o mascote
+     * duas vezes (geração duplicada + evento duplicado no hub).
+     */
+    @Synchronized
     fun atualizar(context: Context): CicloVida {
         CopilotSettings.init(context)
         val agora = System.currentTimeMillis()

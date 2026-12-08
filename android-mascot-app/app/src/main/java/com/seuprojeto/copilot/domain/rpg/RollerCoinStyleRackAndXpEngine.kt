@@ -42,6 +42,7 @@ object RollerCoinStyleRackAndXpEngine {
 
     @Volatile private var ultimoCreditoAcaoMs = 0L
     @Volatile private var ultimoHeartbeatUsoMs = 0L
+    private val travaCredito = Any()
 
     val CATALOGO_RIGS = listOf(
         // Bancada Alpha (Slots 1 a 4)
@@ -111,6 +112,7 @@ object RollerCoinStyleRackAndXpEngine {
         }
     }
 
+    @Synchronized
     fun registrarTempoUsoAtivo(context: Context) {
         garantirEstadoInicial(context)
         val agora = SystemClock.elapsedRealtime()
@@ -143,6 +145,7 @@ object RollerCoinStyleRackAndXpEngine {
         }
     }
 
+    @Synchronized
     fun recarregarEnergiaDiaria(context: Context): String {
         garantirEstadoInicial(context)
         val sp = context.getSharedPreferences(PREFS_RC, Context.MODE_PRIVATE)
@@ -179,53 +182,62 @@ object RollerCoinStyleRackAndXpEngine {
     ): String {
         garantirEstadoInicial(context)
         val agoraElapsed = SystemClock.elapsedRealtime()
-        if (!ignorarCooldown && (agoraElapsed - ultimoCreditoAcaoMs) < COOLDOWN_ACAO_MS) {
-            return ""
-        }
-        ultimoCreditoAcaoMs = agoraElapsed
-
         val sp = context.getSharedPreferences(PREFS_RC, Context.MODE_PRIVATE)
         val agora = System.currentTimeMillis()
         val expiraEm = agora + (24L * 60L * 60L * 1000L)
 
-        val arr = JSONArray(sp.getString("boosts_ativos_json", "[]"))
-        val limpo = JSONArray()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            if (obj.optLong("expira_ms", 0L) > agora) limpo.put(obj)
-        }
-        limpo.put(JSONObject().put("ghz", poderBonusGhz).put("expira_ms", expiraEm))
+        // Cooldown + crédito de CP/boost em uma seção crítica curta: dois turnos
+        // concorrentes (UI + daemon) não podem creditar a mesma ação duas vezes.
+        val (xpFinal, cpFinal) = synchronized(travaCredito) {
+            if (!ignorarCooldown && (agoraElapsed - ultimoCreditoAcaoMs) < COOLDOWN_ACAO_MS) {
+                return ""
+            }
+            ultimoCreditoAcaoMs = agoraElapsed
 
-        val batPct = sp.getInt("bateria_pct", 100)
-        val multiplicadorBat = (batPct / 100f).coerceIn(0.2f, 1.0f)
-        var xpFinal = (xpBase * multiplicadorBat).toInt().coerceAtLeast(1)
-        var cpFinal = cpGanho
-        val dist = context.getSharedPreferences("copilot_ui_prefs", Context.MODE_PRIVATE)
-            .getString("power_distribution", "50% XP / 50% CP") ?: "50% XP / 50% CP"
-        when (dist) {
-            "100% XP 3D" -> { xpFinal += cpFinal; cpFinal = 0 }
-            "100% CP Rigs" -> { cpFinal += xpFinal; xpFinal = 0 }
-            else -> { /* 50/50 */ }
-        }
-        xpFinal = xpFinal.coerceAtLeast(0)
-        val novosCp = sp.getInt("compute_points", 0) + cpFinal
+            val arr = JSONArray(sp.getString("boosts_ativos_json", "[]"))
+            val limpo = JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optLong("expira_ms", 0L) > agora) limpo.put(obj)
+            }
+            limpo.put(JSONObject().put("ghz", poderBonusGhz).put("expira_ms", expiraEm))
 
-        sp.edit()
-            .putString("boosts_ativos_json", limpo.toString())
-            .putInt("compute_points", novosCp)
-            .apply()
+            val batPct = sp.getInt("bateria_pct", 100)
+            val multiplicadorBat = (batPct / 100f).coerceIn(0.2f, 1.0f)
+            var xpCalculado = (xpBase * multiplicadorBat).toInt().coerceAtLeast(1)
+            var cpCalculado = cpGanho
+            val dist = context.getSharedPreferences("copilot_ui_prefs", Context.MODE_PRIVATE)
+                .getString("power_distribution", "50% XP / 50% CP") ?: "50% XP / 50% CP"
+            when (dist) {
+                "100% XP 3D" -> { xpCalculado += cpCalculado; cpCalculado = 0 }
+                "100% CP Rigs" -> { cpCalculado += xpCalculado; xpCalculado = 0 }
+                else -> { /* 50/50 */ }
+            }
+            xpCalculado = xpCalculado.coerceAtLeast(0)
+            val novosCp = sp.getInt("compute_points", 0) + cpCalculado
+
+            sp.edit()
+                .putString("boosts_ativos_json", limpo.toString())
+                .putInt("compute_points", novosCp)
+                .apply()
+
+            xpCalculado to cpCalculado
+        }
 
         val xpAntes = MasterProgressionSystem.obterXpAtual(context)
         val (nivelAntes, _, _) = calcularProgressoReal(xpAntes)
 
-        MasterProgressionSystem.adicionarXp(context, xpFinal, nomeAcao)
+        // Distribuição "100% CP Rigs" zera o XP: não concede XP fantasma de 1.
+        if (xpFinal > 0) {
+            MasterProgressionSystem.adicionarXp(context, xpFinal, nomeAcao)
+        }
 
         val xpDepois = MasterProgressionSystem.obterXpAtual(context)
         val (nivelDepois, _, _) = calcularProgressoReal(xpDepois)
         val hud = obterEstadoHud(context)
 
         if (nivelDepois > nivelAntes) {
-            MascotOverlayService.instance?.aplicarConfiguracoes()
+            runCatching { MascotOverlayService.instance?.aplicarConfiguracoes() }
             RealtimeNotificationCommandCenter.atualizarProgressoEmTempoReal(
                 context,
                 "LEVEL UP! Nível $nivelDepois (${hud.estagioVisualNome})",
@@ -235,7 +247,7 @@ object RollerCoinStyleRackAndXpEngine {
             return "LEVEL UP! Nível $nivelDepois (${hud.estagioVisualNome})! (+$xpFinal XP · ${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP)"
         }
 
-        return "+$xpFinal XP (${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP · ${hud.pctNivel}%) · +$cpGanho CP"
+        return "+$xpFinal XP (${hud.xpAtualNoNivel}/${hud.xpMetaNivel} XP · ${hud.pctNivel}%) · +$cpFinal CP"
     }
 
     fun desbloquearOuEquiparRig(context: Context, rigId: String): String {

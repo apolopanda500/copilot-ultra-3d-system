@@ -849,7 +849,7 @@ object Mt5ProfitMarketSuiteBuilder {
                     setColor(Color.parseColor("#132038"))
                     setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
-                addView(celulaTab(context, "SÍMODO", 1.20f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
+                addView(celulaTab(context, "SÍMBOLO", 1.20f, Gravity.START, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "PREÇO", 1.00f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "VAR %", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
                 addView(celulaTab(context, "STATUS", 0.90f, Gravity.END, Color.parseColor("#38BDF8"), bold = true))
@@ -1812,7 +1812,8 @@ object Mt5ProfitMarketSuiteBuilder {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        colDom.addView(mkHeader("DOM  Bids | Imbalance | Price | Asks"))
+        val domHeader = mkHeader("DOM · Bids | Livro | Price | Asks")
+        colDom.addView(domHeader)
         val domBidCells = mutableListOf<TextView>(); val domImbCells = mutableListOf<TextView>(); val domPriceCells = mutableListOf<TextView>(); val domAskCells = mutableListOf<TextView>()
         val domBidBars = mutableListOf<View>(); val domAskBars = mutableListOf<View>()
 
@@ -1884,7 +1885,9 @@ object Mt5ProfitMarketSuiteBuilder {
 
         fun formatarPreco(v: Double): String = when {
             !v.isFinite() || v <= 0.0 -> "--"
-            v >= 10_000.0 -> String.format(java.util.Locale.US, "%,.0f", v)
+            // 1 casa em preços altos: sem isso, 20 níveis de BTC (~47.170,35) viram
+            // todos "47.170" e o DOM parece repetir o mesmo preço em toda linha.
+            v >= 10_000.0 -> String.format(java.util.Locale.US, "%,.1f", v)
             v >= 100.0 -> String.format(java.util.Locale.US, "%.2f", v)
             v >= 1.0 -> String.format(java.util.Locale.US, "%.4f", v)
             else -> String.format(java.util.Locale.US, "%.6f", v)
@@ -1933,11 +1936,14 @@ object Mt5ProfitMarketSuiteBuilder {
                     val bidFmt = if (n.qtdBid > 0.0) formatarQtd(n.qtdBid) else "-"
                     val askFmt = if (n.qtdAsk > 0.0) formatarQtd(n.qtdAsk) else "-"
                     domBidCells[idx].text = bidFmt
-                    domImbCells[idx].text = "${n.imbalancePct}%"
+                    // O % de imbalance global fica só no cabeçalho; na linha mostramos o
+                    // valor real do nível (USD), como no book do Bookmap/Profit.
+                    val usdNivel = n.preco * (n.qtdBid + n.qtdAsk)
+                    domImbCells[idx].text = formatarK(usdNivel)
                     domPriceCells[idx].text = formatarPreco(n.preco)
                     domAskCells[idx].text = askFmt
                     domBidCells[idx].setTextColor(corVerde); domAskCells[idx].setTextColor(corVermelho)
-                    domImbCells[idx].setTextColor(if (n.imbalancePct >= 50) corVerde else corVermelho)
+                    domImbCells[idx].setTextColor(if (usdNivel >= 100_000.0) corOuro else corAzul)
                     domPriceCells[idx].setTextColor(if (n.qtdBid > 0.0) corVerde else corVermelho)
                     (domBidBars[idx].layoutParams as LinearLayout.LayoutParams).weight = (n.qtdBid / maxBid * 100.0).toFloat().coerceIn(0.1f, 100f)
                     (domAskBars[idx].layoutParams as LinearLayout.LayoutParams).weight = (n.qtdAsk / maxAsk * 100.0).toFloat().coerceIn(0.1f, 100f)
@@ -1987,6 +1993,8 @@ object Mt5ProfitMarketSuiteBuilder {
             precoGigante.text = if (preco > 0.0 && preco.isFinite()) formatarPreco(preco) else "--"
             val total = orderflow.totalBidsDom + orderflow.totalAsksDom
             val imbalance = if (total > 0.0) orderflow.imbalancePctDom.toString() + "%" else "--"
+            domHeader.text = "DOM · Imbalance $imbalance · Bids ${formatarQtd(orderflow.totalBidsDom)} | Livro | Price | Asks ${formatarQtd(orderflow.totalAsksDom)}"
+            domHeader.setTextColor(if (orderflow.totalBidsDom >= orderflow.totalAsksDom) corVerde else corVermelho)
             val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
             infoTopo.text = "Imbalance $imbalance · LONG LIQ ${formatarK(liqs.totalLongLiquidadoUsd)} · SHORT LIQ ${formatarK(liqs.totalShortLiquidadoUsd)}"
             val intel = com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.obterUltimoEstadoMercado()

@@ -71,6 +71,8 @@ object ProgressionMissionsAndPlansEngine {
         return PASSIVAS_POR_NIVEL.map { it to (nivelAtual >= it.nivelDesbloqueio) }
     }
 
+    /** Incremento atômico: UI, daemon e voz podem registrar a mesma missão juntos. */
+    @Synchronized
     fun registrarProgressoMissaoReal(context: Context, idMissao: String, incremento: Int = 1) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val missao = MISSOES_TEMPORAIS.firstOrNull { it.id == idMissao } ?: return
@@ -96,6 +98,11 @@ object ProgressionMissionsAndPlansEngine {
         return Triple(prog, (prog >= missao.meta && !coletada), coletada)
     }
 
+    /**
+     * Coleta atômica: o teste "pronta" e a gravação de "coletada" precisam ser
+     * uma única operação, senão dois toques rápidos pagam a mesma recompensa 2x.
+     */
+    @Synchronized
     fun coletarRecompensaMissao(context: Context, missao: MissaoTemporalReal): Boolean {
         val (_, pronta, _) = obterStatusMissao(context, missao)
         if (!pronta) return false

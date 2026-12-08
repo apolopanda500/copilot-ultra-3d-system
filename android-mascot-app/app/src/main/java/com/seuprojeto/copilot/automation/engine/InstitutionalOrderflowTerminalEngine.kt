@@ -62,6 +62,8 @@ object InstitutionalOrderflowTerminalEngine {
     @Volatile private var reconexaoRunnable: Runnable? = null
     @Volatile private var contextoApp: Context? = null
     @Volatile private var tentativasReconexao = 0
+    @Volatile private var ultimoEmitMs = 0L
+    private const val EMIT_MIN_MS = 250L
     private const val MAX_RECONEXOES = 5
 
     private val niveisDom = LinkedList<NivelDom>()
@@ -239,7 +241,8 @@ object InstitutionalOrderflowTerminalEngine {
             ?: return
         if (preco <= 0.0 || qty <= 0.0) return
         val usd = preco * qty
-        if (usd < 1_000.0) return
+        // Sem filtro por tamanho: a coluna FINISHED TRADES é um Times & Trades e
+        // precisa pulsar sempre. Ordens grandes continuam destacadas pela etiqueta $10K+.
 
         val isSell = data.optBoolean("m", false)
         val hora = synchronized(fmtHora) {
@@ -249,7 +252,9 @@ object InstitutionalOrderflowTerminalEngine {
             if (tradesRecentes.size >= 32) tradesRecentes.removeLast()
             tradesRecentes.addFirst(TradeExecutado(preco, usd, !isSell, hora))
         }
-        emitirAtualizacao()
+        // AggTrade chega dezenas de vezes por segundo; a UI já redesenha a 900 ms.
+        // Emite no máximo a cada 250 ms (ordens grandes furam a fila).
+        emitirAtualizacao(forcar = usd >= 10_000.0)
     }
 
     private fun atualizarClustersHeatmap() {
@@ -393,7 +398,10 @@ object InstitutionalOrderflowTerminalEngine {
         if (!manterRadar) runCatching { RealtimeLiquidationRadarEngine.pararRadar(silencioso = true) }
     }
 
-    private fun emitirAtualizacao() {
+    private fun emitirAtualizacao(forcar: Boolean = false) {
+        val agora = android.os.SystemClock.elapsedRealtime()
+        if (!forcar && agora - ultimoEmitMs < EMIT_MIN_MS) return
+        ultimoEmitMs = agora
         main.post { runCatching { onAtualizarPainel?.invoke() } }
     }
 

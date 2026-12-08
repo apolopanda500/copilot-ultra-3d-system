@@ -239,10 +239,13 @@ object MarketIntelligenceDashboardEngine {
         // Desenha do candle MAIS RECENTE para o mais antigo e só aceita a etiqueta se ela
         // não encostar na anterior (largura real do texto + folga mínima de 78dp).
         val densidade = context.resources.displayMetrics.density
-        val folgaMinima = 78f * densidade
+        val folgaMinima = 82f * densidade
+        val maxBadges = 6
+        var badgesDesenhados = 0
         var ultimoBadgeX = Float.NaN
         var ultimoBadgeW = 0f
         for (sinal in sinais.asReversed()) {
+            if (badgesDesenhados >= maxBadges) break
             val i = sinal.indiceCandle
             if (i !in candles.indices) continue
             val cur = candles[i]
@@ -270,6 +273,7 @@ object MarketIntelligenceDashboardEngine {
             desenharEtiqueta(canvas, cx, yFinal, sinal.texto, cor)
             ultimoBadgeX = cx
             ultimoBadgeW = larguraBadge
+            badgesDesenhados++
         }
 
         // 5. RSI(14), Trend Direction, Last Change.
