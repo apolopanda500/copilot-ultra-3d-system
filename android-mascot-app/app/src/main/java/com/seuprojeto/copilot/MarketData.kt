@@ -337,10 +337,16 @@ object MarketData {
             val off = carregarCandlesCacheOffline(context, key)
             if (off.valido) return off
         }
-        val yahoo = yahooCandles(displaySymbol, tf, yahooSymbolOverride)
+        val ehCripto = displaySymbol in BINANCE && yahooSymbolOverride.isNullOrBlank()
+        val primaria = if (ehCripto) {
+            binanceCandles(displaySymbol, tf)
+        } else {
+            yahooCandles(displaySymbol, tf, yahooSymbolOverride)
+        }
         val resultado = when {
-            yahoo.valido -> yahoo
-            else -> fallbackCandles(displaySymbol, tf).takeIf { it.valido } ?: yahoo
+            primaria.valido -> primaria
+            ehCripto -> yahooCandles(displaySymbol, tf, yahooSymbolOverride).takeIf { it.valido } ?: primaria
+            else -> fallbackCandles(displaySymbol, tf).takeIf { it.valido } ?: primaria
         }
         if (resultado.close.isNotEmpty()) {
             candlesCache[key] = CacheEntry(agora, resultado)

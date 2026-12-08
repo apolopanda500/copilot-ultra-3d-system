@@ -412,11 +412,167 @@ object ChartFullscreenAndLiveNewsAddon {
             chartView.postInvalidate(); chartView.invalidate()
         })
         toolsScroll.addView(rowTools)
+
+        // Painel rápido do Copilot dentro da tela cheia: scripts/setups/edição sem sair do gráfico.
+        val painelCopilot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(bgBarra)
+            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, dp(context, 4)) }
+        }
+        val lblFeedbackCopilot = TextView(context).apply {
+            textSize = 9.5f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        fun feedbackCopilot(msg: String) {
+            lblFeedbackCopilot.text = msg
+            chartView.postInvalidate(); chartView.invalidate()
+        }
+        val edtCopilot = android.widget.EditText(context).apply {
+            hint = "Copilot: ema(50) · bb(20) · sma(200) · hline(47800) · limpar"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val rowCopilotInput = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        rowCopilotInput.addView(edtCopilot)
+        rowCopilotInput.addView(pill("Aplicar", Color.parseColor("#04101C"), cianoAtivo) {
+            val txt = edtCopilot.text?.toString().orEmpty()
+            if (txt.isBlank()) {
+                feedbackCopilot("Digite um comando (ex: ema(50), bb(20), hline(47800)).")
+            } else {
+                val res = runCatching { ChartRealScriptEngine.compilarEAdicionarScript(context, txt) }
+                    .getOrDefault("Erro ao aplicar o script.")
+                feedbackCopilot(res)
+            }
+        })
+        painelCopilot.addView(rowCopilotInput)
+        val rowCopilotAcoes = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        rowCopilotAcoes.addView(pill("⚡ Setup Auto", Color.parseColor("#04101C"), verdeMt5) {
+            val (hs, ls, cs) = chartView.obterCandlesAtuais()
+            val res = runCatching { ChartInteractiveDrawingToolsEngine.criarSetupAutomatico(simboloAtual, hs, ls, cs) }
+                .getOrDefault("Sem candles para gerar o setup.")
+            feedbackCopilot(res)
+        })
+        rowCopilotAcoes.addView(pill("Cor", cianoAtivo, Color.parseColor("#111827")) {
+            if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual) == null) feedbackCopilot("Toque numa linha para selecionar antes de editar.")
+            else { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); feedbackCopilot("Cor alterada.") }
+        })
+        rowCopilotAcoes.addView(pill("Espessura", Color.parseColor("#E2E8F0"), Color.parseColor("#111827")) {
+            if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual) == null) feedbackCopilot("Toque numa linha para selecionar antes de editar.")
+            else { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloAtual); feedbackCopilot("Espessura alternada.") }
+        })
+        rowCopilotAcoes.addView(pill("Preço Exato", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual) == null) feedbackCopilot("Toque numa linha para selecionar antes de editar.")
+            else ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) { feedbackCopilot("Preço atualizado.") }
+        })
+        rowCopilotAcoes.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#111827")) {
+            if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual) == null) feedbackCopilot("Toque numa linha para selecionar antes de editar.")
+            else if (ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0)) feedbackCopilot("Linha duplicada.")
+        })
+        rowCopilotAcoes.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) {
+            if (ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual)) feedbackCopilot("Linha excluída.")
+            else feedbackCopilot("Nenhuma linha selecionada.")
+        })
+        rowCopilotAcoes.addView(pill("Limpar", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
+            ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(simboloAtual)
+            feedbackCopilot("Linhas do ativo limpas. Para remover scripts, use 'limpar' no campo acima.")
+        })
+        val scrollAcoesCopilot = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFocusable = false
+        }
+        scrollAcoesCopilot.addView(rowCopilotAcoes)
+        painelCopilot.addView(scrollAcoesCopilot)
+        painelCopilot.addView(lblFeedbackCopilot)
+        // Painel rápido do Copilot (criar scripts/setups/editar linhas) dentro da tela cheia.
+        val copilotPanel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(bgBarra)
+            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val cmdRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val inputCmd = android.widget.EditText(context).apply {
+            hint = "Ex: ema(50) / hline(47800) / limpar"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            textSize = 12f
+            setSingleLine(true)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#111827"))
+                setStroke(1, bordaSutil)
+            }
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnAplicarCmd = pill("Aplicar", Color.parseColor("#04101C"), cianoAtivo) {
+            val cmd = inputCmd.text?.toString().orEmpty().trim()
+            if (cmd.isNotEmpty()) {
+                if (cmd.equals("limpar", true)) {
+                    runCatching { ChartRealScriptEngine.limparTodosScripts(context) }
+                } else {
+                    runCatching { ChartRealScriptEngine.compilarEAdicionarScript(context, cmd) }
+                }
+                chartView.postInvalidate(); chartView.invalidate()
+            }
+        }
+        cmdRow.addView(inputCmd)
+        cmdRow.addView(btnAplicarCmd)
+        copilotPanel.addView(cmdRow)
+
+        val quickRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 4), 0, 0)
+        }
+        quickRow.addView(pill("⚡ Setup", Color.parseColor("#04101C"), verdeMt5) {
+            val c = chartView.obterCandlesAtuais() // Triple(highs, lows, closes)
+            val msg = ChartInteractiveDrawingToolsEngine.criarSetupAutomatico(simboloAtual, c.first, c.second, c.third)
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            chartView.postInvalidate(); chartView.invalidate()
+        })
+        quickRow.addView(pill("Cor", cianoAtivo, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); chartView.postInvalidate() })
+        quickRow.addView(pill("Espessura", Color.WHITE, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloAtual); chartView.postInvalidate() })
+        quickRow.addView(pill("Preço", Color.parseColor("#FACC15"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) { chartView.postInvalidate() } })
+        quickRow.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0); chartView.postInvalidate() })
+        quickRow.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) { ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual); chartView.postInvalidate() })
+        copilotPanel.addView(quickRow)
+
+        val btnCalor = pill("🔥 Calor", Color.parseColor("#FACC15"), Color.parseColor("#111827")) {
+            chartView.modoTelaCheiaLimpa = !chartView.modoTelaCheiaLimpa
+            chartView.postInvalidate(); chartView.invalidate()
+        }
+        topBar.addView(btnCalor)
+
+        val btnCopilot = pill("🤖", cianoAtivo, Color.parseColor("#111827")) {
+            copilotPanel.visibility = if (copilotPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        topBar.addView(btnCopilot)
+
         val btnToggleTools = pill("🛠", cianoAtivo, Color.parseColor("#111827")) {
             toolsScroll.visibility = if (toolsScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
         topBar.addView(btnToggleTools)
-
         // 3. ÁREA 100% GRÁFICO LIMPO (nada além do gráfico).
         val chartContainer = FrameLayout(context).apply {
             clipChildren = false
@@ -441,6 +597,7 @@ object ChartFullscreenAndLiveNewsAddon {
         chartContainer.addView(chartView)
 
         main.addView(topBar)
+        main.addView(painelCopilot)
         main.addView(toolsScroll)
         main.addView(chartContainer)
         root.addView(main)

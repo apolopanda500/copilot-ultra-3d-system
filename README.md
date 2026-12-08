@@ -3,11 +3,11 @@
 [![Baixar APK Android](https://img.shields.io/badge/BAIXAR_APK_ANDROID-Download_Direto-00C853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/apolopanda500/copilot-ultra-3d-system/releases/latest/download/Copilot-Ultra-3D.apk)
 [![GitHub Releases](https://img.shields.io/badge/GitHub_Releases-Todas_as_versoes-0EA5E9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/apolopanda500/copilot-ultra-3d-system/releases)
 
-> **Instalacao rapida (Android):** toque em **BAIXAR APK ANDROID** acima para baixar o `Copilot-Ultra-3D.apk` direto (sem precisar entrar em Actions).
+> **📲 Instalação rápida (Android):** toque em **[BAIXAR APK ANDROID](https://github.com/apolopanda500/copilot-ultra-3d-system/releases/latest/download/Copilot-Ultra-3D.apk)** acima para baixar o `Copilot-Ultra-3D.apk` direto (sem precisar entrar em Actions).
 
 Assistente flutuante autônomo 24/7 para Android com renderização 3D nativa, inteligência artificial híbrida (online e 100% offline), visão computacional em tela, rede social multiusuário e integração em tempo real com MetaTrader 5 — sem custo recorrente de APIs.
 
-> **Status atual (dez/2026):** `main` atualizado na **`v12.4.0` (`versionCode 15`)**, homologado no dispositivo físico **`R9XY1016R6V`** (Android 15) e emulador Android 14 com **score 50/50 (10/10 nas 5 abas)**, operação **100% online e offline**, **Dynamic Island interativa**, **Notificação Única (`ID 1001`)** e [Política de Privacidade 
+> **Status atual (dez/2026):** `main` atualizado na **`v12.4.0` (`versionCode 15`)**, homologado no dispositivo físico **`R9XY1016R6V`** (Android 15) e emulador Android 14 com **score 50/50 (10/10 nas 5 abas)**, marco atual **Terminal Institucional ao Vivo (DOM @depth20, Radar de Liquidações !forceOrder@arr, Painel Macro, Tela Cheia MT5/XM e Edição Livre 360° de estudos)**, operação **100% online e offline**, **Dynamic Island interativa**, **Notificação Única (`ID 1001`)** e [Política de Privacidade 
 
 ---
 
@@ -92,7 +92,7 @@ copilot-ultra-3d-system/
 ## Instalação Rápida (APK)
 
 ### 1. Download Direto (Usuários)
-Acesse a aba [**Releases**](https://github.com/apolopanda500/copilot-ultra-3d-system/releases) deste repositório, baixe o arquivo **`app-release.apk`** da versão mais recente e instale no seu dispositivo Android.
+Acesse a aba [**Releases**](https://github.com/apolopanda500/copilot-ultra-3d-system/releases) deste repositório, baixe o arquivo **`Copilot-Ultra-3D.apk`** da versão mais recente e instale no seu dispositivo Android.
 
 ### 2. Compilação e Instalação via ADB (Desenvolvedores)
 ```powershell

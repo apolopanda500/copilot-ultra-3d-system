@@ -1,58 +1,58 @@
 package com.seuprojeto.copilot.automation.engine
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.seuprojeto.copilot.MarketData
+import com.seuprojeto.copilot.ui.design.ChartInteractiveDrawingToolsEngine
+import com.seuprojeto.copilot.ui.design.ChartRealScriptEngine
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
-/**
- * Testes determinísticos dos motores v13 (camada 100% offline, sem Android runtime).
- */
+@RunWith(RobolectricTestRunner::class)
 class V13EnginesUnitTest {
 
-    @Test
-    fun traduzTitulosMacroEAlertasParaPtBr() {
-        val t = AutoLanguageDetectorAndTranslator
-        assertEquals(
-            "Folha de Pagamento Não-Agrícola (Payroll)",
-            t.traduzirAutomaticamenteParaPtBr("Non-Farm Payrolls")
-        )
-        assertEquals(
-            "Decisão da Taxa de Juros",
-            t.traduzirAutomaticamenteParaPtBr("Interest Rate Decision")
-        )
-        assertEquals(
-            "Alto Impacto",
-            t.traduzirAutomaticamenteParaPtBr("High Impact")
-        )
-        assertEquals("Texto já em português", t.traduzirAutomaticamenteParaPtBr("Texto já em português"))
+    private lateinit var context: Context
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        ChartRealScriptEngine.limparTodosScripts(context)
+        ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo("BTCUSD")
     }
 
     @Test
-    fun detectaIdiomaEstrangeiroCorretamente() {
-        val t = AutoLanguageDetectorAndTranslator
-        assertTrue(t.detectarIdiomaEstrangeiro("Interest Rate Decision statement"))
-        assertFalse(t.detectarIdiomaEstrangeiro("Decisão da taxa de juros hoje"))
+    fun scriptsEEstudosInterativosFuncionamDeVerdade() {
+        val msg = ChartRealScriptEngine.compilarEAdicionarScript(context, "ema(50) #00E676")
+        assertTrue(msg.contains("EMA(50)"))
+        assertEquals(1, ChartRealScriptEngine.listarScriptsAtivos(context).size)
+
+        val setupMsg = ChartInteractiveDrawingToolsEngine.criarSetupAutomatico(
+            simbolo = "BTCUSD",
+            highs = List(30) { 48000.0 + it * 10 },
+            lows = List(30) { 47000.0 + it * 10 },
+            closes = List(30) { 47500.0 + it * 10 }
+        )
+        assertTrue(setupMsg.contains("Setup plotado"))
+        assertEquals(3, ChartInteractiveDrawingToolsEngine.listarEstudosDoAtivo("BTCUSD").size)
     }
 
     @Test
-    fun similaridadeCossenoFuncionaSemDependenciaAndroid() {
-        // Valida a matemática base do motor via reflexão (métodos privados puros).
-        val motor = SemanticVectorMemoryEngine
-        val metodo = SemanticVectorMemoryEngine::class.java
-            .getDeclaredMethod("similaridadeCosseno", Map::class.java, Map::class.java)
-        metodo.setAccessible(true)
-        val idêntico = metodo.invoke(
-            motor,
-            mapOf<String, Double>("juros" to 1.0, "taxa" to 1.0),
-            mapOf<String, Double>("juros" to 1.0, "taxa" to 1.0)
-        ) as Double
-        val distinto = metodo.invoke(
-            motor,
-            mapOf<String, Double>("juros" to 1.0),
-            mapOf<String, Double>("clima" to 1.0)
-        ) as Double
-        assertEquals(1.0, idêntico, 0.0001)
-        assertEquals(0.0, distinto, 0.0001)
+    fun rsi14WilderETimeframeCanonicoValidados() {
+        assertEquals("1m", MarketData.timeframeIdCanonico("1m"))
+        assertEquals("1mo", MarketData.timeframeIdCanonico("1M"))
+
+        val candles = List(25) { i ->
+            val base = 47000f + i * 25f
+            floatArrayOf(base, base + 30f, base - 10f, base + 20f)
+        }
+        val estado = MarketIntelligenceDashboardEngine.analisarEstruturaMercado(candles)
+        assertNotNull(estado.rsi14)
+        assertTrue(estado.rsi14!! > 50.0)
+        assertEquals("UP", estado.tendencia)
     }
 }

@@ -342,7 +342,7 @@ object MarketIntelligenceDashboardEngine {
                 "BEARISH CONDITION" -> Color.parseColor("#DC2626")
                 else -> Color.parseColor("#6366F1")
             }
-            desenharEtiqueta(canvas, cx, yFinal, sinal.texto, cor)
+            desenharEtiqueta(canvas, cx, yFinal, sinal.texto, cor, left, right)
             ultimoBadgeX = cx
             ultimoBadgeW = larguraBadge
             badgesDesenhados++
@@ -422,12 +422,14 @@ object MarketIntelligenceDashboardEngine {
         }
     }
 
-    private fun desenharEtiqueta(canvas: Canvas, cx: Float, y: Float, texto: String, cor: Int) {
+    private fun desenharEtiqueta(canvas: Canvas, cx: Float, y: Float, texto: String, cor: Int, left: Float, right: Float) {
         val w = paintBadgeTxt.measureText(texto) + 14f
+        // Badge nunca sai pela borda do gráfico (candle encostado na esquerda/direita).
+        val cxClamped = cx.coerceIn(left + w / 2f, (right - w / 2f).coerceAtLeast(left + w / 2f))
         paintBadgeBg.color = cor
-        rectTmp.set(cx - w / 2f, y - 14f, cx + w / 2f, y + 5f)
+        rectTmp.set(cxClamped - w / 2f, y - 14f, cxClamped + w / 2f, y + 5f)
         canvas.drawRoundRect(rectTmp, 4f, 4f, paintBadgeBg)
-        canvas.drawText(texto, cx, y - 1f, paintBadgeTxt)
+        canvas.drawText(texto, cxClamped, y - 1f, paintBadgeTxt)
     }
 
     // ------------------------------ Multi-Timeframe ------------------------------
