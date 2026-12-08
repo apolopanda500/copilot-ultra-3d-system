@@ -936,9 +936,10 @@ private fun sp(v: Float) = v * d * 0.96f
             volMediaPaint.color = Color.parseColor("#F59E0B")
             ema9Paint.color = Color.parseColor("#F59E0B")
         }
-        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D")
+        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#070B14")
         canvas.drawRect(right, topo, w, baseTotal, axisBgPaint)
-        bordaEixoPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#233862")
+        bordaEixoPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#182234")
+        bordaEixoPaint.strokeWidth = dp(1f)
         canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
@@ -954,7 +955,11 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
-        tickPaint.color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+        tickPaint.color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#24324A")
+        tickPaint.strokeWidth = dp(1f)
+        axisPaint.color = if (isLightAxis) Color.parseColor("#5B6B82") else Color.parseColor("#8FA3BF")
+        axisPaint.textSize = sp(9.5f)
+        axisPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         run {
             // Quantidade de divisões se adapta à altura útil e ao zoom atual:
             // quanto mais afastado o zoom, menos rótulos e com valores "redondos".
@@ -970,6 +975,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 guarda++
                 val y = yOf(valor).toFloat()
                 if (y in (topo + dp(1f))..(precoBottom - dp(1f))) {
+                    gridPaint.color = Color.argb(26, 148, 163, 184)
                     canvas.drawLine(padLeft, y, right, y, gridPaint)
                     canvas.drawLine(right, y, right + dp(5f), y, tickPaint)
                     val rotulo = fmtPrice(valor)
@@ -988,7 +994,7 @@ private fun sp(v: Float) = v * d * 0.96f
         // Preço atual destacado: linha pontilhada; a etiqueta única é desenhada
         // depois em "Linha do último preço + etiqueta viva" (evita etiqueta dupla).
         if (yAtualReal in topo..precoBottom) {
-            linhaAtualPaint.color = corAtual
+            linhaAtualPaint.color = Color.argb(185, Color.red(corAtual), Color.green(corAtual), Color.blue(corAtual))
             canvas.drawLine(padLeft, yAtualReal, right, yAtualReal, linhaAtualPaint)
         }
         canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, tickPaint.apply { color = corAtual; strokeWidth = dp(1.2f) })
@@ -1146,9 +1152,10 @@ private fun sp(v: Float) = v * d * 0.96f
         val yTag = yUlt.coerceIn(topo + dp(10f), precoBottom - dp(10f))
         linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
-        tagBgPaint.color = if (ultAlta) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
+        tagBgPaint.color = if (ultAlta) Color.parseColor("#00C853") else Color.parseColor("#FF1744")
         rectTmp.set(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f))
         canvas.drawRoundRect(rectTmp, dp(4f), dp(4f), tagBgPaint)
+        tagTextPaint.textSize = sp(9.5f)
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
         // horário real da última atualização de preço (à esquerda do eixo, sem sobrepor)
         run {
@@ -1388,10 +1395,45 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val foco = if (idxFocoCross >= 0) idxFocoCross else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
-        canvas.drawText(
-            if (rotuloTf.isBlank()) symbol else "$symbol · $rotuloTf",
-            padLeft, dp(17f), textPaint
-        )
+        // Título no padrão do dashboard de referência ("BTC/USD 1 HOUR TIME FRAME");
+        // em largura curta volta ao formato compacto para não colidir com a fonte à direita.
+        val simboloRef = run {
+            val s = symbol.trim()
+            val sufixos = listOf("USD", "EUR", "GBP", "JPY", "BRL")
+            val suf = sufixos.firstOrNull { s.endsWith(it) && !s.endsWith("USDT") && !s.endsWith("USDC") }
+            if (suf != null && s.length > suf.length + 1 && !s.contains("/")) {
+                s.dropLast(suf.length) + "/" + suf
+            } else {
+                s
+            }
+        }
+        val tfRef = when (rotuloTf.trim().lowercase()) {
+            "1m" -> "1 MINUTE TIME FRAME"
+            "3m" -> "3 MINUTES TIME FRAME"
+            "5m" -> "5 MINUTES TIME FRAME"
+            "10m" -> "10 MINUTES TIME FRAME"
+            "15m" -> "15 MINUTES TIME FRAME"
+            "30m" -> "30 MINUTES TIME FRAME"
+            "1h", "60m" -> "1 HOUR TIME FRAME"
+            "2h" -> "2 HOURS TIME FRAME"
+            "4h" -> "4 HOURS TIME FRAME"
+            "12h" -> "12 HOURS TIME FRAME"
+            "1d" -> "1 DAY TIME FRAME"
+            "1w" -> "1 WEEK TIME FRAME"
+            "1mo", "mn" -> "1 MONTH TIME FRAME"
+            else -> ""
+        }
+        val tituloRef = when {
+            rotuloTf.isBlank() -> simboloRef
+            tfRef.isNotBlank() -> "$simboloRef $tfRef"
+            else -> "$simboloRef · $rotuloTf"
+        }
+        val tituloFinal = if (textPaint.measureText(tituloRef) > right * 0.62f) {
+            if (rotuloTf.isBlank()) symbol else "$symbol · $rotuloTf"
+        } else {
+            tituloRef
+        }
+        canvas.drawText(tituloFinal, padLeft, dp(17f), textPaint)
         if (fonte.isNotBlank()) {
             canvas.drawText(fonte, right, dp(16f), footerPaint.apply { textAlign = Paint.Align.RIGHT })
         }
@@ -1401,12 +1443,19 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val penult = if (foco > 0) closes[foco - 1] else closes[foco]
         val varPct = if (penult > 0) (closes[foco] - penult) / penult * 100.0 else 0.0
+        val deltaAbs = closes[foco] - penult
         changePaint.color = if (varPct >= 0) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
         val precoW = valuePaint.measureText(fmtPrice(closes[foco]))
-        canvas.drawText(
-            (if (varPct >= 0) "▲ +" else "▼ ") + "%.2f%%".format(varPct),
-            padLeft + precoW + dp(8f), dp(40f), changePaint
-        )
+        // Estilo do dashboard de referência: "+1.02% (+483.93)" — % e absoluto da mesma base (candle anterior).
+        val changeTxt = (if (varPct >= 0) "▲ +" else "▼ ") + "%.2f%%".format(varPct) +
+            " (" + (if (deltaAbs >= 0) "+" else "") + fmtPrice(deltaAbs) + ")"
+        val changeX = padLeft + precoW + dp(8f)
+        val changeTxtFinal = if (changePaint.measureText(changeTxt) > right - changeX - dp(4f)) {
+            (if (varPct >= 0) "▲ +" else "▼ ") + "%.2f%%".format(varPct)
+        } else {
+            changeTxt
+        }
+        canvas.drawText(changeTxtFinal, changeX, dp(40f), changePaint)
 
         // OHLC do candle em foco (monoespaçado, sem colisão com o eixo)
         val ohlc = "O ${fmtPrice(opens[foco])}  H ${fmtPrice(highs[foco])}  L ${fmtPrice(lows[foco])}  C ${fmtPrice(closes[foco])}"

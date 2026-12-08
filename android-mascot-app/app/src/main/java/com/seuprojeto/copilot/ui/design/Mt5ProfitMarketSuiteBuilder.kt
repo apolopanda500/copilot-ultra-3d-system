@@ -1690,6 +1690,14 @@ object Mt5ProfitMarketSuiteBuilder {
         card.addView(headRow)
 
         // 1. Multi-Timeframe Trend real: 1m / 3m / 5m / 15m / 1H / 4H / D / W.
+        // Rótulo da seção no padrão do dashboard de referência ("MULTITIMEFRAME TREND").
+        card.addView(TextView(context).apply {
+            text = "MULTITIMEFRAME TREND"
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(tema.textSecondary())
+            setPadding(0, dp(context, 3), 0, dp(context, 4))
+        })
         val multiTfScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val multiTfRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val rotulosMultiTf = listOf("1m", "3m", "5m", "15m", "1H", "4H", "D", "W")

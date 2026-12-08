@@ -229,6 +229,7 @@ object MarketData {
 
     val TIMEFRAMES: List<Timeframe> = listOf(
         Timeframe("1m", "1m", "1m", "1d", "1m"),
+        Timeframe("3m", "3m", "1m", "5d", "1m", 3),    // 3x1m = 3m (estilo live 1H: 1m/3m)
         Timeframe("5m", "5m", "5m", "5d", "5m"),
         Timeframe("10m", "10m", "5m", "5d", "5m", 2),    // 2x5m = 10m
         Timeframe("15m", "15m", "15m", "1mo", "15m"),
