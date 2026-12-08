@@ -235,15 +235,26 @@ object MarketIntelligenceDashboardEngine {
         val stepX = (passoX ?: (areaCandlesW / candles.size)).coerceAtLeast(1f)
         val xInicio = xInicioCandles ?: (left + (if (incluirHeatmap) heatW else 0f) + stepX / 2f)
 
-        for (sinal in sinais) {
+        // No zoom-out máximo há centenas de candles e as etiquetas viram uma sopa ilegível.
+        // Desenha do candle MAIS RECENTE para o mais antigo e só aceita a etiqueta se ela
+        // não encostar na anterior (largura real do texto + folga mínima de 78dp).
+        val densidade = context.resources.displayMetrics.density
+        val folgaMinima = 78f * densidade
+        var ultimoBadgeX = Float.NaN
+        var ultimoBadgeW = 0f
+        for (sinal in sinais.asReversed()) {
             val i = sinal.indiceCandle
             if (i !in candles.indices) continue
             val cur = candles[i]
             val o = cur[0].toDouble(); val h = cur[1].toDouble(); val l = cur[2].toDouble(); val c = cur[3].toDouble()
-            val corpo = abs(c - o).coerceAtLeast(0.00001)
             val pavioSup = h - max(o, c)
             val pavioInf = min(o, c) - l
             val cx = xInicio + i * stepX
+            val larguraBadge = paintBadgeTxt.measureText(sinal.texto) + 14f
+            val espacoOk = ultimoBadgeX.isNaN() ||
+                abs(cx - ultimoBadgeX) >= max(folgaMinima, (larguraBadge + ultimoBadgeW) / 2f + 6f * densidade)
+            if (!espacoOk) continue
+
             val y = precoParaY(sinal.preco)
             val yFinal = when (sinal.tipo) {
                 "POSSIBLE REVERSAL" -> if (pavioInf > pavioSup) y + 22f else y - 10f
@@ -257,6 +268,8 @@ object MarketIntelligenceDashboardEngine {
                 else -> Color.parseColor("#6366F1")
             }
             desenharEtiqueta(canvas, cx, yFinal, sinal.texto, cor)
+            ultimoBadgeX = cx
+            ultimoBadgeW = larguraBadge
         }
 
         // 5. RSI(14), Trend Direction, Last Change.
