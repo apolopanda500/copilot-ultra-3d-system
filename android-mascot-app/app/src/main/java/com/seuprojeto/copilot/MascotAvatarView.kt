@@ -358,7 +358,9 @@ class MascotAvatarView(context: Context) : View(context) {
     }
 
     /** Le tipo/paleta/genero do armazenamento e redesenha. */
-    fun aplicarAparenciaSalva() {        CopilotSettings.init(context)
+    fun aplicarAparenciaSalva() {
+        CopilotSettings.init(context)
+        runCatching { com.seuprojeto.copilot.ui.design.MascotArmorAndGearRenderer.normalizarSlotsEquipados(context) }
         val nivel = MascotGamerProgression.getStats(context).level.coerceIn(1, 10)
         // Modo automatico (tipoIndex < 0): trava no visual atual.
         // Antes a aparencia "pulava" sozinha a cada XP ganho (nivel 01->10).

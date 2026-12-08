@@ -447,6 +447,8 @@ object Mt5ProfitMarketSuiteBuilder {
             }
         }
 
+        // Barras reutilizadas/recarregadas começam vazias para não repetir controles.
+        rowTopTools.removeAllViews()
         rowTopTools.addView(txtAtivoHead)
         rowTopTools.addView(pillAcao("Ferramentas", "#00E676") {
             abrirPainelDesenhoAvancado(context, chartView)
@@ -563,6 +565,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
             }
+            rowDraw.removeAllViews()
             val ferramentas = listOf(
                 "Mira" to FerramentaEstudoGrafico.MIRA_OHLC,
                 "Tendencia" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
@@ -615,6 +618,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 ).apply { setMargins(0, 0, dp(context, 4), 0) }
                 setOnClickListener { acao(); chartView.postInvalidate() }
             }
+            rowEdicao.removeAllViews()
             val ativoSel = { obterAtivoFocado(context) }
             rowEdicao.addView(btnEdit("Cor", "#00E5FF") { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(ativoSel()) })
             rowEdicao.addView(btnEdit("Espessura", "#F1F5F9") { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(ativoSel()) })
@@ -645,8 +649,8 @@ object Mt5ProfitMarketSuiteBuilder {
             setMargins(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
         }
         cardChart.addView(chartView)
-        // Controle UNICO de dimensoes: apenas a alca arrastavel (a barra
-        // Tela +/- e RSI/Vol +/- duplicava botoes ja presentes na toolbar).
+        // Controle UNICO de dimensoes: apenas a alca arrastavel.
+        // A antiga row "Grafico +/- / Indicador +/-" duplicava controle e poluia a UI.
         cardChart.addView(
             ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
                 context = context,
@@ -657,57 +661,6 @@ object Mt5ProfitMarketSuiteBuilder {
                 maxDp = 620
             ) { chartView.postInvalidate() }
         )
-
-        // Controles explícitos de tamanho (gráfico e indicadores) — pedido do usuário.
-        val rowTamanho = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 4), 0, dp(context, 2))
-        }
-        fun btnTam(txt: String, onClick: () -> Unit): TextView = TextView(context).apply {
-            text = txt
-            textSize = 10f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
-            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(context, 8).toFloat()
-                setColor(AppGlobalThemeEngine.obterTemaAtual(context).bgCard())
-                setStroke(1, AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, dp(context, 6), 0) }
-            setOnClickListener { onClick() }
-        }
-        fun aplicarAlturaChart(deltaDp: Int) {
-            val lp = chartView.layoutParams ?: return
-            val atualDp = (lp.height / context.resources.displayMetrics.density).toInt()
-            val novoDp = (atualDp + deltaDp).coerceIn(180, 620)
-            lp.height = dp(context, novoDp)
-            chartView.layoutParams = lp
-            runCatching {
-                ResizablePaneAndSubIndicatorEngine.salvarAlturaDp(context, "mercado_chart_principal", novoDp, 180, 620)
-            }
-            chartView.postInvalidate()
-        }
-        fun aplicarRatioIndicador(delta: Float) {
-            val atual = runCatching { ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context) }.getOrDefault(0.26f)
-            val novo = (atual + delta).coerceIn(0.15f, 0.50f)
-            runCatching { ResizablePaneAndSubIndicatorEngine.salvarProporcaoSubIndicadores(context, novo) }
-            chartView.postInvalidate()
-        }
-        rowTamanho.addView(TextView(context).apply {
-            text = "Tamanho:"
-            textSize = 9.5f
-            setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
-            setPadding(0, 0, dp(context, 8), 0)
-        })
-        rowTamanho.addView(btnTam("Gráfico -") { aplicarAlturaChart(-30) })
-        rowTamanho.addView(btnTam("Gráfico +") { aplicarAlturaChart(30) })
-        rowTamanho.addView(btnTam("Indicador -") { aplicarRatioIndicador(-0.03f) })
-        rowTamanho.addView(btnTam("Indicador +") { aplicarRatioIndicador(0.03f) })
-        cardChart.addView(rowTamanho)
 
         cardChart.addView(painelCamadasAtivas)
 

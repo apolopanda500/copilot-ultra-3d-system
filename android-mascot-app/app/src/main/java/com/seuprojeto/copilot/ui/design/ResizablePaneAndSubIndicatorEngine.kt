@@ -18,6 +18,7 @@ import kotlin.math.abs
 object ResizablePaneAndSubIndicatorEngine {
 
     private const val PREFS = "copilot_resizable_layout_v1"
+    private const val HANDLE_TAG_PREFIX = "resizable_handle:"
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
@@ -177,6 +178,7 @@ object ResizablePaneAndSubIndicatorEngine {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, alturaInicialDp)
         )).apply { height = dp(context, alturaInicialDp) }
 
+        val handleTag = HANDLE_TAG_PREFIX + chaveLayout
         val handleContainer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -184,14 +186,17 @@ object ResizablePaneAndSubIndicatorEngine {
             isFocusable = true
             setPadding(0, dp(context, 8), 0, dp(context, 8))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28))
-            contentDescription = "Alca para redimensionar o grafico"
+            contentDescription = "Alça para redimensionar o gráfico"
+            tag = handleTag
         }
 
         val pillGrip = View(context).apply {
-            isClickable = true
+            isClickable = false
+            isFocusable = false
             background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E5FF")) }
             layoutParams = LinearLayout.LayoutParams(dp(context, 96), dp(context, 10))
         }
+        // Um único filho visual e um único listener por alça.
         handleContainer.addView(pillGrip)
 
         // O ScrollView/ScrollViewHorizontal acima rouba o gesto se so o pai
@@ -239,7 +244,18 @@ object ResizablePaneAndSubIndicatorEngine {
             }
         }
         handleContainer.setOnTouchListener(toque)
-        pillGrip.setOnTouchListener(toque)
+
+        // Reaproveito/recarrego: remove alças antigas com a mesma chave antes de reinflar.
+        val parent = targetView.parent
+        if (parent is android.view.ViewGroup) {
+            val duplicadas = buildList {
+                for (i in 0 until parent.childCount) {
+                    val child = parent.getChildAt(i)
+                    if (child !== handleContainer && child.tag == handleTag) add(child)
+                }
+            }
+            duplicadas.forEach { parent.removeView(it) }
+        }
         return handleContainer
     }
 

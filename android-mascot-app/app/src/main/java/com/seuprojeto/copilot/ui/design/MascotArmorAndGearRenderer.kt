@@ -38,6 +38,26 @@ enum class CostasAsasMascote(val id: String, val nome: String) {
 
 object MascotArmorAndGearRenderer {
 
+    /**
+     * Regra de slot exclusivo (1 item por slot): normaliza IDs inválidos e garante
+     * que cada slot tenha no máximo 1 equipamento válido.
+     * Slots: CABECA, MAO_ESQ, COSTAS, MAO_DIR.
+     */
+    fun normalizarSlotsEquipados(context: Context) {
+        val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val e = sp.edit()
+        var changed = false
+        fun norm(key: String, def: String, valid: Set<String>) {
+            val v = sp.getString(key, def) ?: def
+            if (v !in valid) { e.putString(key, "NONE"); changed = true }
+        }
+        norm("gear_cabeca_id", "VISOR", setOf("VISOR", "COROA", "ANTENAS", "HALO", "HORNS", "REI_ARCANO", "NONE"))
+        norm("gear_mao_esq_id", "ESCUDO_HOLO", setOf("ESCUDO_HOLO", "ORBE", "TABLET", "NONE"))
+        norm("gear_costas_id", "ASAS", setOf("ASAS", "JETPACK", "CAPE", "NONE"))
+        norm("gear_mao_dir_id", "ESPADA_PLASMA", setOf("ESPADA_PLASMA", "CETRO_IA", "NONE"))
+        if (changed) e.apply()
+    }
+
     private val paintArmadura = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintBordaMetal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -342,9 +362,16 @@ object MascotArmorAndGearRenderer {
         }
 
         // Acessórios de cabeça: clip de segurança para nunca cobrir olhos/boca.
+        // Slot CABECA (exclusivo): 1 item por vez, ancorado no topo da cabeça (nunca cobre olhos/boca).
+        val cabecaIdSeguro = when (cabecaId) {
+            "VISOR", "COROA", "ANTENAS", "HALO", "HORNS", "REI_ARCANO", "NONE" -> cabecaId
+            else -> "NONE"
+        }
+        val topoCabeca = cyCabeca - r * 0.55f
         canvas.save()
-        canvas.clipRect(cx - r * 1.2f, cyCabeca - r * 1.3f, cx + r * 1.2f, cyCabeca - r * 0.20f)
-        when (cabecaId) {
+        // Clip rígido acima da linha dos olhos para impedir sobreposição no rosto.
+        canvas.clipRect(cx - r * 0.75f, cyCabeca - r * 1.25f, cx + r * 0.75f, topoCabeca)
+        when (cabecaIdSeguro) {
             "VISOR" -> {
                 val visorRect = RectF(cx - r * 0.48f, cyCabeca - r * 0.44f, cx + r * 0.48f, cyCabeca - r * 0.30f)
                 paintArmadura.style = Paint.Style.FILL
