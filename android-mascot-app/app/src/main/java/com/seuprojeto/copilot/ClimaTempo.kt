@@ -1,19 +1,16 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
+ * PROJETO: Copilot Ultra 3D System (Clima & Tempo — 10/10)
  * ============================================================================
- * CLIMA & TEMPO — 100% grátis (Open-Meteo, sem chave).
- * Mantém o humano informado com tudo que precisa para sair de casa e voltar.
+ * 100% grátis via Open-Meteo (sem API Key), com timeouts e disconnect garantido.
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
-import android.content.Context
-import org.json.JSONObject
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
+import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 object ClimaTempo {
 
@@ -44,24 +41,45 @@ object ClimaTempo {
         else -> "Tempo variável 🌤️"
     }
 
-    fun buscar(lat: Double = -23.55, lon: Double = -46.63): Resumo? {
-        return try {
-            val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+    fun buscar(lat: Double = -22.90, lon: Double = -43.56): Resumo? {
+        val urlStr = String.format(
+            Locale.US,
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
                 "&current=temperature_2m,weather_code,wind_speed_10m" +
                 "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-                "&timezone=auto&forecast_days=1"
-            val json = JSONObject(URL(url).readText())
-            val cur = json.getJSONObject("current")
-            val daily = json.getJSONObject("daily")
-            val temp = cur.getDouble("temperature_2m")
-            val code = cur.getInt("weather_code")
-            val vento = cur.getDouble("wind_speed_10m")
-            val maxC = daily.getJSONArray("temperature_2m_max").getDouble(0)
-            val minC = daily.getJSONArray("temperature_2m_min").getDouble(0)
-            val chuva = daily.getJSONArray("precipitation_probability_max").getInt(0)
+                "&timezone=America%%2FSao_Paulo&forecast_days=1",
+            lat,
+            lon
+        )
+        val conn = runCatching {
+            (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6_000
+                readTimeout = 8_000
+                setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
+            }
+        }.getOrNull() ?: return null
+
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val json = SafeReadingGuard.parseJsonSeguro(raw) ?: return null
+            val cur = json.optJSONObject("current") ?: return null
+            val daily = json.optJSONObject("daily") ?: return null
+
+            val temp = cur.optDouble("temperature_2m", Double.NaN)
+            val code = cur.optInt("weather_code", -1)
+            val vento = cur.optDouble("wind_speed_10m", 0.0)
+            val maxC = daily.optJSONArray("temperature_2m_max")?.optDouble(0, temp) ?: temp
+            val minC = daily.optJSONArray("temperature_2m_min")?.optDouble(0, temp) ?: temp
+            val chuva = daily.optJSONArray("precipitation_probability_max")?.optInt(0, 0) ?: 0
+            if (temp.isNaN()) return null
+
             Resumo(temp, vento, code, codigoParaTexto(code), maxC, minC, chuva)
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { conn.disconnect() }
         }
     }
 

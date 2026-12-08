@@ -1,14 +1,9 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Camada de Inteligência do ciclo)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Camada de Inteligência do ciclo — 10/10)
  * ============================================================================
- * Raciocínio local do assistente para decidir o próximo passo do ciclo:
- * coleta > missão prioritária > seção > assistir > avançar feed > pausa.
- * Baseado em regras aprendidas (memória) e no estado real da tela.
+ * Raciocínio local determinístico para decidir o próximo passo do ciclo:
+ * espera/anúncio > coleta > missão prioritária > seção > assistir > avançar > pausa.
  * ============================================================================
  */
 
@@ -16,26 +11,14 @@ package com.seuprojeto.copilot
 
 object CopilotInteligencia {
 
-    /** Ações possíveis no ciclo (ordem de prioridade do raciocínio). */
-    enum class Acao(val rotulo: String) {
-        COLETAR("coletar recompensa"),
-        MISSAO("missão"),
-        SECAO("abrir seção"),
-        ASSISTIR("assistir vídeo"),
-        AVANCAR("avançar feed"),
-        ESPERA_AD("aguardar/fechar anúncio"),
-        PAUSA("pausar ciclo");
-
-        val prioridade: Int
-            get() = when (this) {
-                COLETAR -> 100
-                MISSAO -> 90
-                SECAO -> 70
-                ASSISTIR -> 55
-                AVANCAR -> 40
-                ESPERA_AD -> 99
-                PAUSA -> 0
-            }
+    enum class Acao(val rotulo: String, val prioridade: Int) {
+        ESPERA_AD("aguardar/fechar anúncio", 110),
+        COLETAR("coletar recompensa", 100),
+        MISSAO("missão", 90),
+        SECAO("abrir seção", 70),
+        ASSISTIR("assistir vídeo", 55),
+        AVANCAR("avançar feed", 40),
+        PAUSA("pausar ciclo", 0)
     }
 
     fun escolher(
@@ -45,15 +28,20 @@ object CopilotInteligencia {
         assistir: Boolean,
         avancar: Boolean,
         ad: Boolean,
-        boost: Boolean
+        boost: Boolean,
+        pausado: Boolean = false,
+        modoLivre: Boolean = false
     ): Acao {
+        if (pausado || modoLivre) return Acao.PAUSA
         if (ad) return Acao.ESPERA_AD
         if (coleta) return Acao.COLETAR
         if (missao) return Acao.MISSAO
         if (secao) return Acao.SECAO
         if (assistir) return Acao.ASSISTIR
-        if (avancar) return Acao.AVANCAR
-        if (boost) return Acao.AVANCAR // booster: sempre avança enquanto não há ação mais valiosa
+        if (avancar || boost) return Acao.AVANCAR
         return Acao.PAUSA
     }
+
+    fun escolherEntreCandidatas(candidatas: Collection<Acao>): Acao =
+        candidatas.maxByOrNull { it.prioridade } ?: Acao.PAUSA
 }

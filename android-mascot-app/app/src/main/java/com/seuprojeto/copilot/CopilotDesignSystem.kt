@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Design System Unificado 2026/2027)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Design System Unificado 2026/2027 — 10/10)
  * ============================================================================
  */
 package com.seuprojeto.copilot
@@ -13,16 +9,18 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine
 import com.seuprojeto.copilot.ui.design.CopilotProPolishSystem
 
 object CopilotDesignSystem {
 
-    // --- Paleta Unificada 2026 (contraste e legibilidade aprimorados) ---
     val COLOR_BG          = Color.parseColor("#090D16")
     val COLOR_SURFACE     = Color.parseColor("#101827")
     val COLOR_SURFACE_ALT = Color.parseColor("#0C1422")
@@ -35,7 +33,8 @@ object CopilotDesignSystem {
     val COLOR_TEXT        = Color.parseColor("#F8FAFC")
     val COLOR_TEXT_MUTED  = Color.parseColor("#9FB0C7")
 
-    // --- Densidade (dp real) ---
+    private val REGEX_NUMERICO = Regex("^[+\\-]?[0-9.,%/:xX\\s]+.*$")
+
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
 
@@ -55,27 +54,34 @@ object CopilotDesignSystem {
         .replace("INICIAR ", "")
         .trim()
 
-    // --- Card padronizado (escala compacta) ---
     fun createCard(context: Context): LinearLayout = LinearLayout(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         orientation = LinearLayout.VERTICAL
         setPadding(dp(context, 12), dp(context, 9), dp(context, 12), dp(context, 9))
         val radius = dp(context, 12).toFloat()
-        val base = android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(android.graphics.Color.parseColor("#131E36"), android.graphics.Color.parseColor("#0A101D"))
-        ).apply {
-            cornerRadius = radius
-            setStroke(dp(context, 2), android.graphics.Color.parseColor("#233862"))
+
+        if (tema.isLight) {
+            background = roundedBg(tema.bgCard(), dp(context, 12), tema.borderCard(), dp(context, 1))
+            elevation = dp(context, 3).toFloat()
+        } else {
+            val base = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(tema.bgCard(), tema.bgInput())
+            ).apply {
+                cornerRadius = radius
+                setStroke(dp(context, 2), tema.borderCard())
+            }
+            val topLine = GradientDrawable().apply {
+                cornerRadius = radius
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(context, 1), Color.argb(50, Color.red(tema.accent()), Color.green(tema.accent()), Color.blue(tema.accent())))
+            }
+            background = LayerDrawable(arrayOf(base, topLine)).apply {
+                setLayerInset(1, dp(context, 1), 0, dp(context, 1), dp(context, 1))
+            }
+            elevation = dp(context, 6).toFloat()
         }
-        val topLine = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(dp(context, 1), android.graphics.Color.parseColor("#3300E5FF"))
-        }
-        background = android.graphics.drawable.LayerDrawable(arrayOf(base, topLine)).apply {
-            setLayerInset(1, dp(context, 1), 0, dp(context, 1), dp(context, 1))
-        }
-        elevation = dp(context, 6).toFloat()
+
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -84,25 +90,24 @@ object CopilotDesignSystem {
         }
     }
 
-    // --- Linha com colunas iguais ---
     fun createGridRow(context: Context, columns: Int): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         weightSum = columns.toFloat()
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    // --- Tabela estruturada (rótulo à esquerda, valor à direita, visual limpo) ---
     fun createStructuredTable(
         context: Context,
         rows: List<Pair<String, String>>
     ): LinearLayout = LinearLayout(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         orientation = LinearLayout.VERTICAL
-        background = roundedBg(COLOR_SURFACE_ALT, dp(context, 12), android.graphics.Color.parseColor("#233862"), dp(context, 2))
+        background = roundedBg(tema.bgCard(), dp(context, 12), tema.borderCard(), dp(context, 1))
         setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
 
         for ((index, pair) in rows.withIndex()) {
             val valueText = pair.second.trim()
-            val numericLike = valueText.matches(Regex("^[+\\-]?[0-9.,%/:xX\\s]+.*$"))
+            val numericLike = REGEX_NUMERICO.matches(valueText)
             val isHeader = index == 0
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -111,9 +116,9 @@ object CopilotDesignSystem {
                 setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
                 background = roundedBg(
                     when {
-                        isHeader -> android.graphics.Color.parseColor("#132038")
-                        index % 2 == 1 -> android.graphics.Color.parseColor("#0F182B")
-                        else -> android.graphics.Color.parseColor("#0B1220")
+                        isHeader -> tema.bgBar()
+                        index % 2 == 1 -> tema.bgInput()
+                        else -> tema.bgCard()
                     },
                     dp(context, 6)
                 )
@@ -121,18 +126,18 @@ object CopilotDesignSystem {
             row.addView(TextView(context).apply {
                 text = pair.first
                 textSize = 10.5f
-                setTextColor(if (isHeader) android.graphics.Color.parseColor("#38BDF8") else COLOR_TEXT_MUTED)
+                setTextColor(if (isHeader) tema.accent() else tema.textSecondary())
                 typeface = if (isHeader) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else Typeface.DEFAULT
                 letterSpacing = 0.01f
                 includeFontPadding = false
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             row.addView(TextView(context).apply {
                 text = valueText
                 textSize = if (isHeader) 10.5f else 11.5f
-                setTextColor(if (isHeader) android.graphics.Color.parseColor("#38BDF8") else COLOR_TEXT)
+                setTextColor(if (isHeader) tema.accent() else tema.textPrimary())
                 typeface = when {
                     isHeader -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     numericLike -> Typeface.MONOSPACE
@@ -142,7 +147,7 @@ object CopilotDesignSystem {
                 includeFontPadding = false
                 setLineSpacing(0f, 1.08f)
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f).apply {
                     marginStart = dp(context, 6)
                 }
@@ -152,14 +157,13 @@ object CopilotDesignSystem {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1)).apply {
                         setMargins(0, dp(context, 1), 0, dp(context, 1))
                     }
-                    setBackgroundColor(android.graphics.Color.parseColor("#1E3254"))
+                    setBackgroundColor(tema.borderCard())
                 })
             }
             addView(row)
         }
     }
 
-    // --- Botão primário padronizado (compatibilidade: cores antigas continuam válidas) ---
     fun createPrimaryButton(
         context: Context,
         label: String,
@@ -173,10 +177,8 @@ object CopilotDesignSystem {
         onClick = onClick
     )
 
-    // --- Novo sistema de botões: um único desenho para o app inteiro ---
     enum class Tone { PRIMARY, SUCCESS, WARNING, DANGER, NEUTRAL }
 
-    /** Converte as cores legadas para o tom semântico equivalente. */
     private fun toneDaCor(cor: Int): Tone = when (cor) {
         COLOR_SUCCESS, Color.parseColor("#22C55E"), Color.parseColor("#10B981"),
         Color.parseColor("#059669"), Color.parseColor("#134E4A") -> Tone.SUCCESS
@@ -187,18 +189,6 @@ object CopilotDesignSystem {
         else -> Tone.NEUTRAL
     }
 
-    private fun corDoTom(tone: Tone): Int = when (tone) {
-        Tone.PRIMARY -> 0xFF38BDF8.toInt()
-        Tone.SUCCESS -> 0xFF22C55E.toInt()
-        Tone.WARNING -> 0xFFF59E0B.toInt()
-        Tone.DANGER  -> 0xFFEF4444.toInt()
-        Tone.NEUTRAL -> 0xFF64748B.toInt()
-    }
-
-    /**
-     * Botão único e bonito do sistema.
-     * Preenchido = ação principal/confirmada; contornado = ação secundária.
-     */
     fun createButton(
         context: Context,
         label: String,
@@ -207,13 +197,14 @@ object CopilotDesignSystem {
         compact: Boolean = false,
         onClick: () -> Unit
     ): Button = Button(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         isAllCaps = false
         text = CopilotProPolishSystem.formatarRotuloElegante(compactarTexto(label))
         includeFontPadding = false
         isFocusable = false
         isFocusableInTouchMode = false
         maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
+        ellipsize = TextUtils.TruncateAt.END
 
         if (enabled) {
             CopilotProPolishSystem.estilizarBotaoCompactoPro(
@@ -225,11 +216,11 @@ object CopilotDesignSystem {
         } else {
             textSize = 11.5f
             typeface = CopilotProPolishSystem.FONTE_UI_LIMPA
-            setTextColor(0xFF5A6B80.toInt())
+            setTextColor(tema.textSecondary())
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
             minHeight = dp(context, 29)
-            background = roundedBg(0xFF111A28.toInt(), dp(context, 9), COLOR_BORDER_SOFT, dp(context, 1))
+            background = roundedBg(tema.bgInput(), dp(context, 9), tema.borderCard(), dp(context, 1))
         }
 
         layoutParams = LinearLayout.LayoutParams(
@@ -242,7 +233,6 @@ object CopilotDesignSystem {
         if (enabled) setOnClickListener { onClick() }
     }
 
-    /** Pílula de escolha (timeframe, período, persona…): selecionada = preenchida. */
     fun createChoiceChip(
         context: Context,
         label: String,
@@ -250,6 +240,7 @@ object CopilotDesignSystem {
         accent: Int = COLOR_PRIMARY,
         onClick: () -> Unit
     ): Button = Button(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         isAllCaps = false
         text = compactarTexto(label)
         textSize = 10.5f
@@ -259,7 +250,7 @@ object CopilotDesignSystem {
         isFocusable = false
         isFocusableInTouchMode = false
         maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
+        ellipsize = TextUtils.TruncateAt.END
         minHeight = dp(context, 30)
         minWidth = 0
         backgroundTintList = null
@@ -274,13 +265,12 @@ object CopilotDesignSystem {
                 setStroke(dp(context, 1), clarear(accent, 0.35f))
             }
         } else {
-            roundedBg(0xFF111A28.toInt(), dp(context, 999), COLOR_BORDER, dp(context, 1))
+            roundedBg(tema.bgInput(), dp(context, 999), tema.borderCard(), dp(context, 1))
         }
-        setTextColor(if (selected) Color.WHITE else COLOR_TEXT_MUTED)
+        setTextColor(if (selected) Color.WHITE else tema.textSecondary())
         setOnClickListener { onClick() }
     }
 
-    // --- Utilitários de cor ---
     private fun clarear(cor: Int, fator: Float): Int {
         val r = (Color.red(cor) + (255 - Color.red(cor)) * fator).toInt().coerceIn(0, 255)
         val g = (Color.green(cor) + (255 - Color.green(cor)) * fator).toInt().coerceIn(0, 255)
@@ -288,11 +278,6 @@ object CopilotDesignSystem {
         return Color.rgb(r, g, b)
     }
 
-    private fun comAlfa(cor: Int, alfa: Int): Int =
-        Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
-
-
-    // --- Pílula de status ---
     fun createBadgePill(
         context: Context,
         text: String,
@@ -313,42 +298,35 @@ object CopilotDesignSystem {
         )
     }
 
-    // --- Título de seção ---
     fun createSectionTitle(context: Context, title: String): TextView = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         text = CopilotProPolishSystem.formatarRotuloElegante(title)
         textSize = 11.5f
         typeface = CopilotProPolishSystem.FONTE_UI_BOLD
-        setTextColor(0xFFCBD5E1.toInt())
+        setTextColor(tema.textPrimary())
         setPadding(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 2))
         includeFontPadding = false
     }
 
-    // --- Texto secundário ---
     fun createSecondaryText(context: Context, text: String): TextView = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         this.text = compactarTexto(text)
         textSize = 11.5f
-        setTextColor(COLOR_TEXT_MUTED)
+        setTextColor(tema.textSecondary())
         setLineSpacing(0f, 1.12f)
         includeFontPadding = false
     }
 
-    // --- Texto principal ---
     fun createPrimaryText(context: Context, text: String): TextView = TextView(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         this.text = compactarTexto(text)
         textSize = 13f
-        setTextColor(COLOR_TEXT)
+        setTextColor(tema.textPrimary())
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         setLineSpacing(0f, 1.1f)
         includeFontPadding = false
     }
 
-    // =====================================================================
-    // Botões UNIFICADOS — usados em todo o app para acabar com botões
-    // genéricos, duplicados e com cores hardcoded
-    // =====================================================================
-
-    /** Tile de seleção unificado: ícone/emoji + título + subtítulo.
-     *  Substitui cardOpcao, buildGenderButton, buildVoiceButton, etc. */
     fun createSelectionTile(
         context: Context,
         titulo: String,
@@ -357,6 +335,7 @@ object CopilotDesignSystem {
         accent: Int = COLOR_PRIMARY,
         onClick: () -> Unit
     ): Button = Button(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         isAllCaps = false
         text = if (subtitulo.isNullOrBlank()) titulo else "$titulo\n$subtitulo"
         textSize = 11f
@@ -364,11 +343,11 @@ object CopilotDesignSystem {
         gravity = Gravity.CENTER
         includeFontPadding = false
         setLineSpacing(0f, 1.06f)
-        setTextColor(if (selecionado) Color.WHITE else COLOR_TEXT)
+        setTextColor(if (selecionado) Color.WHITE else tema.textPrimary())
         background = roundedBg(
-            if (selecionado) Color.parseColor("#16244A") else COLOR_SURFACE_ALT,
+            if (selecionado) (if (tema.isLight) accent else Color.parseColor("#16244A")) else tema.bgInput(),
             dp(context, 12),
-            if (selecionado) accent else COLOR_BORDER_SOFT,
+            if (selecionado) accent else tema.borderCard(),
             dp(context, if (selecionado) 2 else 1)
         )
         minHeight = dp(context, 46)
@@ -380,7 +359,6 @@ object CopilotDesignSystem {
         setOnClickListener { onClick() }
     }
 
-    /** Botão pill compacto (VOZES, TAMANHO, PERÍODO) — linha única de 3–4 opções. */
     fun createPillButton(
         context: Context,
         label: String,
@@ -388,16 +366,17 @@ object CopilotDesignSystem {
         selecionado: Boolean = false,
         onClick: () -> Unit
     ): Button = Button(context).apply {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         isAllCaps = false
         text = label
         textSize = 10f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setTextColor(if (selecionado) Color.WHITE else tema.textPrimary())
         background = roundedBg(
-            if (selecionado) color else COLOR_SURFACE_ALT,
+            if (selecionado) color else tema.bgInput(),
             dp(context, 999),
-            if (selecionado) Color.argb(255, 255, 255, 255) else COLOR_BORDER,
+            if (selecionado) Color.argb(255, 255, 255, 255) else tema.borderCard(),
             dp(context, if (selecionado) 2 else 1)
         )
         minHeight = dp(context, 36)
@@ -409,21 +388,18 @@ object CopilotDesignSystem {
         setOnClickListener { onClick() }
     }
 
-    /** Botão de sucesso (coletar/confirmar) — delega ao sistema Tone. */
     fun createSuccessButton(
         context: Context,
         label: String,
         onClick: () -> Unit
     ): Button = createButton(context, label, tone = Tone.SUCCESS, onClick = onClick)
 
-    /** Botão de alerta/destrutivo — delega ao sistema Tone. */
     fun createDangerButton(
         context: Context,
         label: String,
         onClick: () -> Unit
     ): Button = createButton(context, label, tone = Tone.DANGER, onClick = onClick)
 
-    /** Botão neutro (secundário) — delega ao sistema Tone. */
     fun createGhostButton(
         context: Context,
         label: String,

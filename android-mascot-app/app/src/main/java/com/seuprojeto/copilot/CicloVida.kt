@@ -1,21 +1,14 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
+ * PROJETO: Copilot Ultra 3D System (Ciclo de Vida — 10/10)
  * ============================================================================
- * CICLO VIDA — cadeia completa de vida real, infinita e renovável.
- *
- * Domínios (áreas da vida) que o assistente percorre em ciclos infinitos:
- *   TRABALHO, APRENDIZADO, ANUNCIOS, MISSOES, SOCIAL, SAUDE, NEGOCIOS.
- * Cada dia (00:00 SP) reseta os contadores e renova o ciclo.
- * Gestos humanos reais, riscos e operações existenciais são tratados por domínio.
+ * Cadeia contínua de domínios com renovação diária no horário de Brasília.
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 
 object CicloVida {
@@ -30,7 +23,7 @@ object CicloVida {
         MISSOES("Missões"),
         SOCIAL("Social"),
         SAUDE("Saúde"),
-        NEGOCIOS("Negócios");
+        NEGOCIOS("Negócios")
     }
 
     private val ORDEM = listOf(
@@ -38,41 +31,46 @@ object CicloVida {
         Dominio.APRENDIZADO, Dominio.SOCIAL, Dominio.SAUDE, Dominio.NEGOCIOS
     )
 
-    private fun p(ctx: Context): android.content.SharedPreferences =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun dominioAtual(ctx: Context): Dominio {
+        val appCtx = ctx.applicationContext
+        val prefs = p(appCtx)
         val dia = MissionEngine.hojeSP()
-        val key = p(ctx).getString("dia", "")
-        if (key != dia) {
-            // renovação diária: reset do ciclo
-            p(ctx).edit()
+        if (prefs.getString("dia", "") != dia) {
+            prefs.edit()
                 .putString("dia", dia)
                 .putInt("idx_dominio", 0)
-                .putLong("ciclos", 0)
+                .putLong("ciclos", 0L)
                 .putLong("ultima_rotacao", System.currentTimeMillis())
                 .apply()
-            LivingMemory.registrar(ctx, "VIDA", "Novo dia $dia — ciclo renovado.")
+            runCatching { LivingMemory.registrar(appCtx, "VIDA", "Novo dia $dia — ciclo renovado.") }
+            return ORDEM[0]
         }
-        val idx = p(ctx).getInt("idx_dominio", 0).coerceIn(0, ORDEM.size - 1)
+        val idx = prefs.getInt("idx_dominio", 0).coerceIn(0, ORDEM.size - 1)
         return ORDEM[idx]
     }
 
     fun avancarDominio(ctx: Context) {
-        val idx = p(ctx).getInt("idx_dominio", 0)
-        val novo = (idx + 1) % ORDEM.size
-        p(ctx).edit()
-            .putInt("idx_dominio", novo)
-            .putLong("ciclos", p(ctx).getLong("ciclos", 0) + 1)
+        val appCtx = ctx.applicationContext
+        dominioAtual(appCtx) // garante virada diária antes de incrementar
+        val prefs = p(appCtx)
+        val novoIdx = (prefs.getInt("idx_dominio", 0) + 1) % ORDEM.size
+        val novoCiclo = prefs.getLong("ciclos", 0L) + 1L
+        prefs.edit()
+            .putInt("idx_dominio", novoIdx)
+            .putLong("ciclos", novoCiclo)
             .putLong("ultima_rotacao", System.currentTimeMillis())
             .apply()
-        Log.i(TAG, "domínio → ${ORDEM[novo].rotulo} · ciclo ${p(ctx).getLong("ciclos", 0)}")
+        Log.i(TAG, "domínio → ${ORDEM[novoIdx].rotulo} · ciclo $novoCiclo")
     }
 
-    fun ciclosInfinitos(ctx: Context): Long = p(ctx).getLong("ciclos", 0)
+    fun ciclosInfinitos(ctx: Context): Long = p(ctx).getLong("ciclos", 0L)
 
     fun resumo(ctx: Context): String {
-        val d = dominioAtual(ctx)
-        return "Domínio: ${d.rotulo} · ciclos: ${ciclosInfinitos(ctx)} · dia: ${MissionEngine.hojeSP()}"
+        val appCtx = ctx.applicationContext
+        val d = dominioAtual(appCtx)
+        return "Domínio: ${d.rotulo} · ciclos: ${ciclosInfinitos(appCtx)} · dia: ${MissionEngine.hojeSP()}"
     }
 }

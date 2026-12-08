@@ -1,39 +1,37 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
+ * PROJETO: Copilot Ultra 3D System (Configuração de Apps por Modo — 10/10)
  * ============================================================================
- * CONFIGURAÇÃO DE APPS POR MODO DE TRABALHO.
- *
- * O humano configura qual app o copilot vai executar/interagir em cada modo.
- * Nada fica fixo: o copilot só age no app configurado pelo humano.
+ * O usuário escolhe qual app instalado cada modo utiliza. Sem pacotes fixos.
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
-import android.content.pm.PackageManager
+import android.content.SharedPreferences
+import java.util.Locale
 
 object ConfiguracaoApps {
     private const val PREFS = "copilot_config_apps"
 
-    private fun p(ctx: Context): android.content.SharedPreferences =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context): SharedPreferences =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Lista de apps instalados (exceto o próprio copilot e sistema). */
+    /** Lista apenas aplicativos reais com ícone abrível no launcher (exceto o próprio Copilot). */
     fun appsInstalados(ctx: Context): List<Pair<String, String>> {
-        val pm = ctx.packageManager
-        return pm.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { it.packageName != ctx.packageName }
-            .filter { !it.packageName.startsWith("com.android.") }
-            .filter { !it.packageName.startsWith("com.google.android.") }
-            .map { info ->
-                val label = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { info.packageName }
-                info.packageName to label
-            }
-            .sortedBy { it.second.lowercase() }
+        val appCtx = ctx.applicationContext
+        val pm = appCtx.packageManager
+        return runCatching {
+            pm.getInstalledApplications(0)
+                .filter { it.packageName != appCtx.packageName }
+                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                .map { info ->
+                    val label = runCatching { pm.getApplicationLabel(info).toString().trim() }
+                        .getOrDefault(info.packageName)
+                    info.packageName to label
+                }
+                .sortedBy { it.second.lowercase(Locale.ROOT) }
+        }.getOrDefault(emptyList())
     }
 
     /** App configurado para um modo (ou null se não configurado). */
@@ -42,14 +40,21 @@ object ConfiguracaoApps {
 
     /** Nome amigável do app configurado para um modo. */
     fun nomeAppDoModo(ctx: Context, modo: ModoTrabalho): String {
-        val pkg = appDoModo(ctx, modo) ?: return "Não configurado"
-        return try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+        val appCtx = ctx.applicationContext
+        val pkg = appDoModo(appCtx, modo) ?: return "Não configurado"
+        return runCatching {
+            val info = appCtx.packageManager.getApplicationInfo(pkg, 0)
+            appCtx.packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg)
     }
 
     /** Configura o app de um modo. */
     fun configurar(ctx: Context, modo: ModoTrabalho, packageName: String) {
-        p(ctx).edit().putString("app_${modo.id}", packageName).apply()
-        LivingMemory.registrar(ctx, "CONFIG", "Modo ${modo.rotulo} → app $packageName")
+        val appCtx = ctx.applicationContext
+        val pkgLimpo = packageName.trim()
+        if (pkgLimpo.isEmpty()) return
+        p(appCtx).edit().putString("app_${modo.id}", pkgLimpo).apply()
+        runCatching { LivingMemory.registrar(appCtx, "CONFIG", "Modo ${modo.rotulo} → app $pkgLimpo") }
     }
 
     /** Remove a configuração de um modo. */
@@ -58,7 +63,10 @@ object ConfiguracaoApps {
     }
 
     /** Resumo de todas as configurações. */
-    fun resumo(ctx: Context): String = ModoTrabalho.values().joinToString("\n") { m ->
-        "${m.icone} ${m.rotulo}: ${nomeAppDoModo(ctx, m)}"
+    fun resumo(ctx: Context): String {
+        val appCtx = ctx.applicationContext
+        return ModoTrabalho.entries.joinToString("\n") { m ->
+            "${m.icone} ${m.rotulo}: ${nomeAppDoModo(appCtx, m)}"
+        }
     }
 }
