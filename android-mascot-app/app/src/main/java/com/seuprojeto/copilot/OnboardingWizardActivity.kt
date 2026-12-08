@@ -50,15 +50,6 @@ class OnboardingWizardActivity : AppCompatActivity() {
     private val corTexto = Color.parseColor("#F1F5F9")
     private val corMuted = Color.parseColor("#94A3B8")
 
-    private val runtimePermissionsBySdk: Array<String>
-        get() {
-            val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            return perms.toTypedArray()
-        }
-
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)
@@ -197,14 +188,11 @@ class OnboardingWizardActivity : AppCompatActivity() {
         }
     }
 
-    private fun salvaIdOperador() {
-        val edit = findViewById<android.widget.EditText>(1001)
-        if (edit != null) {
-            val v = edit.text.toString().trim()
-            if (v.isNotEmpty()) {
-                getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
-                    .edit().putString("operator_id", v).apply()
-            }
+    /** Abre uma Intent de ajustes respeitando ROMs que bloqueiam telas específicas. */
+    private fun abrirIntentComFallback(primaria: Intent, fallback: Intent? = null) {
+        val abriu = runCatching { startActivity(primaria) }.isSuccess
+        if (!abriu && fallback != null) {
+            runCatching { startActivity(fallback) }
         }
     }
 
@@ -310,7 +298,6 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 setStroke(dp(1), clarear(cor, 0.4f))
             }
             setOnClickListener {
-                salvaIdOperador()
                 com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
                     this@OnboardingWizardActivity, genero
                 )
@@ -373,6 +360,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
         container.addView(intro)
 
         checklistStatus.clear()
+
+        val pkgUri = Uri.parse("package:$packageName")
+        val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
 
         fun addRow(
             emoji: String,
@@ -443,9 +433,10 @@ class OnboardingWizardActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
             } else {
-                startActivity(Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
-                    putExtra("android.provider.extra.APP_PACKAGE", packageName)
-                })
+                abrirIntentComFallback(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                    appDetailsIntent
+                )
             }
         }
 
@@ -453,7 +444,12 @@ class OnboardingWizardActivity : AppCompatActivity() {
             "É o coração do Copilot: o mascote fica na tela com você.",
             "Permitir sobreposição",
             { Settings.canDrawOverlays(this) }
-        ) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        ) {
+            abrirIntentComFallback(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
+                appDetailsIntent
+            )
+        }
 
         addRow("👀", "Olhos & mãos (acessibilidade)",
             "Permite ver a tela, fechar anúncios e clicar por você.",
@@ -462,7 +458,7 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
                 enabled?.contains(packageName) == true
             }
-        ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        ) { abrirIntentComFallback(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), Intent(Settings.ACTION_SETTINGS)) }
 
         addRow("🔋", "Energia 24/7",
             "Impede o Android de apagar o mascote quando a tela fica ociosa.",
@@ -472,9 +468,10 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 pm.isIgnoringBatteryOptimizations(packageName)
             }
         ) {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            })
+            abrirIntentComFallback(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri),
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            )
         }
 
         atualizarChecklist()
@@ -535,10 +532,9 @@ class OnboardingWizardActivity : AppCompatActivity() {
             getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("onboarding_completed", true).apply()
             if (Settings.canDrawOverlays(this)) {
-                try {
-                    val svc = Intent(this, MascotOverlayService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
-                } catch (_: Exception) {}
+                runCatching {
+                    ContextCompat.startForegroundService(this, Intent(this, MascotOverlayService::class.java))
+                }
             }
             startActivity(Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

@@ -1,10 +1,10 @@
 package com.seuprojeto.copilot
 
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.WindowManager
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.pow
 import kotlin.math.sin
 
 /** Controlador de posição do mascote: movimento 100% GPU via translationX/Y,
@@ -16,6 +16,7 @@ class SmoothMascotMotionController(
 ) {
     private val choreographer = Choreographer.getInstance()
     private var rodando = false
+    private var frameAgendado = false
     private var ultimoCallbackMovimentoMs = 0L
 
     private var posAtualX = layoutParams.x.toFloat()
@@ -23,14 +24,17 @@ class SmoothMascotMotionController(
     var destinoX = posAtualX
     var destinoY = posAtualY
     var arrastandoPeloUsuario = false
-    @Volatile private var economiaDesligandoMovimento = false
+        set(valor) {
+            field = valor
+            if (valor) agendarProximoFrame()
+        }
     /** Fonte única no canto: quando DOCKED_SENTINEL, não anima sozinho; ancora. */
     var isDockedProvider: (() -> Boolean)? = null
     var onAnchorRequested: (() -> Unit)? = null
 
     private var origemX = posAtualX
     private var origemY = posAtualY
-    private var inicioViagemNs = System.nanoTime()
+    private var inicioViagemMs = SystemClock.elapsedRealtime()
     private var duracaoViagemMs = 3200f
 
     /** Arco vertical do "salto" e inclinação direcional (movimento orgânico). */
@@ -60,6 +64,7 @@ class SmoothMascotMotionController(
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            frameAgendado = false
             if (!rodando) return
             if (arrastandoPeloUsuario) {
                 overlayView.translationX = 0f
@@ -67,7 +72,7 @@ class SmoothMascotMotionController(
                 posAtualX = layoutParams.x.toFloat()
                 posAtualY = layoutParams.y.toFloat()
                 emMovimento = false
-                choreographer.postFrameCallback(this)
+                agendarProximoFrame()
                 return
             }
             if (isDockedProvider?.invoke() == true) {
@@ -77,12 +82,12 @@ class SmoothMascotMotionController(
                 overlayView.translationX = 0f; overlayView.translationY = 0f
                 overlayView.rotation = 0f; overlayView.scaleX = 1f; overlayView.scaleY = 1f
                 try { onAnchorRequested?.invoke() } catch (_: Exception) {}
-                choreographer.postFrameCallback(this)
+                agendarProximoFrame()
                 return
             }
 
             if (emMovimento) {
-                val decorrido = (System.nanoTime() - inicioViagemNs) / 1_000_000f
+                val decorrido = (SystemClock.elapsedRealtime() - inicioViagemMs).toFloat()
                 val t = (decorrido / duracaoViagemMs).coerceIn(0f, 1f)
                 val e = interpolacaoQuinticHumana(t)
                 // Arco suave: sobe no meio do trajeto e volta a zero nas extremidades.
@@ -99,7 +104,7 @@ class SmoothMascotMotionController(
                 overlayView.scaleX = respirar
                 overlayView.scaleY = 2f - respirar
 
-                val agora = System.currentTimeMillis()
+                val agora = SystemClock.elapsedRealtime()
                 if (agora - ultimoCallbackMovimentoMs > 60) {
                     ultimoCallbackMovimentoMs = agora
                     try { onMovimento?.invoke() } catch (_: Exception) {}
@@ -109,8 +114,21 @@ class SmoothMascotMotionController(
                     consolidarPosicaoFinal()
                 }
             }
-            choreographer.postFrameCallback(this)
+            agendarProximoFrame()
         }
+    }
+
+    /**
+     * Só mantém o Choreographer ativo enquanto há animação real (movimento, arrasto ou
+     * dock). Fica totalmente parado quando o mascote está ocioso, eliminando o consumo
+     * de 60fps em segundo plano.
+     */
+    private fun agendarProximoFrame() {
+        if (!rodando || frameAgendado) return
+        val precisaAnimar = emMovimento || arrastandoPeloUsuario || isDockedProvider?.invoke() == true
+        if (!precisaAnimar) return
+        frameAgendado = true
+        choreographer.postFrameCallback(frameCallback)
     }
 
     private fun consolidarPosicaoFinal() {
@@ -152,7 +170,7 @@ class SmoothMascotMotionController(
     fun iniciar() {
         if (rodando) return
         rodando = true
-        choreographer.postFrameCallback(frameCallback)
+        agendarProximoFrame()
     }
 
     fun moverPara(x: Float, y: Float, aoChegar: (() -> Unit)? = null) {
@@ -190,8 +208,9 @@ class SmoothMascotMotionController(
         // Inclinação maior em trajetos longos e horizontais; nos cantos é discreta.
         inclinacaoMaxGraus = (abs(dx) / 45f).coerceIn(0f, 5f)
         callbackChegadaEspecifico = aoChegar
-        inicioViagemNs = System.nanoTime()
+        inicioViagemMs = SystemClock.elapsedRealtime()
         emMovimento = true
+        agendarProximoFrame()
     }
 
     fun calcularDuracaoTrajetoHumano(dx: Float, dy: Float): Long {
@@ -259,7 +278,7 @@ class SmoothMascotMotionController(
         origemX = cx; origemY = cy
         layoutParams.x = cx.toInt(); layoutParams.y = cy.toInt()
         emMovimento = false
-        inicioViagemNs = System.nanoTime()
+        inicioViagemMs = SystemClock.elapsedRealtime()
         overlayView.translationX = 0f
         overlayView.translationY = 0f
         overlayView.rotation = 0f
@@ -269,7 +288,6 @@ class SmoothMascotMotionController(
     }
 
     fun setEconomiaAtiva(ativa: Boolean) {
-        economiaDesligandoMovimento = ativa
         if (ativa && emMovimento) {
             layoutParams.x = (layoutParams.x + overlayView.translationX).toInt()
             layoutParams.y = (layoutParams.y + overlayView.translationY).toInt()
@@ -289,6 +307,7 @@ class SmoothMascotMotionController(
 
     fun parar() {
         rodando = false
+        frameAgendado = false
         choreographer.removeFrameCallback(frameCallback)
     }
 }

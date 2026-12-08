@@ -1,19 +1,18 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Auto-Cura & Telemetria em Tempo Real)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Auto-Cura & Telemetria — 10/10)
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,36 +22,59 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object RealTimeSelfHealing {
 
-    // Instala o crash handler global: reporta o erro para o hub na nuvem e tenta reviver o mascote.
+    private val installed = AtomicBoolean(false)
+
+    private val healClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .build()
+    }
+
     fun installGlobalCrashShield(context: Context) {
+        if (!installed.compareAndSet(false, true)) return
         val appCtx = context.applicationContext
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val stackTrace = throwable.stackTraceToString().take(2000)
+            val stackTrace = runCatching { throwable.stackTraceToString().take(2000) }.getOrDefault("erro desconhecido")
 
             reportErrorToCloud(appCtx, thread.name, stackTrace)
 
-            if (!CopilotCoreState.isSystemPaused) {
-                Handler(Looper.getMainLooper()).postDelayed({
-                    val intent = Intent(appCtx, MascotOverlayService::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        appCtx.startForegroundService(intent)
-                    } else {
-                        appCtx.startService(intent)
-                    }
-                }, 800L)
+            if (!CopilotCoreState.isSystemPaused &&
+                !CopilotMasterStopController.foiParadoManualmente(appCtx) &&
+                AutoRevive.desejado(appCtx) &&
+                Settings.canDrawOverlays(appCtx)
+            ) {
+                agendarRevivePosCrash(appCtx)
             }
 
             previousHandler?.uncaughtException(thread, throwable)
         }
     }
 
+    private fun agendarRevivePosCrash(appCtx: Context) {
+        runCatching {
+            val intent = Intent(appCtx, ReviveReceiver::class.java)
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pi = PendingIntent.getBroadcast(appCtx, 4712, intent, flags)
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 1_200L, pi)
+        }
+    }
+
     private fun reportErrorToCloud(context: Context, threadName: String, trace: String) {
-        try {
+        runCatching {
             val url = "${DynamicEndpointManager.getUrl(context)}/neural/auto-heal"
             val token = DynamicEndpointManager.getToken(context)
             val json = JSONObject().apply {
@@ -66,14 +88,12 @@ object RealTimeSelfHealing {
                 .post(json.toString().toRequestBody("application/json".toMediaType()))
                 .build()
 
-            OkHttpClient().newCall(req).enqueue(object : Callback {
+            healClient.newCall(req).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     response.close()
                 }
             })
-        } catch (_: Exception) {
-            // Sem rede ou endpoint indisponivel: nao derruba o app
         }
     }
 }

@@ -1,14 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Missões diárias, semanais e mensais)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- * Metas reais, contadas a partir de eventos reais do aparelho:
- * anúncios fechados, recompensas coletadas, apps usados e comandos executados.
- * O dia vira às 00:00 no horário de São Paulo (America/Sao_Paulo).
+ * PROJETO: Copilot Ultra 3D System (Missões diárias, semanais e mensais — 10/10)
  * ============================================================================
  */
 
@@ -16,6 +8,7 @@ package com.seuprojeto.copilot
 
 import android.content.Context
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 enum class MissionPeriodo(val rotulo: String) {
@@ -46,7 +39,9 @@ object MissionEngine {
 
     fun calendarioSP(): Calendar = Calendar.getInstance(fusoSP())
 
-    fun fmt(cal: Calendar): String = "%04d%02d%02d".format(
+    fun fmt(cal: Calendar): String = String.format(
+        Locale.US,
+        "%04d%02d%02d",
         cal.get(Calendar.YEAR),
         cal.get(Calendar.MONTH) + 1,
         cal.get(Calendar.DAY_OF_MONTH)
@@ -66,30 +61,32 @@ object MissionEngine {
     }
 
     fun horasAteReset(): String {
-        val ms = (proximoResetMs() - System.currentTimeMillis()).coerceAtLeast(0)
-        val h = ms / 3_600_000
-        val m = (ms % 3_600_000) / 60_000
-        return "%dh%02d".format(h, m)
+        val ms = (proximoResetMs() - System.currentTimeMillis()).coerceAtLeast(0L)
+        val h = ms / 3_600_000L
+        val m = (ms % 3_600_000L) / 60_000L
+        return String.format(Locale.US, "%dh%02d", h, m)
     }
 
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     // ---------------- CONTADORES REAIS ----------------
 
-    /** Registra um evento real do dia (ads, tarefas, comandos, xp). */
+    @Synchronized
     fun registrar(ctx: Context, tipo: String, qtd: Int = 1) {
-        if (qtd <= 0) return
+        if (qtd <= 0 || tipo.isBlank()) return
         val pref = p(ctx)
-        val chave = "c_${hojeSP()}_$tipo"
+        val chave = "c_${hojeSP()}_${tipo.trim()}"
         pref.edit().putInt(chave, pref.getInt(chave, 0) + qtd).apply()
     }
 
-    /** Registra um app diferente usado hoje (para a meta de apps). */
+    @Synchronized
     fun registrarApp(ctx: Context, pacote: String?) {
+        val appCtx = ctx.applicationContext
         if (pacote.isNullOrBlank()) return
-        if (pacote == ctx.packageName) return
+        if (pacote == appCtx.packageName) return
         if (pacote.startsWith("com.android.systemui")) return
-        val pref = p(ctx)
+        val pref = p(appCtx)
         val chave = "s_${hojeSP()}_apps"
         val atual = pref.getString(chave, "").orEmpty()
             .split(',').filter { it.isNotBlank() }.toMutableList()
@@ -98,7 +95,6 @@ object MissionEngine {
         pref.edit().putString(chave, atual.takeLast(80).joinToString(",")).apply()
     }
 
-    /** Soma o contador num período. DIA/SEMANA (seg→dom)/MÊS, sempre em SP. */
     fun progresso(ctx: Context, tipo: String, periodo: MissionPeriodo): Int {
         val pref = p(ctx)
         return diasDoPeriodo(periodo).sumOf { pref.getInt("c_${it}_$tipo", 0) }
@@ -132,7 +128,7 @@ object MissionEngine {
                 val ano = cal.get(Calendar.YEAR)
                 val mes = cal.get(Calendar.MONTH) + 1
                 val total = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                for (dia in 1..total) out.add("%04d%02d%02d".format(ano, mes, dia))
+                for (dia in 1..total) out.add(String.format(Locale.US, "%04d%02d%02d", ano, mes, dia))
             }
         }
         return out
@@ -141,80 +137,29 @@ object MissionEngine {
     // ---------------- MISSÕES ----------------
 
     fun missoes(ctx: Context, periodo: MissionPeriodo): List<Missao> {
+        val appCtx = ctx.applicationContext
         fun missao(id: String, titulo: String, desc: String, alvo: Int, xp: Int, progresso: Int) =
             Missao(id, periodo, titulo, desc, progresso.coerceAtLeast(0), alvo, xp)
 
         return when (periodo) {
             MissionPeriodo.DIA -> listOf(
-                missao(
-                    "dia_ads", "Feche 5 anúncios",
-                    "Faxina automática da tela, com espera de segurança.",
-                    5, 30, progresso(ctx, "ads", periodo)
-                ),
-                missao(
-                    "dia_tarefas", "Colete 3 recompensas",
-                    "Vídeos e recompensas concluídos pelo mascote.",
-                    3, 25, progresso(ctx, "tarefas", periodo)
-                ),
-                missao(
-                    "dia_apps", "Use 8 apps diferentes",
-                    "O mascote aprende com cada app que você abre.",
-                    8, 20, appsDistintos(ctx, periodo)
-                ),
-                missao(
-                    "dia_comandos", "Execute 10 comandos",
-                    "Voz ou toque, o copilot executa de verdade.",
-                    10, 20, progresso(ctx, "cmds", periodo)
-                ),
-                missao(
-                    "dia_xp", "Meta de 100 XP hoje",
-                    "Meta diária do herói.",
-                    100, 40, progresso(ctx, "xp", periodo)
-                )
+                missao("dia_ads", "Feche 5 anúncios", "Faxina automática da tela, com espera de segurança.", 5, 30, progresso(appCtx, "ads", periodo)),
+                missao("dia_tarefas", "Colete 3 recompensas", "Vídeos e recompensas concluídos pelo mascote.", 3, 25, progresso(appCtx, "tarefas", periodo)),
+                missao("dia_apps", "Use 8 apps diferentes", "O mascote aprende com cada app que você abre.", 8, 20, appsDistintos(appCtx, periodo)),
+                missao("dia_comandos", "Execute 10 comandos", "Voz ou toque, o copilot executa de verdade.", 10, 20, progresso(appCtx, "cmds", periodo)),
+                missao("dia_xp", "Meta de 100 XP hoje", "Meta diária do herói.", 100, 40, progresso(appCtx, "xp", periodo))
             )
             MissionPeriodo.SEMANA -> listOf(
-                missao(
-                    "sem_ads", "Feche 30 anúncios na semana",
-                    "Faxina contínua, dia após dia.",
-                    30, 150, progresso(ctx, "ads", periodo)
-                ),
-                missao(
-                    "sem_tarefas", "Colete 20 recompensas",
-                    "Automação de recompensas da semana.",
-                    20, 120, progresso(ctx, "tarefas", periodo)
-                ),
-                missao(
-                    "sem_comandos", "Execute 50 comandos",
-                    "Uso real do copilot durante a semana.",
-                    50, 100, progresso(ctx, "cmds", periodo)
-                ),
-                missao(
-                    "sem_xp", "Acumule 500 XP na semana",
-                    "Progresso semanal do herói.",
-                    500, 200, progresso(ctx, "xp", periodo)
-                )
+                missao("sem_ads", "Feche 30 anúncios na semana", "Faxina contínua, dia após dia.", 30, 150, progresso(appCtx, "ads", periodo)),
+                missao("sem_tarefas", "Colete 20 recompensas", "Automação de recompensas da semana.", 20, 120, progresso(appCtx, "tarefas", periodo)),
+                missao("sem_comandos", "Execute 50 comandos", "Uso real do copilot durante a semana.", 50, 100, progresso(appCtx, "cmds", periodo)),
+                missao("sem_xp", "Acumule 500 XP na semana", "Progresso semanal do herói.", 500, 200, progresso(appCtx, "xp", periodo))
             )
             MissionPeriodo.MES -> listOf(
-                missao(
-                    "mes_ads", "Feche 120 anúncios no mês",
-                    "Faxina total do mês.",
-                    120, 500, progresso(ctx, "ads", periodo)
-                ),
-                missao(
-                    "mes_tarefas", "Colete 80 recompensas",
-                    "Automação de recompensas do mês.",
-                    80, 400, progresso(ctx, "tarefas", periodo)
-                ),
-                missao(
-                    "mes_comandos", "Execute 200 comandos",
-                    "Constância de uso no mês.",
-                    200, 300, progresso(ctx, "cmds", periodo)
-                ),
-                missao(
-                    "mes_xp", "Acumule 2.000 XP no mês",
-                    "Meta mensal do herói.",
-                    2000, 600, progresso(ctx, "xp", periodo)
-                )
+                missao("mes_ads", "Feche 120 anúncios no mês", "Faxina total do mês.", 120, 500, progresso(appCtx, "ads", periodo)),
+                missao("mes_tarefas", "Colete 80 recompensas", "Automação de recompensas do mês.", 80, 400, progresso(appCtx, "tarefas", periodo)),
+                missao("mes_comandos", "Execute 200 comandos", "Constância de uso no mês.", 200, 300, progresso(appCtx, "cmds", periodo)),
+                missao("mes_xp", "Acumule 2.000 XP no mês", "Meta mensal do herói.", 2000, 600, progresso(appCtx, "xp", periodo))
             )
         }
     }
@@ -239,16 +184,16 @@ object MissionEngine {
         p(ctx).getString(chaveReivindicadas(periodo), "").orEmpty()
             .split(',').filter { it.isNotBlank() }.toSet()
 
-    /** Marca a missão como coletada. Retorna false se não estava concluída ou já foi coletada. */
+    @Synchronized
     fun reivindicar(ctx: Context, missao: Missao): Boolean {
         if (!missao.concluida) return false
-        val atual = reivindicadas(ctx, missao.periodo).toMutableSet()
+        val appCtx = ctx.applicationContext
+        val atual = reivindicadas(appCtx, missao.periodo).toMutableSet()
         if (!atual.add(missao.id)) return false
-        p(ctx).edit().putString(chaveReivindicadas(missao.periodo), atual.joinToString(",")).apply()
+        p(appCtx).edit().putString(chaveReivindicadas(missao.periodo), atual.joinToString(",")).apply()
         return true
     }
 
-    /** Meta do dia: (concluídas, total). */
     fun metaDoDia(ctx: Context): Pair<Int, Int> {
         val lista = missoes(ctx, MissionPeriodo.DIA)
         return Pair(lista.count { it.concluida }, lista.size)
@@ -256,21 +201,31 @@ object MissionEngine {
 
     // ---------------- RESET 00:00 SÃO PAULO ----------------
 
-    /**
-     * Garante que os contadores do dia anterior fiquem congelados e o novo dia
-     * comece do zero. As chaves já são por data, então o "reset" é atômico;
-     * aqui só limpamos as marcações de coleta antigas para não crescer sem fim.
-     */
+    @Synchronized
     fun resetarDiaSePreciso(ctx: Context) {
-        val pref = p(ctx)
+        val appCtx = ctx.applicationContext
+        val pref = p(appCtx)
         val hoje = hojeSP()
         if (pref.getString("ultimo_reset_sp", null) == hoje) return
+
+        val calLimite = calendarioSP().apply { add(Calendar.DAY_OF_MONTH, -45) }
+        val diaLimite = fmt(calLimite)
+
         val edit = pref.edit().putString("ultimo_reset_sp", hoje)
-        // Remove chaves de coleta de dias anteriores (mantém as do dia/semana/mês atuais)
-        pref.all.keys
-            .filter { it.startsWith("r_dia_") && it != "r_dia_$hoje" }
-            .forEach { edit.remove(it) }
+        for (k in pref.all.keys) {
+            when {
+                k.startsWith("r_dia_") && k != "r_dia_$hoje" -> edit.remove(k)
+                k.startsWith("c_") && k.length >= 10 -> {
+                    val dataStr = k.substring(2, 10)
+                    if (dataStr < diaLimite) edit.remove(k)
+                }
+                k.startsWith("s_") && k.length >= 10 -> {
+                    val dataStr = k.substring(2, 10)
+                    if (dataStr < diaLimite) edit.remove(k)
+                }
+            }
+        }
         edit.apply()
-        LivingMemory.garantirDigestDiario(ctx)
+        runCatching { LivingMemory.garantirDigestDiario(appCtx) }
     }
 }

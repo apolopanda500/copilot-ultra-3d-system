@@ -22,6 +22,13 @@ object WakeCommandDispatcher {
     /** Ordem preparada por voz aguardando "confirmar ordem" (modo único, sem Modo Ultra). */
     @Volatile private var ordemPendente: String? = null
 
+    /** Cliente HTTP único e reutilizável (pool de conexões) para chamadas do dispatcher. */
+    private val sharedClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     fun ultimoCatalogoVoz(): String = VOZ_ULTIMO_CATALOGO
 
     /** Acha e aperta um botão PLAY/REPRODUZIR/ASSISTIR visível na tela (ação real). */
@@ -31,34 +38,43 @@ object WakeCommandDispatcher {
         val fila = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
         fila.add(root)
         var visitados = 0
-        while (fila.isNotEmpty() && visitados < 400) {
-            val n = fila.removeFirst()
-            visitados++
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
-            val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "")
-                .trim().lowercase(java.util.Locale("pt", "BR"))
-            val acao = label == "play" || label.startsWith("play ") || label.startsWith("reproduzir") ||
-                label.startsWith("assistir") || label == "ver" || label.startsWith("ver video") ||
-                label.startsWith("ver vídeo")
-            if (label.length <= 160 && acao) {
-                var alvo: android.view.accessibility.AccessibilityNodeInfo? = n
-                var depth = 0
-                while (alvo != null && depth < 5 && !alvo.isClickable) {
-                    alvo = alvo.parent
-                    depth++
-                }
-                if (alvo != null) {
-                    if (alvo.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
-                    val r = android.graphics.Rect()
-                    alvo.getBoundsInScreen(r)
-                    if (r.width() > 0 && r.height() > 0) {
-                        svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
-                        return true
+        try {
+            while (fila.isNotEmpty() && visitados < 400) {
+                val n = fila.removeFirst()
+                visitados++
+                for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+                val label = (n.text?.toString() ?: n.contentDescription?.toString() ?: "")
+                    .trim().lowercase(java.util.Locale("pt", "BR"))
+                val acao = label == "play" || label.startsWith("play ") || label.startsWith("reproduzir") ||
+                    label.startsWith("assistir") || label == "ver" || label.startsWith("ver video") ||
+                    label.startsWith("ver vídeo")
+                if (label.length <= 160 && acao) {
+                    var alvo: android.view.accessibility.AccessibilityNodeInfo? = n
+                    var depth = 0
+                    while (alvo != null && depth < 5 && !alvo.isClickable) {
+                        alvo = alvo.parent
+                        depth++
+                    }
+                    if (alvo != null) {
+                        if (alvo.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+                        val r = android.graphics.Rect()
+                        alvo.getBoundsInScreen(r)
+                        if (r.width() > 0 && r.height() > 0) {
+                            svc.performPhysicalTap(r.exactCenterX(), r.exactCenterY())
+                            return true
+                        }
                     }
                 }
+                if (n !== root) try { n.recycle() } catch (_: Exception) {}
+            }
+            return false
+        } finally {
+            // Recicla o que sobrou na fila (nunca o root, que pertence ao serviço).
+            while (fila.isNotEmpty()) {
+                val resto = fila.removeFirst()
+                if (resto !== root) try { resto.recycle() } catch (_: Exception) {}
             }
         }
-        return false
     }
 
     fun dispatch(
@@ -79,40 +95,6 @@ object WakeCommandDispatcher {
             comando
         )
         val cmd = semAcento(comando)
-
-        // MASCOTE NO TERMINAL: toca, digita o comando escrito e aperta Run + valida.
-        run {
-            val gatilho = cmd.startsWith("mascote no terminal") || cmd.startsWith("mascote terminal") ||
-                cmd.startsWith("digite no terminal") || cmd.startsWith("executa no terminal") ||
-                cmd.startsWith("executar no terminal") || cmd.startsWith("rode no terminal") ||
-                cmd.startsWith("comando no terminal") || cmd.startsWith("no terminal") ||
-                cmd.startsWith("digita no terminal")
-            if (gatilho) {
-                var alvo = cmd
-                    .removePrefix("mascote no terminal").removePrefix("mascote terminal")
-                    .removePrefix("digite no terminal").removePrefix("executa no terminal")
-                    .removePrefix("executar no terminal").removePrefix("rode no terminal")
-                    .removePrefix("comando no terminal").removePrefix("no terminal")
-                    .removePrefix("digita no terminal").trim()
-                // remover verbos iniciais de digitacao
-                alvo = alvo.removePrefix("digite").removePrefix("digita").removePrefix("escreve").removePrefix("escreva")
-                    .removePrefix("execute").removePrefix("executa").removePrefix("rode").removePrefix("mande").trim()
-                val comandoFinal = alvo.ifBlank { "/help" }
-                MascotOverlayService.instance?.showBubble("Mascote no Terminal...")
-                voiceEngine.speak("Abrindo Terminal, digitando e validando.")
-                Thread {
-                    try {
-                        val r = com.seuprojeto.copilot.automation.engine.MascotTerminalCommander.executarDetalhado(
-                            comando = comandoFinal,
-                            falar = { fala -> try { voiceEngine.speak(fala) } catch (_: Exception) {} },
-                            bubble = { b -> try { MascotOverlayService.instance?.showBubble(b) } catch (_: Exception) {} }
-                        )
-                        try { MascotOverlayService.instance?.showBubble(if (r.ok) "Validado" else "Confira o Terminal") } catch (_: Exception) {}
-                    } catch (_: Exception) {}
-                }.start()
-                return
-            }
-        }
 
         // MASCOTE NO TERMINAL: toca, digita o comando escrito e aperta Run + valida.
         run {
@@ -889,13 +871,20 @@ object WakeCommandDispatcher {
         // ESTAGIO 2 (fallback semantico universal): qualquer frase livre do A ao Z vira acao real;
         // nunca responde 'nao sei fazer' por falta de palavra-chave. Honesto: nao inventa, nao faz ordem real.
         try {
-            kotlinx.coroutines.runBlocking {
-                com.seuprojeto.copilot.automation.engine.UniversalVoiceIntentBridge.interpretarEExecutarFalaLivre(
-                    context = context,
-                    falaOriginal = comando,
-                    falarResposta = { resposta -> try { voiceEngine.speak(resposta) } catch (_: Exception) {} }
-                )
-            }
+            // runBlocking fora da main thread: a interpretação faz I/O de rede.
+            Thread {
+                try {
+                    kotlinx.coroutines.runBlocking {
+                        com.seuprojeto.copilot.automation.engine.UniversalVoiceIntentBridge.interpretarEExecutarFalaLivre(
+                            context = context,
+                            falaOriginal = comando,
+                            falarResposta = { resposta -> try { voiceEngine.speak(resposta) } catch (_: Exception) {} }
+                        )
+                    }
+                } catch (_: Exception) {
+                    onSendToCloud(cmd, false) // fallback direto sem hub
+                }
+            }.start()
         } catch (_: Exception) {
             onSendToCloud(cmd, false) // fallback direto sem hub
         }
@@ -1008,7 +997,7 @@ object WakeCommandDispatcher {
             try {
                 val cidade = extrairCidadeBriefing(comando)
                 val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=" + java.net.URLEncoder.encode(cidade, "UTF-8") + "&count=1&language=pt&format=json"
-                val client = okhttp3.OkHttpClient.Builder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+                val client = sharedClient
                 fun get(url: String): String = client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
                 val geo = org.json.JSONObject(get(geoUrl))
                 val results = geo.optJSONArray("results")
@@ -1066,7 +1055,7 @@ object WakeCommandDispatcher {
             try {
                 val base = DynamicEndpointManager.getUrl(context).trimEnd('/')
                 val url = "$base/media/imagem-gratis?prompt=" + java.net.URLEncoder.encode(prompt, "UTF-8") + "&largura=768&altura=768&modelo=flux"
-                val client = okhttp3.OkHttpClient.Builder().callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build()
+                val client = sharedClient
                 val body = client.newCall(okhttp3.Request.Builder().url(url).addHeader("x-token", DynamicEndpointManager.getToken(context)).build()).execute().use { it.body?.string().orEmpty() }
                 val json = org.json.JSONObject(body)
                 val imgUrl = json.optString("url", "")

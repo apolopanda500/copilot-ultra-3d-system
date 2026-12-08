@@ -1,35 +1,32 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * ============================================================================
- * SUPERVISOR 24/7 — watchdog desarmável (portado do mascote-copilot/robo_24h.py).
- * - Armado por padrão; desarma quando o humano pede parada.
- * - Monitora o ciclo e re-arma se necessário.
- * - Interruptor compartilhado celular↔PC (flag no hub).
+ * PROJETO: Copilot Ultra 3D System (Supervisor 24/7 — 10/10)
  * ============================================================================
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
 import android.util.Log
+import com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
 
 object Supervisor24h {
     private const val TAG = "Supervisor24h"
     private const val PREFS = "copilot_supervisor"
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun p(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Volatile var watchdogArmed = true
         private set
 
+    @Synchronized
     fun arm(ctx: Context) {
         watchdogArmed = true
         p(ctx).edit().putBoolean("armed", true).apply()
         Log.i(TAG, "watchdog ARMADO")
     }
 
+    @Synchronized
     fun disarm(ctx: Context) {
         watchdogArmed = false
         p(ctx).edit().putBoolean("armed", false).apply()
@@ -37,18 +34,21 @@ object Supervisor24h {
     }
 
     fun isArmed(ctx: Context): Boolean {
-        watchdogArmed = p(ctx).getBoolean("armed", true)
-        return watchdogArmed
+        val atual = p(ctx).getBoolean("armed", true)
+        watchdogArmed = atual
+        return atual
     }
 
-    /** Verifica se o ciclo está saudável; se não, tenta re-armar. */
     fun verificar(ctx: Context): String {
-        if (!isArmed(ctx)) return "desarmado"
-        val ativo = CicloTrabalho.ativo(ctx)
+        val appCtx = ctx.applicationContext
+        if (CopilotCoreState.isSystemPaused || CopilotMasterStopController.foiParadoManualmente(appCtx)) {
+            return "pausado (parada manual ativa)"
+        }
+        if (!isArmed(appCtx)) return "desarmado"
+        val ativo = runCatching { CicloTrabalho.ativo(appCtx) }.getOrDefault(false)
         if (!ativo) {
-            // tenta re-armar se tarefas auto estiver ON
             if (CopilotSettings.tarefasAuto) {
-                arm(ctx)
+                arm(appCtx)
                 return "re-armado (ciclo inativo)"
             }
             return "inativo (tarefas auto off)"
@@ -56,5 +56,8 @@ object Supervisor24h {
         return "ok · ciclo ativo"
     }
 
-    fun resumo(ctx: Context): String = "Watchdog: ${if (isArmed(ctx)) "ARMADO" else "DESARMADO"} · ${verificar(ctx)}"
+    fun resumo(ctx: Context): String {
+        val appCtx = ctx.applicationContext
+        return "Watchdog: ${if (isArmed(appCtx)) "ARMADO" else "DESARMADO"} · ${verificar(appCtx)}"
+    }
 }

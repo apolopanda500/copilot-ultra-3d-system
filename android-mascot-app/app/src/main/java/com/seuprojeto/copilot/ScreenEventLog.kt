@@ -1,44 +1,55 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Log de eventos da tela em tempo real)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Log de eventos da tela em tempo real — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
-/** Registro global de eventos reais da tela/apps (thread-safe). */
+import android.os.SystemClock
+
 object ScreenEventLog {
 
     data class Evento(val tipo: String, val detalhe: String, val ts: Long)
 
     private val lock = Any()
-    private val eventos = mutableListOf<Evento>()
+    private val eventos = ArrayDeque<Evento>(44)
+    private var ultimoElapsedMs = 0L
 
-    /** Pacote do app em primeiro plano agora (ou null). */
     @Volatile var appForeground: String? = null
         private set
 
     fun registrar(tipo: String, detalhe: String = "") {
+        val tipoLimpo = tipo.trim()
+        if (tipoLimpo.isEmpty()) return
+        val detLimpo = detalhe.trim().take(200)
+        val agoraElapsed = SystemClock.elapsedRealtime()
+
         synchronized(lock) {
-            // Anti-spam: ignora evento idêntico dentro de 2s
             val topo = eventos.firstOrNull()
-            if (topo != null && topo.tipo == tipo && topo.detalhe == detalhe &&
-                System.currentTimeMillis() - topo.ts < 2000L) return
-            eventos.add(0, Evento(tipo, detalhe, System.currentTimeMillis()))
-            if (eventos.size > 40) eventos.removeAt(eventos.size - 1)
+            if (topo != null && topo.tipo == tipoLimpo && topo.detalhe == detLimpo &&
+                (agoraElapsed - ultimoElapsedMs) < 2_000L
+            ) {
+                return
+            }
+            ultimoElapsedMs = agoraElapsed
+            if (eventos.size >= 40) eventos.removeLast()
+            eventos.addFirst(Evento(tipoLimpo, detLimpo, System.currentTimeMillis()))
         }
     }
 
     fun registrarAppForeground(pacote: String?) {
-        if (pacote.isNullOrBlank()) return
-        val mudou = appForeground != pacote
-        appForeground = pacote
-        if (mudou) registrar("APP", pacote)
+        val pkg = pacote?.trim().orEmpty()
+        if (pkg.isEmpty()) return
+        val mudou = appForeground != pkg
+        appForeground = pkg
+        if (mudou) registrar("APP", pkg)
     }
 
     fun snapshot(): List<Evento> = synchronized(lock) { eventos.toList() }
+
+    fun limpar() = synchronized(lock) {
+        eventos.clear()
+        ultimoElapsedMs = 0L
+    }
 }

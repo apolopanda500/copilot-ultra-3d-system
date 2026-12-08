@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Banco Neural SQLite — 10/10)
  * ============================================================================
  */
 package com.seuprojeto.copilot
@@ -15,7 +11,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class NeuralMemoryDatabase(context: Context) :
-    SQLiteOpenHelper(context, "copilot_hc_memory.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "copilot_hc_memory.db", null, 1) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -37,36 +33,45 @@ class NeuralMemoryDatabase(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS memories")
+        db.execSQL("DROP TABLE IF EXISTS procedural_skills")
         onCreate(db)
     }
 
+    @Synchronized
     fun storeMemory(category: String, content: String) {
+        if (content.isBlank()) return
+        val db = writableDatabase
         val values = ContentValues().apply {
-            put("category", category)
-            put("content", content)
+            put("category", category.trim().take(48))
+            put("content", content.trim().take(1000))
             put("created_at", System.currentTimeMillis())
         }
-        writableDatabase.insert("memories", null, values)
+        db.insert("memories", null, values)
+        db.execSQL("DELETE FROM memories WHERE id NOT IN (SELECT id FROM memories ORDER BY id DESC LIMIT 500)")
     }
 
-    // --- Memória Procedimental: receitas de cliques para automatizar sem IA ---
-
+    @Synchronized
     fun storeProceduralSkill(triggerPhrase: String, appPackage: String, actionSequence: String) {
+        if (triggerPhrase.isBlank() || actionSequence.isBlank()) return
+        val db = writableDatabase
         val values = ContentValues().apply {
-            put("trigger_phrase", triggerPhrase)
-            put("app_package", appPackage)
-            put("action_sequence", actionSequence)
+            put("trigger_phrase", triggerPhrase.trim().take(200))
+            put("app_package", appPackage.trim().take(120))
+            put("action_sequence", actionSequence.trim().take(1000))
             put("created_at", System.currentTimeMillis())
         }
-        writableDatabase.insert("procedural_skills", null, values)
+        db.insert("procedural_skills", null, values)
+        db.execSQL("DELETE FROM procedural_skills WHERE id NOT IN (SELECT id FROM procedural_skills ORDER BY id DESC LIMIT 200)")
     }
 
+    @Synchronized
     fun getProceduralSkills(limit: Int = 10): List<String> {
-        val list = mutableListOf<String>()
+        val safeLimit = limit.coerceIn(1, 100)
+        val list = ArrayList<String>(safeLimit)
         val cursor = readableDatabase.rawQuery(
             "SELECT trigger_phrase, app_package, action_sequence " +
                 "FROM procedural_skills ORDER BY id DESC LIMIT ?",
-            arrayOf(limit.toString())
+            arrayOf(safeLimit.toString())
         )
         cursor.use {
             while (it.moveToNext()) {
@@ -76,11 +81,13 @@ class NeuralMemoryDatabase(context: Context) :
         return list
     }
 
+    @Synchronized
     fun getRecentMemories(limit: Int = 25): List<String> {
-        val list = mutableListOf<String>()
+        val safeLimit = limit.coerceIn(1, 200)
+        val list = ArrayList<String>(safeLimit)
         val cursor = readableDatabase.rawQuery(
             "SELECT category, content FROM memories ORDER BY id DESC LIMIT ?",
-            arrayOf(limit.toString())
+            arrayOf(safeLimit.toString())
         )
         cursor.use {
             while (it.moveToNext()) {

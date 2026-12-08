@@ -200,7 +200,27 @@ object VoiceCommandCatalog {
 
     fun letras(): List<Char> = LETRAS
 
-    fun comandos(): List<VoiceCommand> = LETRAS.flatMap { comandosPorLetra[it].orEmpty() }
+    /** Cache imutável de todos os comandos (evita reconstruir a lista a cada consulta). */
+    private val comandosCache: List<VoiceCommand> by lazy {
+        LETRAS.flatMap { comandosPorLetra[it].orEmpty() }
+    }
+
+    private data class EntradaNormalizada(val cmd: VoiceCommand, val frases: List<String>)
+
+    /** Frases (nome/exemplos/aliases) já normalizadas uma única vez, para match O(n). */
+    private val entradasNormalizadas: List<EntradaNormalizada> by lazy {
+        comandosCache.map { c ->
+            EntradaNormalizada(
+                c,
+                (listOf(c.nome) + c.exemplos + c.aliases)
+                    .map { normalizar(it) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+            )
+        }
+    }
+
+    fun comandos(): List<VoiceCommand> = comandosCache
 
     fun comandosDe(letra: Char): List<VoiceCommand> =
         comandosPorLetra[letra.uppercaseChar()].orEmpty()
@@ -256,17 +276,21 @@ object VoiceCommandCatalog {
     fun resolver(falado: String): VoiceCommand? {
         val cmd = normalizar(falado)
         if (cmd.isEmpty()) return null
-        val todos = comandos()
-        // match exato em exemplo/alias/nome
-        todos.firstOrNull { c ->
-            normalizar(c.nome) == cmd || c.exemplos.any { normalizar(it) == cmd } || c.aliases.any { normalizar(it) == cmd }
-        }?.let { return it }
-        // match "contem"
-        todos.firstOrNull { c ->
-            c.exemplos.any { normalizar(it).isNotEmpty() && cmd.contains(normalizar(it)) } ||
-                c.aliases.any { normalizar(it).isNotEmpty() && cmd.contains(normalizar(it)) }
-        }?.let { return it }
-        // comando no terminal: "no terminal X", "mascote no terminal X", "executa no terminal X"
+        // 1) match exato em exemplo/alias/nome
+        entradasNormalizadas.firstOrNull { e -> e.frases.any { it == cmd } }?.let { return it.cmd }
+        // 2) match pela frase mais longa contida na fala (evita "para" vencer "parar tudo")
+        var melhor: VoiceCommand? = null
+        var melhorTamanho = 0
+        for (e in entradasNormalizadas) {
+            for (frase in e.frases) {
+                if (frase.length > melhorTamanho && cmd.contains(frase)) {
+                    melhor = e.cmd
+                    melhorTamanho = frase.length
+                }
+            }
+        }
+        if (melhor != null) return melhor
+        // 3) comando no terminal: "no terminal X", "mascote no terminal X", "executa no terminal X"
         val term = Regex("(no terminal|terminal:?|mascote terminal|mascote no terminal)\\s+(.+)").find(cmd)
         if (term != null) return VoiceCommand('M', "Comando no Terminal", "digita e executa", listOf(term.groupValues[2]), rota = "TERMINAL:" + term.groupValues[2])
         return null

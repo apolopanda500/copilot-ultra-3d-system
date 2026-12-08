@@ -11,7 +11,9 @@
 package com.seuprojeto.copilot
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
 
 /**
  * Motor de TAREFAS watch-to-earn com METAS DIÁRIAS e ENERGIA.
@@ -134,7 +136,7 @@ object WatchToEarnEngine {
     }
 
     private fun isPermitido(texto: String): Boolean {
-        val t = texto.lowercase().trim()
+        val t = texto.lowercase(Locale.ROOT).trim()
         if (t.isEmpty()) return false
         // Rótulos longos são comuns ("... assistir o vídeo"); aceitar até 160 chars quando contêm ação segura.
         if (t.length > 160) return false
@@ -158,7 +160,7 @@ object WatchToEarnEngine {
     }
 
     private fun isBotaoClaim(texto: String): Boolean {
-        val t = texto.lowercase().trim()
+        val t = texto.lowercase(Locale.ROOT).trim()
         return listOf("claim", "coletar", "receber", "reivindicar", "collect", "pronto", "done").any { t.contains(it) }
     }
 
@@ -173,14 +175,16 @@ object WatchToEarnEngine {
         if (!isContextoAlvo(pkg, context)) return false
         if (metaBatida(context)) return false           // meta diária batida: PARAR
         if (energiaBaixa(context)) return false         // bateria crítica: PARAR
-        val agora = System.currentTimeMillis()
+        val agora = SystemClock.elapsedRealtime()
         if (agora - lastActionMs < intervalAtual) return false
 
         // 1) Coleta pronta: prioridade máxima
         val claim = findFirst(root) { isBotaoClaim(it) }
         android.util.Log.d("TAREFAS_LOOP", "claim=${claim?.let { it.text ?: it.contentDescription }}")
         if (claim != null) {
-            if (clickNode(claim)) {
+            val clicou = clickNode(claim)
+            safeRecycle(claim)
+            if (clicou) {
                 registrarRecompensa()
                 lastActionMs = agora
                 return true
@@ -191,7 +195,9 @@ object WatchToEarnEngine {
         val tarefa = findFirst(root) { t -> isPermitido(t) }
         android.util.Log.d("TAREFAS_LOOP", "tarefa=${tarefa?.let { it.text ?: it.contentDescription }}")
         if (tarefa != null) {
-            if (clickNode(tarefa)) {
+            val clicou = clickNode(tarefa)
+            safeRecycle(tarefa)
+            if (clicou) {
                 registrarAcao()
                 lastActionMs = agora
                 return true
@@ -203,10 +209,15 @@ object WatchToEarnEngine {
     }
 
     // ---------- helpers de varredura ----------
+    private fun safeRecycle(node: AccessibilityNodeInfo?) {
+        try { node?.recycle() } catch (_: Exception) {}
+    }
+
     private fun findFirst(root: AccessibilityNodeInfo, predicate: (String) -> Boolean): AccessibilityNodeInfo? {
         val fila = ArrayDeque<AccessibilityNodeInfo>()
         fila.add(root)
         var visitados = 0
+        var encontrado: AccessibilityNodeInfo? = null
         while (fila.isNotEmpty() && visitados < 400) {
             val n = fila.removeFirst()
             visitados++
@@ -214,9 +225,18 @@ object WatchToEarnEngine {
             val txt = n.text?.toString().orEmpty().trim()
             val desc = n.contentDescription?.toString().orEmpty().trim()
             val label = txt.ifEmpty { desc }
-            if (label.isNotEmpty() && predicate(label)) return n
+            if (label.isNotEmpty() && predicate(label)) {
+                encontrado = n
+                break
+            }
+            if (n !== root) safeRecycle(n)
         }
-        return null
+        // Recicla o restante da fila (nunca o root, que pertence ao chamador).
+        while (fila.isNotEmpty()) {
+            val resto = fila.removeFirst()
+            if (resto !== root) safeRecycle(resto)
+        }
+        return encontrado
     }
 
     private fun clickNode(node: AccessibilityNodeInfo): Boolean {

@@ -30,11 +30,12 @@ class SmartAudioCopilotEngine(
     private val context: Context,
     private val onCommandHeard: (String) -> Unit,
 ) {
+    private val appContext: Context = context.applicationContext
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val localVoicePlayer = LocalVoicePlayer(context)
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val localVoicePlayer = LocalVoicePlayer(appContext)
 
     private var isMascotSpeaking = false  // trava anti-eco absoluta
     private var isListening = false
@@ -77,7 +78,7 @@ class SmartAudioCopilotEngine(
     }
 
     private fun initTtsWithEchoLock() {
-        tts = TextToSpeech(context) { status ->
+        tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale("pt", "BR")
                 tts?.setSpeechRate(1.12f)
@@ -197,7 +198,7 @@ class SmartAudioCopilotEngine(
      * Timbre e velocidade vem de CopilotSettings.voicePersona.
      */
     fun aplicarPersona() {
-        CopilotSettings.init(context)
+        CopilotSettings.init(appContext)
         val persona = CopilotSettings.voicePersona
         tts?.setPitch(persona.pitch)
         tts?.setSpeechRate(persona.rate)
@@ -303,6 +304,10 @@ class SmartAudioCopilotEngine(
     }
 
     private fun startRecognizer() {
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+            isListening = false
+            return
+        }
         // Nunca abrir microfone automaticamente com mídia tocando: o reconhecimento
         // rouba áudio focus e pausa YouTube/música. Escuta manual (push-to-talk) é permitida.
         if (isMediaActive() && wakeWordMode) {
@@ -313,7 +318,7 @@ class SmartAudioCopilotEngine(
         commandHandledInSession = false
         try {
             recognizer?.destroy()
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(appContext).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onResults(results: Bundle?) {
                         isListening = false
@@ -399,7 +404,7 @@ class SmartAudioCopilotEngine(
                 // Tecnologia Google: modelo livre on-line (mais preciso que offline)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context?.packageName ?: "com.seuprojeto.copilot")
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
@@ -453,7 +458,13 @@ class SmartAudioCopilotEngine(
 
     fun shutdown() {
         try { localVoicePlayer.parar() } catch (_: Exception) {}
+        try { tts?.stop() } catch (_: Exception) {}
         stopListening()
+        // Remove callbacks pendentes (reinício de wake-word) antes de destruir o TTS.
+        mainHandler.removeCallbacksAndMessages(null)
         try { tts?.shutdown() } catch (_: Exception) {}
+        tts = null
+        recognizer = null
+        isListening = false
     }
 }

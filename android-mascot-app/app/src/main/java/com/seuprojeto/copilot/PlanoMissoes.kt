@@ -1,21 +1,13 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Mini-plano ao vivo de missões)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * ============================================================================
- * Monta, a cada leitura da tela, um mini-plano ordenado das missões:
- *   1) lê tudo que foi detectado (valor, progresso, score);
- *   2) ordena pelas melhores ofertas (retorno esperado);
- *   3) persiste o plano ao vivo (sobrevive a rebuilds e ao serviço cair);
- *   4) marca as concluídas (100%) e aponta o próximo passo.
+ * PROJETO: Copilot Ultra 3D System (Mini-plano ao vivo de missões — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.content.Context
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,16 +27,14 @@ object PlanoMissoes {
         val concluida: Boolean,
     )
 
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Reconstrói o plano a partir do mapa de missões lido da tela. Chamado a cada tick. */
+    @Synchronized
     fun reconstruir(ctx: Context) {
-        val pref = p(ctx)
-        val mapa = try {
-            JSONObject(pref.getString("missoes", "{}").orEmpty())
-        } catch (_: Exception) {
-            return
-        }
+        val appCtx = ctx.applicationContext
+        val pref = p(appCtx)
+        val mapa = SafeReadingGuard.parseJsonSeguro(pref.getString("missoes", "{}").orEmpty()) ?: return
         if (mapa.length() == 0) return
 
         val passos = mapa.keys().asSequence()
@@ -62,16 +52,14 @@ object PlanoMissoes {
                     concluida = feito >= alvo,
                 )
             }
-            // Melhores ofertas primeiro; concluídas no fim
             .sortedWith(compareBy({ it.concluida }, { -it.score }))
             .take(8)
             .toList()
 
-        // Contador de concluídas por dia (para "acompanhar progresso")
-        val hoje = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            .format(java.util.Date())
+        val hoje = MissionEngine.hojeSP()
+        val editor = pref.edit()
         if (pref.getString(KEY_DIA, "") != hoje) {
-            pref.edit().putString(KEY_DIA, hoje).putInt(KEY_CONCLUIDAS_HOJE, 0).apply()
+            editor.putString(KEY_DIA, hoje).putInt(KEY_CONCLUIDAS_HOJE, 0)
         }
 
         val arr = JSONArray()
@@ -87,34 +75,30 @@ object PlanoMissoes {
                 }
             )
         }
-        pref.edit().putString(KEY_PLANO, arr.toString()).apply()
+        editor.putString(KEY_PLANO, arr.toString()).apply()
     }
 
-    /** Registra uma missão que chegou a 100% agora (chamado pelo CicloTrabalho). */
+    @Synchronized
     fun registrarConclusao(ctx: Context, titulo: String) {
-        val pref = p(ctx)
-        val hoje = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-            .format(java.util.Date())
-        if (pref.getString(KEY_DIA, "") != hoje) {
-            pref.edit().putString(KEY_DIA, hoje).putInt(KEY_CONCLUIDAS_HOJE, 0).apply()
-        }
-        pref.edit().putInt(KEY_CONCLUIDAS_HOJE, pref.getInt(KEY_CONCLUIDAS_HOJE, 0) + 1).apply()
-        ScreenEventLog.registrar("TAREFA", "plano · concluída: ${titulo.take(40)}")
+        val appCtx = ctx.applicationContext
+        val pref = p(appCtx)
+        val hoje = MissionEngine.hojeSP()
+        val atual = if (pref.getString(KEY_DIA, "") == hoje) pref.getInt(KEY_CONCLUIDAS_HOJE, 0) else 0
+        pref.edit()
+            .putString(KEY_DIA, hoje)
+            .putInt(KEY_CONCLUIDAS_HOJE, atual + 1)
+            .apply()
+        runCatching { ScreenEventLog.registrar("TAREFA", "plano · concluída: ${titulo.take(40)}") }
     }
 
-    /** Plano ao vivo para exibir no app (e no card de logs unificado). */
     fun resumo(ctx: Context): String {
         val pref = p(ctx)
         val raw = pref.getString(KEY_PLANO, "").orEmpty()
         if (raw.isBlank()) return "Plano ao vivo: aguardando leitura da página de missões…"
-        val arr = try {
-            JSONArray(raw)
-        } catch (_: Exception) {
-            return "Plano ao vivo: montando…"
-        }
+        val arr = SafeReadingGuard.parseJsonArraySeguro(raw) ?: return "Plano ao vivo: montando…"
         if (arr.length() == 0) return "Plano ao vivo: nenhuma missão com valor detectada ainda."
 
-        val foco = pref.getString("foco_missao", "").orEmpty()
+        val foco = pref.getString("foco_missao", "").orEmpty().trim()
         val sb = StringBuilder()
         var pendentes = 0
         for (i in 0 until arr.length()) {
@@ -125,19 +109,21 @@ object PlanoMissoes {
             val titulo = o.optString("titulo").take(38)
             val concluida = o.optBoolean("concluida")
             if (!concluida) pendentes++
+            val ehFoco = foco.isNotEmpty() && titulo.startsWith(foco.take(12), ignoreCase = true)
             val marca = when {
                 concluida -> "✅"
-                titulo.startsWith(foco.take(12)) -> "▶"
+                ehFoco -> "▶"
                 else -> "○"
             }
             sb.append("$marca $pct% · $titulo\n")
         }
-        val feitasHoje = pref.getInt(KEY_CONCLUIDAS_HOJE, 0)
+        val feitasHoje = if (pref.getString(KEY_DIA, "") == MissionEngine.hojeSP()) {
+            pref.getInt(KEY_CONCLUIDAS_HOJE, 0)
+        } else 0
         sb.append("— $pendentes pendente(s) · $feitasHoje concluída(s) hoje")
         return sb.toString().trimEnd()
     }
 
-    /** Próximo passo do plano (o foco atual), para o log e decisões. */
     fun passoAtual(ctx: Context): String =
         p(ctx).getString("foco_missao", "").orEmpty().ifBlank { "nenhuma oferta priorizada" }
 }

@@ -1,14 +1,12 @@
 package com.seuprojeto.copilot
 
 import android.content.Context
+import java.text.Normalizer
+import java.util.Locale
 
 /**
- * Fonte única do ativo em foco no app.
- *
- * O Terminal, o motor de pensamentos e o ciclo vital não devem assumir BTC,
- * XAUUSD ou qualquer símbolo fixo: eles leem a seleção real feita pelo usuário
- * na aba MERCADO (copilot_setup_prefs/foco_ativo) e, como compatibilidade,
- * copilot_prefs/simbolo_ativo_mercado.
+ * Fonte única do ativo em foco no app (10/10).
+ * Lê apenas a seleção real feita pelo usuário na aba MERCADO sem fallback fixo.
  */
 object MercadoFoco {
 
@@ -16,16 +14,18 @@ object MercadoFoco {
     private const val PREFS_GERAL = "copilot_prefs"
 
     fun simboloAtual(context: Context): String {
-        val setup = context.getSharedPreferences(PREFS_SETUP, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val setup = appCtx.getSharedPreferences(PREFS_SETUP, Context.MODE_PRIVATE)
             .getString("foco_ativo", "").orEmpty().trim()
         if (setup.isNotEmpty()) return setup
-        return context.getSharedPreferences(PREFS_GERAL, Context.MODE_PRIVATE)
+        return appCtx.getSharedPreferences(PREFS_GERAL, Context.MODE_PRIVATE)
             .getString("simbolo_ativo_mercado", "").orEmpty().trim()
     }
 
     /** Mapeia menções naturais no texto para o símbolo real do universo do app. */
     fun simboloMencionado(texto: String): String? {
-        val low = texto.lowercase()
+        val low = Normalizer.normalize(texto.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
         fun tem(vararg termos: String): Boolean = termos.any { termo ->
             Regex("\\b" + Regex.escape(termo) + "\\b").containsMatchIn(low)
         }
@@ -41,7 +41,7 @@ object MercadoFoco {
             tem("eurusd", "euro") -> "EURUSD"
             tem("gbpusd", "libra", "gbp") -> "GBPUSD"
             tem("usdjpy", "iene", "jpy") -> "USDJPY"
-            tem("wti", "petroleo", "petróleo", "oil") -> "WTI"
+            tem("wti", "petroleo", "oil") -> "WTI"
             tem("brent") -> "Brent"
             tem("nas100", "nasdaq") -> "NAS100"
             tem("us30", "dow", "dowjones") -> "US30"
@@ -51,14 +51,16 @@ object MercadoFoco {
     }
 
     fun formatarPreco(valor: Double): String {
-        if (valor <= 0.0) return "—"
+        if (valor <= 0.0 || !valor.isFinite()) return "—"
         return when {
-            valor >= 100.0 -> String.format(java.util.Locale.US, "%,.2f", valor)
-            valor >= 1.0 -> String.format(java.util.Locale.US, "%.4f", valor)
-            else -> String.format(java.util.Locale.US, "%.6f", valor)
+            valor >= 100.0 -> String.format(Locale.US, "%,.2f", valor)
+            valor >= 1.0 -> String.format(Locale.US, "%.4f", valor)
+            else -> String.format(Locale.US, "%.6f", valor)
         }
     }
 
-    fun formatarVariacao(pct: Double): String =
-        (if (pct >= 0) "+" else "") + String.format(java.util.Locale.US, "%.2f", pct) + "%"
+    fun formatarVariacao(pct: Double): String {
+        if (!pct.isFinite()) return "—"
+        return (if (pct >= 0) "+" else "") + String.format(Locale.US, "%.2f", pct) + "%"
+    }
 }

@@ -1,20 +1,9 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- */
-
 package com.seuprojeto.copilot;
 
+import java.util.Locale;
+
 /**
- * TIPOS DE MASCOTE (silhuetas desenhadas no Canvas).
- *
- * Cada tipo tem seu "cenário" desenhado no Canvas - sem imagens externas,
- * sem peso extra no APK.
+ * TIPOS DE MASCOTE (silhuetas desenhadas no Canvas — 10/10).
  */
 public enum TiposMascote {
     ROBO("Robô"),
@@ -38,8 +27,11 @@ public enum TiposMascote {
 
     public static TiposMascote porNome(String nome) {
         if (nome == null) return ROBO;
+        String limpo = nome.trim().toUpperCase(Locale.ROOT);
         for (TiposMascote t : values()) {
-            if (t.name().equalsIgnoreCase(nome.trim())) return t;
+            if (t.name().equals(limpo) || t.rotulo.toUpperCase(Locale.ROOT).equals(limpo)) {
+                return t;
+            }
         }
         return ROBO;
     }

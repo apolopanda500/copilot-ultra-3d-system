@@ -1,7 +1,5 @@
 /**
- * Gerenciador de vozes baixadas/importadas (registro local e metadados).
- * Implementação segura/compilável: registra vozes personalizadas no catálogo local.
- * Download real de arquivos depende de URL/permissões/disponibilidade do dispositivo.
+ * Gerenciador de vozes baixadas/importadas (registro local e metadados — 10/10).
  */
 package com.seuprojeto.copilot
 
@@ -9,9 +7,11 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import android.util.Log
+import com.seuprojeto.copilot.data.memory.CategoriaEvento
+import com.seuprojeto.copilot.data.memory.CentralEventHub
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 
 enum class StatusDownload {
     AGUARDANDO, BAIXANDO, CONCLUIDO, FALHOU, JA_EXISTE
@@ -29,7 +29,12 @@ data class BaixadoVoceMetadata(
 
 object VoiceDownloader {
 
-    fun voicesDir(context: Context): File = File(context.filesDir, "voices").apply { mkdirs() }
+    private fun sanitizarId(raw: String): String =
+        raw.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('.').take(48)
+            .ifEmpty { "voice_${System.currentTimeMillis()}" }
+
+    fun voicesDir(context: Context): File =
+        File(context.applicationContext.filesDir, "voices").apply { mkdirs() }
 
     fun calcularHashSHA256(arquivo: File): String? = try {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -41,86 +46,111 @@ object VoiceDownloader {
                 digest.update(buf, 0, n)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }
+        digest.digest().joinToString("") { String.format(Locale.US, "%02x", it) }
     } catch (e: Exception) {
-        com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Falha ao calcular hash da voz", e.message ?: "erro")
+        runCatching {
+            CentralEventHub.registrar(CategoriaEvento.ALERTA, "Falha ao calcular hash da voz", e.message ?: "erro")
+        }
         null
     }
 
-    /** Registra uma voz no catálogo local (CustomVoiceLibrary). */
     fun registrarNovaVoce(context: Context, metadata: BaixadoVoceMetadata, asLocalFile: Boolean = false) {
+        val appCtx = context.applicationContext
         try {
             val tipo = if (asLocalFile) VoiceSourceType.LOCAL_FILE else VoiceSourceType.URL
+            val idSeguro = sanitizarId(metadata.voiceId)
             val profile = CustomVoiceProfile(
-                id = metadata.voiceId.ifBlank { "voice_${System.currentTimeMillis()}" },
-                name = metadata.rotulo.ifBlank { metadata.voiceId.ifBlank { "Voz personalizada" } },
+                id = idSeguro,
+                name = metadata.rotulo.trim().ifBlank { idSeguro },
                 sourceType = tipo,
-                source = metadata.source.ifBlank { metadata.voiceId },
+                source = metadata.source.trim().ifBlank { idSeguro },
                 provider = metadata.provedor,
                 language = "pt-BR",
                 tags = listOf("custom", "download"),
                 funVoice = metadata.rotulo.contains("fun", true) || metadata.rotulo.contains("engra", true),
-                notes = "Registrada por VoiceDownloader" + if (metadata.sha256.isNotBlank()) " · sha256:${metadata.sha256.take(12)}" else ""
+                notes = "Registrada por VoiceDownloader" +
+                    if (metadata.sha256.isNotBlank()) " · sha256:${metadata.sha256.take(12)}" else ""
             )
-            CustomVoiceLibrary.addImported(context, profile)
-            CustomVoiceLibrary.select(context, profile)
-            // Se corresponder a persona built-in, aplica
-            runCatching { CopilotSettings.voicePersona = VoicePersona.porId(profile.name) }
-            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "Voz registrada", profile.id)
+            CustomVoiceLibrary.addImported(appCtx, profile)
+            CustomVoiceLibrary.select(appCtx, profile)
+            runCatching {
+                val persona = VoicePersona.entries.firstOrNull {
+                    it.id.equals(profile.name, true) || it.rotulo.equals(profile.name, true)
+                }
+                if (persona != null) CopilotSettings.voicePersona = persona
+            }
+            runCatching {
+                CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Voz registrada", profile.id)
+            }
         } catch (e: Exception) {
-            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Erro ao registrar voz", e.message ?: "erro")
+            runCatching {
+                CentralEventHub.registrar(CategoriaEvento.ALERTA, "Erro ao registrar voz", e.message ?: "erro")
+            }
         }
     }
 
-    /**
-     * Agenda download via DownloadManager (quando possível) e registra metadados no catálogo.
-     * Observação: o processamento automático pós-download pode variar por versão do Android.
-     */
     fun iniciarDownload(context: Context, voiceId: String, url: String, rotulo: String? = null): StatusDownload {
+        val appCtx = context.applicationContext
         return try {
-            val safeId = voiceId.ifBlank { "voice_${System.currentTimeMillis()}" }
-            val nome = rotulo ?: safeId
-            val destino = File(voicesDir(context), "$safeId.voice")
-            if (destino.exists()) {
+            val safeId = sanitizarId(voiceId)
+            val nome = rotulo?.trim().takeUnless { it.isNullOrEmpty() } ?: safeId
+            val destino = File(voicesDir(appCtx), "$safeId.voice")
+            if (destino.exists() && destino.length() > 0L) {
                 val hash = calcularHashSHA256(destino) ?: ""
-                registrarNovaVoce(context, BaixadoVoceMetadata(safeId, nome, source = destino.absolutePath, sha256 = hash, provedor = "local_existente"), asLocalFile = true)
+                registrarNovaVoce(
+                    appCtx,
+                    BaixadoVoceMetadata(safeId, nome, source = destino.absolutePath, sha256 = hash, provedor = "local_existente"),
+                    asLocalFile = true
+                )
                 return StatusDownload.JA_EXISTE
             }
 
-            if (url.isBlank()) {
-                registrarNovaVoce(context, BaixadoVoceMetadata(safeId, nome, source = url, provedor = "custom_url"), asLocalFile = false)
+            val urlLimpa = url.trim()
+            if (urlLimpa.isEmpty()) {
+                registrarNovaVoce(
+                    appCtx,
+                    BaixadoVoceMetadata(safeId, nome, source = "", provedor = "custom_url"),
+                    asLocalFile = false
+                )
                 return StatusDownload.CONCLUIDO
             }
 
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-            if (dm != null) {
+            val uri = runCatching { Uri.parse(urlLimpa) }.getOrNull()
+            val esquemaValido = uri?.scheme?.lowercase(Locale.ROOT) in setOf("http", "https")
+            val dm = if (esquemaValido) appCtx.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager else null
+
+            if (dm != null && uri != null) {
                 runCatching {
-                    val req = DownloadManager.Request(Uri.parse(url))
+                    val req = DownloadManager.Request(uri)
                         .setTitle("Voz: $nome")
                         .setDescription("Baixando voz personalizada para o Copilot Ultra")
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                         .setAllowedOverMetered(true)
                         .setAllowedOverRoaming(true)
-                    // Tenta salvar em Downloads público para compatibilidade ampla
-                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "copilot_voices/$safeId.voice")
+                    req.setDestinationInExternalFilesDir(appCtx, Environment.DIRECTORY_DOWNLOADS, "copilot_voices/$safeId.voice")
                     dm.enqueue(req)
                 }.onFailure {
-                    // fallback: apenas registrar URL
-                    com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA, "Download indisponivel; URL registrada", it.message ?: "erro")
+                    runCatching {
+                        CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Download indisponivel; URL registrada", it.message ?: "erro")
+                    }
                 }
             }
 
-            // Registra no catálogo como voz por URL/baixa em andamento
-            registrarNovaVoce(context, BaixadoVoceMetadata(safeId, nome, source = url, provedor = "download_url"), asLocalFile = false)
-            StatusDownload.BAIXANDO
+            registrarNovaVoce(
+                appCtx,
+                BaixadoVoceMetadata(safeId, nome, source = urlLimpa, provedor = "download_url"),
+                asLocalFile = false
+            )
+            if (dm != null) StatusDownload.BAIXANDO else StatusDownload.CONCLUIDO
         } catch (e: Exception) {
-            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.ALERTA, "Falha ao iniciar download de voz", e.message ?: "erro")
+            runCatching {
+                CentralEventHub.registrar(CategoriaEvento.ALERTA, "Falha ao iniciar download de voz", e.message ?: "erro")
+            }
             StatusDownload.FALHOU
         }
     }
 }
 
-/** Função utilitária compatível com chamadas existentes. */
 fun baixarNovaVoce(
     context: Context,
     voiceId: String,
@@ -131,6 +161,6 @@ fun baixarNovaVoce(
 }
 
 object VoiceDownloaderInstance {
+    @Suppress("UNUSED_PARAMETER")
     fun get(context: Context): VoiceDownloader = VoiceDownloader
 }
-

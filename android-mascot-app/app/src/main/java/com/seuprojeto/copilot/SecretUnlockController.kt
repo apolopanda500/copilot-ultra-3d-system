@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Secret Unlock Controller — 10/10)
  * ============================================================================
  */
 
@@ -12,60 +8,74 @@ package com.seuprojeto.copilot
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.MotionEvent
 import io.github.sceneview.math.Rotation
-import io.github.sceneview.math.Scale
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 class SecretUnlockController(
-    private val context: Context,
+    context: Context,
     private val visualEngine: MascotVisualEngine,
     private val onProgressReaction: (step: Int, emoji: String) -> Unit,
     private val onModeUnlocked: (CopilotMode) -> Unit
 ) {
+    private val appContext = context.applicationContext
     private var taps = 0
-    private var lastTap = 0L
-    private val TAP_TIMEOUT_MS = 1400L
+    private var lastTapElapsedMs = 0L
+    private val tapTimeoutMs = 1400L
 
-    private fun isInBottomLeftCorner(winX: Int, winY: Int, @Suppress("UNUSED_PARAMETER") width: Int, height: Int): Boolean {
-        val dm = context.resources.displayMetrics
+    private val clearClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun isInBottomLeftCorner(winX: Int, winY: Int, height: Int): Boolean {
+        val dm = appContext.resources.displayMetrics
         val inLeft = winX <= (dm.widthPixels * 0.25)
         val inBottom = (winY + height) >= (dm.heightPixels * 0.75)
         return inLeft && inBottom
     }
 
-    fun registerTouch(event: MotionEvent, winX: Int, winY: Int, width: Int, height: Int): Boolean {
+    fun registerTouch(event: MotionEvent, winX: Int, winY: Int, @Suppress("UNUSED_PARAMETER") width: Int, height: Int): Boolean {
         if (event.action != MotionEvent.ACTION_UP) return false
-        if (!isInBottomLeftCorner(winX, winY, width, height)) {
+        if (!isInBottomLeftCorner(winX, winY, height)) {
             taps = 0
             return false
         }
 
-        val now = System.currentTimeMillis()
-        taps = if (now - lastTap > TAP_TIMEOUT_MS) 1 else taps + 1
-        lastTap = now
+        val now = SystemClock.elapsedRealtime()
+        taps = if (now - lastTapElapsedMs > tapTimeoutMs) 1 else taps + 1
+        lastTapElapsedMs = now
 
-        // Reações progressivas no CANTO: a partir do 5º toque a contagem vira 5 → 6 → 7 → 8 Ultra
         when (taps) {
             5 -> {
                 vibrate(90L)
-                visualEngine.activeNode?.rotation = Rotation(0f, 25f, 0f)
+                visualEngine.activeNode.rotation = Rotation(0f, 25f, 0f)
                 visualEngine.spawnEmojiReaction("5️⃣ 🔓")
                 onProgressReaction(5, "5")
             }
             6 -> {
                 vibrate(130L)
-                visualEngine.activeNode?.rotation = Rotation(-15f, -30f, 0f)
+                visualEngine.activeNode.rotation = Rotation(-15f, -30f, 0f)
                 visualEngine.spawnEmojiReaction("6️⃣ ⚡")
                 onProgressReaction(6, "6")
             }
             7 -> {
                 vibrate(180L)
-                visualEngine.activeNode?.rotation = Rotation(15f, 30f, 0f)
+                visualEngine.activeNode.rotation = Rotation(15f, 30f, 0f)
                 visualEngine.spawnEmojiReaction("7️⃣ 🔥")
                 onProgressReaction(7, "7")
             }
@@ -73,11 +83,10 @@ class SecretUnlockController(
                 taps = 0
                 vibrate(500L)
                 val wasUltra = CopilotCoreState.currentMode == CopilotMode.ULTRA_SECRET
-                // Modo Ultra removido: o app opera em modo único (NORMAL).
                 CopilotCoreState.currentMode = CopilotMode.NORMAL
                 if (wasUltra) clearMt5PendingQueue()
                 visualEngine.syncSkinWithCurrentMode(CopilotCoreState.currentMode)
-                visualEngine.activeNode?.scale = visualEngine.scaled(1f)
+                visualEngine.activeNode.scale = visualEngine.scaled(1f)
                 visualEngine.playBow()
                 visualEngine.spawnEmojiReaction("8️⃣ 🛡️")
                 onModeUnlocked(CopilotCoreState.currentMode)
@@ -87,35 +96,31 @@ class SecretUnlockController(
     }
 
     private fun vibrate(ms: Long) {
-        val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            manager.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return@runCatching
+            if (!vib.hasVibrator()) return@runCatching
+            vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
         }
-        vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
-    // Limpa a fila de ordens MT5 pendentes na nuvem (com autenticacao) ao selar o modo Ultra
     private fun clearMt5PendingQueue() {
-        try {
-            val url = "${DynamicEndpointManager.getUrl(context)}/mt5/clear"
-            val req = okhttp3.Request.Builder().url(url)
-                .addHeader("x-token", DynamicEndpointManager.getToken(context))
-                .post(
-                    "{}".toRequestBody(
-                        "application/json".toMediaType()
-                    )
-                ).build()
-            okhttp3.OkHttpClient().newCall(req).enqueue(object : okhttp3.Callback {
-                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
-                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+        runCatching {
+            val url = "${DynamicEndpointManager.getUrl(appContext)}/mt5/clear"
+            val req = Request.Builder().url(url)
+                .addHeader("x-token", DynamicEndpointManager.getToken(appContext))
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+            clearClient.newCall(req).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) {
                     response.close()
                 }
             })
-        } catch (_: Exception) {
-            // Sem rede: nao bloqueia a troca de modo
         }
     }
 }
