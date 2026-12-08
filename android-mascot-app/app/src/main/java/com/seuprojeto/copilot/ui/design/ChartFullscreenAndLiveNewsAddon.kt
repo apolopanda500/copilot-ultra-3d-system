@@ -4,10 +4,12 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -26,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.seuprojeto.copilot.MarketData
 import com.seuprojeto.copilot.MascotOverlayService
 import com.seuprojeto.copilot.MiniChartView
+import com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,13 +38,11 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 
 object ChartFullscreenAndLiveNewsAddon {
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
-    /** Card de notícias reais (RSS de economia) — com disconnect garantido. */
     fun criarCardNoticiasTempoReal(
         context: Context,
         scope: CoroutineScope
@@ -153,6 +154,9 @@ object ChartFullscreenAndLiveNewsAddon {
         return card
     }
 
+    /**
+     * Tela cheia 100% dedicada apenas ao gráfico limpo (estilo MT5 / XM Global Mobile).
+     */
     fun abrirGraficoEmTelaCheia(
         context: Context,
         chartView: MiniChartView,
@@ -176,19 +180,17 @@ object ChartFullscreenAndLiveNewsAddon {
         val activity = context as? Activity
         val orientacaoOriginal = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-        // Oculta temporariamente o mascote flutuante enquanto o fullscreen estiver aberto
-        // para que o WindowManager overlay nunca intercepte toques na barra superior.
         val mascoteEstavaVisivel = MascotOverlayService.instance != null
         runCatching { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false) }
 
+        chartView.modoTelaCheiaLimpa = true
         parentOriginal.removeView(chartView)
 
-        // Paleta do dashboard de referência (live Bitcoin 1H): fundo escuro, bordas suaves, ciano de destaque.
-        val bgDashboard = Color.parseColor("#05080F")
-        val bgBarra = Color.parseColor("#0A101D")
-        val bordaPainel = Color.parseColor("#1E293B")
-        val cianoLive = Color.parseColor("#00E5FF")
-        val verdeBull = Color.parseColor("#00E676")
+        val bgFundo = Color.parseColor("#060A12")
+        val bgBarra = Color.parseColor("#0B111E")
+        val bordaSutil = Color.parseColor("#182234")
+        val cianoAtivo = Color.parseColor("#00E5FF")
+        val verdeMt5 = Color.parseColor("#00C853")
 
         val dialog = Dialog(context, android.R.style.Theme_NoTitleBar_Fullscreen)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -196,48 +198,34 @@ object ChartFullscreenAndLiveNewsAddon {
         dialog.setCanceledOnTouchOutside(false)
 
         val root = FrameLayout(context).apply {
-            setBackgroundColor(bgDashboard)
+            setBackgroundColor(bgFundo)
             clipChildren = false
             clipToPadding = false
-            isClickable = false
-            isFocusable = false
         }
-
-        // Tela cheia estilo live: margens externas mínimas (dp 2) para o gráfico ocupar ~100% da tela.
-        val baseTopPad = dp(context, 2)
-        val baseSidePad = dp(context, 2)
-        val baseBottomPad = dp(context, 2)
 
         val main = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgDashboard)
+            setBackgroundColor(bgFundo)
             clipChildren = false
             clipToPadding = false
-            setPadding(baseSidePad, baseTopPad, baseSidePad, baseBottomPad)
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
 
-        // Zero recorte: aplica exatamente systemBars|displayCutout ao main (notch + gestos, Retrato e Paisagem).
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val sys = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            main.setPadding(
-                baseSidePad + sys.left,
-                baseTopPad + sys.top,
-                baseSidePad + sys.right,
-                baseBottomPad + sys.bottom
-            )
+            main.setPadding(sys.left, sys.top, sys.right, sys.bottom)
             insets
         }
 
-        fun aplicarEstiloPill(tv: TextView, corTexto: Int, corFundo: Int, bordaCor: Int = bordaPainel) {
+        fun aplicarEstiloPill(tv: TextView, corTexto: Int, corFundo: Int, bordaCor: Int = bordaSutil) {
             tv.setTextColor(corTexto)
             tv.background = GradientDrawable().apply {
-                cornerRadius = dp(context, 6).toFloat()
+                cornerRadius = dp(context, 5).toFloat()
                 setColor(corFundo)
                 setStroke(1, bordaCor)
             }
@@ -250,52 +238,39 @@ object ChartFullscreenAndLiveNewsAddon {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                minHeight = dp(context, 30)
-                minWidth = dp(context, 34)
+                minHeight = dp(context, 28)
+                minWidth = dp(context, 30)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                setPadding(dp(context, 7), dp(context, 3), dp(context, 7), dp(context, 3))
                 aplicarEstiloPill(this, corTexto, corFundo)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, dp(context, 5), 0) }
+                ).apply { setMargins(0, 0, dp(context, 4), 0) }
                 isClickable = true
                 isEnabled = true
                 isFocusable = false
-                setOnClickListener {
-                    runCatching { onClick() }.onFailure { e ->
-                        runCatching {
-                            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
-                                com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
-                                "Botão gráfico",
-                                e.message.orEmpty().take(120)
-                            )
-                        }
-                    }
-                }
+                setOnClickListener { runCatching { onClick() } }
             }
         }
 
-        // 1. TOP BAR ESTILO LIVE DASHBOARD (Sair + Girar + Ativo/Timeframe + Multi-TF)
+        // 1. TOP BAR MINIMALISTA (estilo MT5/XM mobile) — só o essencial.
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(bgBarra)
-            setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
-            elevation = dp(context, 16).toFloat()
+            setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3))
+            elevation = dp(context, 8).toFloat()
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(context, 4)) }
+            )
         }
-        val btnSair = pill("✕ Sair", Color.parseColor("#04101C"), verdeBull) {
-            dialog.dismiss()
-        }
-        topBar.addView(btnSair)
+        topBar.addView(pill("✕ Sair", Color.parseColor("#04101C"), verdeMt5) { dialog.dismiss() })
 
-        var emPaisagem = false
-        val btnGirar = pill("Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {}
+        var emPaisagem = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val btnGirar = pill(if (emPaisagem) "Retrato" else "Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {}
         btnGirar.setOnClickListener {
             emPaisagem = !emPaisagem
             activity?.requestedOrientation = if (emPaisagem) {
@@ -310,18 +285,21 @@ object ChartFullscreenAndLiveNewsAddon {
 
         val tfInicialCanon = MarketData.timeframeIdCanonico(
             context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-                .getString("tf_ativo", "1d") ?: "1d"
+                .getString("tf_ativo", "1h") ?: "1h"
         )
+        val rotuloInicial = chartView.rotuloTimeframeAtual().ifBlank {
+            runCatching { MarketData.timeframe(tfInicialCanon).rotulo }.getOrDefault(tfInicialCanon)
+        }
         val lblStatusTf = TextView(context).apply {
-            text = "$simboloAtual · ${tfInicialCanon.uppercase(Locale.US)}"
-            textSize = 10f
+            text = "$simboloAtual · $rotuloInicial"
+            textSize = 11f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(cianoLive)
-            setPadding(dp(context, 4), 0, dp(context, 8), 0)
+            setTextColor(cianoAtivo)
+            setPadding(dp(context, 3), 0, dp(context, 6), 0)
         }
-        // lblStatusTf entra DEPOIS do scrollTf (fim da barra): libera o inicio p/ os TFs em retrato.
+        topBar.addView(lblStatusTf)
 
         val scrollTf = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -334,22 +312,19 @@ object ChartFullscreenAndLiveNewsAddon {
             gravity = Gravity.CENTER_VERTICAL
         }
         var requisicaoTfSeq = 0
-        // Timeframes da live (1m/3m/5m/15m/1H/4H...) + preservados 10m/2H/12H já existentes.
-        // "1S" = semanal (rotulo 1S em MarketData) e "1M" = mensal, como antes.
         val tfs = listOf("1m", "3m", "5m", "10m", "15m", "30m", "1H", "2H", "4H", "12H", "1D", "1S", "1M")
         val tfButtons = LinkedHashMap<String, TextView>()
-        var btnTfAtivo: TextView? = null
         for (tf in tfs) {
             val tfCanon = MarketData.timeframeIdCanonico(tf)
             val ativoInicial = (tfCanon == tfInicialCanon)
             val btnTf = pill(
                 tf,
                 if (ativoInicial) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"),
-                if (ativoInicial) cianoLive else Color.parseColor("#111827")
+                if (ativoInicial) cianoAtivo else Color.parseColor("#111827")
             ) {
                 tfButtons.forEach { (k, v) ->
                     if (k == tf) {
-                        aplicarEstiloPill(v, Color.parseColor("#04101C"), cianoLive, Color.WHITE)
+                        aplicarEstiloPill(v, Color.parseColor("#04101C"), cianoAtivo, Color.WHITE)
                     } else {
                         aplicarEstiloPill(v, Color.parseColor("#CBD5E1"), Color.parseColor("#111827"))
                     }
@@ -357,10 +332,9 @@ object ChartFullscreenAndLiveNewsAddon {
                 context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
                     .edit().putString("tf_ativo", tfCanon).apply()
                 val seq = ++requisicaoTfSeq
+                // Mostra o rótulo EXATO do botão (1m vs 1M) — sem uppercase que confunde minuto/mês.
                 lblStatusTf.text = "$simboloAtual · $tf ⏳"
                 runCatching { onTrocarTimeframe(tf) }
-
-                // Busca os candles REAIS do novo timeframe e injeta direto no chartView da tela cheia.
                 Thread {
                     val candles = runCatching {
                         MarketData.fetchCandles(
@@ -382,66 +356,41 @@ object ChartFullscreenAndLiveNewsAddon {
                             )
                             lblStatusTf.text = "$simboloAtual · $rotulo"
                         } else {
-                            lblStatusTf.text = "$simboloAtual · $tf (sem dados)"
+                            lblStatusTf.text = "$simboloAtual · $tf"
                         }
                         chartView.postInvalidate()
                         chartView.invalidate()
                     }
                 }.start()
             }
-            // Pills de TF compactas: em retrato (1080px) os principais (ate 1H/4H) ficam visiveis sem rolar.
-            btnTf.textSize = 9.5f
-            btnTf.setPadding(dp(context, 4), dp(context, 3), dp(context, 4), dp(context, 3))
-            btnTf.minimumWidth = dp(context, 22)
-            (btnTf.layoutParams as LinearLayout.LayoutParams).rightMargin = dp(context, 3)
             tfButtons[tf] = btnTf
-            if (ativoInicial) btnTfAtivo = btnTf
             rowTf.addView(btnTf)
         }
         scrollTf.addView(rowTf)
         topBar.addView(scrollTf)
-        topBar.addView(lblStatusTf)
-        // Garante o TF ativo visivel na abertura (retrato): rola a fileira ate a pill ativa.
-        scrollTf.post {
-            val alvo = btnTfAtivo ?: return@post
-            val x = (alvo.left - dp(context, 8)).coerceAtLeast(0)
-            scrollTf.scrollTo(x, 0)
-        }
 
-
-        // 2. BARRA DE FERRAMENTAS & INDICADORES (compacta, sem sobrepor o canvas)
-        // Recolhida por padrão: o gráfico ocupa 100% da altura; 🛠 na topBar expande sob demanda.
+        // 2. FERRAMENTAS recolhidas por padrão (gráfico fica 100% limpo).
         val toolsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFocusable = false
             visibility = View.GONE
             setBackgroundColor(bgBarra)
-            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
+            setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3))
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dp(context, 4)) }
+            )
         }
         val rowTools = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        rowTools.addView(pill("Indicadores", Color.parseColor("#04101C"), cianoLive) {
-            onAbrirIndicadores()
-        })
-        rowTools.addView(pill("Scripts", Color.parseColor("#04101C"), Color.parseColor("#38BDF8")) {
-            onAbrirScripts()
-        })
-        rowTools.addView(pill("VPVR", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
-            ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
-            chartView.postInvalidate()
-            chartView.invalidate()
-        })
-        rowTools.addView(pill("AUTO", verdeBull, Color.parseColor("#111827")) {
+        rowTools.addView(pill("Indicadores", Color.parseColor("#04101C"), cianoAtivo) { onAbrirIndicadores() })
+        rowTools.addView(pill("Scripts", Color.parseColor("#04101C"), Color.parseColor("#38BDF8")) { onAbrirScripts() })
+        rowTools.addView(pill("AUTO", verdeMt5, Color.parseColor("#111827")) {
             chartView.resetarParaTempoRealTradingView()
-            chartView.postInvalidate()
-            chartView.invalidate()
+            chartView.postInvalidate(); chartView.invalidate()
         })
         val ferramentas = listOf(
             FerramentaEstudoGrafico.MIRA_OHLC to "Mira",
@@ -455,75 +404,24 @@ object ChartFullscreenAndLiveNewsAddon {
         for ((f, nome) in ferramentas) {
             rowTools.addView(pill(nome, Color.parseColor("#E2E8F0"), Color.parseColor("#111827")) {
                 ChartInteractiveDrawingToolsEngine.ferramentaAtiva = f
-                chartView.postInvalidate()
-                chartView.invalidate()
+                chartView.postInvalidate(); chartView.invalidate()
             })
         }
         rowTools.addView(pill("Desfazer", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
             ChartInteractiveDrawingToolsEngine.desfazerUltimoEstudo(simboloAtual)
-            chartView.postInvalidate()
-            chartView.invalidate()
+            chartView.postInvalidate(); chartView.invalidate()
         })
         toolsScroll.addView(rowTools)
-
-        // Barra de ferramentas recolhida por padrão (estilo live): o botão 🛠 expande quando o usuário desenha.
-        toolsScroll.visibility = View.GONE
-        val btnToggleTools = pill("🛠", Color.parseColor("#00E5FF"), Color.parseColor("#111827")) {
+        val btnToggleTools = pill("🛠", cianoAtivo, Color.parseColor("#111827")) {
             toolsScroll.visibility = if (toolsScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
         topBar.addView(btnToggleTools)
 
-        // 3. BARRA CONTEXTUAL DE EDIÇÃO DE ESTUDO SELECIONADO
-        val barraEdicao = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
-            setBackgroundColor(Color.argb(240, 10, 16, 29))
-            visibility = View.GONE
-        }
-        fun atualizarBarraEdicao() {
-            val sel = ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual)
-            barraEdicao.visibility = if (sel != null) View.VISIBLE else View.GONE
-        }
-        barraEdicao.addView(pill("Cor", cianoLive, Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual)
-            atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
-        })
-        barraEdicao.addView(pill("Espessura", Color.parseColor("#F1F5F9"), Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloAtual)
-            chartView.postInvalidate(); chartView.invalidate()
-        })
-        barraEdicao.addView(pill("Preço Exato", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) {
-                chartView.postInvalidate(); chartView.invalidate()
-            }
-        })
-        barraEdicao.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0)
-            chartView.postInvalidate(); chartView.invalidate()
-        })
-        barraEdicao.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) {
-            ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual)
-            atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
-        })
-        barraEdicao.addView(pill("Limpar", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(simboloAtual)
-            atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
-        })
-
-        main.addView(topBar)
-        main.addView(toolsScroll)
-        main.addView(barraEdicao)
-
-        // 4. ÁREA PRINCIPAL DO GRÁFICO (100% ENQUADRADA, ZERO RECORTE)
+        // 3. ÁREA 100% GRÁFICO LIMPO (nada além do gráfico).
         val chartContainer = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            background = GradientDrawable().apply {
-                setColor(bgDashboard)
-                setStroke(1, bordaPainel)
-                cornerRadius = dp(context, 6).toFloat()
-            }
+            setBackgroundColor(bgFundo)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -537,18 +435,70 @@ object ChartFullscreenAndLiveNewsAddon {
         chartView.elevation = 0f
         chartView.translationZ = 0f
         chartView.isClickable = true
+        chartView.modoTelaCheiaLimpa = true
+        val formatoAntes = TradingViewProFeaturesEngine.formatoAtual
+        TradingViewProFeaturesEngine.formatoAtual = FormatoGraficoTv.CANDLES
         chartContainer.addView(chartView)
+
+        main.addView(topBar)
+        main.addView(toolsScroll)
         main.addView(chartContainer)
         root.addView(main)
 
+        // Loop ao vivo dedicado (nunca congela na tela cheia).
+        var ultimoRefreshCandlesMs = 0L
         val sync = object : Runnable {
             override fun run() {
                 if (!dialog.isShowing) return
-                atualizarBarraEdicao()
-                chartView.postDelayed(this, 300L)
+                val agora = SystemClock.elapsedRealtime()
+                val tfAtivo = MarketData.timeframeIdCanonico(
+                    context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                        .getString("tf_ativo", "1h") ?: "1h"
+                )
+                val precisaCandles = (agora - ultimoRefreshCandlesMs) >= 5_000L
+                if (precisaCandles) ultimoRefreshCandlesMs = agora
+
+                // Tick imediato do mid real do DOM (sem rede) quando o stream está ativo.
+                val mid = InstitutionalOrderflowTerminalEngine.precoMidDom
+                if (mid > 0.0) runCatching { chartView.atualizarPrecoAoVivo(mid) }
+
+                Thread {
+                    val candles = if (precisaCandles) {
+                        runCatching {
+                            MarketData.fetchCandles(simboloAtual, tfAtivo, force = true, context = context.applicationContext)
+                        }.getOrNull()?.takeIf { it.valido }
+                            ?: runCatching {
+                                MarketData.fetchCandles(simboloAtual, tfAtivo, force = false, context = context.applicationContext)
+                            }.getOrNull()?.takeIf { it.valido }
+                    } else null
+                    val quote = if (candles == null && mid <= 0.0) {
+                        val yahooSym = MarketData.UNIVERSO.values.flatten()
+                            .firstOrNull { it.first.equals(simboloAtual, true) }?.second ?: simboloAtual
+                        runCatching { MarketData.fetchQuoteCustom(simboloAtual, yahooSym) }.getOrNull()
+                    } else null
+
+                    chartView.post {
+                        if (!dialog.isShowing) return@post
+                        if (candles != null && candles.valido) {
+                            val rotulo = runCatching { MarketData.timeframe(candles.timeframe).rotulo }
+                                .getOrDefault(tfAtivo)
+                            chartView.setCandles(
+                                candles.open, candles.high, candles.low, candles.close,
+                                candles.volume, candles.times, candles.fonte, rotulo
+                            )
+                            lblStatusTf.text = "$simboloAtual · $rotulo"
+                        } else if (quote != null && quote.preco > 0.0) {
+                            chartView.atualizarPrecoAoVivo(quote.preco)
+                        }
+                        chartView.postInvalidate()
+                        chartView.invalidate()
+                    }
+                }.start()
+
+                chartView.postDelayed(this, 1_000L)
             }
         }
-        chartView.postDelayed(sync, 300L)
+        chartView.postDelayed(sync, 250L)
 
         dialog.setContentView(root)
         dialog.window?.let { win ->
@@ -562,7 +512,8 @@ object ChartFullscreenAndLiveNewsAddon {
             win.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 win.attributes = win.attributes.apply {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -582,8 +533,12 @@ object ChartFullscreenAndLiveNewsAddon {
                     )
             }
         }
+
         dialog.setOnDismissListener {
             chartView.removeCallbacks(sync)
+            chartView.modoTelaCheiaLimpa = false
+            TradingViewProFeaturesEngine.formatoAtual = formatoAntes
+            chartView.modoTelaCheiaLimpa = false
             chartView.parent?.requestDisallowInterceptTouchEvent(false)
             activity?.requestedOrientation = orientacaoOriginal
             (chartView.parent as? ViewGroup)?.removeView(chartView)
@@ -600,7 +555,9 @@ object ChartFullscreenAndLiveNewsAddon {
             }
             runCatching { onSincronizarAoSair() }
         }
+
         dialog.show()
         ViewCompat.requestApplyInsets(root)
     }
 }
+

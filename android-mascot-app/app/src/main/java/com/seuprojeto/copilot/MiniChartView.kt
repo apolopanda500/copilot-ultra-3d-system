@@ -99,6 +99,9 @@ class MiniChartView(
     // LIVRE: navegação livre; os dados continuam em tempo real.
     // Não existe retorno automático por tempo.
     @Volatile private var seguirAoVivoSempre: Boolean = false
+
+    /** Tela cheia limpa estilo MT5/XM: sem HUD/heatmap/tags/bolhas sobre as velas (só o gráfico). */
+    @Volatile var modoTelaCheiaLimpa: Boolean = false
     private val aoVivoSempreRect = RectF()
     // Último preço recebido por streaming (tick a tick), se houver.
     @Volatile private var ultimoPrecoVivo: Double = 0.0
@@ -171,22 +174,28 @@ private fun sp(v: Float) = v * d * 0.96f
         color = Color.parseColor("#223044"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
     }
     private val altaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#26A69A"); style = Paint.Style.FILL
+        color = Color.parseColor("#00E676"); style = Paint.Style.FILL
     }
     private val baixaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EF5350"); style = Paint.Style.FILL
+        color = Color.parseColor("#FF1744"); style = Paint.Style.FILL
     }
     private val pavioAlta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#26A69A"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
+        color = Color.parseColor("#69F0AE"); strokeWidth = max(1.4f, d * 1.15f); style = Paint.Style.STROKE
     }
     private val pavioBaixa = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EF5350"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
+        color = Color.parseColor("#FF5252"); strokeWidth = max(1.4f, d * 1.15f); style = Paint.Style.STROKE
     }
     private val volAltaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#5526A69A"); style = Paint.Style.FILL
+        color = Color.parseColor("#5500E676"); style = Paint.Style.FILL
     }
     private val volBaixaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55EF5350"); style = Paint.Style.FILL
+        color = Color.parseColor("#55FF1744"); style = Paint.Style.FILL
+    }
+
+    // Bolhas de cluster de volume (candles >= 1.8x a média) — paints reutilizados (zero-GC).
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bubbleTxtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.CENTER
     }
     private val volMediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#F59E0B"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
@@ -570,6 +579,9 @@ private fun sp(v: Float) = v * d * 0.96f
         super.onDetachedFromWindow()
     }
 
+    /** Rótulo do timeframe dos candles atualmente exibidos (ex.: "1m", "1H", "1D"). */
+    fun rotuloTimeframeAtual(): String = rotuloTf
+
     fun obterPenultimoCandleOuNull(): CandleOhlcSimples? {
         val n = minOf(opens.size, highs.size, lows.size, closes.size)
         if (n < 2) return null
@@ -803,10 +815,10 @@ private fun sp(v: Float) = v * d * 0.96f
     }
 
     private fun fmtPrice(v: Double): String = when {
-        v >= 10_000 -> "%,.0f".format(v)
-        v >= 1000 -> "%,.1f".format(v)
-        v >= 10 -> "%.2f".format(v)
-        else -> "%.4f".format(v)
+        v >= 10_000 -> String.format(Locale.US, "%,.0f", v)
+        v >= 1000 -> String.format(Locale.US, "%,.1f", v)
+        v >= 10 -> String.format(Locale.US, "%.2f", v)
+        else -> String.format(Locale.US, "%.4f", v)
     }
 
     /** Arredonda o passo da escala para 1/2/2,5/5 x 10^n (rótulos limpos, estilo MT5/TradingView). */
@@ -825,10 +837,10 @@ private fun sp(v: Float) = v * d * 0.96f
     }
 
     private fun fmtVolume(v: Double): String = when {
-        v >= 1_000_000_000 -> "%.1fB".format(v / 1_000_000_000)
-        v >= 1_000_000 -> "%.1fM".format(v / 1_000_000)
-        v >= 1_000 -> "%.1fK".format(v / 1_000)
-        else -> "%.0f".format(v)
+        v >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", v / 1_000_000_000)
+        v >= 1_000_000 -> String.format(Locale.US, "%.1fM", v / 1_000_000)
+        v >= 1_000 -> String.format(Locale.US, "%.1fK", v / 1_000)
+        else -> String.format(Locale.US, "%.0f", v)
     }
 
     private fun labelTempo(ms: Long): String {
@@ -937,7 +949,8 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val n = (fim - inicio).coerceAtLeast(1) // inclui espaço futuro
         val slot = (right - padLeft) / n
-        val corpoW = max(dp(2f), slot * 0.62f)
+        // Velas robustas estilo live (nunca palitos finos invisíveis).
+        val corpoW = max(dp(3.5f), slot * 0.68f).coerceAtMost(dp(26f))
 
         // ---------------- Coluna de preço (fundo) + chip AUTO ----------------
         val isLightAxis = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
@@ -952,12 +965,12 @@ private fun sp(v: Float) = v * d * 0.96f
             volMediaPaint.color = Color.parseColor("#B45309")
             ema9Paint.color = Color.parseColor("#B45309")
         } else {
-            altaPaint.color = Color.parseColor("#26A69A")
-            baixaPaint.color = Color.parseColor("#EF5350")
-            pavioAlta.color = Color.parseColor("#26A69A")
-            pavioBaixa.color = Color.parseColor("#EF5350")
-            pavioAlta.strokeWidth = max(1f, d * 0.9f)
-            pavioBaixa.strokeWidth = max(1f, d * 0.9f)
+            altaPaint.color = Color.parseColor("#00E676")
+            baixaPaint.color = Color.parseColor("#FF1744")
+            pavioAlta.color = Color.parseColor("#69F0AE")
+            pavioBaixa.color = Color.parseColor("#FF5252")
+            pavioAlta.strokeWidth = max(1.4f, d * 1.15f)
+            pavioBaixa.strokeWidth = max(1.4f, d * 1.15f)
             volMediaPaint.color = Color.parseColor("#F59E0B")
             ema9Paint.color = Color.parseColor("#F59E0B")
         }
@@ -974,9 +987,9 @@ private fun sp(v: Float) = v * d * 0.96f
         val yPrecoAtualTag = yAtualReal
             .coerceIn(topo + dp(10f), precoBottom - dp(10f))
         val corAtual = if (fimDados >= 2 && precoAtual >= closes[fimDados - 2]) {
-            if (isLightAxis) Color.parseColor("#15803D") else Color.parseColor("#26A69A")
+            if (isLightAxis) Color.parseColor("#15803D") else Color.parseColor("#00E676")
         } else {
-            if (isLightAxis) Color.parseColor("#B91C1C") else Color.parseColor("#EF5350")
+            if (isLightAxis) Color.parseColor("#B91C1C") else Color.parseColor("#FF1744")
         }
 
         // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
@@ -1107,6 +1120,30 @@ private fun sp(v: Float) = v * d * 0.96f
             }
             canvas.drawPath(mediaPath, volMediaPaint)
             canvas.drawText("VOL", padLeft + dp(2f), volumeTop + dp(9f), volumeLabelPaint)
+
+            // Bolhas de cluster: candles com volume >= 1.8x a média ganham círculo
+            // translúcido proporcional no preço, com o valor real dentro (leitura de absorção).
+            if (slot >= dp(9f) && !modoTelaCheiaLimpa) {
+                val simboloTexto = symbol.uppercase()
+                val ehParUsd = simboloTexto.endsWith("USD") || simboloTexto.endsWith("USDT")
+                bubbleTxtPaint.textSize = sp(7f)
+                for (i in 0 until n) {
+                    val idx = inicio + i
+                    if (idx !in volumes.indices || idx !in closes.indices || i >= mediaVol.size) continue
+                    val vol = volumes[idx]
+                    val media = mediaVol[i]
+                    if (vol <= 0.0 || media <= 0.0 || vol < media * 1.8) continue
+                    val xB = padLeft + i * slot + slot / 2f
+                    val yB = yOf(closes[idx]).toFloat()
+                    val raio = (kotlin.math.sqrt(vol / maxVol) * dp(12f).toDouble()).toFloat().coerceIn(dp(5f), dp(13f))
+                    val altaB = closes[idx] >= opens[idx]
+                    bubblePaint.color = if (altaB) Color.argb(85, 0, 230, 118) else Color.argb(85, 255, 23, 68)
+                    canvas.drawCircle(xB, yB, raio, bubblePaint)
+                    val textoBolha = if (ehParUsd) "\$" + fmtVolume(vol * closes[idx]) else fmtVolume(vol)
+                    val baseBolha = yB - (bubbleTxtPaint.descent() + bubbleTxtPaint.ascent()) / 2f
+                    canvas.drawText(textoBolha, xB, baseBolha, bubbleTxtPaint)
+                }
+            }
         }
 
         // ---------------- Candles / Formatos TradingView ----------------
@@ -1175,7 +1212,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val yUlt = yOf(ultPreco).toFloat()
         // Etiqueta viva nunca encosta na borda/timeframe: mantém 10dp de respiro.
         val yTag = yUlt.coerceIn(topo + dp(10f), precoBottom - dp(10f))
-        linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
+        linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#00E676") else Color.parseColor("#FF1744")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
         tagBgPaint.color = if (ultAlta) Color.parseColor("#00C853") else Color.parseColor("#FF1744")
         rectTmp.set(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f))
@@ -1218,6 +1255,8 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.save()
             canvas.clipRect(padLeft, topo, right, precoBottom)
             canvas.translate(0f, topo)
+            val maxMinAntes = com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarMaxMinSessao
+            if (modoTelaCheiaLimpa) com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarMaxMinSessao = false
             com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.desenharAnaliseAvancada(
                 canvas = canvas,
                 candles = pontosOverlay,
@@ -1231,6 +1270,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 toqueY = toqueOverlayY,
                 isLight = isLightAxis
             )
+            com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarMaxMinSessao = maxMinAntes
             com.seuprojeto.copilot.ui.design.IndicatorScriptEngine.desenharScriptsNoCanvas(
                 canvas = canvas,
                 candles = pontosOverlay,
@@ -1323,7 +1363,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Volume Profile (VPVR + linha POC dourada) sobre a área de candles
         try {
-            com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
+            if (!modoTelaCheiaLimpa) com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
                 canvas, closes, volumes, inicio, fimDados, lastMinVal, lastMaxVal,
                 padLeft, topo, right, precoBottom, isLightAxis
             )
@@ -1331,7 +1371,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Liquidações ao vivo (Radar Binance Futures) desenhadas no preço exato.
         try {
-            com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+            if (!modoTelaCheiaLimpa) com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
                 .desenharMarcasLiquidacaoNoGrafico(
                     canvas, symbol, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
                 )
@@ -1360,7 +1400,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 }
                 ci++
             }
-            if (candlesJanela.isNotEmpty()) {
+            if (!modoTelaCheiaLimpa && candlesJanela.isNotEmpty()) {
                 val xInicioCandles = padLeft + slot / 2f + ((primeiroReal - inicio).coerceAtLeast(0)) * slot
                 com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
                     .desenharCamadaInstitucionalNoGrafico(
@@ -1385,7 +1425,7 @@ private fun sp(v: Float) = v * d * 0.96f
                         },
                         passoX = slot,
                         xInicioCandles = xInicioCandles,
-                        incluirHeatmap = false
+                        incluirHeatmap = true
                     )
             }
         } catch (_: Exception) {}
@@ -1466,13 +1506,13 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.drawText(fonte, right, dp(16f), footerPaint.apply { textAlign = Paint.Align.RIGHT })
         }
 
-        valuePaint.color = if (corAlta) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
+        valuePaint.color = if (corAlta) Color.parseColor("#00E676") else Color.parseColor("#FF1744")
         canvas.drawText(fmtPrice(closes[foco]), padLeft, dp(41f), valuePaint)
 
         val penult = if (foco > 0) closes[foco - 1] else closes[foco]
         val varPct = if (penult > 0) (closes[foco] - penult) / penult * 100.0 else 0.0
         val deltaAbs = closes[foco] - penult
-        changePaint.color = if (varPct >= 0) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
+        changePaint.color = if (varPct >= 0) Color.parseColor("#00E676") else Color.parseColor("#FF1744")
         val precoW = valuePaint.measureText(fmtPrice(closes[foco]))
         // Estilo do dashboard de referência: "+1.02% (+483.93)" — % e absoluto da mesma base (candle anterior).
         val changeTxt = (if (varPct >= 0) "▲ +" else "▼ ") + "%.2f%%".format(varPct) +

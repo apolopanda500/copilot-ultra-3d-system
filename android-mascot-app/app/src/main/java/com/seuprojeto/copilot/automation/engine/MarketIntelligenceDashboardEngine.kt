@@ -66,6 +66,10 @@ object MarketIntelligenceDashboardEngine {
     @Volatile private var cacheEstadoMercado: EstadoInteligenciaMercado? = null
     @Volatile private var cacheAssinaturaMercado: Long = Long.MIN_VALUE
 
+    // Últimos resumos reais carregados (painel lateral da tela cheia lê daqui, sem rede).
+    @Volatile private var ultimoMacroCache: List<ItemMacroMercado> = emptyList()
+    @Volatile private var ultimoBtcCapCache: BitcoinMarketCapDominance? = null
+
     private val paintSupplyZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(46, 239, 68, 68)
         style = Paint.Style.FILL
@@ -271,6 +275,9 @@ object MarketIntelligenceDashboardEngine {
                 precoParaY(estado.supplyBase),
                 paintSupplyZone
             )
+            paintInfoTxt.color = Color.parseColor("#FCA5A5")
+            canvas.drawText("SUPPLY", left + 8f, precoParaY(estado.supplyTopo) + 16f, paintInfoTxt)
+            paintInfoTxt.color = Color.parseColor("#E2E8F0")
         }
         if (estado.demandBase < maxPreco && estado.demandTopo > minPreco) {
             canvas.drawRect(
@@ -280,6 +287,9 @@ object MarketIntelligenceDashboardEngine {
                 precoParaY(estado.demandBase),
                 paintDemandZone
             )
+            paintInfoTxt.color = Color.parseColor("#6EE7B7")
+            canvas.drawText("DEMAND", left + 8f, precoParaY(estado.demandBase) - 6f, paintInfoTxt)
+            paintInfoTxt.color = Color.parseColor("#E2E8F0")
         }
 
         // 2. Heatmap opcional para reutilizar este motor isoladamente.
@@ -338,23 +348,7 @@ object MarketIntelligenceDashboardEngine {
             badgesDesenhados++
         }
 
-        // 5. RSI(14), Trend Direction, Last Change.
-        val rsiTxt = estado.rsi14?.let { String.format(Locale.US, "RSI(14) %.1f", it) } ?: "RSI(14) --"
-        canvas.drawText(rsiTxt, left + heatW + 8f, top + 34f, paintInfoTxt)
-        canvas.drawText("TREND ${estado.tendencia}", left + heatW + 8f, top + 52f, paintInfoTxt)
-        canvas.drawText(estado.ultimaMudancaTexto.take(38), left + heatW + 8f, top + 70f, paintInfoTxt)
-
-        // 5b. AI Observation Panel: observacao educacional gerada do estado atual.
-        val ultimoPreco = candles.lastOrNull()?.getOrNull(3)?.toDouble()
-        var textoObs = "IA: " + montarObservacaoIA(estado, ultimoPreco)
-        val larguraObsMax = (right - left - heatW - 16f).coerceAtLeast(40f)
-        if (paintObsTxt.measureText(textoObs) > larguraObsMax) {
-            while (textoObs.length > 4 && paintObsTxt.measureText("$textoObs...") > larguraObsMax) {
-                textoObs = textoObs.dropLast(1)
-            }
-            textoObs += "..."
-        }
-        canvas.drawText(textoObs, left + heatW + 8f, top + 88f, paintObsTxt)
+        // 5. HUD de texto removido do canvas (limpo estilo MT5): RSI/Trend/IA ficam nos cards da aba Mercado.
 
         // 6. Voice Alerts deduplicados. O callback só dispara quando sinal + ativo mudam.
         val sinalMaisRecente = sinais.lastOrNull()
@@ -390,6 +384,10 @@ object MarketIntelligenceDashboardEngine {
         }
     }
 
+    /**
+     * Heatmap térmico de ponta a ponta (left..right) sobre as liquidações reais do radar:
+     * azul profundo → ciano → dourado, sem etiquetas de texto sobre as velas (canvas limpo).
+     */
     private fun renderizarHeatmap(
         canvas: Canvas,
         minPreco: Double,
@@ -398,34 +396,29 @@ object MarketIntelligenceDashboardEngine {
         top: Float,
         right: Float,
         bottom: Float,
-        heatW: Float,
+        @Suppress("UNUSED_PARAMETER") heatW: Float,
         simbolo: String,
         precoParaY: (Double) -> Float
     ) {
         val baseAtivo = simbolo.replace("-", "").replace("/", "").uppercase(Locale.US)
             .removeSuffix("USDT").removeSuffix("USD")
-        val liqs = RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
-            .filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
-            .take(8)
+        val todas = RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
+        val filtradas = todas.filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
+        val liqs = (if (filtradas.isNotEmpty()) filtradas else todas).take(10)
+        if (liqs.isEmpty()) return
+
         val maxVol = liqs.maxOfOrNull { it.valorUsd }?.coerceAtLeast(1.0) ?: 1.0
         for (liq in liqs) {
             if (liq.preco !in minPreco..maxPreco) continue
             val y = precoParaY(liq.preco)
             val intensidade = (liq.valorUsd / maxVol).toFloat().coerceIn(0f, 1f)
             paintHeatColuna.color = when {
-                intensidade >= 0.75f -> Color.parseColor("#FACC15")
-                intensidade >= 0.45f -> Color.parseColor("#34D399")
-                intensidade >= 0.20f -> Color.parseColor("#38BDF8")
-                else -> Color.parseColor("#7C3AED")
+                intensidade >= 0.75f -> Color.argb(72, 255, 193, 7)
+                intensidade >= 0.45f -> Color.argb(54, 0, 229, 255)
+                else -> Color.argb(34, 30, 64, 175)
             }
-            rectTmp.set(left + 4f, y - 11f, left + heatW, y + 11f)
-            canvas.drawRoundRect(rectTmp, 4f, 4f, paintHeatColuna)
-            val tagUsd = if (liq.valorUsd >= 1_000_000.0) {
-                String.format(Locale.US, "$%.1fM", liq.valorUsd / 1_000_000.0)
-            } else {
-                String.format(Locale.US, "$%.1fK", liq.valorUsd / 1_000.0)
-            }
-            canvas.drawText(tagUsd, left + 10f, y + 5f, paintHeatTexto)
+            rectTmp.set(left, (y - 9f).coerceAtLeast(top), right, (y + 9f).coerceAtMost(bottom))
+            canvas.drawRect(rectTmp, paintHeatColuna)
         }
     }
 
@@ -564,7 +557,7 @@ object MarketIntelligenceDashboardEngine {
         val appCtx = context.applicationContext
         val quotes = runCatching { MarketData.fetchQuotes(force = false, context = appCtx) }.getOrDefault(emptyMap())
 
-        return macroDefs.map { def ->
+        val resultado = macroDefs.map { def ->
             val daCache = def.quoteKey?.let { quotes[it] }?.takeIf { it.preco.isFinite() && it.preco > 0.0 }
             val cotacao = daCache ?: fetchQuoteCustomSeguro(def.rotulo, def.yahooSymbol) ?: def.yahooFallback?.let {
                 fetchQuoteCustomSeguro(def.rotulo, it)
@@ -576,6 +569,8 @@ object MarketIntelligenceDashboardEngine {
                 origem = if (daCache != null) "MarketData" else if (cotacao != null) "Yahoo Finance" else ""
             )
         }
+        ultimoMacroCache = resultado
+        return resultado
     }
 
     private fun fetchQuoteCustomSeguro(display: String, yahooSymbol: String): MarketData.Quote? =
@@ -589,11 +584,13 @@ object MarketIntelligenceDashboardEngine {
         val global = fetchCoinGeckoGlobal()
         val dominance = global?.first
         if (marketCap == null && dominance == null) return null
-        return BitcoinMarketCapDominance(
+        val resultado = BitcoinMarketCapDominance(
             marketCapUsd = marketCap,
             btcDominancePct = dominance,
             marketCapVariacao24hPct = global?.second
         )
+        ultimoBtcCapCache = resultado
+        return resultado
     }
 
     private fun fetchBitcoinMarketCapUsd(): Double? = try {
@@ -630,6 +627,37 @@ object MarketIntelligenceDashboardEngine {
             dominance to extra.takeIf { totalMarketCap.isFinite() || it != null }
         }
     } catch (_: Exception) { null }
+
+    /** Resumo curto para o painel lateral da tela cheia (lê o estado já calculado, sem rede). */
+    fun resumoObservacaoAtual(simbolo: String): String {
+        val st = ultimoEstado ?: return "$simbolo · aguardando candles"
+        val rsi = st.rsi14?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+        return "RSI(14): $rsi · Trend: ${st.tendencia}\n${st.ultimaMudancaTexto}"
+    }
+
+    /** Resumo BTC Market Cap/Dominance + Macro a partir dos últimos carregamentos reais. */
+    fun resumoMacroEDominance(): String {
+        val sb = StringBuilder()
+        ultimoBtcCapCache?.let { btc ->
+            val cap = btc.marketCapUsd?.let { formatarUsdCurto(it) } ?: "--"
+            val dom = btc.btcDominancePct?.let { String.format(Locale.US, "%.2f%%", it) } ?: "--"
+            sb.appendLine("BTC Cap: $cap · Dom: $dom")
+        }
+        val itens = ultimoMacroCache.take(6)
+        if (itens.isEmpty()) {
+            if (sb.isEmpty()) sb.append("Macro carregando...")
+        } else {
+            itens.chunked(2).forEach { par ->
+                val linha = par.joinToString(" | ") { item ->
+                    val p = item.preco?.let { String.format(Locale.US, "%.2f", it) } ?: "--"
+                    val v = item.variacaoPct?.let { String.format(Locale.US, "%+.2f%%", it) } ?: ""
+                    "${item.simbolo}: $p $v".trim()
+                }
+                sb.appendLine(linha)
+            }
+        }
+        return sb.toString().trim()
+    }
 
     fun formatarUsdCurto(v: Double): String = when {
         v >= 1_000_000_000.0 -> String.format(Locale.US, "$%.1fB", v / 1_000_000_000.0)

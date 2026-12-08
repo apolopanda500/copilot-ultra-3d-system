@@ -132,7 +132,7 @@ object MarketData {
      * (geo-restrição/ISP); `api.binance.vision` é o espelho público de dados de
      * mercado da própria Binance e responde sem esse bloqueio.
      */
-    private val BINANCE_BASES = listOf("https://api.binance.com", "https://api.binance.vision")
+    private val BINANCE_BASES = listOf("https://data-api.binance.vision", "https://api.binance.com")
 
     /** Cotações cripto em tempo real via Binance (lastPrice + priceChangePercent). */
     private fun binanceQuotes(): Map<String, Quote> {
@@ -178,6 +178,9 @@ object MarketData {
         if (context != null && !com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
             return carregarQuotesCacheOffline(context)
         }
+        // Binance disparada EM PARALELO com o Yahoo desde o início: as criptos não esperam
+        // mais a varredura completa dos demais ativos para aparecer na lista.
+        val futureBinance = pool.submit<Map<String, Quote>> { binanceQuotes() }
         val tarefas = mutableListOf<Pair<String, java.util.concurrent.Future<Quote?>>>()
         for ((grupo, assets) in UNIVERSO) {
             if (grupo == "CRIPTO") continue
@@ -186,10 +189,10 @@ object MarketData {
             }
         }
         val quotes = mutableMapOf<String, Quote>()
+        runCatching { quotes.putAll(futureBinance.get(5, TimeUnit.SECONDS)) }
         for ((display, future) in tarefas) {
             try { future.get(12, TimeUnit.SECONDS)?.let { quotes[display] = it } } catch (_: Exception) {}
         }
-        quotes.putAll(binanceQuotes())
         // Cripto em paralelo via Yahoo (símbolos reais do universo) apenas para os pares
         // que a Binance não entregou: a lista de criptos nunca fica vazia por bloqueio de uma fonte.
         val cripto = UNIVERSO["CRIPTO"].orEmpty()

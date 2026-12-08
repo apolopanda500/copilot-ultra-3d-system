@@ -363,12 +363,9 @@ object InstitutionalOrderflowTerminalEngine {
 
         val clusters = obterClustersSnapshot().filter { it.valorUsd.isFinite() && it.valorUsd > 0.0 }
         val maxVol = clusters.maxOfOrNull { it.valorUsd }?.coerceAtLeast(1.0) ?: 1.0
-        val heatWidth = ((right - left) * 0.16f).coerceIn(55f, 120f)
-
-        // Bandas térmicas proporcionais à liquidez real; etiquetas só nos maiores níveis
-        // (Top 8) para não poluir o gráfico, com linha central nos pontos estratégicos.
+        // Bandas térmicas proporcionais à liquidez real, sem etiquetas de texto
+        // sobre as velas; linha central apenas nos pontos estratégicos (>= 65%).
         val ordenadosDesc = clusters.sortedByDescending { it.valorUsd }
-        var rotulados = 0
         for (cl in ordenadosDesc) {
             if (cl.preco !in minPreco..maxPreco) continue
             val y = precoParaY(cl.preco)
@@ -386,20 +383,12 @@ object InstitutionalOrderflowTerminalEngine {
                 canvas.drawLine(left, y, right, y, paintHeatLine)
             }
 
-            if (rotulados >= 8) continue
-            rotulados++
-            paintHeatTagBg.color = cor
-            rectTmp.set(left + 4f, y - 12f, left + heatWidth, y + 12f)
-            canvas.drawRoundRect(rectTmp, 4f, 4f, paintHeatTagBg)
-            paintHeatTagTxt.color = if (intensidade >= 0.52f) Color.BLACK else Color.WHITE
-            canvas.drawText(formatarUsdCurto(cl.valorUsd), left + 10f, y + 6f, paintHeatTagTxt)
         }
 
         paintHighLowLine.color = Color.parseColor("#60A5FA")
         canvas.drawLine(left, top + 6f, right, top + 6f, paintHighLowLine)
         canvas.drawLine(left, bottom - 6f, right, bottom - 6f, paintHighLowLine)
-        canvas.drawText("HIGH", left + heatWidth + 6f, top + 18f, paintLabel)
-        canvas.drawText("LOW", left + heatWidth + 6f, bottom - 8f, paintLabel)
+        // (Rótulos HIGH/LOW removidos do canvas: poluem o canto superior do gráfico.)
     }
 
     fun pararStreamOrderflow() = pararStreamOrderflow(manterRadar = false)
@@ -448,6 +437,52 @@ object InstitutionalOrderflowTerminalEngine {
         val g = canal(stops[i], stops[i + 1], 8)
         val b = canal(stops[i], stops[i + 1], 0)
         return Color.rgb(r, g, b)
+    }
+
+    /** Resumo compacto do DOM real (@depth20) para o painel lateral da tela cheia. */
+    fun resumoDomCompacto(simboloRaw: String): String {
+        val dom = obterDomSnapshot()
+        val mid = precoMidDom
+        if (dom.isEmpty() || mid <= 0.0) return "DOM aguardando stream real..."
+        val totalBidUsd = dom.sumOf { it.qtdBid * it.preco }
+        val totalAskUsd = dom.sumOf { it.qtdAsk * it.preco }
+        val sb = StringBuilder()
+        sb.appendLine("Mid: ${String.format(Locale.US, "%,.2f", mid)} · Imbalance: $imbalancePctDom%")
+        sb.appendLine("Bids: ${formatarUsdCurto(totalBidUsd)} · Asks: ${formatarUsdCurto(totalAskUsd)}")
+        val bidsTop = dom.filter { it.qtdBid > 0.0 }.sortedByDescending { it.preco }.take(3)
+        bidsTop.forEach { n ->
+            sb.appendLine("BID ${String.format(Locale.US, "%,.2f", n.preco)} · ${formatarUsdCurto(n.qtdBid * n.preco)}")
+        }
+        val asksTop = dom.filter { it.qtdAsk > 0.0 }.sortedBy { it.preco }.take(3)
+        asksTop.forEach { n ->
+            sb.appendLine("ASK ${String.format(Locale.US, "%,.2f", n.preco)} · ${formatarUsdCurto(n.qtdAsk * n.preco)}")
+        }
+        return sb.toString().trim()
+    }
+
+    /** Resumo de fluxo (@aggTrade reais) + liquidações reais priorizadas pelo ativo. */
+    fun resumoFluxoELiquidacoes(simboloRaw: String): String {
+        val trades = obterTradesSnapshot()
+        val comprasUsd = trades.filter { it.isCompra }.sumOf { it.valorUsd }
+        val vendasUsd = trades.filter { !it.isCompra }.sumOf { it.valorUsd }
+        val liqs = runCatching {
+            RealtimeLiquidationRadarEngine.obterLiquidacoesPriorizadas(simboloRaw, 5)
+        }.getOrDefault(emptyList())
+        val sb = StringBuilder()
+        when {
+            trades.isNotEmpty() -> sb.appendLine("Compras: ${formatarUsdCurto(comprasUsd)} · Vendas: ${formatarUsdCurto(vendasUsd)} (${trades.size} trades)")
+            liqs.isNotEmpty() -> sb.appendLine("Últimas Liquidações Reais (${liqs.size})")
+            else -> sb.appendLine("Fluxo aguardando trades reais...")
+        }
+        if (liqs.isEmpty()) {
+            sb.append("Sem liquidações recentes (stream real)")
+        } else {
+            liqs.forEach { l ->
+                val ladoTxt = if (l.isLongLiq) "LONG LIQ" else "SHORT LIQ"
+                sb.appendLine("$ladoTxt ${l.simbolo} ${formatarUsdCurto(l.valorUsd)}")
+            }
+        }
+        return sb.toString().trim()
     }
 
     private fun formatarUsdCurto(v: Double): String = when {
