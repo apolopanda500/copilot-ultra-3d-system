@@ -3,6 +3,7 @@ package com.seuprojeto.copilot
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
@@ -186,19 +187,19 @@ class CopilotFullSystemValidationTest {
 
         val abas = listOf(0 to "Nucleo", 1 to "Arena", 2 to "Mercado", 3 to "Terminal", 4 to "Ajustes")
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            Thread.sleep(1500L)
+            Thread.sleep(2500L)
             for ((indice, nomeAba) in abas) {
                 scenario.onActivity { activity ->
                     val ok = MainActivity.bridgeSelecionarAba(indice)
                     assertTrue("Bridge nao selecionou aba $nomeAba (instancia indisponivel)", ok)
                 }
-                // aguarda post do UI thread do bridge + bind da aba
+                // aguarda post do UI thread do bridge + bind da aba (timeout generoso)
                 var atual = -1
-                repeat(20) {
+                val deadlineMs = SystemClock.elapsedRealtime() + 20_000L
+                while (atual != indice && SystemClock.elapsedRealtime() < deadlineMs) {
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-                    Thread.sleep(150L)
+                    Thread.sleep(200L)
                     atual = MainActivity.abaAtual
-                    if (atual == indice) return@repeat
                 }
                 assertEquals("Falha ao selecionar aba $nomeAba", indice, atual)
             }

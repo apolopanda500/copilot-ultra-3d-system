@@ -162,31 +162,31 @@ private fun sp(v: Float) = v * d * 0.96f
 
     // ---------------- Paints ----------------
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#16202F"); strokeWidth = max(1f, d * 0.7f); style = Paint.Style.STROKE
+        color = Color.parseColor("#2A2E39"); strokeWidth = max(1f, d * 0.7f); style = Paint.Style.STROKE
     }
     private val gridVerticalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#111B28"); strokeWidth = max(1f, d * 0.6f); style = Paint.Style.STROKE
+        color = Color.parseColor("#1E222D"); strokeWidth = max(1f, d * 0.6f); style = Paint.Style.STROKE
     }
     private val separadorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#223044"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
     }
     private val altaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#22C55E"); style = Paint.Style.FILL
+        color = Color.parseColor("#26A69A"); style = Paint.Style.FILL
     }
     private val baixaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EF4444"); style = Paint.Style.FILL
+        color = Color.parseColor("#EF5350"); style = Paint.Style.FILL
     }
     private val pavioAlta = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#22C55E"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
+        color = Color.parseColor("#26A69A"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
     }
     private val pavioBaixa = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EF4444"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
+        color = Color.parseColor("#EF5350"); strokeWidth = max(1f, d * 0.9f); style = Paint.Style.STROKE
     }
     private val volAltaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#5522C55E"); style = Paint.Style.FILL
+        color = Color.parseColor("#5526A69A"); style = Paint.Style.FILL
     }
     private val volBaixaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55EF4444"); style = Paint.Style.FILL
+        color = Color.parseColor("#55EF5350"); style = Paint.Style.FILL
     }
     private val volMediaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#F59E0B"); strokeWidth = max(1f, d * 0.8f); style = Paint.Style.STROKE
@@ -837,7 +837,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val tema = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual }.getOrNull()
         val isLightTheme = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         val corFundo = tema?.corFundo ?: if (isLightTheme) Color.WHITE else Color.parseColor("#0B1220")
-        val corGrade = tema?.corGrade ?: if (isLightTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#16202F")
+        val corGrade = tema?.corGrade ?: if (isLightTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#2A2E39")
         val corEixo = tema?.corEixo ?: if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#070D17")
         gridPaint.color = corGrade
         gridVerticalPaint.color = Color.argb(180, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
@@ -927,10 +927,10 @@ private fun sp(v: Float) = v * d * 0.96f
             volMediaPaint.color = Color.parseColor("#B45309")
             ema9Paint.color = Color.parseColor("#B45309")
         } else {
-            altaPaint.color = Color.parseColor("#22C55E")
-            baixaPaint.color = Color.parseColor("#EF4444")
-            pavioAlta.color = Color.parseColor("#22C55E")
-            pavioBaixa.color = Color.parseColor("#EF4444")
+            altaPaint.color = Color.parseColor("#26A69A")
+            baixaPaint.color = Color.parseColor("#EF5350")
+            pavioAlta.color = Color.parseColor("#26A69A")
+            pavioBaixa.color = Color.parseColor("#EF5350")
             pavioAlta.strokeWidth = max(1f, d * 0.9f)
             pavioBaixa.strokeWidth = max(1f, d * 0.9f)
             volMediaPaint.color = Color.parseColor("#F59E0B")
@@ -948,9 +948,9 @@ private fun sp(v: Float) = v * d * 0.96f
         val yPrecoAtualTag = yAtualReal
             .coerceIn(topo + dp(10f), precoBottom - dp(10f))
         val corAtual = if (fimDados >= 2 && precoAtual >= closes[fimDados - 2]) {
-            if (isLightAxis) Color.parseColor("#15803D") else Color.parseColor("#22C55E")
+            if (isLightAxis) Color.parseColor("#15803D") else Color.parseColor("#26A69A")
         } else {
-            if (isLightAxis) Color.parseColor("#B91C1C") else Color.parseColor("#EF4444")
+            if (isLightAxis) Color.parseColor("#B91C1C") else Color.parseColor("#EF5350")
         }
 
         // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
@@ -1144,7 +1144,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val yUlt = yOf(ultPreco).toFloat()
         // Etiqueta viva nunca encosta na borda/timeframe: mantém 10dp de respiro.
         val yTag = yUlt.coerceIn(topo + dp(10f), precoBottom - dp(10f))
-        linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
+        linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
         tagBgPaint.color = if (ultAlta) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
         rectTmp.set(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f))
@@ -1396,12 +1396,12 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.drawText(fonte, right, dp(16f), footerPaint.apply { textAlign = Paint.Align.RIGHT })
         }
 
-        valuePaint.color = if (corAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
+        valuePaint.color = if (corAlta) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
         canvas.drawText(fmtPrice(closes[foco]), padLeft, dp(41f), valuePaint)
 
         val penult = if (foco > 0) closes[foco - 1] else closes[foco]
         val varPct = if (penult > 0) (closes[foco] - penult) / penult * 100.0 else 0.0
-        changePaint.color = if (varPct >= 0) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
+        changePaint.color = if (varPct >= 0) Color.parseColor("#26A69A") else Color.parseColor("#EF5350")
         val precoW = valuePaint.measureText(fmtPrice(closes[foco]))
         canvas.drawText(
             (if (varPct >= 0) "▲ +" else "▼ ") + "%.2f%%".format(varPct),

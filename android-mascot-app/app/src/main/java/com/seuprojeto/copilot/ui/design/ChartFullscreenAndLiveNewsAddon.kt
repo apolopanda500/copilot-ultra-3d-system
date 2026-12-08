@@ -187,6 +187,9 @@ object ChartFullscreenAndLiveNewsAddon {
             setBackgroundColor(tema.bgRoot())
             isClickable = false
             isFocusable = false
+            fitsSystemWindows = false
+            clipChildren = false
+            clipToPadding = false
         }
         val main = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -194,6 +197,8 @@ object ChartFullscreenAndLiveNewsAddon {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
+            clipChildren = false
+            clipToPadding = false
         }
 
         fun aplicarEstiloPill(tv: TextView, corTexto: Int, corFundo: Int, bordaCor: Int = tema.borderCard()) {
@@ -242,7 +247,8 @@ object ChartFullscreenAndLiveNewsAddon {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(tema.bgBar())
-            setPadding(dp(context, 10), dp(context, 28), dp(context, 10), dp(context, 8))
+            // Padding base; insets reais (status/cutout/nav) são aplicados no container principal.
+            setPadding(dp(context, 10), dp(context, 12), dp(context, 10), dp(context, 8))
             elevation = dp(context, 32).toFloat()
             translationZ = dp(context, 32).toFloat()
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -398,6 +404,7 @@ object ChartFullscreenAndLiveNewsAddon {
             val sel = ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(simboloAtual)
             barraEdicao.visibility = if (sel != null) View.VISIBLE else View.GONE
         }
+
         barraEdicao.addView(pill("Cor", Color.parseColor("#00E5FF"), Color.parseColor("#1E293B")) {
             ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); atualizarBarraEdicao(); chartView.postInvalidate(); chartView.invalidate()
         })
@@ -435,6 +442,39 @@ object ChartFullscreenAndLiveNewsAddon {
             }
         }
         chartView.postDelayed(sync, 260L)
+
+        // Evita corte/recorte em tela cheia: respeita cutout e barras do sistema.
+        val baseTop = dp(context, 12)
+        val baseSide = dp(context, 10)
+        val baseBottom = dp(context, 8)
+        fun aplicarInsets(insets: WindowInsets?) {
+            if (insets == null) {
+                main.setPadding(baseSide, baseTop, baseSide, baseBottom)
+                return
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sb = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                main.setPadding(
+                    baseSide + sb.left,
+                    baseTop + sb.top,
+                    baseSide + sb.right,
+                    baseBottom + sb.bottom
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                main.setPadding(
+                    baseSide + insets.systemWindowInsetLeft,
+                    baseTop + insets.systemWindowInsetTop,
+                    baseSide + insets.systemWindowInsetRight,
+                    baseBottom + insets.systemWindowInsetBottom
+                )
+            }
+        }
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            aplicarInsets(insets)
+            insets
+        }
+        root.requestApplyInsets()
 
         dialog.setContentView(root)
         dialog.window?.let { win ->

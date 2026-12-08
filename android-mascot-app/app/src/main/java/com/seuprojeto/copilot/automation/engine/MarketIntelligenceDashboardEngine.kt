@@ -92,6 +92,12 @@ object MarketIntelligenceDashboardEngine {
         textSize = 16f
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
+    // Painel de observacao automatica (estilo "AI Observation" do dashboard de referencia).
+    private val paintObsTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#C084FC")
+        textSize = 15f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
     private val rectTmp = RectF()
 
     private val httpClient = OkHttpClient.Builder()
@@ -175,6 +181,39 @@ object MarketIntelligenceDashboardEngine {
     }
 
     fun obterUltimoEstadoMercado(): EstadoInteligenciaMercado? = ultimoEstado
+
+    /**
+     * Observacao automatica curta (estilo "AI Observation"): combina RSI,
+     * tendencia e proximidade das zonas de oferta/demanda em uma frase.
+     */
+    private fun montarObservacaoIA(estado: EstadoInteligenciaMercado, ultimoPreco: Double?): String {
+        val partes = ArrayList<String>(3)
+        val rsi = estado.rsi14
+        if (rsi != null) {
+            val rsiTxt = String.format(Locale.US, "%.0f", rsi)
+            when {
+                rsi >= 68.0 -> partes.add("RSI $rsiTxt sobrecompra, risco de reversao")
+                rsi <= 32.0 -> partes.add("RSI $rsiTxt sobrevenda, possivel repique")
+                else -> partes.add("RSI $rsiTxt")
+            }
+        } else {
+            partes.add("RSI aguardando candles")
+        }
+        when (estado.tendencia) {
+            "UP" -> partes.add("tendencia de alta")
+            "DOWN" -> partes.add("tendencia de baixa")
+            else -> partes.add("mercado lateral")
+        }
+        if (ultimoPreco != null && ultimoPreco > 0.0) {
+            val distOferta = (estado.supplyBase - ultimoPreco) / ultimoPreco * 100.0
+            val distDemanda = (ultimoPreco - estado.demandTopo) / ultimoPreco * 100.0
+            when {
+                distOferta in 0.0..0.5 -> partes.add("colado na oferta")
+                distDemanda in 0.0..0.5 -> partes.add("colado na demanda")
+            }
+        }
+        return partes.joinToString(" · ")
+    }
 
     /** Desenha Supply & Demand, Condições, Reversão, High/Low e RSI(14). */
     fun desenharDashboardNoCanvas(
@@ -281,6 +320,18 @@ object MarketIntelligenceDashboardEngine {
         canvas.drawText(rsiTxt, left + heatW + 8f, top + 34f, paintInfoTxt)
         canvas.drawText("TREND ${estado.tendencia}", left + heatW + 8f, top + 52f, paintInfoTxt)
         canvas.drawText(estado.ultimaMudancaTexto.take(38), left + heatW + 8f, top + 70f, paintInfoTxt)
+
+        // 5b. AI Observation Panel: observacao educacional gerada do estado atual.
+        val ultimoPreco = candles.lastOrNull()?.getOrNull(3)?.toDouble()
+        var textoObs = "IA: " + montarObservacaoIA(estado, ultimoPreco)
+        val larguraObsMax = (right - left - heatW - 16f).coerceAtLeast(40f)
+        if (paintObsTxt.measureText(textoObs) > larguraObsMax) {
+            while (textoObs.length > 4 && paintObsTxt.measureText("$textoObs...") > larguraObsMax) {
+                textoObs = textoObs.dropLast(1)
+            }
+            textoObs += "..."
+        }
+        canvas.drawText(textoObs, left + heatW + 8f, top + 88f, paintObsTxt)
 
         // 6. Voice Alerts deduplicados. O callback só dispara quando sinal + ativo mudam.
         val sinalMaisRecente = sinais.lastOrNull()
