@@ -91,6 +91,10 @@ object InstitutionalOrderflowTerminalEngine {
         strokeWidth = 1.6f
         pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
     }
+    private val paintHeatLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f
+    }
     private val paintLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#60A5FA")
         textSize = 16f
@@ -361,15 +365,29 @@ object InstitutionalOrderflowTerminalEngine {
         val maxVol = clusters.maxOfOrNull { it.valorUsd }?.coerceAtLeast(1.0) ?: 1.0
         val heatWidth = ((right - left) * 0.16f).coerceIn(55f, 120f)
 
-        for (cl in clusters) {
+        // Bandas térmicas proporcionais à liquidez real; etiquetas só nos maiores níveis
+        // (Top 8) para não poluir o gráfico, com linha central nos pontos estratégicos.
+        val ordenadosDesc = clusters.sortedByDescending { it.valorUsd }
+        var rotulados = 0
+        for (cl in ordenadosDesc) {
             if (cl.preco !in minPreco..maxPreco) continue
             val y = precoParaY(cl.preco)
             val intensidade = (cl.valorUsd / maxVol).toFloat().coerceIn(0.15f, 1.0f)
 
             val cor = corHeatmap(intensidade)
-            paintHeatBar.color = Color.argb(55, Color.red(cor), Color.green(cor), Color.blue(cor))
-            canvas.drawRect(left, y - 5f, right, y + 5f, paintHeatBar)
+            val alfaBanda = (55 + intensidade * 130f).toInt().coerceIn(55, 185)
+            paintHeatBar.color = Color.argb(alfaBanda, Color.red(cor), Color.green(cor), Color.blue(cor))
+            val meiaBanda = 3f + intensidade * 6f
+            canvas.drawRect(left, y - meiaBanda, right, y + meiaBanda, paintHeatBar)
 
+            // Linha central de precisão nos pontos estratégicos (>= 65% da liquidez máxima).
+            if (intensidade >= 0.65f) {
+                paintHeatLine.color = Color.argb(170, Color.red(cor), Color.green(cor), Color.blue(cor))
+                canvas.drawLine(left, y, right, y, paintHeatLine)
+            }
+
+            if (rotulados >= 8) continue
+            rotulados++
             paintHeatTagBg.color = cor
             rectTmp.set(left + 4f, y - 12f, left + heatWidth, y + 12f)
             canvas.drawRoundRect(rectTmp, 4f, 4f, paintHeatTagBg)

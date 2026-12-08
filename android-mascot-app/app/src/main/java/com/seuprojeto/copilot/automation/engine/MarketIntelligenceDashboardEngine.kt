@@ -61,6 +61,11 @@ object MarketIntelligenceDashboardEngine {
     @Volatile private var ultimoAlertaVozElapsedMs: Long = 0L
     @Volatile private var ultimoEstado: EstadoInteligenciaMercado? = null
 
+    // Cache por assinatura dos dados: pan/zoom redesenha a 60 FPS sem recalcular
+    // RSI(14)/Supply/Demand quando os candles não mudaram entre um frame e outro.
+    @Volatile private var cacheEstadoMercado: EstadoInteligenciaMercado? = null
+    @Volatile private var cacheAssinaturaMercado: Long = Long.MIN_VALUE
+
     private val paintSupplyZone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(46, 239, 68, 68)
         style = Paint.Style.FILL
@@ -142,6 +147,21 @@ object MarketIntelligenceDashboardEngine {
             return EstadoInteligenciaMercado(null, "SEM DADOS", "Aguardando candles", 0.0, 0.0, 0.0, 0.0)
         }
 
+        // Assinatura leve: tamanho + OHLC do candle em formação + closes de referência.
+        // O histórico fechado é imutável; só o último candle muda entre ticks.
+        val ult = candles.last()
+        val prev2 = candles.getOrNull(candles.size - 2)
+        val prev4 = candles.getOrNull(candles.size - 4)
+        var assinatura = candles.size.toLong() * 1000003L
+        assinatura = assinatura * 31L + ult[0].toDouble().toBits()
+        assinatura = assinatura * 31L + ult[1].toDouble().toBits()
+        assinatura = assinatura * 31L + ult[2].toDouble().toBits()
+        assinatura = assinatura * 31L + ult[3].toDouble().toBits()
+        if (prev2 != null) assinatura = assinatura * 31L + prev2[3].toDouble().toBits()
+        if (prev4 != null) assinatura = assinatura * 31L + prev4[3].toDouble().toBits()
+        val cacheHit = cacheEstadoMercado
+        if (cacheHit != null && assinatura == cacheAssinaturaMercado) return cacheHit
+
         val rsi = calcularRsi14(candles)
         val janela = candles.takeLast(40)
         val maxHigh = janela.maxOfOrNull { it[1].toDouble() } ?: 0.0
@@ -169,7 +189,7 @@ object MarketIntelligenceDashboardEngine {
             else -> "CONSOLIDAÇÃO"
         }
 
-        return EstadoInteligenciaMercado(
+        val novoEstado = EstadoInteligenciaMercado(
             rsi14 = rsi,
             tendencia = tendencia,
             ultimaMudancaTexto = ultimaMudanca,
@@ -178,6 +198,9 @@ object MarketIntelligenceDashboardEngine {
             demandTopo = minLow + espessuraZona,
             demandBase = minLow
         )
+        cacheEstadoMercado = novoEstado
+        cacheAssinaturaMercado = assinatura
+        return novoEstado
     }
 
     fun obterUltimoEstadoMercado(): EstadoInteligenciaMercado? = ultimoEstado

@@ -466,12 +466,6 @@ object ChartFullscreenAndLiveNewsAddon {
         })
         toolsScroll.addView(rowTools)
 
-        // Botão compacto que expande/recolhe a barra de ferramentas sob demanda.
-        val btnToggleTools = pill("🛠", cianoLive, Color.parseColor("#111827")) {
-            toolsScroll.visibility = if (toolsScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        topBar.addView(btnToggleTools)
-
         // Barra de ferramentas recolhida por padrão (estilo live): o botão 🛠 expande quando o usuário desenha.
         toolsScroll.visibility = View.GONE
         val btnToggleTools = pill("🛠", Color.parseColor("#00E5FF"), Color.parseColor("#111827")) {
