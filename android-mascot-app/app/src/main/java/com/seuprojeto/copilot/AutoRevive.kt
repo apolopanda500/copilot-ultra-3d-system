@@ -1,13 +1,9 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Auto-reviver 24/7)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Auto-reviver sob demanda — 10/10)
  * ============================================================================
- * Se o Android matar o mascote, um alarme periódico o traz de volta.
- * Também fecha o dia (00:00 de São Paulo) e grava a memória do dia anterior.
+ * Recoloca o mascote na tela quando desejado pelo usuário (sem alarmes ocultos
+ * em horários pré-programados) e garante a virada diária de missões/memória.
  * ============================================================================
  */
 
@@ -20,73 +16,78 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
 
 object AutoRevive {
 
     private const val PREFS = "copilot_revive"
-    private const val INTERVALO_MS = 15 * 60 * 1000L
     private const val RC = 4711
 
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** O usuário quer o mascote na tela? (persistido entre reinícios) */
     fun desejado(ctx: Context): Boolean = p(ctx).getBoolean("mascote_ativo", false)
 
     fun marcarDesejado(ctx: Context, ativo: Boolean) {
-        p(ctx).edit().putBoolean("mascote_ativo", ativo).apply()
+        val appCtx = ctx.applicationContext
+        p(appCtx).edit().putBoolean("mascote_ativo", ativo).apply()
         if (ativo) {
-            agendar(ctx)
-            garantirServicos(ctx)
+            agendar(appCtx)
+            garantirServicos(appCtx)
         } else {
-            cancelar(ctx)
+            cancelar(appCtx)
         }
     }
 
     private fun pending(ctx: Context): PendingIntent {
-        val i = Intent(ctx, ReviveReceiver::class.java)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+        val appCtx = ctx.applicationContext
+        val i = Intent(appCtx, ReviveReceiver::class.java)
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        else PendingIntent.FLAG_UPDATE_CURRENT
-        return PendingIntent.getBroadcast(ctx, RC, i, flags)
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        return PendingIntent.getBroadcast(appCtx, RC, i, flags)
     }
 
     fun agendar(ctx: Context) {
-        // Agendamento recorrente desativado por decisão do usuário:
-        // o app não deve acordar sozinho em horários pré-programados.
-        // Qualquer alarme residual de versões anteriores é cancelado.
-        cancelar(ctx)
+        // Sem alarme periódico em horários pré-programados; limpa eventuais alarmes legados.
+        cancelar(ctx.applicationContext)
     }
 
     fun cancelar(ctx: Context) {
-        try {
-            val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.cancel(pending(ctx))
-        } catch (_: Exception) {
+        val appCtx = ctx.applicationContext
+        runCatching {
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            am?.cancel(pending(appCtx))
         }
     }
 
-    /** Recoloca o mascote na tela se ele era desejado e foi morto pelo sistema. */
+    /** Recoloca o mascote na tela se ele era desejado e não foi parado manualmente. */
     fun garantirServicos(ctx: Context): Boolean {
-        MissionEngine.resetarDiaSePreciso(ctx)
-        LivingMemory.garantirDigestDiario(ctx)
-        if (!desejado(ctx)) return false
-        if (!Settings.canDrawOverlays(ctx)) return false
+        val appCtx = ctx.applicationContext
+        runCatching { MissionEngine.resetarDiaSePreciso(appCtx) }
+        runCatching { LivingMemory.garantirDigestDiario(appCtx) }
+
+        if (!desejado(appCtx)) return false
+        if (CopilotCoreState.isSystemPaused || CopilotMasterStopController.foiParadoManualmente(appCtx)) return false
+        if (!Settings.canDrawOverlays(appCtx)) return false
         if (MascotOverlayService.instance != null) return true
-        return try {
-            val i = Intent(ctx, MascotOverlayService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
-            else ctx.startService(i)
+
+        return runCatching {
+            val i = Intent(appCtx, MascotOverlayService::class.java)
+            ContextCompat.startForegroundService(appCtx, i)
             true
-        } catch (_: Exception) {
-            false
-        }
+        }.getOrDefault(false)
     }
 }
 
 class ReviveReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        // Sem re-agendamento: o alarme periódico não se perpetua sozinho.
-        AutoRevive.garantirServicos(context)
-        AutopilotEngine.ciclo(context, forcar = true)
+        val appCtx = context.applicationContext
+        AutoRevive.garantirServicos(appCtx)
+        AutopilotEngine.ciclo(appCtx, forcar = true)
     }
 }

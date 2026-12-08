@@ -1,24 +1,18 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Inteligência de anúncios)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- * Conhece TODOS os formatos de anúncio que aparecem no caminho e trata cada um
- * do jeito certo: espera os segundos reais de cada um, reconhece as armadilhas
- * (X falso, botão gigante, "instalar", contagem que reinicia) e guarda tudo no
- * catálogo para aprender o comportamento de cada plataforma.
- * Nunca toca em CTA de anunciante.
+ * PROJETO: Copilot Ultra 3D System (Inteligência de anúncios — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.content.Context
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 object Anuncios {
 
@@ -41,7 +35,6 @@ object Anuncios {
     private val PISTAS_NATIVO = listOf("patrocinado", "publicidade", "sponsored", "ad")
     private val PISTAS_LOJA = listOf("instalar", "install", "abrir app", "google play", "app store", "baixar", "download")
 
-    /** Armadilhas clássicas (não são fechar de verdade). */
     val ARMADILHAS = listOf(
         "instalar", "install", "baixar", "download", "abrir", "open", "continuar", "continue",
         "saiba mais", "learn more", "visitar", "visit", "comprar", "buy", "assinar", "subscribe",
@@ -51,8 +44,15 @@ object Anuncios {
 
     private val CONTAGEM_RE = Regex("""(\d{1,3})\s*(s\b|seg\b|segundos?\b)""", RegexOption.IGNORE_CASE)
 
+    private fun reciclar(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo) {
+        if (node != null && node !== root && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
+            runCatching { node.recycle() }
+        }
+    }
+
     // ------------------------------------------------------------------
-    // LEITURA DA TELA
+    // LEITURA SEGURA DA TELA (COM RECICLAGEM BFS)
     // ------------------------------------------------------------------
     private fun textos(root: AccessibilityNodeInfo, limite: Int = 160): List<String> {
         val out = ArrayList<String>(limite)
@@ -62,11 +62,16 @@ object Anuncios {
         while (fila.isNotEmpty() && v < 400) {
             val n = fila.removeFirst()
             v++
-            val t = n.text?.toString()?.trim().orEmpty()
-            val d = n.contentDescription?.toString()?.trim().orEmpty()
-            if (t.isNotEmpty()) out.add(t)
-            if (d.isNotEmpty()) out.add(d)
-            for (i in 0 until n.childCount) n.getChild(i)?.let { fila.add(it) }
+            if (out.size < limite) {
+                val t = n.text?.toString()?.trim().orEmpty()
+                val d = n.contentDescription?.toString()?.trim().orEmpty()
+                if (t.isNotEmpty()) out.add(t)
+                if (d.isNotEmpty() && out.size < limite) out.add(d)
+            }
+            for (i in 0 until n.childCount) {
+                runCatching { n.getChild(i) }.getOrNull()?.let { fila.add(it) }
+            }
+            reciclar(n, root)
         }
         return out
     }
@@ -76,7 +81,7 @@ object Anuncios {
         if (root == null) return 0
         var maior = 0
         textos(root).forEach { texto ->
-            CONTAGEM_RE.findAll(texto.lowercase()).forEach { m ->
+            CONTAGEM_RE.findAll(texto.lowercase(Locale.ROOT)).forEach { m ->
                 val n = m.groupValues[1].toIntOrNull() ?: 0
                 if (n in 1..90 && n > maior) maior = n
             }
@@ -85,8 +90,8 @@ object Anuncios {
     }
 
     fun classificar(root: AccessibilityNodeInfo?, pkg: String?, cls: String?): Formato {
-        val alvo = listOf(pkg.orEmpty(), cls.orEmpty()).joinToString(" ").lowercase()
-        val juntos = if (root != null) textos(root).joinToString(" ").lowercase() else alvo
+        val alvo = listOf(pkg.orEmpty(), cls.orEmpty()).joinToString(" ").lowercase(Locale.ROOT)
+        val juntos = if (root != null) textos(root).joinToString(" ").lowercase(Locale.ROOT) else alvo
         val tudo = "$alvo $juntos"
         if (PISTAS_JOGAVEL.any { tudo.contains(it) } && contemContagem(juntos)) return Formato.JOGAVEL
         if (PISTAS_PESQUISA.any { tudo.contains(it) }) return Formato.PESQUISA
@@ -103,28 +108,25 @@ object Anuncios {
     /** Armadilhas presentes na tela agora (para nunca tocar nelas). */
     fun armadilhasNaTela(root: AccessibilityNodeInfo?): List<String> {
         if (root == null) return emptyList()
-        val juntos = textos(root).joinToString(" ").lowercase()
+        val juntos = textos(root).joinToString(" ").lowercase(Locale.ROOT)
         return ARMADILHAS.filter { juntos.contains(it) }
     }
 
     // ------------------------------------------------------------------
     // CATÁLOGO APRENDIDO (persistente)
     // ------------------------------------------------------------------
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
     fun registrar(ctx: Context, formato: Formato, segundos: Int, pkg: String?) {
-        val pref = p(ctx)
-        val cat = try {
-            JSONObject(pref.getString("catalogo", "{}").orEmpty())
-        } catch (_: Exception) {
-            JSONObject()
-        }
+        val appCtx = ctx.applicationContext
+        val pref = p(appCtx)
+        val cat = SafeReadingGuard.parseJsonSeguro(pref.getString("catalogo", "{}").orEmpty()) ?: JSONObject()
         val chave = formato.name
         val item = cat.optJSONObject(chave) ?: JSONObject()
         item.put("vezes", item.optInt("vezes", 0) + 1)
         if (segundos > 0) {
-            val lista = item.optJSONArray("segundos") ?: org.json.JSONArray()
+            val lista = item.optJSONArray("segundos") ?: JSONArray()
             if (lista.length() < 40) lista.put(segundos)
             item.put("segundos", lista)
             val maior = item.optInt("maior_espera", 0)
@@ -134,12 +136,13 @@ object Anuncios {
         item.put("ultimo_em", System.currentTimeMillis())
         cat.put(chave, item)
         pref.edit().putString("catalogo", cat.toString()).apply()
+
         ScreenEventLog.registrar(
             "ADS",
             "${formato.rotulo} · ${if (segundos > 0) "${segundos}s" else "sem contagem"}"
         )
         LivingMemory.registrar(
-            ctx, "ANÚNCIO",
+            appCtx, "ANÚNCIO",
             "Formato aprendido: ${formato.rotulo}${if (segundos > 0) " (${segundos}s)" else ""}."
         )
     }
@@ -147,41 +150,25 @@ object Anuncios {
     @Synchronized
     fun registrarArmadilha(ctx: Context, rotulo: String) {
         val pref = p(ctx)
-        val mapa = try {
-            JSONObject(pref.getString("armadilhas", "{}").orEmpty())
-        } catch (_: Exception) {
-            JSONObject()
-        }
-        mapa.put(rotulo.lowercase().take(30), mapa.optInt(rotulo.lowercase().take(30), 0) + 1)
+        val mapa = SafeReadingGuard.parseJsonSeguro(pref.getString("armadilhas", "{}").orEmpty()) ?: JSONObject()
+        val key = rotulo.lowercase(Locale.ROOT).take(30)
+        mapa.put(key, mapa.optInt(key, 0) + 1)
         pref.edit().putString("armadilhas", mapa.toString()).apply()
     }
 
-    /** Resumo curto para o painel: formatos, tempos e armadilhas. */
     fun resumo(ctx: Context): String {
         val pref = p(ctx)
-        val cat = try {
-            JSONObject(pref.getString("catalogo", "{}").orEmpty())
-        } catch (_: Exception) {
-            JSONObject()
-        }
+        val cat = SafeReadingGuard.parseJsonSeguro(pref.getString("catalogo", "{}").orEmpty()) ?: JSONObject()
         if (cat.length() == 0) return "Nenhum anúncio estudado ainda."
         val linhas = ArrayList<String>()
         cat.keys().forEach { chave ->
             val item = cat.optJSONObject(chave) ?: return@forEach
-            val formato = try {
-                Formato.valueOf(chave).rotulo
-            } catch (_: Exception) {
-                chave.lowercase()
-            }
+            val formato = runCatching { Formato.valueOf(chave).rotulo }.getOrDefault(chave.lowercase(Locale.ROOT))
             val vezes = item.optInt("vezes", 0)
             val maior = item.optInt("maior_espera", 0)
             linhas.add("• $formato · $vezes× ${if (maior > 0) "· até ${maior}s" else ""}".trim())
         }
-        val arm = try {
-            JSONObject(pref.getString("armadilhas", "{}").orEmpty())
-        } catch (_: Exception) {
-            JSONObject()
-        }
+        val arm = SafeReadingGuard.parseJsonSeguro(pref.getString("armadilhas", "{}").orEmpty()) ?: JSONObject()
         if (arm.length() > 0) {
             val total = arm.keys().asSequence().sumOf { arm.optInt(it, 0) }
             val piores = arm.keys().asSequence().sortedByDescending { arm.optInt(it, 0) }
@@ -191,13 +178,8 @@ object Anuncios {
         return linhas.joinToString("\n")
     }
 
-    /** Maior espera já observada para este formato (0 se nunca visto). */
     fun esperaConhecida(ctx: Context, formato: Formato): Int {
-        val cat = try {
-            JSONObject(p(ctx).getString("catalogo", "{}").orEmpty())
-        } catch (_: Exception) {
-            return 0
-        }
+        val cat = SafeReadingGuard.parseJsonSeguro(p(ctx).getString("catalogo", "{}").orEmpty()) ?: return 0
         return cat.optJSONObject(formato.name)?.optInt("maior_espera", 0) ?: 0
     }
 }

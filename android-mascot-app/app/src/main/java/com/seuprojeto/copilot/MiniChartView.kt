@@ -508,6 +508,17 @@ private fun sp(v: Float) = v * d * 0.96f
         return CandleOhlcSimples(opens[i].toFloat(), highs[i].toFloat(), lows[i].toFloat(), closes[i].toFloat())
     }
 
+    fun obterEstadoInteligenciaAtual(): com.seuprojeto.copilot.automation.engine.EstadoInteligenciaMercado? {
+        val n = minOf(opens.size, highs.size, lows.size, closes.size)
+        if (n < 15) return null
+        val janela = ArrayList<FloatArray>(40)
+        val inicio = (n - 40).coerceAtLeast(0)
+        for (i in inicio until n) {
+            janela.add(floatArrayOf(opens[i].toFloat(), highs[i].toFloat(), lows[i].toFloat(), closes[i].toFloat()))
+        }
+        return com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.analisarEstruturaMercado(janela)
+    }
+
     fun setCandles(
         open: List<Double>,
         high: List<Double>,
@@ -1098,7 +1109,6 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.drawText(hh, bx2, by2, tp2)
         }
 
-        if (isAttachedToWindow) postInvalidateDelayed(250L)
 
         // ---------------- Crosshair livre (estilo TradingView, não preso aos candles) ----------------
         // Overlay analítico Pro (EMA/Fibo/MaxMin/HUD)
@@ -1276,7 +1286,21 @@ private fun sp(v: Float) = v * d * 0.96f
                 )
             com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine
                 .desenharDashboardNoCanvas(
-                    context, canvas, symbol, candlesJanela, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom, null
+                    context = context,
+                    canvas = canvas,
+                    simbolo = symbol,
+                    candles = candlesJanela,
+                    minPreco = lastMinVal,
+                    maxPreco = lastMaxVal,
+                    left = padLeft,
+                    top = topo,
+                    right = right,
+                    bottom = precoBottom,
+                    onAlertaVoz = { mensagem ->
+                        if (com.seuprojeto.copilot.CopilotSettings.vozAtiva) {
+                            runCatching { com.seuprojeto.copilot.MascotOverlayService.instance?.falar(mensagem) }
+                        }
+                    }
                 )
         } catch (_: Exception) {}
 

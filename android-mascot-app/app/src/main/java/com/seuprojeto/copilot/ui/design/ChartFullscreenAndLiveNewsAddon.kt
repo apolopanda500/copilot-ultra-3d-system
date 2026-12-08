@@ -152,6 +152,8 @@ object ChartFullscreenAndLiveNewsAddon {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val root = FrameLayout(context).apply { setBackgroundColor(tema.bgRoot()) }
+        root.isClickable = true
+        root.isFocusable = true
         val main = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -176,7 +178,22 @@ object ChartFullscreenAndLiveNewsAddon {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     setMargins(0, 0, dp(context, 5), 0)
                 }
-                setOnClickListener { onClick() }
+                isClickable = true
+                isEnabled = true
+                isFocusable = true
+                setOnClickListener {
+                    try {
+                        onClick()
+                    } catch (e: Exception) {
+                        runCatching {
+                            com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                                com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
+                                "Botão gráfico protegido",
+                                e.message.orEmpty().take(120)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -186,8 +203,9 @@ object ChartFullscreenAndLiveNewsAddon {
             setBackgroundColor(tema.bgBar())
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
             isClickable = true
-            isFocusable = true
-            elevation = dp(context, 8).toFloat()
+            isFocusable = false
+            elevation = dp(context, 24).toFloat()
+            translationZ = dp(context, 24).toFloat()
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
 
@@ -260,7 +278,9 @@ object ChartFullscreenAndLiveNewsAddon {
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
             setBackgroundColor(Color.argb(235, 15, 23, 42))
             isClickable = true
-            elevation = dp(context, 8).toFloat()
+            isFocusable = false
+            elevation = dp(context, 24).toFloat()
+            translationZ = dp(context, 24).toFloat()
             visibility = View.GONE
         }
         fun atualizarBarraEdicao() {
@@ -307,6 +327,11 @@ object ChartFullscreenAndLiveNewsAddon {
         dialog.setContentView(root)
         dialog.window?.let { win ->
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            win.clearFlags(
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            )
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 win.insetsController?.let { ctrl ->
                     ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
@@ -325,6 +350,7 @@ object ChartFullscreenAndLiveNewsAddon {
 
         dialog.setOnDismissListener {
             chartView.removeCallbacks(sync)
+            chartView.parent?.requestDisallowInterceptTouchEvent(false)
             activity?.requestedOrientation = orientacaoOriginal
             (chartView.parent as? ViewGroup)?.removeView(chartView)
             chartView.layoutParams = paramsOriginais
@@ -333,5 +359,14 @@ object ChartFullscreenAndLiveNewsAddon {
             runCatching { onSincronizarAoSair() }
         }
         dialog.show()
+        chartView.parent?.requestDisallowInterceptTouchEvent(false)
+        root.bringToFront()
+        root.post {
+            root.requestLayout()
+            root.invalidate()
+            chartView.requestLayout()
+            chartView.postInvalidate()
+            chartView.invalidate()
+        }
     }
 }
