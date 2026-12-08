@@ -222,7 +222,7 @@ object ChartFullscreenAndLiveNewsAddon {
                 ).apply { setMargins(0, 0, dp(context, 6), 0) }
                 isClickable = true
                 isEnabled = true
-                isFocusable = false
+                isFocusable = true
                 setOnClickListener {
                     runCatching { onClick() }.onFailure { e ->
                         runCatching {
@@ -260,6 +260,7 @@ object ChartFullscreenAndLiveNewsAddon {
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isFocusable = false
+            isClickable = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -486,5 +487,17 @@ object ChartFullscreenAndLiveNewsAddon {
         }
 
         dialog.show()
+        chartView.parent?.requestDisallowInterceptTouchEvent(false)
+        root.bringToFront()
+        root.post {
+            root.requestLayout()
+            root.invalidate()
+            topBar.bringToFront()
+            topBar.requestLayout()
+            topBar.invalidate()
+            chartView.requestLayout()
+            chartView.postInvalidate()
+            chartView.invalidate()
+        }
     }
 }

@@ -65,7 +65,9 @@ object RealtimeLiquidationRadarEngine {
     @Volatile private var wsLiquidacao: WebSocket? = null
     @Volatile private var radarAtivo = false
     @Volatile private var reconectarAgendado = false
+    @Volatile private var tentativasReconexao = 0
     private var reconexaoRunnable: Runnable? = null
+    private const val MAX_RECONEXOES = 5
 
     @Volatile var totalLongLiquidadoUsd: Double = 0.0
         private set
@@ -81,6 +83,7 @@ object RealtimeLiquidationRadarEngine {
     private var ultimoFiltro: String = "ALL"
     private var ultimoCallback: ((EventoLiquidacao) -> Unit)? = null
     private var ultimoStatusCallback: ((String) -> Unit)? = null
+    @Volatile private var ultimoEventoFiltroMs: Long = 0L
 
     private fun atualizarStatus(status: String) {
         statusRadarTexto = status
@@ -127,6 +130,7 @@ object RealtimeLiquidationRadarEngine {
         onAtualizarUi: (EventoLiquidacao) -> Unit
     ) {
         pararRadar(silencioso = true)
+        tentativasReconexao = 0
         ultimoFiltro = filtroSimbolo
         ultimoCallback = onAtualizarUi
         if (!runCatching { OfflineResilienceAndLocalEngine.temInternetAtiva(context) }.getOrDefault(true)) {
@@ -145,8 +149,16 @@ object RealtimeLiquidationRadarEngine {
 
     private fun agendarReconexao() {
         if (!radarAtivo || reconectarAgendado) return
+        if (tentativasReconexao >= MAX_RECONEXOES) {
+            radarAtivo = false
+            reconectarAgendado = false
+            atualizarStatus("🔴 Falha na conexão — reconecte manualmente")
+            return
+        }
         reconectarAgendado = true
+        tentativasReconexao++
         atualizarStatus("🟡 Reconectando ao stream Binance Futures...")
+        val espera = (600L * tentativasReconexao).coerceAtMost(8_000L)
         val r = Runnable {
             reconexaoRunnable = null
             val filtro = ultimoFiltro
@@ -160,17 +172,19 @@ object RealtimeLiquidationRadarEngine {
             }
         }
         reconexaoRunnable = r
-        mainHandler.postDelayed(r, 3000L)
+        mainHandler.postDelayed(r, espera)
     }
 
     private fun conectarSomenteStream(filtroSimbolo: String, onAtualizarUi: (EventoLiquidacao) -> Unit) {
         val filtro = filtroSimbolo.uppercase(Locale.US).trim()
-        val url = if (filtro == "ALL" || filtro.isBlank()) {
+        val base = filtro.replace("-", "").replace("/", "")
+            .removeSuffix("USDT").removeSuffix("USD")
+        // Sempre no stream global: garante liquidações reais imediatas mesmo quando o
+        // par selecionado (ex.: BTCUSD/XAUUSD) está sem liquidações há minutos.
+        val url = if (base.isBlank() || base == "ALL") {
             BASE_WS + "!forceOrder@arr"
         } else {
-            val base = filtro.replace("-", "").replace("/", "")
-                .removeSuffix("USDT").removeSuffix("USD")
-            BASE_WS + base.lowercase(Locale.US) + "usdt@forceOrder"
+            "wss://fstream.binance.com/stream?streams=!forceOrder@arr/${base.lowercase(Locale.US)}usdt@forceOrder"
         }
         radarAtivo = true
         ultimoFiltro = filtroSimbolo
@@ -181,6 +195,7 @@ object RealtimeLiquidationRadarEngine {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (webSocket != wsLiquidacao) return
                 reconectarAgendado = false
+                tentativasReconexao = 0
                 atualizarStatus("🟢 AO VIVO · Binance Futures (forceOrder)")
             }
 
@@ -189,7 +204,11 @@ object RealtimeLiquidationRadarEngine {
                 val trimmed = text.trimStart()
                 val payload = when {
                     trimmed.startsWith("[") -> SafeReadingGuard.parseJsonArraySeguro(trimmed)?.optJSONObject(0)
-                    else -> SafeReadingGuard.parseJsonSeguro(trimmed)
+                    else -> {
+                        val root = SafeReadingGuard.parseJsonSeguro(trimmed) ?: return
+                        // Envelope combinado: {"stream":"!forceOrder@arr","data":{"e":"forceOrder",...}}
+                        root.optJSONObject("data") ?: root
+                    }
                 } ?: return
                 processarEvento(payload)
             }
@@ -221,8 +240,15 @@ object RealtimeLiquidationRadarEngine {
         val filtroLimpo = ultimoFiltro.replace("-", "").replace("/", "").uppercase(Locale.US)
             .replace("USD", "USDT")
         val baseFiltro = filtroLimpo.removeSuffix("USDT")
-        if (baseFiltro.isNotEmpty() && baseFiltro != "ALL" && !simbRaw.contains(baseFiltro, true)) {
-            return
+        val correspondeFiltro = baseFiltro.isEmpty() || baseFiltro == "ALL" ||
+            simbRaw.contains(baseFiltro, true)
+        if (correspondeFiltro) {
+            ultimoEventoFiltroMs = System.currentTimeMillis()
+        } else {
+            // Par selecionado sem liquidação recente: mostra liquidações reais globais
+            // (com o par real no rótulo) para o radar nunca ficar preso em "aguardando".
+            val semEventoDoFiltro = System.currentTimeMillis() - ultimoEventoFiltroMs > 8_000L
+            if (!semEventoDoFiltro) return
         }
 
         val side = o.optString("S", "SELL") // SELL = long liquidado | BUY = short liquidado
@@ -264,6 +290,7 @@ object RealtimeLiquidationRadarEngine {
     fun pararRadar(silencioso: Boolean = false) {
         radarAtivo = false
         reconectarAgendado = false
+        tentativasReconexao = 0
         reconexaoRunnable?.let { mainHandler.removeCallbacks(it) }
         reconexaoRunnable = null
         val antigo = wsLiquidacao

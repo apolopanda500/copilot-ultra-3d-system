@@ -429,7 +429,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     isPinching = false
                     val actionUp = event.actionMasked == MotionEvent.ACTION_UP
                     if (actionUp) velocityTracker?.addMovement(event)
-                    val vx = if (actionUp) velocityTracker?.let { it.computeCurrentVelocity(1000); it.xVelocity } ?: 0f else 0f
+                    val vx = if (actionUp) velocityTracker?.let { it.computeCurrentVelocity(1000, 6000f); it.xVelocity } ?: 0f else 0f
                     velocityTracker?.recycle(); velocityTracker = null
                     val dt = System.currentTimeMillis() - downTime
                     val tapX = event.x; val tapY = event.y
@@ -675,11 +675,13 @@ private fun sp(v: Float) = v * d * 0.96f
 
     /** Inicia a rolagem com inércia após soltar o dedo (rolagem solta, estilo terminal). */
     private fun iniciarFling(vx: Float) {
-        if (abs(vx) < dp(320f)) return
+        // Mesma direção do arrasto: dx > 0 (dedo para a direita) aumenta offsetXCandles (passado).
+        val vxSegura = vx.coerceIn(-3500f, 3500f)
+        if (abs(vxSegura) < dp(320f)) return
         pararFling()
         lastFlingX = 0
         val limite = (slotWidth() * max(1, closes.size) * 4f).toInt().coerceAtLeast(1000)
-        flingScroller.fling(0, 0, -vx.toInt(), 0, -limite, limite, 0, 0)
+        flingScroller.fling(0, 0, vxSegura.toInt(), 0, -limite, limite, 0, 0)
         postOnAnimation(flingRunnable)
     }
 
@@ -1269,39 +1271,53 @@ private fun sp(v: Float) = v * d * 0.96f
         try {
             val candlesJanela = ArrayList<FloatArray>((fimDados - inicio).coerceAtLeast(0))
             var ci = inicio
+            var primeiroReal = inicio
+            var encontrouCandleReal = false
             while (ci < fimDados) {
-                candlesJanela.add(
-                    floatArrayOf(
-                        opens.getOrNull(ci)?.toFloat() ?: 0f,
-                        highs.getOrNull(ci)?.toFloat() ?: 0f,
-                        lows.getOrNull(ci)?.toFloat() ?: 0f,
-                        closes.getOrNull(ci)?.toFloat() ?: 0f
+                if (ci in opens.indices && ci in highs.indices && ci in lows.indices && ci in closes.indices) {
+                    if (!encontrouCandleReal) {
+                        primeiroReal = ci
+                        encontrouCandleReal = true
+                    }
+                    candlesJanela.add(
+                        floatArrayOf(
+                            opens[ci].toFloat(),
+                            highs[ci].toFloat(),
+                            lows[ci].toFloat(),
+                            closes[ci].toFloat()
+                        )
                     )
-                )
+                }
                 ci++
             }
-            com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-                .desenharCamadaInstitucionalNoGrafico(
-                    canvas, candlesJanela, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
-                )
-            com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine
-                .desenharDashboardNoCanvas(
-                    context = context,
-                    canvas = canvas,
-                    simbolo = symbol,
-                    candles = candlesJanela,
-                    minPreco = lastMinVal,
-                    maxPreco = lastMaxVal,
-                    left = padLeft,
-                    top = topo,
-                    right = right,
-                    bottom = precoBottom,
-                    onAlertaVoz = { mensagem ->
-                        if (com.seuprojeto.copilot.CopilotSettings.vozAtiva) {
-                            runCatching { com.seuprojeto.copilot.MascotOverlayService.instance?.falar(mensagem) }
-                        }
-                    }
-                )
+            if (candlesJanela.isNotEmpty()) {
+                val xInicioCandles = padLeft + slot / 2f + ((primeiroReal - inicio).coerceAtLeast(0)) * slot
+                com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+                    .desenharCamadaInstitucionalNoGrafico(
+                        canvas, candlesJanela, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
+                    )
+                com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine
+                    .desenharDashboardNoCanvas(
+                        context = context,
+                        canvas = canvas,
+                        simbolo = symbol,
+                        candles = candlesJanela,
+                        minPreco = lastMinVal,
+                        maxPreco = lastMaxVal,
+                        left = padLeft,
+                        top = topo,
+                        right = right,
+                        bottom = precoBottom,
+                        onAlertaVoz = { mensagem ->
+                            if (com.seuprojeto.copilot.CopilotSettings.vozAtiva) {
+                                runCatching { com.seuprojeto.copilot.MascotOverlayService.instance?.falar(mensagem) }
+                            }
+                        },
+                        passoX = slot,
+                        xInicioCandles = xInicioCandles,
+                        incluirHeatmap = false
+                    )
+            }
         } catch (_: Exception) {}
 
         // Divisórias arrastáveis entre Velas ↔ Indicadores e VOL ↔ RSI ↔ MACD

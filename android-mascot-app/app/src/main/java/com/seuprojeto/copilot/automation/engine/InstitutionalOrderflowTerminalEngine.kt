@@ -15,6 +15,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,21 +23,30 @@ import java.util.LinkedList
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 data class NivelDom(val preco: Double, val qtdBid: Double, val qtdAsk: Double, val imbalancePct: Int)
 data class ClusterHeatmap(val preco: Double, val valorUsd: Double, val isShortLiq: Boolean)
 data class TradeExecutado(val preco: Double, val valorUsd: Double, val isCompra: Boolean, val hora: String)
+data class SinalEstruturaCandle(val indiceCandle: Int, val preco: Double, val tipo: String, val texto: String)
 
+/**
+ * Orderflow institucional alimentado somente por streams públicos reais da Binance.
+ *
+ * Streams USD-M Futures:
+ *  - `<par>@depth20@100ms`: DOM com 20 níveis reais de bids/asks.
+ *  - `<par>@aggTrade`: trades executados reais, com agressor comprador/vendedor.
+ *  - liquidações reais reutilizadas de [RealtimeLiquidationRadarEngine] (`!forceOrder@arr`).
+ */
 object InstitutionalOrderflowTerminalEngine {
+
+    private data class NivelRaw(val preco: Double, val qtd: Double)
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .pingInterval(15, TimeUnit.SECONDS)
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -48,6 +58,11 @@ object InstitutionalOrderflowTerminalEngine {
     @Volatile private var simboloAtivo = ""
     @Volatile private var wsOrderflow: WebSocket? = null
     @Volatile private var onAtualizarPainel: (() -> Unit)? = null
+    @Volatile private var reconectarAgendado = false
+    @Volatile private var reconexaoRunnable: Runnable? = null
+    @Volatile private var contextoApp: Context? = null
+    @Volatile private var tentativasReconexao = 0
+    private const val MAX_RECONEXOES = 5
 
     private val niveisDom = LinkedList<NivelDom>()
     private val tradesRecentes = LinkedList<TradeExecutado>()
@@ -57,6 +72,10 @@ object InstitutionalOrderflowTerminalEngine {
         private set
     @Volatile var totalAsksDom: Double = 0.0
         private set
+    @Volatile var imbalancePctDom: Int = 50
+        private set
+    @Volatile var precoMidDom: Double = 0.0
+        private set
 
     private val paintHeatBar = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val paintHeatTagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -65,127 +84,259 @@ object InstitutionalOrderflowTerminalEngine {
         textSize = 20f
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
-    private val paintSinalBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val paintSinalTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textSize = 18f
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    }
     private val paintHighLowLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.6f
         pathEffect = DashPathEffect(floatArrayOf(6f, 6f), 0f)
     }
+    private val paintLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#60A5FA")
+        textSize = 16f
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
     private val rectTmp = RectF()
 
     fun iniciarStreamOrderflow(context: Context, simboloRaw: String, onUpdate: () -> Unit) {
-        val base = simboloRaw.uppercase(Locale.US).replace("-", "").replace("/", "")
-            .removeSuffix("USDT").removeSuffix("USD").trim()
+        val base = normalizarBase(simboloRaw)
         if (base.isEmpty()) return
+        contextoApp = context.applicationContext
         onAtualizarPainel = onUpdate
-        if (base == simboloAtivo && wsOrderflow != null) return
 
-        pararStreamOrderflow()
+        pararStreamOrderflow(manterRadar = true)
+        tentativasReconexao = 0
         simboloAtivo = base
         val par = base.lowercase(Locale.US) + "usdt"
-        val url = "wss://fstream.binance.com/stream?streams=${par}@depth20@100ms/${par}@aggTrade"
 
-        val req = Request.Builder().url(url).build()
-        wsOrderflow = client.newWebSocket(req, object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (webSocket !== wsOrderflow) return
-                val root = SafeReadingGuard.parseJsonSeguro(text) ?: return
-                val stream = root.optString("stream", "")
-                val data = root.optJSONObject("data") ?: return
-
-                if (stream.endsWith("@depth20@100ms")) {
-                    processarDepth(data)
-                } else if (stream.endsWith("@aggTrade")) {
-                    processarTrade(data)
-                }
-            }
-        })
+        abrirOrderflowWs(par)
 
         RealtimeLiquidationRadarEngine.iniciarRadarLiquidacoes(context.applicationContext, base) {
             atualizarClustersHeatmap()
-            main.post { runCatching { onAtualizarPainel?.invoke() } }
+            emitirAtualizacao()
         }
+    }
+
+    private fun abrirOrderflowWs(par: String) {
+        val url = "wss://fstream.binance.com/stream?streams=${par}@depth20@100ms/${par}@aggTrade"
+        val req = Request.Builder().url(url).build()
+        val novo = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (webSocket !== wsOrderflow) return
+                reconectarAgendado = false
+                tentativasReconexao = 0
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket !== wsOrderflow) return
+                runCatching {
+                    val root = SafeReadingGuard.parseJsonSeguro(text) ?: return
+                    val stream = root.optString("stream", "")
+                    val data = root.optJSONObject("data") ?: return
+
+                    if (stream.endsWith("@depth20@100ms")) {
+                        processarDepth(data)
+                    } else if (stream.endsWith("@aggTrade")) {
+                        processarTrade(data)
+                    }
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket !== wsOrderflow) return
+                wsOrderflow = null
+                agendarReconexaoOrderflow()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocket !== wsOrderflow) return
+                wsOrderflow = null
+                if (simboloAtivo.isNotBlank()) agendarReconexaoOrderflow()
+            }
+        })
+        wsOrderflow = novo
+    }
+
+    private fun agendarReconexaoOrderflow() {
+        if (simboloAtivo.isBlank() || reconectarAgendado) return
+        if (tentativasReconexao >= MAX_RECONEXOES) {
+            reconectarAgendado = false
+            return
+        }
+        reconectarAgendado = true
+        tentativasReconexao++
+        val espera = (600L * tentativasReconexao).coerceAtMost(8_000L)
+        val r = Runnable {
+            reconexaoRunnable = null
+            reconectarAgendado = false
+            if (simboloAtivo.isBlank()) return@Runnable
+            val par = simboloAtivo.lowercase(Locale.US) + "usdt"
+            val antigo = wsOrderflow
+            wsOrderflow = null
+            runCatching { antigo?.cancel() }
+            abrirOrderflowWs(par)
+        }
+        reconexaoRunnable = r
+        main.postDelayed(r, espera)
     }
 
     private fun processarDepth(data: JSONObject) {
-        val bids = data.optJSONArray("bids") ?: return
-        val asks = data.optJSONArray("asks") ?: return
+        val bidsRaw = parseNiveis(data.optJSONArray("bids") ?: data.optJSONArray("b"))
+        val asksRaw = parseNiveis(data.optJSONArray("asks") ?: data.optJSONArray("a"))
+        if (bidsRaw.isEmpty() && asksRaw.isEmpty()) return
 
-        val lista = mutableListOf<NivelDom>()
-        var sumBid = 0.0
-        var sumAsk = 0.0
-        val n = minOf(12, maxOf(bids.length(), asks.length()))
+        val bids = bidsRaw.sortedByDescending { it.preco }
+        val asks = asksRaw.sortedBy { it.preco }
+        val totalBids = bids.sumOf { it.qtd }
+        val totalAsks = asks.sumOf { it.qtd }
+        val total = totalBids + totalAsks
+        val imbalance = if (total > 0.0) ((totalBids / total) * 100.0).toInt().coerceIn(0, 100) else 50
 
-        for (i in 0 until n) {
-            val askArr = asks.optJSONArray(n - 1 - i)
-            val bidArr = bids.optJSONArray(i)
-            val askP = askArr?.optString(0)?.toDoubleOrNull() ?: 0.0
-            val askQ = askArr?.optString(1)?.toDoubleOrNull() ?: 0.0
-            val bidP = bidArr?.optString(0)?.toDoubleOrNull() ?: 0.0
-            val bidQ = bidArr?.optString(1)?.toDoubleOrNull() ?: 0.0
-            sumAsk += askQ
-            sumBid += bidQ
-            val tot = (bidQ + askQ).coerceAtLeast(0.0001)
-            val imb = ((bidQ / tot) * 100.0).toInt()
-            if (askP > 0.0) lista.add(NivelDom(askP, 0.0, askQ, imb))
-            if (bidP > 0.0) lista.add(NivelDom(bidP, bidQ, 0.0, imb))
+        totalBidsDom = totalBids
+        totalAsksDom = totalAsks
+        imbalancePctDom = imbalance
+
+        val melhorBid = bids.firstOrNull()?.preco ?: 0.0
+        val melhorAsk = asks.firstOrNull()?.preco ?: 0.0
+        precoMidDom = when {
+            melhorBid > 0.0 && melhorAsk > 0.0 -> (melhorBid + melhorAsk) / 2.0
+            melhorBid > 0.0 -> melhorBid
+            melhorAsk > 0.0 -> melhorAsk
+            else -> precoMidDom
         }
 
-        totalBidsDom = sumBid
-        totalAsksDom = sumAsk
+        val listaBids = bids.take(12).map { NivelDom(it.preco, it.qtd, 0.0, imbalance) }
+        val listaAsks = asks.take(12).map { NivelDom(it.preco, 0.0, it.qtd, imbalance) }
         synchronized(niveisDom) {
             niveisDom.clear()
-            niveisDom.addAll(lista.sortedByDescending { it.preco }.take(18))
+            niveisDom.addAll((listaBids + listaAsks).sortedByDescending { it.preco })
         }
         atualizarClustersHeatmap()
-        main.post { runCatching { onAtualizarPainel?.invoke() } }
+        emitirAtualizacao()
+    }
+
+    private fun parseNiveis(array: JSONArray?): List<NivelRaw> {
+        if (array == null) return emptyList()
+        val out = ArrayList<NivelRaw>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONArray(i) ?: continue
+            val preco = item.optString(0, "").toDoubleOrNull()
+                ?: item.optDouble(0, Double.NaN).takeIf { !it.isNaN() }
+                ?: continue
+            val qtd = item.optString(1, "").toDoubleOrNull()
+                ?: item.optDouble(1, Double.NaN).takeIf { !it.isNaN() }
+                ?: continue
+            if (preco <= 0.0 || qtd < 0.0) continue
+            out.add(NivelRaw(preco, qtd))
+        }
+        return out
     }
 
     private fun processarTrade(data: JSONObject) {
-        val preco = data.optString("p", "0").toDoubleOrNull() ?: return
-        val qty = data.optString("q", "0").toDoubleOrNull() ?: return
+        val preco = data.optString("p", "").toDoubleOrNull()
+            ?: data.optDouble("p", Double.NaN).takeIf { !it.isNaN() }
+            ?: return
+        val qty = data.optString("q", "").toDoubleOrNull()
+            ?: data.optDouble("q", Double.NaN).takeIf { !it.isNaN() }
+            ?: return
+        if (preco <= 0.0 || qty <= 0.0) return
         val usd = preco * qty
-        if (usd < 1_500.0) return
+        if (usd < 1_000.0) return
+
         val isSell = data.optBoolean("m", false)
-        val hora = synchronized(fmtHora) { fmtHora.format(Date(data.optLong("T", System.currentTimeMillis()))) }
+        val hora = synchronized(fmtHora) {
+            fmtHora.format(Date(data.optLong("T", System.currentTimeMillis())))
+        }
         synchronized(tradesRecentes) {
-            if (tradesRecentes.size >= 16) tradesRecentes.removeLast()
+            if (tradesRecentes.size >= 32) tradesRecentes.removeLast()
             tradesRecentes.addFirst(TradeExecutado(preco, usd, !isSell, hora))
         }
-        main.post { runCatching { onAtualizarPainel?.invoke() } }
+        emitirAtualizacao()
     }
 
     private fun atualizarClustersHeatmap() {
         val novos = mutableListOf<ClusterHeatmap>()
         synchronized(niveisDom) {
-            niveisDom.forEach { nv ->
-                val volUsd = nv.preco * (nv.qtdBid + nv.qtdAsk)
-                if (volUsd >= 15_000.0) {
-                    novos.add(ClusterHeatmap(nv.preco, volUsd, nv.qtdAsk > nv.qtdBid))
-                }
+            novos.addAll(
+                niveisDom
+                    .filter { it.preco > 0.0 }
+                    .groupBy { it.preco }
+                    .map { (preco, niveis) ->
+                        val qtdBid = niveis.sumOf { it.qtdBid }
+                        val qtdAsk = niveis.sumOf { it.qtdAsk }
+                        ClusterHeatmap(preco, preco * (qtdBid + qtdAsk), qtdAsk > qtdBid)
+                    }
+                    .filter { it.valorUsd > 0.0 }
+            )
+        }
+
+        val base = simboloAtivo
+        RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(16).forEach { liq ->
+            val simbolo = liq.simbolo.replace("-", "").replace("/", "").uppercase(Locale.US)
+            val combina = base.isBlank() || simbolo.startsWith(base, true) || liq.simbolo.startsWith(base, true)
+            if (combina && liq.preco > 0.0 && liq.valorUsd > 0.0) {
+                novos.add(ClusterHeatmap(liq.preco, liq.valorUsd, !liq.isLongLiq))
             }
         }
-        RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(12).forEach { liq ->
-            if (liq.simbolo.startsWith(simboloAtivo, true)) {
-                novos.add(ClusterHeatmap(liq.preco, liq.valorUsd * 8.0, !liq.isLongLiq))
+
+        val combinados = novos
+            .groupBy { it.preco }
+            .map { (preco, valores) ->
+                ClusterHeatmap(
+                    preco = preco,
+                    valorUsd = valores.sumOf { it.valorUsd },
+                    isShortLiq = valores.any { it.isShortLiq }
+                )
             }
-        }
+            .sortedByDescending { it.valorUsd }
+            .take(14)
+
         synchronized(clustersHeatmap) {
             clustersHeatmap.clear()
-            clustersHeatmap.addAll(novos.sortedByDescending { it.valorUsd }.take(8))
+            clustersHeatmap.addAll(combinados)
         }
     }
 
     fun obterDomSnapshot(): List<NivelDom> = synchronized(niveisDom) { niveisDom.toList() }
     fun obterTradesSnapshot(): List<TradeExecutado> = synchronized(tradesRecentes) { tradesRecentes.toList() }
-    fun obterClustersSnapshot(): List<ClusterHeatmap> = synchronized(clustersHeatmap) { clustersHeatmap.toList() }
+    fun obterClustersSnapshot(): List<ClusterHeatmap> {
+        atualizarClustersHeatmap()
+        return synchronized(clustersHeatmap) { clustersHeatmap.toList() }
+    }
 
+    /** Analisa estrutura real nos candles [open, high, low, close]. */
+    fun analisarSinaisCandles(candles: List<FloatArray>): List<SinalEstruturaCandle> {
+        if (candles.size < 4) return emptyList()
+        val out = mutableListOf<SinalEstruturaCandle>()
+        for (i in 3 until candles.size) {
+            val prev2 = candles[i - 2]
+            val prev1 = candles[i - 1]
+            val cur = candles[i]
+            val o = cur[0].toDouble(); val h = cur[1].toDouble(); val l = cur[2].toDouble(); val c = cur[3].toDouble()
+            val corpo = kotlin.math.abs(c - o).coerceAtLeast(0.00001)
+            val pavioSup = h - maxOf(o, c)
+            val pavioInf = minOf(o, c) - l
+
+            when {
+                pavioInf > corpo * 2.3 && (c > o || c > prev1[3]) -> {
+                    out.add(SinalEstruturaCandle(i, l, "POSSIBLE REVERSAL", "POSSIBLE REVERSAL"))
+                }
+                pavioSup > corpo * 2.3 && (c < o || c < prev1[3]) -> {
+                    out.add(SinalEstruturaCandle(i, h, "POSSIBLE REVERSAL", "POSSIBLE REVERSAL"))
+                }
+                c > prev1[1] && prev1[3] > prev2[1] && c > o -> {
+                    out.add(SinalEstruturaCandle(i, l, "BULLISH CONDITION", "BULLISH CONDITION"))
+                }
+                c < prev1[2] && prev1[3] < prev2[2] && c < o -> {
+                    out.add(SinalEstruturaCandle(i, h, "BEARISH CONDITION", "BEARISH CONDITION"))
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Heatmap de liquidez em linhas horizontais + coluna lateral, com volumes reais.
+     * A renderização é leve (paints reutilizados) e segura no `onDraw`.
+     */
     fun desenharCamadaInstitucionalNoGrafico(
         canvas: Canvas,
         candles: List<FloatArray>, // [open, high, low, close]
@@ -196,12 +347,12 @@ object InstitutionalOrderflowTerminalEngine {
         right: Float,
         bottom: Float
     ) {
-        if (maxPreco <= minPreco || bottom <= top) return
+        if (maxPreco <= minPreco || bottom <= top || right <= left) return
         val chartH = bottom - top
         fun precoParaY(p: Double): Float =
             bottom - (((p - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
 
-        val clusters = obterClustersSnapshot()
+        val clusters = obterClustersSnapshot().filter { it.valorUsd.isFinite() && it.valorUsd > 0.0 }
         val maxVol = clusters.maxOfOrNull { it.valorUsd }?.coerceAtLeast(1.0) ?: 1.0
         val heatWidth = ((right - left) * 0.16f).coerceIn(55f, 120f)
 
@@ -210,67 +361,67 @@ object InstitutionalOrderflowTerminalEngine {
             val y = precoParaY(cl.preco)
             val intensidade = (cl.valorUsd / maxVol).toFloat().coerceIn(0.15f, 1.0f)
 
-            paintHeatBar.color = when {
-                intensidade >= 0.75f -> Color.argb(65, 250, 204, 21)
-                intensidade >= 0.45f -> Color.argb(55, 16, 185, 129)
-                else -> Color.argb(45, 56, 189, 248)
-            }
+            val cor = corHeatmap(intensidade)
+            paintHeatBar.color = Color.argb(55, Color.red(cor), Color.green(cor), Color.blue(cor))
             canvas.drawRect(left, y - 5f, right, y + 5f, paintHeatBar)
 
-            paintHeatTagBg.color = when {
-                intensidade >= 0.75f -> Color.parseColor("#FACC15")
-                intensidade >= 0.45f -> Color.parseColor("#34D399")
-                else -> Color.parseColor("#38BDF8")
-            }
+            paintHeatTagBg.color = cor
             rectTmp.set(left + 4f, y - 12f, left + heatWidth, y + 12f)
             canvas.drawRoundRect(rectTmp, 4f, 4f, paintHeatTagBg)
-            val label = formatarUsdCurto(cl.valorUsd)
-            canvas.drawText(label, left + 10f, y + 6f, paintHeatTagTxt)
+            paintHeatTagTxt.color = if (intensidade >= 0.52f) Color.BLACK else Color.WHITE
+            canvas.drawText(formatarUsdCurto(cl.valorUsd), left + 10f, y + 6f, paintHeatTagTxt)
         }
 
         paintHighLowLine.color = Color.parseColor("#60A5FA")
         canvas.drawLine(left, top + 6f, right, top + 6f, paintHighLowLine)
         canvas.drawLine(left, bottom - 6f, right, bottom - 6f, paintHighLowLine)
-
-        if (candles.size >= 6) {
-            val stepX = (right - left - heatWidth) / candles.size.coerceAtLeast(1)
-            for (i in 3 until candles.size - 1) {
-                val prev2 = candles[i - 2]
-                val prev1 = candles[i - 1]
-                val cur = candles[i]
-                val o = cur[0].toDouble(); val h = cur[1].toDouble(); val l = cur[2].toDouble(); val c = cur[3].toDouble()
-                val corpo = abs(c - o).coerceAtLeast(0.00001)
-                val pavioSup = h - max(o, c)
-                val pavioInf = min(o, c) - l
-                val cx = left + heatWidth + (i + 0.5f) * stepX
-
-                if (pavioInf > corpo * 2.3 && c > prev1[3]) {
-                    desenharBadgeSinal(canvas, cx, precoParaY(l) + 22f, "POSSIBLE REVERSAL", Color.parseColor("#6366F1"))
-                } else if (pavioSup > corpo * 2.3 && c < prev1[3]) {
-                    desenharBadgeSinal(canvas, cx, precoParaY(h) - 10f, "POSSIBLE REVERSAL", Color.parseColor("#6366F1"))
-                } else if (c > prev1[1] && prev1[3] > prev2[1] && i % 7 == 0) {
-                    desenharBadgeSinal(canvas, cx, precoParaY(l) + 22f, "BULLISH CONDITION", Color.parseColor("#16A34A"))
-                } else if (c < prev1[2] && prev1[3] < prev2[2] && i % 7 == 0) {
-                    desenharBadgeSinal(canvas, cx, precoParaY(h) - 10f, "BEARISH CONDITION", Color.parseColor("#DC2626"))
-                }
-            }
-        }
+        canvas.drawText("HIGH", left + heatWidth + 6f, top + 18f, paintLabel)
+        canvas.drawText("LOW", left + heatWidth + 6f, bottom - 8f, paintLabel)
     }
 
-    private fun desenharBadgeSinal(canvas: Canvas, cx: Float, y: Float, texto: String, cor: Int) {
-        val largura = paintSinalTxt.measureText(texto) + 16f
-        paintSinalBg.color = cor
-        rectTmp.set(cx - largura / 2f, y - 16f, cx + largura / 2f, y + 6f)
-        canvas.drawRoundRect(rectTmp, 5f, 5f, paintSinalBg)
-        canvas.drawText(texto, cx, y - 1f, paintSinalTxt)
-    }
+    fun pararStreamOrderflow() = pararStreamOrderflow(manterRadar = false)
 
-    fun pararStreamOrderflow() {
+    fun pararStreamOrderflow(manterRadar: Boolean) {
         simboloAtivo = ""
+        reconectarAgendado = false
+        reconexaoRunnable?.let { main.removeCallbacks(it) }
+        reconexaoRunnable = null
         val antigo = wsOrderflow
         wsOrderflow = null
         runCatching { antigo?.close(1000, "stop") }
         runCatching { antigo?.cancel() }
+        if (!manterRadar) runCatching { RealtimeLiquidationRadarEngine.pararRadar(silencioso = true) }
+    }
+
+    private fun emitirAtualizacao() {
+        main.post { runCatching { onAtualizarPainel?.invoke() } }
+    }
+
+    private fun normalizarBase(simboloRaw: String): String {
+        val limpo = simboloRaw.trim().uppercase(Locale.US).replace("-", "").replace("/", "")
+        return limpo.removeSuffix("USDT").removeSuffix("USD").trim()
+    }
+
+    /** Rampa gradual roxo → azul → ciano → verde → amarelo. */
+    private fun corHeatmap(t: Float): Int {
+        val purple = 0xFF7C3AED.toInt()
+        val blue = 0xFF2563EB.toInt()
+        val cyan = 0xFF06B6D4.toInt()
+        val green = 0xFF22C55E.toInt()
+        val yellow = 0xFFFACC15.toInt()
+        val stops = intArrayOf(purple, blue, cyan, green, yellow)
+        val pos = (t.coerceIn(0f, 1f) * (stops.size - 1)).coerceIn(0f, (stops.size - 1).toFloat())
+        val i = pos.toInt().coerceIn(0, stops.size - 2)
+        val f = pos - i
+        fun canal(a: Int, b: Int, shift: Int): Int {
+            val va = (a shr shift) and 0xFF
+            val vb = (b shr shift) and 0xFF
+            return (va + ((vb - va) * f)).toInt().coerceIn(0, 255)
+        }
+        val r = canal(stops[i], stops[i + 1], 16)
+        val g = canal(stops[i], stops[i + 1], 8)
+        val b = canal(stops[i], stops[i + 1], 0)
+        return Color.rgb(r, g, b)
     }
 
     private fun formatarUsdCurto(v: Double): String = when {

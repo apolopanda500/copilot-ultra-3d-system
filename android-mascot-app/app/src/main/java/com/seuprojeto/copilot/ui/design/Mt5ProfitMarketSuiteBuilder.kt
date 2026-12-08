@@ -738,12 +738,18 @@ object Mt5ProfitMarketSuiteBuilder {
             )
         }
 
-        // Terminal institucional (DOM + trades) alimentado por streams públicos Binance.
+        // Terminal institucional (DOM + trades + liquidações + heatmap + macro), sem símbolo inventado.
         runCatching {
-            val simboloTerminal = ((ativoAtual ?: obterAtivoFocado(context) ?: "BTCUSD") as String).trim().ifEmpty { "BTCUSD" }
-            root.addView(criarPainelInstitucionalOrderflow(context, simboloTerminal))
-            com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-                .iniciarStreamOrderflow(context, simboloTerminal) { }
+            val simboloTerminal = (ativoAtual?.simbolo ?: obterAtivoFocado(context)).trim().ifBlank { simbolo.trim() }
+            val onAtualizarGrafico: () -> Unit = {
+                chartView.postInvalidate()
+                chartView.invalidate()
+            }
+            root.addView(criarPainelInstitucionalOrderflow(context, simboloTerminal, onAtualizarGrafico))
+            if (simboloTerminal.isNotBlank()) {
+                com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+                    .iniciarStreamOrderflow(context, simboloTerminal, onAtualizarGrafico)
+            }
         }
 
         // =========================================================================
@@ -897,6 +903,13 @@ object Mt5ProfitMarketSuiteBuilder {
                         atualizarCabecalhoProfit(item)
                         renderizarQuotes()
                         onSelecionarAtivo(item.simbolo)
+                        if (item.simbolo.isNotBlank()) {
+                            com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+                                .iniciarStreamOrderflow(context, item.simbolo) {
+                                    chartView.postInvalidate()
+                                    chartView.invalidate()
+                                }
+                        }
                     }
                 }
                 tabelaQuotes.addView(row)
@@ -1685,38 +1698,100 @@ object Mt5ProfitMarketSuiteBuilder {
         }
     }
 
-    private fun criarPainelInstitucionalOrderflow(context: Context, simbolo: String): LinearLayout {
+    private fun criarPainelInstitucionalOrderflow(context: Context, simbolo: String, onAtualizarGrafico: () -> Unit = {}): LinearLayout {
         val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val appCtx = context.applicationContext
         val card = criarCardDark(context, "#00C2A8")
+
         val titulo = TextView(context).apply {
-            text = "TERMINAL INSTITUCIONAL · DOM / TRADES ($simbolo)"
+            text = "TERMINAL INSTITUCIONAL · DOM / TRADES (${simbolo.ifBlank { "--" }})"
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.accent())
-            setPadding(0, 0, 0, dp(context, 6))
-        }
-        card.addView(titulo)
-
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        }
-
-        val colDom = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(context, 6), 0) }
-        }
-        val colTrades = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(context, 5))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val voiceToggle = TextView(context).apply {
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+        }
+        fun atualizarLabelVoz() {
+            val on = com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.alertasVozAtivos
+            voiceToggle.text = if (on) "Voz Sinais: ON" else "Voz Sinais: OFF"
+            voiceToggle.setTextColor(if (on) Color.parseColor("#00E676") else tema.textSecondary())
+        }
+        atualizarLabelVoz()
+        voiceToggle.setOnClickListener {
+            val eng = com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine
+            eng.alertasVozAtivos = !eng.alertasVozAtivos
+            atualizarLabelVoz()
+            onAtualizarGrafico()
+        }
+        val headRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(context, 5))
+        }
+        headRow.addView(titulo); headRow.addView(voiceToggle)
+        card.addView(headRow)
+
+        // 1. Multi-Timeframe Trend real: 1m / 3m / 5m / 15m / 1H / 4H / D / W.
+        val multiTfScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val multiTfRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val rotulosMultiTf = listOf("1m", "3m", "5m", "15m", "1H", "4H", "D", "W")
+        val pillsMultiTf = mutableListOf<TextView>()
+        fun mkPillTf(label: String): TextView = TextView(context).apply {
+            text = "$label ···"
+            tag = label
+            textSize = 9.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(0, 0, dp(context, 4), dp(context, 4))
+            }
+        }
+        rotulosMultiTf.forEach { pillsMultiTf.add(mkPillTf(it).also(multiTfRow::addView)) }
+        multiTfScroll.addView(multiTfRow)
+        card.addView(multiTfScroll)
+
+        // Topo: preço em destaque, variação / spread / imbalance + Market Cap / Dominance.
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 4), 0, dp(context, 4))
+        }
+        val precoGigante = TextView(context).apply {
+            text = "--"
+            textSize = 24f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val infoTopo = TextView(context).apply {
+            text = "Imbalance -- · LONG LIQ -- · SHORT LIQ --"
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            setTextColor(tema.textSecondary())
+            gravity = Gravity.END
+        }
+        topRow.addView(precoGigante); topRow.addView(infoTopo)
+        card.addView(topRow)
+        val bitcoinMarketCapDominance = TextView(context).apply {
+            text = "Bitcoin Market Cap: -- · Bitcoin Dominance: -- · 24h: --"
+            textSize = 9f
+            typeface = Typeface.MONOSPACE
+            setTextColor(tema.textSecondary())
+            setPadding(0, 0, 0, dp(context, 5))
+        }
+        card.addView(bitcoinMarketCapDominance)
 
         fun mkHeader(txt: String): TextView = TextView(context).apply {
             text = txt
             textSize = 9.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textSecondary())
-            setPadding(0, 0, 0, dp(context, 4))
+            setPadding(0, dp(context, 3), 0, dp(context, 4))
         }
         fun mkLine(txt: String, cor: Int): TextView = TextView(context).apply {
             text = txt
@@ -1726,64 +1801,284 @@ object Mt5ProfitMarketSuiteBuilder {
             setPadding(0, dp(context, 1), 0, dp(context, 1))
         }
 
-        colDom.addView(mkHeader("DOM (Bids | Price | Asks)"))
-        colTrades.addView(mkHeader("Finished Trades / Liq"))
+        val corNeutra = tema.textSecondary()
+        val corVerde = Color.parseColor("#10B981")
+        val corVermelho = Color.parseColor("#EF4444")
+        val corOuro = Color.parseColor("#FACC15")
+        val corAzul = Color.parseColor("#38BDF8")
 
-        val domLines = (1..10).map { mkLine("-", tema.textSecondary()).also { colDom.addView(it) } }
-        val tradeLines = (1..10).map { mkLine("-", tema.textSecondary()).also { colTrades.addView(it) } }
-
-        row.addView(colDom)
-        row.addView(colTrades)
-        card.addView(row)
-
-        val macro = TextView(context).apply {
-            text = "Macro: SPX · NDQ · GOLD · SILVER · VIX · DXY · ETHUSD · XRPUSD"
-            textSize = 9f
-            typeface = Typeface.MONOSPACE
-            setTextColor(tema.textSecondary())
-            setPadding(0, dp(context, 8), 0, 0)
+        // 2. DOM real: Bids | Imbalance % | Price | Asks + barras proporcionais.
+        val colDom = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        card.addView(macro)
+        colDom.addView(mkHeader("DOM  Bids | Imbalance | Price | Asks"))
+        val domBidCells = mutableListOf<TextView>(); val domImbCells = mutableListOf<TextView>(); val domPriceCells = mutableListOf<TextView>(); val domAskCells = mutableListOf<TextView>()
+        val domBidBars = mutableListOf<View>(); val domAskBars = mutableListOf<View>()
+
+        fun mkCell(weight: Float): LinearLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
+        }
+
+        repeat(10) {
+            val bidBar = View(context).apply {
+                setBackgroundColor(corVerde); layoutParams = LinearLayout.LayoutParams(0, dp(context, 4), 0.1f).apply { setMargins(0, 0, dp(context, 3), 0) }
+            }
+            val bidCell = mkLine("-", corVerde).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+            val imbCell = mkLine("-", corNeutra).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f) }
+            val priceCell = mkLine("-", Color.WHITE).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+            val askCell = mkLine("-", corVermelho).apply { gravity = Gravity.START; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+            val askBar = View(context).apply {
+                setBackgroundColor(corVermelho); layoutParams = LinearLayout.LayoutParams(0, dp(context, 4), 0.1f).apply { setMargins(dp(context, 3), 0, 0, 0) }
+            }
+            val colBid = mkCell(1f).apply { addView(bidBar); addView(bidCell) }
+            val colAsk = mkCell(1f).apply { addView(askCell); addView(askBar) }
+            val rowDom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            rowDom.addView(colBid); rowDom.addView(imbCell); rowDom.addView(priceCell); rowDom.addView(colAsk)
+            // Ajusta pesos da linha inteira por células já definidas.
+            colDom.addView(rowDom)
+            domBidCells.add(bidCell); domImbCells.add(imbCell); domPriceCells.add(priceCell); domAskCells.add(askCell)
+            domBidBars.add(bidBar); domAskBars.add(askBar)
+        }
+
+        // 3. Finished Trades + Liquidated Trades (LONG LIQ / SHORT LIQ), ordens grandes destacadas.
+        val rowTrades = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(context, 6), 0, 0) }
+        val colFinished = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(context, 5), 0) } }
+        val colLiquidated = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        colFinished.addView(mkHeader("FINISHED TRADES"))
+        colLiquidated.addView(mkHeader("LIQUIDATED TRADES"))
+        val finishedLines = (1..8).map { mkLine("-", corNeutra).also(colFinished::addView) }
+        val liquidatedLines = (1..8).map { mkLine("-", corNeutra).also(colLiquidated::addView) }
+        rowTrades.addView(colFinished); rowTrades.addView(colLiquidated)
+
+        // No celular, DOM + Trades ficam em pilha quando não há largura; conteúdo segue completo.
+        card.addView(colDom)
+        card.addView(rowTrades)
+
+        // RSI / Trend / Last Change.
+        val statusIntel = mkLine("RSI(14) -- · TREND NEUTRAL · CONSOLIDAÇÃO", corNeutra).apply { setPadding(0, dp(context, 7), 0, dp(context, 3)) }
+        card.addView(statusIntel)
+
+        // 4. Painel Macro real em grade: SPX NDQ GOLD SILVER VIX DXY ETHUSD XRPUSD.
+        card.addView(mkHeader("PAINEL MACRO"))
+        val macroGrid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(context, 3), 0, 0) }
+        val macroViews = mutableMapOf<String, TextView>()
+        fun mkMacroCell(label: String): LinearLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, dp(context, 3), dp(context, 4), dp(context, 3)) }
+            addView(TextView(context).apply { text = label; textSize = 8.5f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(corAzul) })
+            val valor = mkLine("--", Color.WHITE).apply { textSize = 9f; setPadding(0, dp(context, 1), 0, 0) }
+            macroViews[label] = valor
+            addView(valor)
+        }
+        val macroRotulos = com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.MACRO_ROTULOS
+        var iMacro = 0
+        while (iMacro < macroRotulos.size) {
+            val linha = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            linha.addView(mkMacroCell(macroRotulos[iMacro]))
+            if (iMacro + 1 < macroRotulos.size) linha.addView(mkMacroCell(macroRotulos[iMacro + 1]))
+            macroGrid.addView(linha)
+            iMacro += 2
+        }
+        card.addView(macroGrid)
+
+        fun formatarPreco(v: Double): String = when {
+            !v.isFinite() || v <= 0.0 -> "--"
+            v >= 10_000.0 -> String.format(java.util.Locale.US, "%,.0f", v)
+            v >= 100.0 -> String.format(java.util.Locale.US, "%.2f", v)
+            v >= 1.0 -> String.format(java.util.Locale.US, "%.4f", v)
+            else -> String.format(java.util.Locale.US, "%.6f", v)
+        }
+        fun formatarQtd(v: Double): String = when {
+            !v.isFinite() || v <= 0.0 -> "-"
+            v >= 1_000.0 -> String.format(java.util.Locale.US, "%.2fK", v / 1_000.0)
+            v >= 1.0 -> String.format(java.util.Locale.US, "%.3f", v)
+            else -> String.format(java.util.Locale.US, "%.5f", v)
+        }
+        fun formatarK(v: Double): String = when {
+            !v.isFinite() || v <= 0.0 -> "--"
+            v >= 1_000_000.0 -> String.format(java.util.Locale.US, "$%.1fM", v / 1_000_000.0)
+            v >= 1_000.0 -> String.format(java.util.Locale.US, "$%.1fK", v / 1_000.0)
+            else -> String.format(java.util.Locale.US, "$%.0f", v)
+        }
+        fun tagGrande(v: Double): String = when {
+            v >= 1_000_000.0 -> " · $1M+"
+            v >= 100_000.0 -> " · $100K+"
+            v >= 10_000.0 -> " · $10K+"
+            else -> ""
+        }
+
+        fun simboloPainel(): String {
+            val salvo = obterAtivoFocado(appCtx).trim()
+            return salvo.ifBlank { simbolo.trim() }
+        }
+
+        fun atualizarDom() {
+            val orderflow = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+            val dom = orderflow.obterDomSnapshot()
+            val asks = dom.filter { it.qtdAsk > 0.0 }.sortedBy { it.preco }.take(5).asReversed()
+            val bids = dom.filter { it.qtdBid > 0.0 }.sortedByDescending { it.preco }.take(5)
+            val render = asks + bids
+            val maxBid = dom.maxOfOrNull { it.qtdBid }?.coerceAtLeast(0.0001) ?: 0.0001
+            val maxAsk = dom.maxOfOrNull { it.qtdAsk }?.coerceAtLeast(0.0001) ?: 0.0001
+            repeat(10) { idx ->
+                val n = render.getOrNull(idx)
+                if (n == null) {
+                    domBidCells[idx].text = "-"; domImbCells[idx].text = "-"; domPriceCells[idx].text = "-"; domAskCells[idx].text = "-"
+                    domBidCells[idx].setTextColor(corVerde); domAskCells[idx].setTextColor(corVermelho); domImbCells[idx].setTextColor(corNeutra); domPriceCells[idx].setTextColor(Color.WHITE)
+                    (domBidBars[idx].layoutParams as LinearLayout.LayoutParams).weight = 0.1f
+                    (domAskBars[idx].layoutParams as LinearLayout.LayoutParams).weight = 0.1f
+                    domBidBars[idx].requestLayout(); domAskBars[idx].requestLayout()
+                } else {
+                    val bidFmt = if (n.qtdBid > 0.0) formatarQtd(n.qtdBid) else "-"
+                    val askFmt = if (n.qtdAsk > 0.0) formatarQtd(n.qtdAsk) else "-"
+                    domBidCells[idx].text = bidFmt
+                    domImbCells[idx].text = "${n.imbalancePct}%"
+                    domPriceCells[idx].text = formatarPreco(n.preco)
+                    domAskCells[idx].text = askFmt
+                    domBidCells[idx].setTextColor(corVerde); domAskCells[idx].setTextColor(corVermelho)
+                    domImbCells[idx].setTextColor(if (n.imbalancePct >= 50) corVerde else corVermelho)
+                    domPriceCells[idx].setTextColor(if (n.qtdBid > 0.0) corVerde else corVermelho)
+                    (domBidBars[idx].layoutParams as LinearLayout.LayoutParams).weight = (n.qtdBid / maxBid * 100.0).toFloat().coerceIn(0.1f, 100f)
+                    (domAskBars[idx].layoutParams as LinearLayout.LayoutParams).weight = (n.qtdAsk / maxAsk * 100.0).toFloat().coerceIn(0.1f, 100f)
+                    domBidBars[idx].requestLayout(); domAskBars[idx].requestLayout()
+                }
+            }
+        }
+
+        fun atualizarTrades() {
+            val orderflow = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+            val trades = orderflow.obterTradesSnapshot().take(8)
+            finishedLines.forEachIndexed { idx, tv ->
+                val t = trades.getOrNull(idx)
+                if (t == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }
+                val side = if (t.isCompra) "BUY" else "SELL"
+                val ladoCor = if (t.isCompra) corVerde else corVermelho
+                tv.text = "$side ${formatarPreco(t.preco)} ${formatarK(t.valorUsd)}${tagGrande(t.valorUsd)} ${t.hora}"
+                tv.setTextColor(
+                    when {
+                        t.valorUsd >= 1_000_000.0 -> corOuro
+                        t.valorUsd >= 10_000.0 -> ladoCor
+                        else -> ladoCor
+                    }
+                )
+            }
+
+            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(8)
+            liquidatedLines.forEachIndexed { idx, tv ->
+                val l = liqs.getOrNull(idx)
+                if (l == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }
+                tv.text = "${l.lado} ${l.simbolo} ${formatarK(l.valorUsd)}${tagGrande(l.valorUsd)} ${l.horaMs.take(8)}"
+                tv.setTextColor(
+                    when {
+                        l.valorUsd >= 1_000_000.0 -> corOuro
+                        l.valorUsd >= 50_000.0 -> corOuro
+                        l.isLongLiq -> corVermelho
+                        else -> corVerde
+                    }
+                )
+            }
+        }
+
+        fun atualizarTopoEIntel() {
+            val orderflow = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
+            val preco = orderflow.precoMidDom
+            precoGigante.text = if (preco > 0.0 && preco.isFinite()) formatarPreco(preco) else "--"
+            val total = orderflow.totalBidsDom + orderflow.totalAsksDom
+            val imbalance = if (total > 0.0) orderflow.imbalancePctDom.toString() + "%" else "--"
+            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+            infoTopo.text = "Imbalance $imbalance · LONG LIQ ${formatarK(liqs.totalLongLiquidadoUsd)} · SHORT LIQ ${formatarK(liqs.totalShortLiquidadoUsd)}"
+            val intel = com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.obterUltimoEstadoMercado()
+            if (intel == null) {
+                statusIntel.text = "RSI(14) -- · TREND NEUTRAL · Aguardando candles"
+            } else {
+                val rsi = intel.rsi14?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "--"
+                statusIntel.text = "RSI(14) $rsi · TREND ${intel.tendencia} · ${intel.ultimaMudancaTexto}"
+            }
+        }
+
+        val multiTfInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+        val macroInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+        val bitcoinInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+        var pulsos = 0
+
+        fun renderizarMultiTf(itens: List<com.seuprojeto.copilot.automation.engine.TendenciaTimeframe>) {
+            pillsMultiTf.forEach { pill ->
+                val rotulo = pill.tag as? String ?: ""
+                val item = itens.firstOrNull { it.rotulo == rotulo || it.id == rotulo }
+                if (item == null || item.tendencia == "SEM DADOS") {
+                    pill.text = "$rotulo ···"; pill.setTextColor(corNeutra); pill.background = null
+                } else {
+                    val seta = when (item.tendencia) { "UP" -> "↑"; "DOWN" -> "↓"; else -> "→" }
+                    val pct = item.variacaoPct?.let { String.format(java.util.Locale.US, "%+.2f%%", it) } ?: ""
+                    pill.text = "$rotulo $seta $pct"
+                    val cor = when (item.tendencia) { "UP" -> corVerde; "DOWN" -> corVermelho; else -> corNeutra }
+                    pill.setTextColor(cor)
+                }
+            }
+        }
+
+        fun atualizarMultiTfAsync() {
+            if (!multiTfInFlight.compareAndSet(false, true)) return
+            val sym = simboloPainel()
+            Thread {
+                val itens = runCatching {
+                    com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.carregarMultiTimeframe(appCtx, sym)
+                }.getOrDefault(emptyList())
+                card.post { if (card.isAttachedToWindow) renderizarMultiTf(itens) }
+                multiTfInFlight.set(false)
+            }.start()
+        }
+
+        fun atualizarMacroAsync() {
+            if (!macroInFlight.compareAndSet(false, true)) return
+            Thread {
+                val itens = runCatching {
+                    com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.carregarPainelMacro(appCtx)
+                }.getOrDefault(emptyList())
+                card.post {
+                    if (card.isAttachedToWindow) {
+                        itens.forEach { item ->
+                            val precoFmt = item.preco?.let { formatarPreco(it) } ?: "--"
+                            val variacao = item.variacaoPct?.let { String.format(java.util.Locale.US, "%+.2f%%", it) } ?: "--"
+                            macroViews[item.simbolo]?.text = "$precoFmt · $variacao"
+                        }
+                    }
+                }
+                macroInFlight.set(false)
+            }.start()
+        }
+
+        fun atualizarBitcoinAsync() {
+            if (!bitcoinInFlight.compareAndSet(false, true)) return
+            Thread {
+                val dados = runCatching {
+                    com.seuprojeto.copilot.automation.engine.MarketIntelligenceDashboardEngine.carregarBitcoinMarketCapDominance()
+                }.getOrNull()
+                card.post {
+                    if (card.isAttachedToWindow) {
+                        val marketCap = dados?.marketCapUsd?.let { formatarK(it) } ?: "--"
+                        val dominance = dados?.btcDominancePct?.let { String.format(java.util.Locale.US, "%.2f%%", it) } ?: "--"
+                        val var24h = dados?.marketCapVariacao24hPct?.let { String.format(java.util.Locale.US, "%+.2f%%", it) } ?: "--"
+                        bitcoinMarketCapDominance.text = "Bitcoin Market Cap: $marketCap · Bitcoin Dominance: $dominance · 24h: $var24h"
+                    }
+                }
+                bitcoinInFlight.set(false)
+            }.start()
+        }
 
         val refresher = object : Runnable {
             override fun run() {
                 if (!card.isAttachedToWindow) return
-                val dom = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot().take(10)
-                domLines.forEachIndexed { idx, tv ->
-                    val n = dom.getOrNull(idx)
-                    if (n == null) {
-                        tv.text = "-"
-                        tv.setTextColor(tema.textSecondary())
-                    } else {
-                        val bid = if (n.qtdBid > 0) String.format(java.util.Locale.US, "%.3f", n.qtdBid) else "-"
-                        val ask = if (n.qtdAsk > 0) String.format(java.util.Locale.US, "%.3f", n.qtdAsk) else "-"
-                        tv.text = "$bid | ${String.format(java.util.Locale.US, "%.2f", n.preco)} | $ask"
-                        tv.setTextColor(if (n.qtdBid >= n.qtdAsk) Color.parseColor("#10B981") else Color.parseColor("#EF4444"))
-                    }
-                }
+                pulsos++
+                val sym = simboloPainel()
+                titulo.text = "TERMINAL INSTITUCIONAL · DOM / TRADES (${sym.ifBlank { "--" }})"
+                atualizarDom(); atualizarTrades(); atualizarTopoEIntel()
+                onAtualizarGrafico()
 
-                val trades = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterTradesSnapshot().take(6)
-                val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(4)
-                val merged = ArrayList<String>(10)
-                trades.forEach { t ->
-                    val side = if (t.isCompra) "BUY" else "SELL"
-                    merged.add("$side ${String.format(java.util.Locale.US, "%.2f", t.preco)} $${String.format(java.util.Locale.US, "%.0f", t.valorUsd)} ${t.hora}")
-                }
-                liqs.forEach { l ->
-                    merged.add("${l.lado} ${l.simbolo} $${String.format(java.util.Locale.US, "%.0f", l.valorUsd)}")
-                }
-                tradeLines.forEachIndexed { idx, tv ->
-                    val line = merged.getOrNull(idx)
-                    tv.text = line ?: "-"
-                    tv.setTextColor(
-                        when {
-                            line == null -> tema.textSecondary()
-                            line.startsWith("BUY") || line.contains("SHORT LIQ") -> Color.parseColor("#10B981")
-                            line.startsWith("SELL") || line.contains("LONG LIQ") -> Color.parseColor("#EF4444")
-                            else -> tema.textSecondary()
-                        }
-                    )
-                }
+                if (pulsos == 1 || pulsos % 30 == 0) atualizarMultiTfAsync()
+                if (pulsos == 1 || pulsos % 20 == 0) atualizarMacroAsync()
+                if (pulsos == 1 || pulsos % 60 == 0) atualizarBitcoinAsync()
                 card.postDelayed(this, 900L)
             }
         }
