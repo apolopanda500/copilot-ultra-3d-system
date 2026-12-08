@@ -805,15 +805,15 @@ object RealtimeLiquidationRadarEngine {
                     val pctC = if (totalFluxo > 0.0) ((compraJanela / totalFluxo) * 100.0).toInt() else 0
                     val pctV = 100 - pctC
                     if (totalLiquido > 0.0) {
-                        "Liquidações: Long $${formatarK(totalLongLiquidadoUsd)} | Short $${formatarK(totalShortLiquidadoUsd)}  |  " +
-                            "Fluxo ${JANELA_FLUXO_MS / 1000}s: Compra $${formatarK(compraJanela)} ($pctC%) | Venda $${formatarK(vendaJanela)} ($pctV%)"
+                        "Liquidações: Long ${'$'}${formatarK(totalLongLiquidadoUsd)} | Short ${'$'}${formatarK(totalShortLiquidadoUsd)}  |  " +
+                            "Fluxo ${JANELA_FLUXO_MS / 1000}s: Compra ${'$'}${formatarK(compraJanela)} ($pctC%) | Venda ${'$'}${formatarK(vendaJanela)} ($pctV%)"
                     } else {
-                        "Fluxo real ${JANELA_FLUXO_MS / 1000}s: Compra $${formatarK(compraJanela)} ($pctC%) | Venda $${formatarK(vendaJanela)} ($pctV%) - sem liquidação forçada no momento"
+                        "Fluxo real ${JANELA_FLUXO_MS / 1000}s: Compra ${'$'}${formatarK(compraJanela)} ($pctC%) | Venda ${'$'}${formatarK(vendaJanela)} ($pctV%) - sem liquidação forçada no momento"
                     }
                 }
                 liqRecente && totalLiquido > 0.0 -> {
                     val pctL = ((totalLongLiquidadoUsd / totalLiquido) * 100.0).toInt()
-                    "Sessão de liquidações: Longs $${formatarK(totalLongLiquidadoUsd)} ($pctL%) | Shorts $${formatarK(totalShortLiquidadoUsd)} (${100 - pctL}%)"
+                    "Sessão de liquidações: Longs ${'$'}${formatarK(totalLongLiquidadoUsd)} ($pctL%) | Shorts ${'$'}${formatarK(totalShortLiquidadoUsd)} (${100 - pctL}%)"
                 }
                 stResumo.contains("AO VIVO", ignoreCase = true) ->
                     "AO VIVO - aguardando primeiro fluxo real do mercado..."
@@ -864,7 +864,7 @@ object RealtimeLiquidationRadarEngine {
                 slot.badge.setTextColor(Color.WHITE)
 
                 val tierTxt = if (ev.tier.isNotEmpty()) " [${ev.tier}]" else ""
-                slot.corpo.text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)}$tierTxt @ ${if (ev.preco >= 100) String.format(Locale.US, "%.2f", ev.preco) else String.format(Locale.US, "%.4f", ev.preco)}"
+                slot.corpo.text = "  ${ev.simbolo} · ${'$'}${formatarK(ev.valorUsd)}$tierTxt @ ${if (ev.preco >= 100) String.format(Locale.US, "%.2f", ev.preco) else String.format(Locale.US, "%.4f", ev.preco)}"
                 slot.corpo.setTextColor(tAtual.textPrimary())
                 slot.hora.text = ev.horaMs
                 slot.hora.setTextColor(tAtual.textSecondary())
