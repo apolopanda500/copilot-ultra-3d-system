@@ -1,22 +1,14 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Vozes IA Gratuitas do Mascote)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Vozes IA Gratuitas do Mascote — 10/10)
  * ============================================================================
- *
- * VOZES gratuitas para o mascote - aditivo ao PollinationsFree existente.
- * Integra Puter.js (TTS ilimitado, sem API key) + Pollinations.ai (TTS gratuito).
- * Todas as vozes sao 100% gratuitas.
  */
 
 package com.seuprojeto.copilot
 
-/**
- * Provedores de voz gratuitos disponiveis.
- */
+import org.json.JSONObject
+import java.net.URLEncoder
+
 enum class ProvedorVozGratis(val id: String, val rotulo: String) {
     POLLINATIONS("pollinations", "Pollinations.ai (TTS gratuito)"),
     PUTER_POLLY("puter_polly", "Puter.ai / AWS Polly"),
@@ -25,13 +17,8 @@ enum class ProvedorVozGratis(val id: String, val rotulo: String) {
     PUTER_SPEECHIFY("puter_speechify", "Puter.ai / Speechify"),
 }
 
-/**
- * Vozes disponiveis por provedor.
- * Todas gratuitas e sem cartao de credito.
- */
 object MascotVozes {
 
-    // Pollinations (vozes OpenAI-compatible)
     val VOZES_POLLINATIONS = listOf(
         "alloy", "echo", "fable", "onyx", "nova", "shimmer",
         "ash", "ballad", "coral", "sage", "verse",
@@ -41,32 +28,29 @@ object MascotVozes {
         "fin", "antoni"
     )
 
-    // Puter / AWS Polly
     val VOZES_PUTER_POLLY = listOf(
         "Joanna", "Matthew", "Ivy", "Joey", "Justin", "Kendra", "Kimberly", "Salli"
     )
 
-    // Puter / Gemini TTS
     val VOZES_PUTER_GEMINI = listOf(
         "Puck", "Charon", "Kore", "Fenrir", "Aoede"
     )
 
-    // Puter / xAI Grok TTS
     val VOZES_PUTER_XAI = listOf(
         "eve", "ara", "rex", "sal", "leo"
     )
 
-    // Puter / Speechify
     val VOZES_PUTER_SPEECHIFY = listOf(
         "geffen_32", "dominic_32", "harper_32", "hugh_32", "imogen_32"
     )
 
-    /** Todas as vozes gratuitas (plana). */
-    fun todasAsVozes(): List<String> =
+    private val todasAsVozesCached: List<String> by lazy {
         VOZES_POLLINATIONS + VOZES_PUTER_POLLY + VOZES_PUTER_GEMINI +
-        VOZES_PUTER_XAI + VOZES_PUTER_SPEECHIFY
+            VOZES_PUTER_XAI + VOZES_PUTER_SPEECHIFY
+    }
 
-    /** Retorna as vozes de um provedor específico. */
+    fun todasAsVozes(): List<String> = todasAsVozesCached
+
     fun vozesDe(provedor: ProvedorVozGratis): List<String> = when (provedor) {
         ProvedorVozGratis.POLLINATIONS -> VOZES_POLLINATIONS
         ProvedorVozGratis.PUTER_POLLY -> VOZES_PUTER_POLLY
@@ -75,27 +59,27 @@ object MascotVozes {
         ProvedorVozGratis.PUTER_SPEECHIFY -> VOZES_PUTER_SPEECHIFY
     }
 
-    /** Voz sugerida para um corpo do mascote. */
     fun vozParaCorpo(corpo: MascotCorpo): String = when (corpo) {
-        MascotCorpo.ROBO_PEQUENO -> "Joey"          // voz de robô
-        MascotCorpo.GATA_FOFINHA -> "nova"          // voz suave
-        MascotCorpo.DRAGAO_MIRIM -> "onyx"          // voz grave
-        MascotCorpo.ALIEN_VERDE -> "Puck"           // voz etérea
-        MascotCorpo.ASTRONAUTA_ESPACO -> "Matthew"  // voz espacial
-        MascotCorpo.ANJO_LUMINOSO -> "Charon"       // voz celestial
-        MascotCorpo.NINJA_SOMBRA -> "ash"           // voz rapida
-        MascotCorpo.CIBORGUE_DOURADO -> "Kendra"    // voz sintetizada
-        MascotCorpo.FADA_NATUREZA -> "bella"        // voz delicada
-        MascotCorpo.SAMURAI_ETERNO -> "james"       // voz disciplinada
-        MascotCorpo.DEMONIO_FOGO -> "rex"           // voz energetica
-        MascotCorpo.MAGO_COSMICO -> "Aoede"         // voz sabia
+        MascotCorpo.ROBO_PEQUENO -> "Joey"
+        MascotCorpo.GATA_FOFINHA -> "nova"
+        MascotCorpo.DRAGAO_MIRIM -> "onyx"
+        MascotCorpo.ALIEN_VERDE -> "Puck"
+        MascotCorpo.ASTRONAUTA_ESPACO -> "Matthew"
+        MascotCorpo.ANJO_LUMINOSO -> "Charon"
+        MascotCorpo.NINJA_SOMBRA -> "ash"
+        MascotCorpo.CIBORGUE_DOURADO -> "Kendra"
+        MascotCorpo.FADA_NATUREZA -> "bella"
+        MascotCorpo.SAMURAI_ETERNO -> "james"
+        MascotCorpo.DEMONIO_FOGO -> "rex"
+        MascotCorpo.MAGO_COSMICO -> "Aoede"
     }
 
-    /** URL de TTS gratuita (Pollinations). */
-    fun urlTtsPollinations(texto: String, voz: String): String =
-        "https://gen.pollinations.ai/audio/${java.net.URLEncoder.encode(texto, "UTF-8")}?voice=$voz"
+    fun urlTtsPollinations(texto: String, voz: String): String {
+        val pathTexto = URLEncoder.encode(texto.trim(), "UTF-8").replace("+", "%20")
+        val queryVoz = URLEncoder.encode(voz.trim().ifEmpty { "nova" }, "UTF-8")
+        return "https://pollinations.ai"
+    }
 
-    /** Configuracao de TTS Puter.js (para uso client-side via WebView). */
     fun configTtsPuter(texto: String, voz: String, provedor: ProvedorVozGratis): String {
         val engine = when (provedor) {
             ProvedorVozGratis.PUTER_POLLY -> "polly"
@@ -104,11 +88,13 @@ object MascotVozes {
             ProvedorVozGratis.PUTER_SPEECHIFY -> "speechify"
             ProvedorVozGratis.POLLINATIONS -> "polly"
         }
+        val textoJs = JSONObject.quote(texto)
+        val vozJs = JSONObject.quote(voz)
         return """
-        puter.ai.txt2speech(\${java.net.URLEncoder.encode(texto, "UTF-8")}, {
-          voice: "$voz",
+        puter.ai.txt2speech($textoJs, {
+          voice: $vozJs,
           engine: "$engine",
-          provider: "$provedor.id"
+          provider: "${provedor.id}"
         })
         """.trimIndent()
     }

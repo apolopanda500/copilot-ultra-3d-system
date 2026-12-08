@@ -156,6 +156,13 @@ class MascotOverlayService : Service() {
     private var rootContainerView: android.view.View? = null
     private lateinit var corpoContainer: FrameLayout
     private lateinit var avatarView: MascotAvatarView
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val sharedHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
     private var minimized = false
     private var resting = false
     private var beforeMinWidth = 260
@@ -433,7 +440,11 @@ class MascotOverlayService : Service() {
         // profundo enquanto o motor Always-Online mantem a ponte viva com a nuvem.
         try {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CopilotUltra:AlwaysOnlineLock")?.acquire()
+            @Suppress("DEPRECATION")
+            wifiLock = wifiManager?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CopilotUltra:AlwaysOnlineLock")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
         } catch (_: Exception) { /* sem wifi/permissions: o heartbeat segue mesmo assim */ }
 
         // Motor ALWAYS-ONLINE: pulso continuo a cada 10s com a nuvem (heartbeat +
@@ -860,6 +871,11 @@ class MascotOverlayService : Service() {
             val overlayHab = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getBoolean("mascote_overlay_habilitado", true)
             val deveMostrar = visivel && permitido && overlayHab
             rootContainer.visibility = if (deveMostrar) android.view.View.VISIBLE else android.view.View.GONE
+            if (deveMostrar) {
+                setTouchPassThrough(!CopilotInteractionGuard.podeCapturarToques(this))
+            } else {
+                setTouchPassThrough(true)
+            }
             android.util.Log.i("MascotAba", "overlay visivel=$deveMostrar")
         } catch (_: Exception) {}
     }
@@ -1536,8 +1552,7 @@ class MascotOverlayService : Service() {
     fun announceConnectionStatus() {
         try {
             val url = DynamicEndpointManager.getUrl(this)
-            val client = OkHttpClient()
-            client.newCall(Request.Builder().url("$url/health").get().build()).enqueue(object : okhttp3.Callback {
+            sharedHttpClient.newCall(Request.Builder().url("$url/health").get().build()).enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
                     Handler(Looper.getMainLooper()).post {
                         audioEngine.speak("Hub offline ou sem rede agora.")
@@ -1840,7 +1855,7 @@ class MascotOverlayService : Service() {
                     .addHeader("x-token", token)
                     .post(payload.toString().toRequestBody("application/json".toMediaType()))
                     .build()
-                OkHttpClient().newCall(req).enqueue(object : Callback {
+                sharedHttpClient.newCall(req).enqueue(object : Callback {
                     override fun onFailure(call: okhttp3.Call, e: IOException) {
                         if (ehOrdem) {
                             com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
@@ -1894,9 +1909,13 @@ class MascotOverlayService : Service() {
                                             readTimeout = 5_000
                                             if (tokenHub.isNotBlank()) setRequestProperty("x-token", tokenHub)
                                         }
-                                        if (conn.responseCode in 200..299) {
-                                            conn.inputStream.bufferedReader().use { it.readText() }
-                                        } else null
+                                        try {
+                                            if (conn.responseCode in 200..299) {
+                                                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                                            } else null
+                                        } finally {
+                                            runCatching { conn.disconnect() }
+                                        }
                                     }.getOrNull() ?: continue
 
                                     val jsonStatus = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(respStatus) ?: continue
@@ -1999,7 +2018,7 @@ class MascotOverlayService : Service() {
                     .addHeader("x-token", token)
                     .post(corpo.toString().toRequestBody("application/json".toMediaType()))
                     .build()
-                OkHttpClient().newCall(req).execute().use { response ->
+                sharedHttpClient.newCall(req).execute().use { response ->
                     val httpCode = response.code
                     val bodyStr = try { response.body?.string() ?: "{}" } catch (_: Exception) { "{}" }
                     val jsonResp = runCatching { JSONObject(bodyStr) }.getOrDefault(JSONObject())
@@ -2052,9 +2071,13 @@ class MascotOverlayService : Service() {
                     readTimeout = 5_000
                     if (token.isNotBlank()) setRequestProperty("x-token", token)
                 }
-                if (conn.responseCode in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else null
+                try {
+                    if (conn.responseCode in 200..299) {
+                        conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } else null
+                } finally {
+                    runCatching { conn.disconnect() }
+                }
             }.getOrNull() ?: continue
 
             val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(resp) ?: continue
@@ -2263,6 +2286,11 @@ class MascotOverlayService : Service() {
         pararWatchdog()
         try { if (::presenceController.isInitialized) presenceController.stopOrganicIdleLife() } catch (_: Exception) {}
         try { if (::audioEngine.isInitialized) audioEngine.stopWakeWord() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        wifiLock = null
+        try { if (::interactionController.isInitialized) interactionController.detach() } catch (_: Exception) {}
+        try { if (::memoryDb.isInitialized) memoryDb.close() } catch (_: Exception) {}
+        mainHandler.removeCallbacksAndMessages(null)
         removerBolha()
         try { wm.removeViewImmediate(rootContainerView ?: rootContainer) } catch (_: Exception) {}
         rootContainerView = null

@@ -1,10 +1,10 @@
 /**
- * Persistência completa/robusta do perfil RPG do mascote (save unificado).
- * Complementa CopilotSettings/MascotGamerProgression com estado expandido.
+ * Persistência completa e thread-safe do perfil RPG do mascote (10/10).
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
+import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,50 +26,74 @@ object MascotProgressSave {
     private const val PREFS = "copilot_mascot_profile_v2"
     private const val KEY_STATE = "state_json"
 
-    fun load(ctx: Context): MascotProfileState {
-        val s = MascotProfileState()
-        try {
-            val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATE, null) ?: return ensureDefaults(ctx, s)
-            val o = JSONObject(raw)
-            s.gender = o.optString("gender", s.gender)
-            s.appearanceId = o.optString("appearanceId", s.appearanceId)
-            s.classId = o.optString("classId", s.classId)
-            s.notes = o.optString("notes", "")
-            fun arr(key: String): MutableList<String> {
-                val a = o.optJSONArray(key) ?: JSONArray()
-                return MutableList(a.length()) { i -> a.optString(i) }.filter { it.isNotBlank() }.toMutableList()
-            }
-            fun setArr(key: String): MutableSet<String> = arr(key).toMutableSet()
-            s.equippedSkills = arr("equippedSkills")
-            s.equippedEffects = arr("equippedEffects")
-            s.favoriteVoices = arr("favoriteVoices")
-            s.unlockedAppearances = setArr("unlockedAppearances")
-            s.unlockedEffects = setArr("unlockedEffects")
-            s.mapDiscoveries = setArr("mapDiscoveries")
-            s.radarFilters = setArr("radarFilters").ifEmpty { s.radarFilters }
-        } catch (_: Exception) {}
-        return ensureDefaults(ctx, s)
-    }
+    private fun prefs(ctx: Context) =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun ensureDefaults(ctx: Context, s: MascotProfileState): MascotProfileState {
-        val gender = runCatching { MascotGender.valueOf(s.gender) }.getOrDefault(MascotGender.MASCULINE)
-        if (s.appearanceId.isBlank()) s.appearanceId = MascotAppearanceCatalog.defaultFor(gender).id
-        if (s.unlockedAppearances.isEmpty()) {
-            MascotAppearanceCatalog.byGender(MascotGender.MASCULINE).take(2).forEach { s.unlockedAppearances.add(it.id) }
-            MascotAppearanceCatalog.byGender(MascotGender.FEMININE).take(2).forEach { s.unlockedAppearances.add(it.id) }
+    private fun parseState(o: JSONObject): MascotProfileState {
+        val s = MascotProfileState()
+        s.gender = o.optString("gender", s.gender)
+        s.appearanceId = o.optString("appearanceId", s.appearanceId)
+        s.classId = o.optString("classId", s.classId)
+        s.notes = o.optString("notes", "").take(1000)
+
+        fun arr(key: String): MutableList<String> {
+            val a = o.optJSONArray(key) ?: JSONArray()
+            return MutableList(a.length()) { i -> a.optString(i).trim() }.filter { it.isNotEmpty() }.toMutableList()
         }
-        if (s.unlockedEffects.isEmpty()) {
-            MascotRpgCatalog.effects.take(3).forEach { s.unlockedEffects.add(it.id) }
-        }
-        if (s.mapDiscoveries.isEmpty()) {
-            MascotWorldSystem.defaultZones().forEach { s.mapDiscoveries.add(it.id) }
-        }
-        save(ctx, s)
+        fun setArr(key: String): MutableSet<String> = arr(key).toMutableSet()
+
+        s.equippedSkills = arr("equippedSkills")
+        s.equippedEffects = arr("equippedEffects")
+        s.favoriteVoices = arr("favoriteVoices")
+        s.unlockedAppearances = setArr("unlockedAppearances")
+        s.unlockedEffects = setArr("unlockedEffects")
+        s.mapDiscoveries = setArr("mapDiscoveries")
+        s.radarFilters = setArr("radarFilters").ifEmpty { s.radarFilters }
         return s
     }
 
-    fun save(ctx: Context, s: MascotProfileState) {
-        try {
+    @Synchronized
+    fun load(ctx: Context): MascotProfileState {
+        val appCtx = ctx.applicationContext
+        val raw = prefs(appCtx).getString(KEY_STATE, null)
+            ?: return ensureDefaults(appCtx, MascotProfileState(), persistirSeMudar = true)
+        val obj = SafeReadingGuard.parseJsonSeguro(raw)
+            ?: return ensureDefaults(appCtx, MascotProfileState(), persistirSeMudar = true)
+        return ensureDefaults(appCtx, parseState(obj), persistirSeMudar = false)
+    }
+
+    private fun ensureDefaults(ctx: Context, s: MascotProfileState, persistirSeMudar: Boolean): MascotProfileState {
+        var alterado = persistirSeMudar
+        val gender = runCatching { MascotGender.valueOf(s.gender) }.getOrElse {
+            alterado = true
+            s.gender = MascotGender.MASCULINE.name
+            MascotGender.MASCULINE
+        }
+        if (s.appearanceId.isBlank()) {
+            s.appearanceId = MascotAppearanceCatalog.defaultFor(gender).id
+            alterado = true
+        }
+        if (s.unlockedAppearances.isEmpty()) {
+            MascotAppearanceCatalog.byGender(MascotGender.MASCULINE).take(2).forEach { s.unlockedAppearances.add(it.id) }
+            MascotAppearanceCatalog.byGender(MascotGender.FEMININE).take(2).forEach { s.unlockedAppearances.add(it.id) }
+            alterado = true
+        }
+        if (s.unlockedEffects.isEmpty()) {
+            MascotRpgCatalog.effects.take(3).forEach { s.unlockedEffects.add(it.id) }
+            alterado = true
+        }
+        if (s.mapDiscoveries.isEmpty()) {
+            MascotWorldSystem.defaultZones().forEach { s.mapDiscoveries.add(it.id) }
+            alterado = true
+        }
+        if (alterado) save(ctx, s)
+        return s
+    }
+
+    @Synchronized
+    fun save(ctx: Context, s: MascotProfileState, restoredAtMs: Long? = null) {
+        val appCtx = ctx.applicationContext
+        runCatching {
             val o = JSONObject().apply {
                 put("gender", s.gender)
                 put("appearanceId", s.appearanceId)
@@ -81,73 +105,38 @@ object MascotProgressSave {
                 put("unlockedEffects", JSONArray(s.unlockedEffects.toList()))
                 put("mapDiscoveries", JSONArray(s.mapDiscoveries.toList()))
                 put("radarFilters", JSONArray(s.radarFilters.toList()))
-                put("notes", s.notes)
+                put("notes", s.notes.take(1000))
                 put("savedAt", System.currentTimeMillis())
-                put("level", MascotGamerProgression.getStats(ctx).level)
+                if (restoredAtMs != null) put("restoredAt", restoredAtMs)
+                put("level", MascotGamerProgression.getStats(appCtx).level)
             }
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STATE, o.toString()).apply()
-        } catch (_: Exception) {}
+            prefs(appCtx).edit().putString(KEY_STATE, o.toString()).apply()
+        }
     }
 
+    @Synchronized
     fun update(ctx: Context, block: (MascotProfileState) -> Unit): MascotProfileState {
-        val s = load(ctx)
+        val appCtx = ctx.applicationContext
+        val s = load(appCtx)
         block(s)
-        save(ctx, s)
+        save(appCtx, s)
         return s
     }
 
-    fun exportJson(ctx: Context): String = try {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATE, "{}") ?: "{}"
-    } catch (_: Exception) { "{}" }
+    fun exportJson(ctx: Context): String =
+        runCatching { prefs(ctx).getString(KEY_STATE, "{}") ?: "{}" }.getOrDefault("{}")
 
-    /**
-     * Importa JSON do perfil (substitui estado salvo) com validação básica e normalização.
-     * Usado por backup/restore; retorna false em caso de erro.
-     */
+    @Synchronized
     fun importJson(ctx: Context, rawJson: String): Boolean {
+        val appCtx = ctx.applicationContext
+        val obj = SafeReadingGuard.parseJsonSeguro(rawJson.ifBlank { "{}" }) ?: return false
         return try {
-            val obj = JSONObject(if (rawJson.isBlank()) "{}" else rawJson)
-            // Mantém apenas campos esperados/seguros antes de persistir
-            val clean = MascotProfileState()
-            clean.gender = obj.optString("gender", clean.gender)
-            clean.appearanceId = obj.optString("appearanceId", clean.appearanceId)
-            clean.classId = obj.optString("classId", clean.classId)
-            clean.notes = obj.optString("notes", "")
-            fun arr(key: String): MutableList<String> {
-                val a = obj.optJSONArray(key) ?: JSONArray()
-                return MutableList(a.length()) { i -> a.optString(i) }.filter { it.isNotBlank() }.toMutableList()
-            }
-            fun setArr(key: String): MutableSet<String> = arr(key).toMutableSet()
-            clean.equippedSkills = arr("equippedSkills")
-            clean.equippedEffects = arr("equippedEffects")
-            clean.favoriteVoices = arr("favoriteVoices")
-            clean.unlockedAppearances = setArr("unlockedAppearances")
-            clean.unlockedEffects = setArr("unlockedEffects")
-            clean.mapDiscoveries = setArr("mapDiscoveries")
-            clean.radarFilters = setArr("radarFilters").ifEmpty { clean.radarFilters }
-
-            // Persistir e normalizar defaults (não grava segredos/tokens)
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STATE, JSONObject().apply {
-                put("gender", clean.gender)
-                put("appearanceId", clean.appearanceId)
-                put("classId", clean.classId)
-                put("equippedSkills", JSONArray(clean.equippedSkills))
-                put("equippedEffects", JSONArray(clean.equippedEffects))
-                put("favoriteVoices", JSONArray(clean.favoriteVoices))
-                put("unlockedAppearances", JSONArray(clean.unlockedAppearances.toList()))
-                put("unlockedEffects", JSONArray(clean.unlockedEffects.toList()))
-                put("mapDiscoveries", JSONArray(clean.mapDiscoveries.toList()))
-                put("radarFilters", JSONArray(clean.radarFilters.toList()))
-                put("notes", clean.notes)
-                put("savedAt", System.currentTimeMillis())
-                put("restoredAt", System.currentTimeMillis())
-            }.toString()).apply()
-
-            // Reaplica defaults/consistência e salva normalizado
-            ensureDefaults(ctx, clean)
+            val clean = parseState(obj)
+            ensureDefaults(appCtx, clean, persistirSeMudar = false)
+            save(appCtx, clean, restoredAtMs = System.currentTimeMillis())
             true
         } catch (_: Exception) {
             false
         }
     }
-}
+}

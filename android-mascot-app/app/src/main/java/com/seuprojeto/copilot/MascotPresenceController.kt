@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Controlador de Presença — 10/10)
  * ============================================================================
  */
 
@@ -13,14 +9,11 @@ package com.seuprojeto.copilot
 import android.animation.ValueAnimator
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.math.Scale
-
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -30,14 +23,15 @@ enum class PresenceState {
 }
 
 class MascotPresenceController(
-    private val windowManager: WindowManager,
-    private val rootContainer: android.view.View,
+    @Suppress("unused") private val windowManager: WindowManager,
+    private val rootContainer: View,
     private val params: WindowManager.LayoutParams,
     private val screenWidthProvider: () -> Int,
     private val baseScaleProvider: () -> Float = { 1f },
     /** Movimento único via SmoothMascotMotionController (sem spring paralelo). */
     private val onMoverSuave: (x: Float, y: Float) -> Unit = { _, _ -> }
 ) {
+    @Volatile
     var currentState: PresenceState = PresenceState.DOCKED_SENTINEL
         private set
 
@@ -46,15 +40,14 @@ class MascotPresenceController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var glanceRunnable: Runnable? = null
 
-    // Largura REAL da tela (acompanha a rotacao atual).
-    private val screenWidth: Int get() = screenWidthProvider()
+    private val screenWidth: Int get() = screenWidthProvider().coerceAtLeast(1)
 
     private fun poseScale(factor: Float): Scale {
         val s = baseScaleProvider() * factor
         return Scale(s, s, s)
     }
 
-    // Alterna entre Parado Vivo (DOCKED) e Movimento Livre (FREE) com 1 toque
+    /** Alterna entre Parado Vivo (DOCKED) e Movimento Livre (FREE) com 1 toque. */
     fun togglePresenceState(mascotNode: MascotPose?, onStateChanged: (PresenceState) -> Unit) {
         if (currentState == PresenceState.FREE_ROAMING) {
             enterDockedSentinelMode(mascotNode)
@@ -64,12 +57,11 @@ class MascotPresenceController(
         onStateChanged(currentState)
     }
 
-    // 1. Entra em Modo Estacionado Vivo (borda, compacto, mas vivo)
+    /** 1. Entra em Modo Estacionado Vivo (borda, compacto, mas vivo). */
     fun enterDockedSentinelMode(mascotNode: MascotPose?) {
         currentState = PresenceState.DOCKED_SENTINEL
 
         val isLeftCloser = (params.x + params.width / 2) < (screenWidth / 2)
-        // Mantém ~42% do rosto VISÍVEL na borda — nunca some totalmente da tela.
         val visivel = (params.width * 0.42f).toInt().coerceAtLeast(48)
         val targetEdgeX = if (isLeftCloser) {
             -(params.width - visivel).toFloat()
@@ -78,6 +70,7 @@ class MascotPresenceController(
         }
         onMoverSuave(targetEdgeX, params.y.toFloat())
 
+        rootContainer.animate().cancel()
         rootContainer.animate().alpha(0.78f).setDuration(300L).start()
         mascotNode?.scale = poseScale(0.85f)
         val watchAngle = if (isLeftCloser) 22f else -22f
@@ -86,17 +79,18 @@ class MascotPresenceController(
         startOrganicIdleLife(mascotNode)
     }
 
-    // 2. Libera todos os movimentos novamente ao tocar nele
+    /** 2. Libera todos os movimentos novamente ao tocar nele. */
     fun enterFreeRoamingMode(mascotNode: MascotPose?) {
         currentState = PresenceState.FREE_ROAMING
 
+        rootContainer.animate().cancel()
         rootContainer.animate().alpha(1.0f).setDuration(250L).start()
         mascotNode?.scale = poseScale(1.0f)
         mascotNode?.rotation = Rotation(0f, 0f, 0f)
 
         val pullInsideX = when {
             params.x < 0 -> 40f
-            params.x > screenWidth - params.width -> (screenWidth - params.width - 40).toFloat()
+            params.x > screenWidth - params.width -> (screenWidth - params.width - 40).coerceAtLeast(0).toFloat()
             else -> params.x.toFloat()
         }
         onMoverSuave(pullInsideX, params.y.toFloat())
@@ -104,12 +98,11 @@ class MascotPresenceController(
         startOrganicIdleLife(mascotNode)
     }
 
-    // 3. Pulso de vida orgânico (nunca parece morto, mesmo estacionado)
+    /** 3. Pulso de vida orgânico (nunca parece morto, mesmo estacionado). */
     fun startOrganicIdleLife(mascotNode: MascotPose?) {
         stopOrganicIdleLife()
         if (mascotNode == null) return
 
-        // Respiração sutil (expansão torácica)
         lifePulseAnimator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
             duration = 3200L
             repeatCount = ValueAnimator.INFINITE
@@ -124,19 +117,19 @@ class MascotPresenceController(
             start()
         }
 
-        // Micro-olhadas curiosas em intervalos humanos (3s a 6s)
-        glanceRunnable = object : Runnable {
+        val r = object : Runnable {
             override fun run() {
+                if (!rootContainer.isAttachedToWindow) return
                 triggerNaturalGlance(mascotNode)
                 val next = Random.nextLong(3000L, 6000L)
                 mainHandler.postDelayed(this, next)
             }
         }
-        mainHandler.postDelayed(glanceRunnable!!, 2500L)
+        glanceRunnable = r
+        mainHandler.postDelayed(r, 2500L)
     }
 
     private fun triggerNaturalGlance(mascotNode: MascotPose) {
-        // Micro-oscilação do corpo como se olhasse a tela
         glanceAnimator?.cancel()
         val baseRotation = if (currentState == PresenceState.DOCKED_SENTINEL) {
             if (params.x + params.width / 2 < screenWidth / 2) 22f else -22f
@@ -152,7 +145,7 @@ class MascotPresenceController(
                 val p = anim.animatedValue as Float
                 val ease = sin(p * Math.PI.toFloat())
                 mascotNode.rotation = Rotation(
-                    0f + glanceX * ease,
+                    glanceX * ease,
                     baseRotation + glanceY * ease,
                     0f
                 )
@@ -162,8 +155,12 @@ class MascotPresenceController(
     }
 
     fun stopOrganicIdleLife() {
+        runCatching { rootContainer.animate().cancel() }
         lifePulseAnimator?.cancel()
+        lifePulseAnimator = null
         glanceAnimator?.cancel()
+        glanceAnimator = null
         glanceRunnable?.let { mainHandler.removeCallbacks(it) }
+        glanceRunnable = null
     }
 }

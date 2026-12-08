@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Pré-visualização de trajes)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Pré-visualização de Trajes — 10/10)
  * ============================================================================
  */
 
@@ -16,10 +12,6 @@ import android.graphics.Canvas
 import android.view.View
 import kotlin.math.min
 
-/**
- * Mini mascote renderizado ao vivo — usado na Galeria de Trajes/Classes.
- * Desenha o tipo passado com a paleta/gênero atuais do usuário.
- */
 class MascotPreviewView(
     context: Context,
     private val tipo: TiposMascote,
@@ -33,7 +25,7 @@ class MascotPreviewView(
     init {
         isClickable = false
         isFocusable = false
-        startLifeLoop()
+        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     private fun startLifeLoop() {
@@ -41,9 +33,17 @@ class MascotPreviewView(
         animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
             duration = 3200L
             repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
             start()
         }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startLifeLoop()
     }
 
     override fun onDetachedFromWindow() {
@@ -54,11 +54,11 @@ class MascotPreviewView(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        if (w <= 0f) return
-        val cx = w / 2f
-        val cy = w * 0.56f
-        val r = w * 0.40f
+        val dim = min(width, height).toFloat()
+        if (dim <= 0f) return
+        val cx = width / 2f
+        val cy = height * 0.56f
+        val r = dim * 0.40f
 
         MascoteArte.desenhar(
             canvas, cx, cy, r,
@@ -66,7 +66,7 @@ class MascotPreviewView(
             1f,
             phase,
             0f,
-            0,
+            tipo.ordinal,
             null
         )
     }

@@ -1,6 +1,5 @@
 /**
- * Catálogo RPG expandido: classes, habilidades, efeitos e filtros.
- * Compatível com mascote flutuante e progressão do app.
+ * Catálogo RPG expandido: classes, habilidades, efeitos e filtros (10/10).
  */
 package com.seuprojeto.copilot
 
@@ -18,7 +17,7 @@ data class RpgClassDef(
 data class RpgSkillDef(
     val id: String,
     val name: String,
-    val classId: String?, // null = geral
+    val classId: String?,
     val levelReq: Int,
     val cooldownSec: Int,
     val description: String,
@@ -28,7 +27,7 @@ data class RpgSkillDef(
 data class RpgEffectDef(
     val id: String,
     val name: String,
-    val type: String, // aura, trail, burst, shield, scan, heal, buff
+    val type: String,
     val rarity: Rarity,
     val description: String,
     val visualHint: String
@@ -79,5 +78,11 @@ object MascotRpgCatalog {
         RpgEffectDef("singularidade", "Singularidade", "burst", Rarity.MITICO, "Efeito supremo de distorção e brilho.", "void")
     )
 
-    fun classById(id: String?): RpgClassDef? = classes.firstOrNull { it.id == id }
-}
+    private val classesById: Map<String, RpgClassDef> by lazy { classes.associateBy { it.id } }
+    private val skillsById: Map<String, RpgSkillDef> by lazy { skills.associateBy { it.id } }
+    private val effectsById: Map<String, RpgEffectDef> by lazy { effects.associateBy { it.id } }
+
+    fun classById(id: String?): RpgClassDef? = if (id.isNullOrBlank()) null else classesById[id.trim()]
+    fun skillById(id: String?): RpgSkillDef? = if (id.isNullOrBlank()) null else skillsById[id.trim()]
+    fun effectById(id: String?): RpgEffectDef? = if (id.isNullOrBlank()) null else effectsById[id.trim()]
+}
