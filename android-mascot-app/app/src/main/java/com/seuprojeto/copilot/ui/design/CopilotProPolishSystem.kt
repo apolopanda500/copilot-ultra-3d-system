@@ -82,7 +82,7 @@ object CopilotProPolishSystem {
                 includeFontPadding = false
                 setTextColor(
                     if (statusOnline) Color.parseColor(COR_ONLINE)
-                    else Color.parseColor(COR_TEXTO_MUTED)
+                    else temaGlobal.textSecondary()
                 )
                 setPadding(dp(context, 10), 0, dp(context, 10), 0)
                 gravity = Gravity.CENTER
@@ -90,8 +90,8 @@ object CopilotProPolishSystem {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(context, 20).toFloat()
-                    setColor(temaGlobal.bgCard())
-                    setStroke(1, Color.parseColor("#1E293B"))
+                    setColor(temaGlobal.bgInput())
+                    setStroke(1, temaGlobal.borderCard())
                 }
             }
 
@@ -141,7 +141,11 @@ object CopilotProPolishSystem {
         val tema = runCatching { AppGlobalThemeEngine.obterTemaAtual(context) }.getOrNull()
         val corPrimaria = tema?.accent() ?: Color.parseColor(COR_PRIMARIA)
         val corInativa = tema?.textSecondary() ?: Color.parseColor("#64748B")
-        val corFundoAtivo = if (tema?.isLight == true) Color.parseColor("#E0F2FE") else Color.parseColor(COR_ATIVO_FUNDO)
+        val corFundoAtivo = when {
+            tema == null -> Color.parseColor(COR_ATIVO_FUNDO)
+            tema.isLight -> Color.parseColor("#E0F2FE")
+            else -> tema.bgInput() // Ultra Dark/outros dark: superfície escura, não clara
+        }
         view.typeface = if (ativa) FONTE_UI_BOLD else FONTE_UI_LIMPA
         view.setTextColor(if (ativa) corPrimaria else corInativa)
         view.background = if (ativa) {

@@ -200,11 +200,20 @@ object AppGlobalThemeEngine {
                     maxOf(Color.red(it), Color.green(it), Color.blue(it)) -
                         minOf(Color.red(it), Color.green(it), Color.blue(it))
                 } ?: 0
-                val botaoDeDestaque = tema.isLight && corFundoOriginal != null &&
-                    Color.alpha(corFundoOriginal) > 200 && satOrig > 60 && lumOrig < 0.45
+                val botaoDeDestaque = corFundoOriginal != null &&
+                    Color.alpha(corFundoOriginal) > 200 && satOrig > 60 && lumOrig in 0.18..0.62
+                val fundoClaroDemaisNoDark = !tema.isLight && corFundoOriginal != null &&
+                    Color.alpha(corFundoOriginal) > 180 && lumOrig > 0.62 && satOrig < 70
                 if (botaoDeDestaque) {
-                    // Preserva botões de marca (verde/azul/âmbar) em vez de deixá-los cinza.
+                    // Preserva botões de marca/CTA (verde/azul/âmbar/roxo) em ambos temas.
                     fundoAtualEhClaro = lumOrig > 0.52
+                } else if (fundoClaroDemaisNoDark) {
+                    // Ultra Dark: botões secundários/neutros claros viram superfície escura.
+                    try {
+                        bg.setColor(tema.bgInput())
+                        bg.setStroke(2, tema.borderCard())
+                        fundoAtualEhClaro = false
+                    } catch (_: Exception) {}
                 } else if (lumOrig < 0.25 || lumOrig > 0.78 || corFundoOriginal == null) {
                     try {
                         bg.setColor(tema.bgCard())
@@ -249,18 +258,32 @@ object AppGlobalThemeEngine {
 
                 if (bg is GradientDrawable && corFundoOriginal != null) {
                     val lumBg = luminancia(corFundoOriginal)
+                    val satBg = maxOf(Color.red(corFundoOriginal), Color.green(corFundoOriginal), Color.blue(corFundoOriginal)) -
+                        minOf(Color.red(corFundoOriginal), Color.green(corFundoOriginal), Color.blue(corFundoOriginal))
+                    val destaque = Color.alpha(corFundoOriginal) > 200 && satBg > 60 && lumBg in 0.18..0.62
                     if (tema.isLight && lumBg < 0.24) {
                         bg.setColor(tema.bgInput())
                         bg.setStroke(2, tema.borderCard())
                         fundoAtualEhClaro = true
+                    } else if (!tema.isLight && lumBg > 0.62 && satBg < 70 && !destaque) {
+                        // Ultra Dark: botão/chip neutro claro -> superfície escura legível.
+                        bg.setColor(tema.bgInput())
+                        bg.setStroke(2, tema.borderCard())
+                        fundoAtualEhClaro = false
                     } else {
                         fundoAtualEhClaro = lumBg > 0.52
                     }
                 } else if (bg is ColorDrawable && Color.alpha(bg.color) > 180) {
                     val lumBg = luminancia(bg.color)
+                    val satBg = maxOf(Color.red(bg.color), Color.green(bg.color), Color.blue(bg.color)) -
+                        minOf(Color.red(bg.color), Color.green(bg.color), Color.blue(bg.color))
+                    val destaque = satBg > 60 && lumBg in 0.18..0.62
                     if (tema.isLight && lumBg < 0.24) {
                         view.setBackgroundColor(tema.bgBar())
                         fundoAtualEhClaro = true
+                    } else if (!tema.isLight && lumBg > 0.62 && satBg < 70 && !destaque) {
+                        view.setBackgroundColor(tema.bgInput())
+                        fundoAtualEhClaro = false
                     } else {
                         fundoAtualEhClaro = lumBg > 0.52
                     }
