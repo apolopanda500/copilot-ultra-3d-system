@@ -1,15 +1,13 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (RPG Levels, Skills & Trader Academy)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
+ * PROJETO: Copilot Ultra 3D System (RPG Levels, Skills & Academy — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.content.Context
+import java.util.Locale
 
 data class MascotStats(
     val level: Int,
@@ -65,15 +63,35 @@ object MascotGamerProgression {
         10 to 2500
     )
 
-    fun addXp(context: Context, xpGained: Int, attributeType: String = "INT"): Pair<Boolean, MascotStats> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        var level = prefs.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
-        var xp = prefs.getInt("xp", 0) + xpGained.coerceAtLeast(0)
-        var statInt = prefs.getInt("stat_int", 10)
-        var statAgi = prefs.getInt("stat_agi", 10)
-        var statPre = prefs.getInt("stat_pre", 10)
+    private val SKILLS_CATALOG = listOf(
+        "Caçador de Anúncios" to 1,
+        "Pulso de Radar" to 1,
+        "Mapa Tático Básico" to 2,
+        "Sintonia Neural" to 3,
+        "Barreira de Segurança" to 4,
+        "Mestre de Setups" to 5,
+        "Análise Avançada" to 6,
+        "Orquestração Autônoma" to 7,
+        "Sobrecarga Ultra" to 8,
+        "Visão Total de Radar/Mapa" to 9,
+        "Forma Suprema" to 10
+    )
 
-        when (attributeType) {
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun addXp(context: Context, xpGained: Int, attributeType: String = "INT"): Pair<Boolean, MascotStats> {
+        val appCtx = context.applicationContext
+        val ganho = xpGained.coerceAtLeast(0)
+        val sp = prefs(appCtx)
+        var level = sp.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
+        var xp = sp.getInt("xp", 0).coerceAtLeast(0) + ganho
+        var statInt = sp.getInt("stat_int", 10)
+        var statAgi = sp.getInt("stat_agi", 10)
+        var statPre = sp.getInt("stat_pre", 10)
+
+        when (attributeType.trim().uppercase(Locale.ROOT)) {
             "INT" -> statInt += 2
             "AGI" -> statAgi += 2
             "PRE" -> statPre += 2
@@ -87,10 +105,11 @@ object MascotGamerProgression {
         }
         if (level >= MAX_LEVEL) {
             level = MAX_LEVEL
-            if (xp > requiredXP(level)) xp = requiredXP(level)
+            val cap = requiredXP(level)
+            if (xp > cap) xp = cap
         }
 
-        prefs.edit()
+        sp.edit()
             .putInt("level", level)
             .putInt("xp", xp)
             .putInt("stat_int", statInt)
@@ -98,45 +117,35 @@ object MascotGamerProgression {
             .putInt("stat_pre", statPre)
             .apply()
 
-        MascotInventory.addXpHoje(context, xpGained.coerceAtLeast(0))
-        MissionEngine.registrar(context, "xp", xpGained.coerceAtLeast(0))
+        if (ganho > 0) {
+            runCatching { MascotInventory.addXpHoje(appCtx, ganho) }
+            runCatching { MissionEngine.registrar(appCtx, "xp", ganho) }
+        }
 
-        return Pair(leveledUp, getStats(context))
+        return Pair(leveledUp, getStats(appCtx))
     }
 
-    private fun requiredXP(level: Int): Int = levelRequirements[level.coerceIn(MIN_LEVEL, MAX_LEVEL)] ?: 100
+    private fun requiredXP(level: Int): Int =
+        levelRequirements[level.coerceIn(MIN_LEVEL, MAX_LEVEL)] ?: 100
 
     fun getStats(context: Context): MascotStats {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val level = prefs.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
-        val xp = prefs.getInt("xp", 0).coerceAtLeast(0)
+        val sp = prefs(context)
+        val level = sp.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
+        val xp = sp.getInt("xp", 0).coerceAtLeast(0)
         return MascotStats(
             level = level,
             currentXp = xp,
             xpToNextLevel = requiredXP(level),
-            statInteligencia = prefs.getInt("stat_int", 10),
-            statAgilidade = prefs.getInt("stat_agi", 10),
-            statPrecisao = prefs.getInt("stat_pre", 10),
+            statInteligencia = sp.getInt("stat_int", 10),
+            statAgilidade = sp.getInt("stat_agi", 10),
+            statPrecisao = sp.getInt("stat_pre", 10),
             rankTitle = levelNames[level] ?: "Aprendiz Cibernético"
         )
     }
 
     fun getUnlockedSkills(context: Context): List<Pair<String, Int>> {
         val level = getStats(context).level
-        val all = listOf(
-            "Caçador de Anúncios" to 1,
-            "Pulso de Radar" to 1,
-            "Mapa Tático Básico" to 2,
-            "Sintonia Neural" to 3,
-            "Barreira de Segurança" to 4,
-            "Mestre de Setups" to 5,
-            "Análise Avançada" to 6,
-            "Orquestração Autônoma" to 7,
-            "Sobrecarga Ultra" to 8,
-            "Visão Total de Radar/Mapa" to 9,
-            "Forma Suprema" to 10
-        )
-        return all.filter { (_, req) -> level >= req }
+        return SKILLS_CATALOG.filter { (_, req) -> level >= req }
     }
 
     fun getRankTitle(context: Context): String = getStats(context).rankTitle
@@ -145,4 +154,4 @@ object MascotGamerProgression {
         val level = getStats(context).level
         return levelDescriptions[level] ?: "Evolua para desbloquear novos recursos."
     }
-}
+}

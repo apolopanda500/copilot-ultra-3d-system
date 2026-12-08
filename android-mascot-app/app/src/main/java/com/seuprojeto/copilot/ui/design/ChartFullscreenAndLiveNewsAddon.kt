@@ -268,13 +268,14 @@ object ChartFullscreenAndLiveNewsAddon {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        row.addView(TextView(context).apply {
+        val lblStatusTf = TextView(context).apply {
             text = simboloAtual
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.accent())
             setPadding(dp(context, 4), 0, dp(context, 10), 0)
-        })
+        }
+        row.addView(lblStatusTf)
 
         var emPaisagem = false
         val btnGirar = pill("Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {}
@@ -289,10 +290,22 @@ object ChartFullscreenAndLiveNewsAddon {
         }
         row.addView(btnGirar)
 
+        val tfInicialCanon = com.seuprojeto.copilot.MarketData.timeframeIdCanonico(
+            context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                .getString("tf_ativo", "1d") ?: "1d"
+        )
+        var requisicaoTfSeq = 0
+
         val tfs = listOf("1m", "5m", "10m", "15m", "30m", "1H", "2H", "4H", "12H", "1D", "1S", "1M")
         val tfButtons = LinkedHashMap<String, TextView>()
         for (tf in tfs) {
-            val btnTf = pill(tf, Color.parseColor("#CBD5E1"), Color.parseColor("#131C2E")) {
+            val tfCanon = com.seuprojeto.copilot.MarketData.timeframeIdCanonico(tf)
+            val ativoInicial = (tfCanon == tfInicialCanon)
+            val btnTf = pill(
+                tf,
+                if (ativoInicial) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"),
+                if (ativoInicial) Color.parseColor("#00E5FF") else Color.parseColor("#131C2E")
+            ) {
                 tfButtons.forEach { (k, v) ->
                     if (k == tf) {
                         aplicarEstiloPill(v, Color.parseColor("#04101C"), Color.parseColor("#00E5FF"), Color.WHITE)
@@ -300,9 +313,42 @@ object ChartFullscreenAndLiveNewsAddon {
                         aplicarEstiloPill(v, Color.parseColor("#CBD5E1"), Color.parseColor("#131C2E"))
                     }
                 }
-                onTrocarTimeframe(tf)
-                chartView.postInvalidate()
-                chartView.invalidate()
+                context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                    .edit().putString("tf_ativo", tfCanon).apply()
+
+                val seq = ++requisicaoTfSeq
+                lblStatusTf.text = "$simboloAtual · $tf ⏳"
+                runCatching { onTrocarTimeframe(tf) }
+
+                // Busca os candles REAIS do novo timeframe e injeta direto no chartView da tela cheia
+                Thread {
+                    val candles = runCatching {
+                        com.seuprojeto.copilot.MarketData.fetchCandles(
+                            displaySymbol = simboloAtual,
+                            timeframeId = tfCanon,
+                            force = false,
+                            context = context.applicationContext
+                        )
+                    }.getOrNull()
+
+                    chartView.post {
+                        if (!dialog.isShowing || seq != requisicaoTfSeq) return@post
+                        if (candles != null && candles.valido) {
+                            val rotulo = runCatching {
+                                com.seuprojeto.copilot.MarketData.timeframe(candles.timeframe).rotulo
+                            }.getOrDefault(tf)
+                            chartView.setCandles(
+                                candles.open, candles.high, candles.low, candles.close,
+                                candles.volume, candles.times, candles.fonte, rotulo
+                            )
+                            lblStatusTf.text = "$simboloAtual · $rotulo"
+                        } else {
+                            lblStatusTf.text = "$simboloAtual · $tf (sem dados)"
+                        }
+                        chartView.postInvalidate()
+                        chartView.invalidate()
+                    }
+                }.start()
             }
             tfButtons[tf] = btnTf
             row.addView(btnTf)

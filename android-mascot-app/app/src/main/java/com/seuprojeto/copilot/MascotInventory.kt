@@ -1,16 +1,13 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Inventário RPG + Missões Diárias)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
+ * PROJETO: Copilot Ultra 3D System (Inventário RPG + Missões Diárias — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.content.Context
+import com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem
 
 data class InventarioItem(
     val id: String,
@@ -41,7 +38,6 @@ object MascotInventory {
 
     private const val PREFS = "copilot_rpg_progression"
 
-    /** Catálogo de equipamentos (tiers, stats, unlock por nível). */
     val ITENS: List<InventarioItem> = listOf(
         InventarioItem("selo_pressao", "Selo de Pressão", "Comum", "Acessório",
             "Interruptor de pressão confiável. +2 INT.", 2, 0, 0, 0, 0, 1, "◆"),
@@ -57,143 +53,155 @@ object MascotInventory {
             "Soberania absoluta. +20% CRIT. +2 INT.", 2, 0, 0, 20, 0, 10, "👑")
     )
 
-    fun porId(id: String): InventarioItem? = ITENS.find { it.id == id }
+    private val itensPorId: Map<String, InventarioItem> by lazy { ITENS.associateBy { it.id } }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun porId(id: String): InventarioItem? = itensPorId[id]
 
     fun desbloqueados(level: Int): List<InventarioItem> = ITENS.filter { it.nivel <= level }
 
-    /** IDs dos itens equipados, delimitados por vírgula. */
     fun equipados(context: Context): List<String> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return prefs.getString("equipped_items", "selo_pressao")
-            ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        return prefs(context).getString("equipped_items", "selo_pressao")
+            ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() && itensPorId.containsKey(it) }
+            ?: emptyList()
     }
 
-    fun equipar(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val atual = equipados(context).toMutableList()
-        // Substitui item do mesmo slot; máximo 6 equipados
-        val slot = porId(id)?.slot
-        val novo = atual.filter { porId(it)?.slot != slot } + id
-        prefs.edit().putString("equipped_items", novo.joinToString(",")).apply()
+    @Synchronized
+    fun equipar(context: Context, id: String): Boolean {
+        val appCtx = context.applicationContext
+        val item = porId(id) ?: return false
+        val nivelAtual = MascotGamerProgression.getStats(appCtx).level
+        if (item.nivel > nivelAtual) return false
+
+        val atual = equipados(appCtx)
+        val novo = (atual.filter { porId(it)?.slot != item.slot } + id).takeLast(6)
+        prefs(appCtx).edit().putString("equipped_items", novo.joinToString(",")).apply()
+        return true
     }
 
+    @Synchronized
     fun desequipar(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val novo = equipados(context).filterNot { it == id }
-        prefs.edit().putString("equipped_items", novo.joinToString(",")).apply()
+        val appCtx = context.applicationContext
+        val novo = equipados(appCtx).filterNot { it == id }
+        prefs(appCtx).edit().putString("equipped_items", novo.joinToString(",")).apply()
     }
 
     // ---------- BÔNUS DE EQUIPAMENTO ----------
 
-    fun bonusInt(context: Context): Int = ITENS.filter { equipados(context).contains(it.id) }.sumOf { it.bonusInt }
-    fun bonusAgi(context: Context): Int = ITENS.filter { equipados(context).contains(it.id) }.sumOf { it.bonusAgi }
-    fun bonusPre(context: Context): Int = ITENS.filter { equipados(context).contains(it.id) }.sumOf { it.bonusPre }
-    fun bonusCrit(context: Context): Int = ITENS.filter { equipados(context).contains(it.id) }.sumOf { it.bonusCritPct }
-    fun bonusDef(context: Context): Int = ITENS.filter { equipados(context).contains(it.id) }.sumOf { it.crit }
-
-    // ---------- MISSÕES DIÁRIAS ----------
-
-    private fun hoje(): String {
-        val cal = java.util.Calendar.getInstance()
-        return "%04d-%02d-%02d".format(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+    private fun itensEquipados(context: Context): List<InventarioItem> {
+        val ids = equipados(context).toSet()
+        return ITENS.filter { it.id in ids }
     }
 
-    /** XP ganho hoje — acumulado enquanto o dia permanece igual. */
+    fun bonusInt(context: Context): Int = itensEquipados(context).sumOf { it.bonusInt }
+    fun bonusAgi(context: Context): Int = itensEquipados(context).sumOf { it.bonusAgi }
+    fun bonusPre(context: Context): Int = itensEquipados(context).sumOf { it.bonusPre }
+    fun bonusCrit(context: Context): Int = itensEquipados(context).sumOf { it.bonusCritPct }
+    fun bonusDef(context: Context): Int = itensEquipados(context).sumOf { it.crit }
+
+    // ---------- MISSÕES DIÁRIAS (HORÁRIO OFICIAL DE BRASÍLIA) ----------
+
+    private fun hoje(): String = MissionEngine.hojeSP()
+
     fun xpHoje(context: Context): Int {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = prefs(context)
         val dia = hoje()
-        if (prefs.getString("xp_dia", null) != dia) {
-            prefs.edit().putString("xp_dia", dia).putInt("xp_hoje", 0).apply()
+        if (sp.getString("xp_dia", null) != dia) {
+            sp.edit().putString("xp_dia", dia).putInt("xp_hoje", 0).apply()
             return 0
         }
-        return prefs.getInt("xp_hoje", 0)
+        return sp.getInt("xp_hoje", 0)
     }
 
+    @Synchronized
     fun addXpHoje(context: Context, xp: Int) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ganho = xp.coerceAtLeast(0)
+        if (ganho == 0) return
+        val sp = prefs(context)
         val dia = hoje()
-        val atual = if (prefs.getString("xp_dia", null) == dia) prefs.getInt("xp_hoje", 0) else {
-            prefs.edit().putString("xp_dia", dia).putInt("xp_hoje", 0).apply(); 0
-        }
-        prefs.edit().putInt("xp_hoje", atual + xp).apply()
+        val atual = if (sp.getString("xp_dia", null) == dia) sp.getInt("xp_hoje", 0) else 0
+        sp.edit().putString("xp_dia", dia).putInt("xp_hoje", atual + ganho).apply()
     }
 
-    /** IDs de missões concluídas hoje (para anti-claim-duplo). */
     fun missoesConcluidasHoje(context: Context): List<String> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = prefs(context)
         val dia = hoje()
-        return prefs.getString("missoes_$dia", null)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        return sp.getString("missoes_$dia", null)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
     }
 
+    @Synchronized
     fun marcarMissaoConcluida(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = prefs(context)
         val dia = hoje()
+        val chaveHoje = "missoes_$dia"
         val atual = missoesConcluidasHoje(context).toMutableList()
         if (!atual.contains(id)) {
             atual.add(id)
-            prefs.edit().putString("missoes_$dia", atual.joinToString(",")).apply()
+            val ed = sp.edit().putString(chaveHoje, atual.joinToString(","))
+            for (k in sp.all.keys) {
+                if (k.startsWith("missoes_") && k != chaveHoje) ed.remove(k)
+            }
+            ed.apply()
         }
     }
 
-    /**
-     * Resgata a recompensa de uma missão diária concluída. Anti-claim: só uma
-     * vez por dia e somente se o progresso real atingiu o alvo.
-     */
+    @Synchronized
     fun reclamarMissao(context: Context, missao: MissaoDiaria): String {
-        if (missoesConcluidasHoje(context).contains(missao.id)) {
+        val appCtx = context.applicationContext
+        if (missoesConcluidasHoje(appCtx).contains(missao.id)) {
             return "✅ Missão \"${missao.titulo}\" já foi resgatada hoje."
         }
-        val progresso = try { missao.progresso() } catch (_: Exception) { 0 }
+        val progresso = runCatching { missao.progresso() }.getOrDefault(0)
         if (progresso < missao.alvo) {
             return "🎯 Missão \"${missao.titulo}\" em andamento: $progresso/${missao.alvo}."
         }
-        marcarMissaoConcluida(context, missao.id)
-        try {
-            com.seuprojeto.copilot.domain.rpg.MasterProgressionSystem.adicionarXp(
-                context,
-                missao.recompensaXp,
-                "Missão diária: ${missao.titulo}"
-            )
-        } catch (_: Exception) {}
-        try {
-            MascotGamerProgression.addXp(context, missao.recompensaXp, "INT")
-        } catch (_: Exception) {}
+        marcarMissaoConcluida(appCtx, missao.id)
+        runCatching {
+            MasterProgressionSystem.adicionarXp(appCtx, missao.recompensaXp, "Missão diária: ${missao.titulo}")
+        }
+        runCatching {
+            MascotGamerProgression.addXp(appCtx, missao.recompensaXp, "INT")
+        }
         return "🎁 Missão \"${missao.titulo}\" resgatada · +${missao.recompensaXp} XP."
     }
 
-    /** 3 missões diárias com progresso real. */
-    fun missoes(context: Context): List<MissaoDiaria> = listOf(
-        MissaoDiaria(
-            id = "cmd_1",
-            titulo = "Execute 1 comando real no Terminal",
-            desc = "Use o Terminal para uma tarefa real hoje.",
-            recompensaXp = 20,
-            alvo = 1,
-            progresso = { MissionEngine.progresso(context, "cmds", MissionPeriodo.DIA) },
-        ),
-        MissaoDiaria(
-            id = "videos_3",
-            titulo = "Assista e complete 3 vídeos",
-            desc = "Complete 3 recompensas de streaming do dia.",
-            recompensaXp = 25,
-            alvo = 3,
-            progresso = { CopilotSettings.tarefasRecompensasHoje },
-        ),
-        MissaoDiaria(
-            id = "ads_5",
-            titulo = "Feche 5 anúncios irritantes",
-            desc = "Ajude a limpar a tela fechando anúncios chatos.",
-            recompensaXp = 30,
-            alvo = 5,
-            progresso = { CopilotSettings.adsFechadosHoje },
-        ),
-        MissaoDiaria(
-            id = "xp_60",
-            titulo = "Acumule 60 XP hoje",
-            desc = "Ganhe XP de qualquer fonte hoje.",
-            recompensaXp = 40,
-            alvo = 60,
-            progresso = { xpHoje(context) },
+    fun missoes(context: Context): List<MissaoDiaria> {
+        val appCtx = context.applicationContext
+        return listOf(
+            MissaoDiaria(
+                id = "cmd_1",
+                titulo = "Execute 1 comando real no Terminal",
+                desc = "Use o Terminal para uma tarefa real hoje.",
+                recompensaXp = 20,
+                alvo = 1,
+                progresso = { MissionEngine.progresso(appCtx, "cmds", MissionPeriodo.DIA) },
+            ),
+            MissaoDiaria(
+                id = "videos_3",
+                titulo = "Assista e complete 3 vídeos",
+                desc = "Complete 3 recompensas de streaming do dia.",
+                recompensaXp = 25,
+                alvo = 3,
+                progresso = { CopilotSettings.tarefasRecompensasHoje },
+            ),
+            MissaoDiaria(
+                id = "ads_5",
+                titulo = "Feche 5 anúncios irritantes",
+                desc = "Ajude a limpar a tela fechando anúncios chatos.",
+                recompensaXp = 30,
+                alvo = 5,
+                progresso = { CopilotSettings.adsFechadosHoje },
+            ),
+            MissaoDiaria(
+                id = "xp_60",
+                titulo = "Acumule 60 XP hoje",
+                desc = "Ganhe XP de qualquer fonte hoje.",
+                recompensaXp = 40,
+                alvo = 60,
+                progresso = { xpHoje(appCtx) },
+            )
         )
-    )
+    }
 }

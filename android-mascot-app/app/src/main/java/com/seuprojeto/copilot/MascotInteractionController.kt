@@ -2,17 +2,22 @@ package com.seuprojeto.copilot
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import com.seuprojeto.copilot.data.memory.HumanMirroringEngine
 import io.github.sceneview.math.Rotation
 import kotlin.math.hypot
 
 class MascotInteractionController(
-    private val context: Context,
+    context: Context,
     private val windowManager: WindowManager,
     private val rootContainer: View,
     private val params: WindowManager.LayoutParams,
@@ -24,14 +29,14 @@ class MascotInteractionController(
     private val onRelease: () -> Unit = {},
     /** 2 toques: ativa comando por voz. */
     private val onMicAtivado: () -> Unit = {},
-    /** Mantido por compatibilidade; nao usado no novo gesto simplificado. */
     private val onToggleRestCorner: () -> Unit = {},
     private val isResting: () -> Boolean = { false },
     /** 1 toque: abre mini teclado para comando escrito. */
     private val onSingleTap: () -> Unit = {},
-    /** Soltar apos arraste: ancora no canto mais proximo. */
+    /** Soltar após arraste: ancora no canto mais próximo. */
     private val onSnapToCorner: (() -> Unit)? = null,
 ) {
+    private val appContext = context.applicationContext
     private var initialX = 0
     private var initialY = 0
     private var initialTouchX = 0f
@@ -45,65 +50,67 @@ class MascotInteractionController(
     private var processarToques: Runnable? = null
 
     private fun screenBounds(): Pair<Int, Int> {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val b = windowManager.currentWindowMetrics.bounds
             b.width() to b.height()
         } else {
             @Suppress("DEPRECATION")
-            val dm = android.util.DisplayMetrics()
-            windowManager.defaultDisplay.getRealMetrics(dm)
+            val dm = DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) }
             dm.widthPixels to dm.heightPixels
         }
     }
 
+    private fun marginPx(): Int = (12 * appContext.resources.displayMetrics.density).toInt()
+
     private fun clampX(x: Int, width: Int): Int {
         val (sw, _) = screenBounds()
-        return x.coerceIn(0, (sw - width).coerceAtLeast(0))
+        val m = marginPx()
+        return x.coerceIn(m, (sw - width - m).coerceAtLeast(m))
     }
 
     private fun clampY(y: Int, height: Int): Int {
         val (_, sh) = screenBounds()
-        return y.coerceIn(0, (sh - height).coerceAtLeast(0))
+        val m = marginPx()
+        return y.coerceIn(m, (sh - height - m).coerceAtLeast(m))
     }
 
     private fun snapToNearestCorner() {
         if (onSnapToCorner != null) {
-            try { onSnapToCorner.invoke() } catch (_: Exception) {}
+            runCatching { onSnapToCorner?.invoke() }
             return
         }
-        try {
+        runCatching {
             val (sw, sh) = screenBounds()
-            val margin = (16 * context.resources.displayMetrics.density).toInt()
+            val margin = (16 * appContext.resources.displayMetrics.density).toInt()
             val maxX = (sw - params.width - margin).coerceAtLeast(margin)
             val maxY = (sh - params.height - margin).coerceAtLeast(margin)
             val centerX = params.x + params.width / 2
             val centerY = params.y + params.height / 2
-            val targetX = if (centerX < sw / 2) margin else maxX
-            val targetY = if (centerY < sh / 2) margin else maxY
-            params.x = targetX
-            params.y = targetY
+            params.x = if (centerX < sw / 2) margin else maxX
+            params.y = if (centerY < sh / 2) margin else maxY
             windowManager.updateViewLayout(rootContainer, params)
-        } catch (_: Exception) {}
+        }
     }
 
     private fun registrarToqueLimpo() {
         contadorToques++
         processarToques?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
+            processarToques = null
             val total = contadorToques
             contadorToques = 0
-            try {
+            runCatching {
                 when {
-                    total >= 2 -> onMicAtivado() // 2 toques: comando por voz
-                    else -> onSingleTap()          // 1 toque: mini teclado para comando escrito
+                    total >= 2 -> onMicAtivado()
+                    else -> onSingleTap()
                 }
-            } catch (_: Exception) {}
+            }
         }
         processarToques = runnable
         mainHandler.postDelayed(runnable, 320L)
     }
 
-    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+    private val gestureDetector = GestureDetector(appContext, object : GestureDetector.SimpleOnGestureListener() {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean = true
         override fun onDoubleTap(e: MotionEvent): Boolean = true
         override fun onLongPress(e: MotionEvent) {
@@ -117,19 +124,21 @@ class MascotInteractionController(
             gestureDetector.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downTimeMs = android.os.SystemClock.uptimeMillis()
+                    downTimeMs = SystemClock.uptimeMillis()
                     val realX = (params.x + rootContainer.translationX).toInt()
                     val realY = (params.y + rootContainer.translationY).toInt()
-                    params.x = realX; params.y = realY
-                    rootContainer.translationX = 0f; rootContainer.translationY = 0f
-                    try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+                    params.x = realX
+                    params.y = realY
+                    rootContainer.translationX = 0f
+                    rootContainer.translationY = 0f
+                    runCatching { windowManager.updateViewLayout(rootContainer, params) }
                     initialX = params.x
                     initialY = params.y
                     initialTouchX = event.rawX
                     initialTouchY = event.rawY
                     isDragging = false
                     longPressDisparado = false
-                    try { visualEngine.avatarView.acenar(500L) } catch (_: Exception) {}
+                    runCatching { visualEngine.avatarView.acenar(500L) }
                     onGrab()
                     true
                 }
@@ -140,29 +149,36 @@ class MascotInteractionController(
                         isDragging = true
                         params.x = clampX(initialX + dx, params.width)
                         params.y = clampY(initialY + dy, params.height)
-                        try { windowManager.updateViewLayout(rootContainer, params) } catch (_: Exception) {}
+                        runCatching { windowManager.updateViewLayout(rootContainer, params) }
                         val tiltY = (dx * 0.12f).coerceIn(-30f, 30f)
                         val tiltZ = (-dx * 0.05f).coerceIn(-15f, 15f)
-                        try { visualEngine.activeNode?.rotation = Rotation(0f, tiltY, tiltZ) } catch (_: Exception) {}
+                        runCatching { visualEngine.activeNode?.rotation = Rotation(0f, tiltY, tiltZ) }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     onRelease()
-                    val duracaoToqueMs = android.os.SystemClock.uptimeMillis() - downTimeMs
-                    try { com.seuprojeto.copilot.data.memory.HumanMirroringEngine(context).observarGestoEHorario(duracaoToqueMs, "TOQUE") } catch (_: Exception) {}
+                    val duracaoToqueMs = SystemClock.uptimeMillis() - downTimeMs
+                    runCatching { HumanMirroringEngine(appContext).observarGestoEHorario(duracaoToqueMs, "TOQUE") }
                     if (!isDragging && !longPressDisparado && event.actionMasked == MotionEvent.ACTION_UP) {
-                        try { rootContainer.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP) } catch (_: Exception) {}
+                        runCatching { rootContainer.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
                         registrarToqueLimpo()
                     } else if (isDragging) {
-                        try { visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f) } catch (_: Exception) {}
+                        runCatching { visualEngine.activeNode?.rotation = Rotation(0f, 0f, 0f) }
                         snapToNearestCorner()
-                        try { visualEngine.avatarView.squashAndStretch() } catch (_: Exception) {}
+                        runCatching { visualEngine.avatarView.squashAndStretch() }
                     }
                     true
                 }
                 else -> false
             }
         }
+    }
+
+    fun detach() {
+        processarToques?.let { mainHandler.removeCallbacks(it) }
+        processarToques = null
+        contadorToques = 0
+        rootContainer.setOnTouchListener(null)
     }
 }

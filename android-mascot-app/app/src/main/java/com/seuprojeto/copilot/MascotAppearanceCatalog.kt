@@ -1,7 +1,6 @@
 /**
- * Catálogo expandido de aparências/skins do mascote flutuante.
+ * Catálogo expandido de aparências/skins do mascote flutuante (10/10).
  * 10 aparências por gênero (masculino/feminino) + metadados para filtros.
- * Inspirado em companions RPG (pets flutuantes, evolução, classes e temas).
  */
 package com.seuprojeto.copilot
 
@@ -67,11 +66,18 @@ object MascotAppearanceCatalog {
         MascotAppearance("f_10_deusa_sintetica", MascotGender.FEMININE, "Deusa Sintética", "Divindade", Rarity.MITICO, ElementTag.TECNO, TiposMascote.CIBORGUE, "arcano", 10, "Forma suprema com domínio total de sistemas e efeitos.")
     )
 
-    fun all(): List<MascotAppearance> = masculino + feminino
+    private val allCached: List<MascotAppearance> by lazy { masculino + feminino }
 
-    fun byGender(g: MascotGender): List<MascotAppearance> = if (g == MascotGender.MASCULINE) masculino else feminino
+    fun all(): List<MascotAppearance> = allCached
 
-    fun byId(id: String?): MascotAppearance? = all().firstOrNull { it.id == id }
+    fun byGender(g: MascotGender?): List<MascotAppearance> = when (g) {
+        MascotGender.MASCULINE -> masculino
+        MascotGender.FEMININE -> feminino
+        null -> allCached
+    }
+
+    fun byId(id: String?): MascotAppearance? =
+        if (id.isNullOrBlank()) null else allCached.firstOrNull { it.id == id }
 
     fun defaultFor(g: MascotGender): MascotAppearance = byGender(g).first()
 }
