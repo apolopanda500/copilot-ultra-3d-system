@@ -22,10 +22,10 @@ data class ItemPermissaoUsuario(
 )
 
 /**
- * Assistente de permissões do Android com CONFIRMAÇÃO EXPLÍCITA do usuário.
+ * Assistente de permissões do Android com CONFIRMAÇÃO EXPLÍCITA do usuário (10/10).
  *
- * Nada é concedido silenciosamente: cada permissão passa por um diálogo de
- * transparência e pela caixa nativa do Android, onde o usuário decide.
+ * - Nada é concedido silenciosamente: cada permissão passa por diálogo de transparência.
+ * - Protegido contra WindowManager$BadTokenException e ROMs sem URI específico.
  */
 object UserConfirmedPermissionsWizard {
 
@@ -34,26 +34,29 @@ object UserConfirmedPermissionsWizard {
 
     /** Lista o estado real de todas as permissões para exibição ao usuário. */
     fun listarStatusPermissoes(context: Context): List<ItemPermissaoUsuario> {
-        val locOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val appCtx = context.applicationContext
+        val locOk = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
         val storageOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
-        val overlayOk = Settings.canDrawOverlays(context)
-        val micOk = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val camOk = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val overlayOk = Settings.canDrawOverlays(appCtx)
+        val micOk = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camOk = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
 
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val batOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            pm.isIgnoringBatteryOptimizations(context.packageName)
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+            pm.isIgnoringBatteryOptimizations(appCtx.packageName)
         } else true
 
-        val enabledAcc = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
-        val accOk = enabledAcc.contains(context.packageName, ignoreCase = true)
+        val enabledAcc = Settings.Secure.getString(appCtx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        val accOk = enabledAcc.contains(appCtx.packageName, ignoreCase = true)
 
         return listOf(
             ItemPermissaoUsuario("LOCALIZACAO", "Localização Precisa", "Contexto regional e fuso automático", locOk),
@@ -72,6 +75,7 @@ object UserConfirmedPermissionsWizard {
      * pelas telas nativas de confirmação do Android.
      */
     fun iniciarAssistenteConfirmacaoUsuario(activity: Activity, onAtualizarUi: () -> Unit = {}) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val lista = listarStatusPermissoes(activity)
         val pendentes = lista.filter { !it.concedida }
 
@@ -101,10 +105,12 @@ object UserConfirmedPermissionsWizard {
     }
 
     /**
-     * Abre a caixa de diálogo nativa correspondente à permissão escolhida, para
-     * que o usuário aprove manualmente.
+     * Abre a caixa de diálogo nativa correspondente à permissão escolhida, com fallback seguro por ROM.
      */
     fun solicitarProximaPendenteComConfirmacao(activity: Activity, chave: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val pkgUri = Uri.parse("package:${activity.packageName}")
+
         when (chave) {
             "LOCALIZACAO", "MICROFONE", "CAMERA", "NOTIFICACOES" -> {
                 val runtimePerms = mutableListOf(
@@ -128,11 +134,12 @@ object UserConfirmedPermissionsWizard {
             }
             "ARMAZENAMENTO" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val it = Intent(
-                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:${activity.packageName}")
-                    )
-                    activity.startActivity(it)
+                    val abriu = runCatching {
+                        activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri))
+                    }.isSuccess
+                    if (!abriu) {
+                        runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                    }
                 } else {
                     ActivityCompat.requestPermissions(
                         activity,
@@ -142,27 +149,30 @@ object UserConfirmedPermissionsWizard {
                 }
             }
             "OVERLAY" -> {
-                val it = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${activity.packageName}")
-                )
-                activity.startActivity(it)
+                val abriu = runCatching {
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri))
+                }.isSuccess
+                if (!abriu) {
+                    runCatching { activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)) }
+                }
             }
             "BATERIA" -> {
-                val it = Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:${activity.packageName}")
-                )
-                activity.startActivity(it)
+                val abriu = runCatching {
+                    activity.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri))
+                }.isSuccess
+                if (!abriu) {
+                    runCatching { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
             }
             "ACESSIBILIDADE" -> {
-                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                runCatching { activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             }
         }
     }
 
     /** Encadeia a próxima permissão especial pendente após o usuário responder. */
     fun continuarAposRespostaRuntime(activity: Activity) {
+        if (activity.isFinishing || activity.isDestroyed) return
         val proximaEspecial = listarStatusPermissoes(activity)
             .firstOrNull { !it.concedida && it.chave in listOf("ARMAZENAMENTO", "OVERLAY", "BATERIA") }
             ?: return

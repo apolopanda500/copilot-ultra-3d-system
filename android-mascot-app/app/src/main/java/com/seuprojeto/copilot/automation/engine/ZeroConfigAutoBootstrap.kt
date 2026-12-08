@@ -1,26 +1,28 @@
 package com.seuprojeto.copilot.automation.engine
 
 import android.content.Context
-import com.seuprojeto.copilot.CopilotSettings
 import com.seuprojeto.copilot.data.memory.CategoriaEvento
 import com.seuprojeto.copilot.data.memory.CentralEventHub
 import com.seuprojeto.copilot.ui.design.CantoTelaMascote
 import com.seuprojeto.copilot.ui.design.MascotCornerAnchorController
+import com.seuprojeto.copilot.ui.design.MestreUnificadoToggleCard
 import java.io.File
+import java.util.Locale
 
 object ZeroConfigAutoBootstrap {
 
     private const val PREFS_BOOT = "copilot_zero_config_factory_v12"
 
     fun inicializarDeFabrica(context: Context) {
-        val spBoot = context.getSharedPreferences(PREFS_BOOT, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val spBoot = appCtx.getSharedPreferences(PREFS_BOOT, Context.MODE_PRIVATE)
         val primeiraVez = !spBoot.getBoolean("suite_completa_v12_3_ativa", false)
 
-        listOf("plugins", "mods", "scripts", "canvas", "anexos").forEach { sub ->
-            runCatching { File(context.filesDir, "copilot_workspace/$sub").mkdirs() }
+        listOf("plugins", "mods", "scripts", "canvas", "anexos", "midia", "extraidos").forEach { sub ->
+            runCatching { File(appCtx.filesDir, "copilot_workspace/$sub").mkdirs() }
         }
 
-        val spModels = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
+        val spModels = appCtx.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE)
         if (spModels.getString("modelo_ativo_id", "").isNullOrBlank()) {
             spModels.edit()
                 .putString("modelo_ativo_id", "pollinations/openai-coder")
@@ -29,9 +31,9 @@ object ZeroConfigAutoBootstrap {
                 .apply()
         }
 
-        val spPrefs = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val spPrefs = appCtx.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         if (spPrefs.getString("hub_url", "").isNullOrBlank()) {
-            spPrefs.edit().putString("hub_url", "https://copilot-ultra-3d-hub.onrender.com").apply()
+            spPrefs.edit().putString("hub_url", UnifiedEcosystemRouter.URL_HUB_PRODUCAO).apply()
         }
 
         if (primeiraVez) {
@@ -45,8 +47,8 @@ object ZeroConfigAutoBootstrap {
                 .putBoolean("modo_mestre_unificado_ativo", true)
                 .apply()
 
-            runCatching { MascotCornerAnchorController.salvarCanto(context, CantoTelaMascote.INFERIOR_DIREITO) }
-            runCatching { com.seuprojeto.copilot.ui.design.MestreUnificadoToggleCard.aplicarModoCompletoUnificado(context, true) }
+            runCatching { MascotCornerAnchorController.salvarCanto(appCtx, CantoTelaMascote.INFERIOR_DIREITO) }
+            runCatching { MestreUnificadoToggleCard.aplicarModoCompletoUnificado(appCtx, true) }
 
             spBoot.edit()
                 .putBoolean("suite_completa_v12_3_ativa", true)
@@ -60,22 +62,22 @@ object ZeroConfigAutoBootstrap {
                     "Auto-Resume, Skills, Esportes, Pesquisa Web, MCP, Plugins, Canvas e Arsenal 3D ligados."
                 )
             }
-        } else {
-            // Garante que modo mestre permanece ativo por padrão se nunca desativado explicitamente
-            if (!spPrefs.contains("modo_mestre_unificado_ativo")) {
-                spPrefs.edit().putBoolean("modo_mestre_unificado_ativo", true).apply()
-            }
+        } else if (!spPrefs.contains("modo_mestre_unificado_ativo")) {
+            spPrefs.edit().putBoolean("modo_mestre_unificado_ativo", true).apply()
         }
 
-        runCatching { RealtimeNotificationCommandCenter.garantirCanal(context) }
+        runCatching { RealtimeNotificationCommandCenter.garantirCanal(appCtx) }
     }
 
     fun configurarChaveOpcionalUsuario(context: Context, provedorRaw: String, chaveRaw: String): String {
-        val prov = provedorRaw.lowercase().trim()
+        val appCtx = context.applicationContext
+        val prov = provedorRaw.lowercase(Locale.ROOT).trim().replace(Regex("[^a-z0-9_-]"), "")
         val chave = chaveRaw.trim()
-        if (chave.isEmpty()) return "⚠️ Informe a chave. Exemplo: /key gemini SUA_CHAVE"
+        if (prov.isEmpty() || (chave.isEmpty() && prov !in setOf("limpar", "reset"))) {
+            return "⚠️ Informe a chave. Exemplo: /key gemini SUA_CHAVE"
+        }
 
-        val sp = context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE).edit()
+        val sp = appCtx.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE).edit()
         return when (prov) {
             "limpar", "reset" -> {
                 sp.remove("key_gemini").remove("key_groq").remove("key_openrouter")
@@ -88,19 +90,31 @@ object ZeroConfigAutoBootstrap {
                     .apply()
                 "🔄 Chaves opcionais removidas. Copilot voltou ao modo automático Zero-Key."
             }
-            "odds", "sports", "theodds" -> { sp.putString("key_odds", chave).apply(); "✅ Chave odds salva e ativada." }
-            "gemini", "google" -> { sp.putString("key_gemini", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave Gemini configurada." }
-            "groq" -> { sp.putString("key_groq", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave Groq configurada." }
-            "openrouter", "or" -> { sp.putString("key_openrouter", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave OpenRouter configurada." }
-            "openai" -> { sp.putString("key_openai", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave OpenAI configurada." }
-            "anthropic", "claude" -> { sp.putString("key_anthropic", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave Anthropic configurada." }
-            "xai", "grok" -> { sp.putString("key_xai", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave xAI configurada." }
-            "opencode" -> { sp.putString("key_opencode", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave OpenCode configurada." }
-            "cline" -> { sp.putString("key_cline", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave Cline configurada." }
-            "github" -> { sp.putString("key_github", chave).putBoolean("modo_zero_key_ativo", false).apply(); "✅ Chave GitHub configurada." }
-            "cerebras" -> { sp.putString("key_cerebras", chave).apply(); "✅ Chave Cerebras configurada." }
-            "mistral" -> { sp.putString("key_mistral", chave).apply(); "✅ Chave Mistral configurada." }
-            else -> { sp.putString("key_$prov", chave).apply(); "✅ Chave '$prov' salva." }
+            "odds", "sports", "theodds" -> {
+                sp.putString("key_odds", chave).apply()
+                "✅ Chave odds salva e ativada."
+            }
+            "github" -> {
+                sp.putString("key_github", chave).apply()
+                "✅ Chave GitHub configurada."
+            }
+            "cerebras" -> {
+                sp.putString("key_cerebras", chave).putBoolean("modo_zero_key_ativo", false).apply()
+                "✅ Chave Cerebras configurada."
+            }
+            "mistral" -> {
+                sp.putString("key_mistral", chave).putBoolean("modo_zero_key_ativo", false).apply()
+                "✅ Chave Mistral configurada."
+            }
+            "openai", "gpt", "anthropic", "claude", "xai", "grok",
+            "gemini", "google", "groq", "openrouter", "or", "opencode", "cline", "custom" -> {
+                sp.putBoolean("modo_zero_key_ativo", false).apply()
+                UniversalAiProviderHub.salvarChaveProvedor(appCtx, prov, chave)
+            }
+            else -> {
+                sp.putString("key_$prov", chave).apply()
+                "✅ Chave '$prov' salva."
+            }
         }
     }
 }
