@@ -115,25 +115,22 @@ jobs:
           test -f "$APK_SRC"
           cp "$APK_SRC" Copilot-Ultra-3D.apk
 
+      # Releases atuais sao imutaveis (asset nao pode ser trocado apos publicar),
+      # por isso a release "latest" e recriada a cada push na main via gh CLI.
       - name: Publicar APK na release latest (download direto do README)
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: "Copilot Ultra 3D - Ultima Versao (APK Direto)"
-          body: |
-            Download direto com 1 clique (Android): baixe o arquivo `Copilot-Ultra-3D.apk` abaixo e instale no celular.
-            - Commit: ${{ github.sha }}
-            - Versoes nomeadas: aba Releases (v13.0.0, v12.5.0, ...)
-          draft: false
-          prerelease: false
-          make_latest: true
-          overwrite_files: true
-          fail_on_unmatched_files: true
-          files: |
-            Copilot-Ultra-3D.apk
+        working-directory: .
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest Copilot-Ultra-3D.apk \
+            --title "Copilot Ultra 3D - Ultima Versao (APK Direto)" \
+            --notes "Download direto com 1 clique (Android): baixe o arquivo Copilot-Ultra-3D.apk abaixo e instale no celular.
+          - Commit: ${{ github.sha }}
+          - Versoes nomeadas: aba Releases (v13.0.0, v12.5.0, ...)" \
+            --latest
 
       - name: Preparar APK com nome fixo para download direto
         if: github.ref == 'refs/heads/main'
