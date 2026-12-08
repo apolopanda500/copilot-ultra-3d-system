@@ -1,12 +1,14 @@
 /**
- * Motor de busca global (indexação leve em memória).
- * Versão robusta/compilável integrada aos catálogos expandidos do projeto.
+ * Motor de busca global (indexação thread-safe em memória — 10/10).
+ * Normaliza acentos e ranqueia por relevância real (exato > prefixo > subtítulo).
  */
 package com.seuprojeto.copilot
 
 import android.content.Context
 import android.util.Log
+import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArraySet
 
 data class SearchResult(
     val tipo: String,
@@ -43,9 +45,10 @@ data class SearchItem(
 
 class GlobalSearchEngine private constructor() {
 
+    private val lock = Any()
     private val indexedItems = mutableListOf<SearchItem>()
-    private var isInitialized = false
-    private val observadores = mutableSetOf<(SearchItem) -> Unit>()
+    @Volatile private var isInitialized = false
+    private val observadores = CopyOnWriteArraySet<(SearchItem) -> Unit>()
 
     companion object {
         @Volatile private var _instance: GlobalSearchEngine? = null
@@ -55,17 +58,23 @@ class GlobalSearchEngine private constructor() {
             }
     }
 
-    val indexedList: List<SearchItem> get() = indexedItems.toList()
+    val indexedList: List<SearchItem>
+        get() = synchronized(lock) { indexedItems.toList() }
 
     fun registrarObservador(observer: (SearchItem) -> Unit) { observadores.add(observer) }
     fun removerObservador(observer: (SearchItem) -> Unit) { observadores.remove(observer) }
     private fun notificar(item: SearchItem) { observadores.forEach { runCatching { it(item) } } }
 
     fun inicializar(context: Context) {
-        if (isInitialized) return
-        indexarTodosOsModulos(context)
-        isInitialized = true
-        Log.i("GlobalSearchEngine", "Índice global inicializado com ${indexedItems.size} itens")
+        val appCtx = context.applicationContext
+        val total = synchronized(lock) {
+            if (isInitialized) return
+            indexarTodosOsModulos(appCtx)
+            isInitialized = true
+            indexedItems.size
+        }
+        notificar(SearchItem("indice", "Índice Global Pronto", "$total itens indexados", 1f, mapOf("total" to total), "-1", "sistema"))
+        Log.i("GlobalSearchEngine", "Índice global inicializado com $total itens")
     }
 
     private fun indexarTodosOsModulos(context: Context) {
@@ -74,20 +83,21 @@ class GlobalSearchEngine private constructor() {
         indexarVozes(context)
         indexarMundo(context)
         indexarMissoesETopicos(context)
-        notificar(SearchItem("indice", "Índice Global Pronto", "${indexedItems.size} itens indexados", 1f, mapOf("total" to indexedItems.size), "-1", "sistema"))
     }
 
     private fun indexarAparenciasEClasses() {
         MascotAppearanceCatalog.all().forEach { ap ->
-            indexedItems.add(SearchItem(
-                tipo = TipoItem.APARENCIA.id,
-                titulo = ap.name,
-                subtitulo = "${ap.gender.label} · ${ap.archetype} · ${ap.rarity.label} · ${ap.element.label} · Nv ${ap.levelReq}",
-                score = 1f,
-                extra = mapOf("id" to ap.id, "gender" to ap.gender.name, "tipo" to ap.baseTipo.name, "class" to ap.suggestedClassId),
-                idInterno = ap.id,
-                moduloOrigem = "MascotAppearanceCatalog"
-            ))
+            indexedItems.add(
+                SearchItem(
+                    tipo = TipoItem.APARENCIA.id,
+                    titulo = ap.name,
+                    subtitulo = "${ap.gender.label} · ${ap.archetype} · ${ap.rarity.label} · ${ap.element.label} · Nv ${ap.levelReq}",
+                    score = 1.0f,
+                    extra = mapOf("id" to ap.id, "gender" to ap.gender.name, "tipo" to ap.baseTipo.name, "class" to ap.suggestedClassId),
+                    idInterno = ap.id,
+                    moduloOrigem = "MascotAppearanceCatalog"
+                )
+            )
         }
         MascotRpgCatalog.classes.forEach { c ->
             indexedItems.add(SearchItem(TipoItem.CLASSE.id, c.name, "${c.role} · ${c.description}", 0.95f, mapOf("id" to c.id), c.id, "MascotRpgCatalog"))
@@ -98,21 +108,29 @@ class GlobalSearchEngine private constructor() {
         MascotRpgCatalog.effects.forEach { e ->
             indexedItems.add(SearchItem(TipoItem.EFEITO.id, e.name, "${e.type} · ${e.rarity.label} · ${e.description}", 0.9f, mapOf("id" to e.id), e.id, "MascotRpgCatalog"))
         }
-        MascotCorpo.values().forEach { c ->
+        MascotCorpo.entries.forEach { c ->
             indexedItems.add(SearchItem(TipoItem.CORPO.id, c.rotulo, "Nv ${c.nivelMinimo}", 0.85f, mapOf("id" to c.id), c.id, "MascotCorpo"))
         }
-        MascotRoupa.values().forEach { r ->
+        MascotRoupa.entries.forEach { r ->
             indexedItems.add(SearchItem(TipoItem.SKIN.id, r.rotulo, "${r.descricao} · Nv ${r.nivelMinimo}", 0.85f, mapOf("id" to r.id), r.id, "MascotRoupa"))
         }
     }
 
     private fun indexarVozes(context: Context) {
-        VoicePersona.values().forEach { p ->
-            indexedItems.add(SearchItem(TipoItem.VOZ.id, p.rotulo, "Voz do mascote", 1f, mapOf("id" to p.id, "builtin" to true), p.id, "VoicePersona"))
-        }
-        runCatching {
-            CustomVoiceLibrary.allProfiles(context).forEach { v ->
-                indexedItems.add(SearchItem(TipoItem.VOZ.id, v.name, "${v.sourceType} · ${v.provider} · ${v.language}", 0.9f, mapOf("id" to v.id, "source" to v.source), v.id, "CustomVoiceLibrary"))
+        // CustomVoiceLibrary.allProfiles já inclui builtInProfiles() + perfis importados sem duplicar
+        val perfis = runCatching { CustomVoiceLibrary.allProfiles(context) }.getOrNull()
+        if (!perfis.isNullOrEmpty()) {
+            perfis.forEach { v ->
+                val sub = if (v.sourceType == VoiceSourceType.BUILTIN) {
+                    "Voz do mascote"
+                } else {
+                    "${v.sourceType} · ${v.provider} · ${v.language}"
+                }
+                indexedItems.add(SearchItem(TipoItem.VOZ.id, v.name, sub, 0.95f, mapOf("id" to v.id, "source" to v.source), v.id, "CustomVoiceLibrary"))
+            }
+        } else {
+            VoicePersona.entries.forEach { p ->
+                indexedItems.add(SearchItem(TipoItem.VOZ.id, p.rotulo, "Voz do mascote", 0.95f, mapOf("id" to p.id, "builtin" to true), p.id, "VoicePersona"))
             }
         }
         PollinationsFree.VOZES_GRATIS.forEach { v ->
@@ -148,35 +166,51 @@ class GlobalSearchEngine private constructor() {
         }
     }
 
+    private fun normalizar(s: String): String =
+        Normalizer.normalize(s.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+
     fun buscar(query: String): List<SearchItem> {
-        if (query.isBlank()) return indexedItems.sortedByDescending { it.score }
-        val q = query.trim().lowercase(Locale.getDefault())
+        val snapshot = indexedList
+        if (query.isBlank()) return snapshot.sortedByDescending { it.score }
+        val q = normalizar(query)
         val out = mutableListOf<SearchItem>()
-        indexedItems.forEach { item ->
-            val titulo = item.titulo.lowercase(Locale.getDefault()).contains(q)
-            val sub = item.subtitulo?.lowercase(Locale.getDefault())?.contains(q) == true
-            val extra = item.extra?.values?.any { it?.toString()?.lowercase(Locale.getDefault())?.contains(q) == true } == true
-            val mod = item.moduloOrigem.lowercase(Locale.getDefault()).contains(q)
-            if (titulo || sub || extra || mod) {
+
+        snapshot.forEach { item ->
+            val tituloNorm = normalizar(item.titulo)
+            val subNorm = item.subtitulo?.let { normalizar(it) }.orEmpty()
+            val modNorm = normalizar(item.moduloOrigem)
+            val extraMatch = item.extra?.values?.any { it != null && normalizar(it.toString()).contains(q) } == true
+
+            val matchTitulo = tituloNorm.contains(q)
+            val matchSub = subNorm.contains(q)
+            val matchMod = modNorm.contains(q)
+
+            if (matchTitulo || matchSub || extraMatch || matchMod) {
                 var s = item.score
-                if (titulo) s += 0.2f
-                if (sub) s += 0.1f
-                if (extra) s += 0.1f
-                if (mod) s += 0.05f
-                out.add(item.copy(score = s.coerceAtMost(1f)))
+                if (tituloNorm == q) s += 0.6f
+                else if (tituloNorm.startsWith(q)) s += 0.4f
+                else if (matchTitulo) s += 0.25f
+                if (matchSub) s += 0.1f
+                if (extraMatch) s += 0.08f
+                if (matchMod) s += 0.05f
+                out.add(item.copy(score = s))
             }
         }
         return out.sortedByDescending { it.score }
     }
 
-    fun filtrarPorTipo(tipo: TipoItem): List<SearchItem> = indexedItems.filter { it.tipo == tipo.id }
+    fun filtrarPorTipo(tipo: TipoItem): List<SearchItem> =
+        indexedList.filter { it.tipo == tipo.id }
 
     fun obterPorId(idInterno: String, modulo: String? = null): SearchItem? =
-        indexedItems.firstOrNull { it.idInterno == idInterno && (modulo == null || it.moduloOrigem == modulo) }
+        indexedList.firstOrNull { it.idInterno == idInterno && (modulo == null || it.moduloOrigem == modulo) }
 
     fun reset() {
-        indexedItems.clear()
-        isInitialized = false
+        synchronized(lock) {
+            indexedItems.clear()
+            isInitialized = false
+        }
         Log.i("GlobalSearchEngine", "Índice global resetado")
     }
-}
+}

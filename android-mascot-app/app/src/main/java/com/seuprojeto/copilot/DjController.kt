@@ -1,47 +1,53 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Controle de MP3 / DJ / Mídia por voz)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * ============================================================================
- * Controla playback e volume via Android (AudioManager + teclas de mídia
- * enviadas para a sessão ativa — funciona no YouTube, Spotify, Kwai e
- * reprodutores de MP3/stream). Inclui MODO DJ: locução/hype para a festa.
+ * PROJETO: Copilot Ultra 3D System (Controle de MP3 / DJ / Mídia — 10/10)
  * ============================================================================
  */
 
 package com.seuprojeto.copilot
 
 import android.content.Context
-import android.media.AudioManager
 import android.content.Intent
+import android.content.SharedPreferences
+import android.media.AudioManager
+import android.os.SystemClock
 import android.view.KeyEvent
+import java.util.Locale
 
 object DjController {
 
-    private fun am(ctx: Context) = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private fun am(ctx: Context): AudioManager =
+        ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    /** Anti-repeat: impede play/pause alternar 4x na mesma frase reconhecida. */
-    private var ultimaTeclaMidia = 0L
+    @Volatile
+    private var ultimaTeclaMidiaElapsedMs = 0L
+
+    /** Anti-repeat com relógio monotônico: impede play/pause alternar múltiplas vezes na mesma frase. */
     fun permitirTeclaMidiaAgora(): Boolean {
-        val agora = System.currentTimeMillis()
-        if (agora - ultimaTeclaMidia < 1_500L) return false
-        ultimaTeclaMidia = agora
+        val agora = SystemClock.elapsedRealtime()
+        if (agora - ultimaTeclaMidiaElapsedMs < 1_500L) return false
+        ultimaTeclaMidiaElapsedMs = agora
         return true
     }
 
     // ---------- Teclas de mídia (play/pause/next/prev) ----------
     fun enviarTeclaMidia(ctx: Context, keyCode: Int) {
+        val appCtx = ctx.applicationContext
         try {
-            val audio = am(ctx)
+            val audio = am(appCtx)
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
         } catch (_: Exception) {
-            try {
-                val intent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+            runCatching {
+                val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                     putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
                 }
-                ctx.sendOrderedBroadcast(intent, null)
-            } catch (_: Exception) {}
+                val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                }
+                appCtx.sendOrderedBroadcast(down, null)
+                appCtx.sendOrderedBroadcast(up, null)
+            }
         }
     }
 
@@ -51,38 +57,58 @@ object DjController {
     fun pararMidia(ctx: Context) = enviarTeclaMidia(ctx, KeyEvent.KEYCODE_MEDIA_STOP)
 
     // ---------- Volume ----------
-    fun volumeMais(ctx: Context) =
+    fun volumeMais(ctx: Context) = runCatching {
         am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-
-    fun volumeMenos(ctx: Context) =
-        am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-
-    fun volumeMaximo(ctx: Context) =
-        am(ctx).setStreamVolume(AudioManager.STREAM_MUSIC, am(ctx).getStreamMaxVolume(AudioManager.STREAM_MUSIC), AudioManager.FLAG_SHOW_UI)
-
-    fun volumeMinimo(ctx: Context) =
-        am(ctx).setStreamVolume(AudioManager.STREAM_MUSIC, 1, AudioManager.FLAG_SHOW_UI)
-
-    fun volumeMudo(ctx: Context) =
-        am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
-
-    fun volumeNivel(ctx: Context): Int {
-        val atual = am(ctx).getStreamVolume(AudioManager.STREAM_MUSIC)
-        val max = am(ctx).getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        return if (max > 0) (atual * 100) / max else 0
     }
 
-    fun volumeDefinirPercentual(ctx: Context, pct: Int) {
-        val max = am(ctx).getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val alvo = ((pct / 100.0) * max).toInt().coerceIn(0, max)
-        am(ctx).setStreamVolume(AudioManager.STREAM_MUSIC, alvo, AudioManager.FLAG_SHOW_UI)
+    fun volumeMenos(ctx: Context) = runCatching {
+        am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun volumeMaximo(ctx: Context) = runCatching {
+        val audio = am(ctx)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun volumeMinimo(ctx: Context) = runCatching {
+        am(ctx).setStreamVolume(AudioManager.STREAM_MUSIC, 1, AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun volumeMudo(ctx: Context) = runCatching {
+        am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun volumeDesmutar(ctx: Context) = runCatching {
+        am(ctx).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+    }
+
+    fun volumeNivel(ctx: Context): Int = runCatching {
+        val audio = am(ctx)
+        val atual = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max > 0) (atual * 100) / max else 0
+    }.getOrDefault(0)
+
+    fun volumeDefinirPercentual(ctx: Context, pct: Int) = runCatching {
+        val audio = am(ctx)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val alvo = ((pct.coerceIn(0, 100) / 100.0) * max).toInt().coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, alvo, AudioManager.FLAG_SHOW_UI)
     }
 
     // ---------- MODO DJ ----------
-    private var prefs: android.content.SharedPreferences? = null
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    private fun p(ctx: Context): SharedPreferences {
+        prefs?.let { return it }
+        return ctx.applicationContext.getSharedPreferences("copilot_dj", Context.MODE_PRIVATE).also {
+            prefs = it
+        }
+    }
 
     fun init(ctx: Context) {
-        prefs = ctx.applicationContext.getSharedPreferences("copilot_dj", Context.MODE_PRIVATE)
+        p(ctx)
     }
 
     var modoDjAtivo: Boolean
@@ -113,14 +139,14 @@ object DjController {
     fun vinheta(): String = VINHETA.random()
     fun hype(): String = HYPE.random()
 
-    /** Frase de locução adaptada ao pedido ("vinheta", "galera", "madrgada" → variações). */
+    /** Frase de locução adaptada ao pedido ("vinheta", "galera", "madrugada" → variações). */
     fun fraseDj(pedido: String): String {
-        val t = pedido.lowercase()
+        val t = pedido.lowercase(Locale.ROOT).trim()
         return when {
             t.contains("vinheta") || t.contains("jingle") -> vinheta()
             t.contains("madrugada") || t.contains("amanhecer") -> "A madrugada é nossa! ${hype()}"
+            t.contains("publico cante") || t.contains("público cante") -> "Canta junto com a gente! ${hype()}"
             t.contains("galera") || t.contains("publico") || t.contains("público") -> HYPE.random()
-            t.contains("publico cante") -> "Canta junto com a gente! ${HYPE.random()}"
             else -> HYPE.random()
         }
     }

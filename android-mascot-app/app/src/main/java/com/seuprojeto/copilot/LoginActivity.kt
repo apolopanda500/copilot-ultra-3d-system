@@ -1,13 +1,6 @@
 /**
  * ============================================================================
- * PROJETO: Copilot Ultra 3D System (Tela inicial - login e criação de conta)
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- * Tela inicial padrão: se já existe conta e a sessão expirou, pede a senha.
- * Caso contrário, permite criar a conta (nome, e-mail, senha) na hora.
+ * PROJETO: Copilot Ultra 3D System (Tela Inicial — Login e Criação de Conta 10/10)
  * ============================================================================
  */
 
@@ -20,24 +13,29 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
+import android.util.Patterns
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.util.Locale
 
 class LoginActivity : AppCompatActivity() {
 
     private var modoCriar = false
-    private lateinit var nomeEdit: android.widget.EditText
-    private lateinit var emailEdit: android.widget.EditText
-    private lateinit var senhaEdit: android.widget.EditText
+    private lateinit var nomeEdit: EditText
+    private lateinit var emailEdit: EditText
+    private lateinit var senhaEdit: EditText
     private lateinit var erroTxt: TextView
     private lateinit var btnEntrar: Button
     private lateinit var tabEntrar: Button
@@ -45,18 +43,15 @@ class LoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableImmersiveFullscreen()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         RealTimeSelfHealing.installGlobalCrashShield(this)
 
-        // Mascote/overlay só após login concluído (evita aparecer antes do primeiro acesso).
-
-        // Sessão salva (local criptografada + espelho na nuvem): entra direto.
         if (SessaoManager.entrarAutomatico(this)) {
             irParaApp()
             return
         }
-        // Migração: sessão antiga já ativa e sem exigência de senha -> salva e entra.
         if (AccountManager.accountExiste(this) && AccountManager.sessaoAtiva(this) &&
             !AccountManager.exigirSenha(this) && SessaoManager.loginAutomatico(this)
         ) {
@@ -77,16 +72,14 @@ class LoginActivity : AppCompatActivity() {
         }
         scroll.addView(v)
         setContentView(scroll)
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
             val sys = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             view.setPadding(sys.left, sys.top, sys.right, sys.bottom.coerceAtLeast(24))
             insets
         }
 
-        // Cabeçalho
         v.addView(TextView(this).apply {
             text = "COPILOT ULTRA 3D"
             textSize = 24f
@@ -104,11 +97,10 @@ class LoginActivity : AppCompatActivity() {
             text = "👀 Vê sua tela   ·   🎙️ Te ouve   ·   🎮 Joga por você   ·   🧠 Aprende contigo"
             textSize = 11f
             setTextColor(Color.parseColor("#64748B"))
-            gravity = android.view.Gravity.CENTER
+            gravity = Gravity.CENTER
             setPadding(0, 0, 0, 26)
         })
 
-        // Card da conta
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 28, 28, 28)
@@ -121,17 +113,24 @@ class LoginActivity : AppCompatActivity() {
         }
         v.addView(card)
 
-        // Abas ENTRAR / CRIAR CONTA
         val tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             weightSum = 2f
             setPadding(0, 0, 0, 14)
         }
-        tabEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY, true, true) { setModo(false) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply { setMargins(0, 0, 6, 0) }
+        tabEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY, true, true) {
+            setModo(false)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply {
+                setMargins(0, 0, 6, 0)
+            }
         }
-        tabCriar = CopilotDesignSystem.createButton(this, "CRIAR CONTA", CopilotDesignSystem.Tone.NEUTRAL, true, true) { setModo(true) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply { setMargins(6, 0, 0, 0) }
+        tabCriar = CopilotDesignSystem.createButton(this, "CRIAR CONTA", CopilotDesignSystem.Tone.NEUTRAL, true, true) {
+            setModo(true)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, CopilotDesignSystem.dp(this@LoginActivity, 44), 1f).apply {
+                setMargins(6, 0, 0, 0)
+            }
         }
         tabs.addView(tabEntrar)
         tabs.addView(tabCriar)
@@ -144,7 +143,7 @@ class LoginActivity : AppCompatActivity() {
         card.addView(emailEdit)
         card.addView(senhaEdit)
 
-        val lembrar = android.widget.CheckBox(this).apply {
+        val lembrar = CheckBox(this).apply {
             text = "Manter conectado neste aparelho"
             textSize = 13f
             setTextColor(Color.parseColor("#E2E8F0"))
@@ -222,12 +221,13 @@ class LoginActivity : AppCompatActivity() {
         }
         card.addView(erroTxt)
 
-        btnEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY) { entrarOuCriar() }.apply {
+        btnEntrar = CopilotDesignSystem.createButton(this, "ENTRAR", CopilotDesignSystem.Tone.PRIMARY) {
+            entrarOuCriar()
+        }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, CopilotDesignSystem.dp(this@LoginActivity, 56))
         }
         card.addView(btnEntrar)
 
-        // Primeiro acesso padronizado: sem conta -> criar; com conta -> entrar
         if (AccountManager.accountExiste(this)) {
             emailEdit.setText(AccountManager.email(this))
             setModo(false)
@@ -247,12 +247,16 @@ class LoginActivity : AppCompatActivity() {
         })
     }
 
-    private fun campo(dica: String, senha: Boolean) = android.widget.EditText(this).apply {
+    private fun campo(dica: String, senha: Boolean) = EditText(this).apply {
         hint = dica
         setHintTextColor(Color.parseColor("#64748B"))
         setTextColor(Color.WHITE)
         textSize = 15f
-        inputType = if (senha) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        inputType = if (senha) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
         setPadding(28, 20, 28, 20)
         background = GradientDrawable().apply {
             setColor(Color.parseColor("#111B31"))
@@ -266,8 +270,14 @@ class LoginActivity : AppCompatActivity() {
         modoCriar = criar
         nomeEdit.visibility = if (criar) View.VISIBLE else View.GONE
         btnEntrar.text = if (criar) "CRIAR CONTA" else "ENTRAR"
-        tabEntrar.background = GradientDrawable().apply { setColor(Color.parseColor(if (criar) "#1E293B" else "#38BDF8")); cornerRadius = 12f }
-        tabCriar.background = GradientDrawable().apply { setColor(Color.parseColor(if (criar) "#38BDF8" else "#1E293B")); cornerRadius = 12f }
+        tabEntrar.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (criar) "#1E293B" else "#38BDF8"))
+            cornerRadius = 12f
+        }
+        tabCriar.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (criar) "#38BDF8" else "#1E293B"))
+            cornerRadius = 12f
+        }
         tabEntrar.setTextColor(Color.parseColor(if (criar) "#E2E8F0" else "#0B0F19"))
         tabCriar.setTextColor(Color.parseColor(if (criar) "#0B0F19" else "#E2E8F0"))
         erroTxt.text = ""
@@ -275,41 +285,45 @@ class LoginActivity : AppCompatActivity() {
 
     private fun entrarOuCriar() {
         val nome = nomeEdit.text.toString().trim()
-        val email = emailEdit.text.toString().trim().lowercase()
+        val email = emailEdit.text.toString().trim().lowercase(Locale.ROOT)
         val senha = senhaEdit.text.toString()
         erroTxt.text = ""
 
         if (email.isBlank()) { erro("Digite o seu e-mail."); return }
-        if (!email.contains("@")) { erro("E-mail inválido."); return }
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) { erro("E-mail inválido."); return }
         if (senha.length < 6) { erro("A senha deve ter pelo menos 6 caracteres."); return }
 
         if (modoCriar) {
             if (nome.isBlank()) { erro("Digite o seu nome."); return }
             AccountManager.criarConta(this, nome, email, senha)
             SessaoManager.lembrar(this)
-            // Conta nova: zera a preferência do operador para usar o mesmo e-mail nos comandos
             getSharedPreferences("copilot_operator_auth", Context.MODE_PRIVATE)
                 .edit().putString("operator_id", email).apply()
+            senhaEdit.text?.clear()
             irParaApp()
             return
         }
 
-        // Entrar
         if (!AccountManager.accountExiste(this)) {
             erro("Nenhuma conta cadastrada. Use a aba CRIAR CONTA para criar sua conta.")
             setModo(true)
             return
         }
-        if (!AccountManager.verificarSenha(this, senha)) { erro("Senha incorreta. Tente novamente."); return }
+        if (!AccountManager.verificarSenha(this, senha)) {
+            erro("Senha incorreta. Tente novamente.")
+            return
+        }
         AccountManager.entrar(this)
         SessaoManager.lembrar(this)
+        senhaEdit.text?.clear()
         irParaApp()
     }
 
     private fun erro(msg: String) { erroTxt.text = msg }
 
     private fun irParaApp() {
-        val onboarded = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getBoolean("onboarding_completed", false)
+        val onboarded = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+            .getBoolean("onboarding_completed", false)
         val destino = if (onboarded) MainActivity::class.java else OnboardingWizardActivity::class.java
         startActivity(Intent(this, destino).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -317,7 +331,6 @@ class LoginActivity : AppCompatActivity() {
         finish()
     }
 
-    /** Status bar sempre visível; barra de navegação pode minimizar (aparece por gesto). */
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowInsetsControllerCompat(window, window.decorView)

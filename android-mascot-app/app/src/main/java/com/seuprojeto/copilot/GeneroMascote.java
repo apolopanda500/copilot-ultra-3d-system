@@ -1,19 +1,11 @@
-/**
- * ============================================================================
- * PROJETO: Copilot Ultra 3D System
- * DESENVOLVEDOR & AUTOR: Henrique De Carvalho
- * CONTATO / WHATSAPP: +55 (21) 98315-8911
- * E-MAIL: rickjax123@gmail.com
- * PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
- * ============================================================================
- */
-
 package com.seuprojeto.copilot;
 
+import java.util.Locale;
+
 /**
- * GÊNERO DO MASCOTE.
+ * GÊNERO DO MASCOTE (10/10).
  *
- * Influencia o timbre da voz, o nome sugerido e pequenos detalhes visuais
+ * Influencia o timbre da voz, o nome sugerido e detalhes visuais
  * (laço, cílios, bigode) desenhados no Canvas.
  */
 public enum GeneroMascote {
@@ -31,8 +23,11 @@ public enum GeneroMascote {
 
     public static GeneroMascote porNome(String nome) {
         if (nome == null) return NEUTRO;
+        String limpo = nome.trim().toUpperCase(Locale.ROOT);
         for (GeneroMascote g : values()) {
-            if (g.name().equalsIgnoreCase(nome.trim())) return g;
+            if (g.name().equals(limpo) || g.rotulo.toUpperCase(Locale.ROOT).equals(limpo)) {
+                return g;
+            }
         }
         return NEUTRO;
     }

@@ -6,27 +6,28 @@ import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import java.io.File
+import java.util.Locale
 
 /**
- * Player local para vozes personalizadas/baixadas (arquivos).
+ * Player local thread-safe para vozes personalizadas/baixadas (10/10).
  * Fallback para TTS é responsabilidade do chamador.
  */
-class LocalVoicePlayer(private val context: Context) {
+class LocalVoicePlayer(context: Context) {
 
+    @Suppress("unused")
+    private val appContext = context.applicationContext
+    private val lock = Any()
     private var mediaPlayer: MediaPlayer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val extensoesSuportadas = setOf("wav", "mp3", "ogg", "m4a", "aac", "3gp", "flac")
 
     fun validarArquivoVoz(caminho: String?): Boolean {
         if (caminho.isNullOrBlank()) return false
-        return try {
+        return runCatching {
             val arquivo = File(caminho)
-            if (!arquivo.exists() || !arquivo.isFile || arquivo.length() <= 0L) return false
-            val ext = arquivo.extension.lowercase()
-            ext in extensoesSuportadas
-        } catch (_: Exception) {
-            false
-        }
+            arquivo.exists() && arquivo.isFile && arquivo.length() > 0L &&
+                arquivo.extension.lowercase(Locale.ROOT) in extensoesSuportadas
+        }.getOrDefault(false)
     }
 
     fun reproduzirOuFallback(
@@ -37,15 +38,15 @@ class LocalVoicePlayer(private val context: Context) {
         onInicioFala: (audioSessionId: Int) -> Unit = {},
         onFimFala: () -> Unit = {}
     ) {
-        // Não interfere com mídia externa/estado silencioso solicitado
         if (modoLivreSilencioso) return
-
-        pararInterno(notifyEnd = false)
+        pararInterno()
 
         if (validarArquivoVoz(caminhoArquivoLocal)) {
-            try {
-                val mp = MediaPlayer()
+            val mp = MediaPlayer()
+            synchronized(lock) {
                 mediaPlayer = mp
+            }
+            try {
                 mp.setAudioAttributes(
                     AudioAttributes.Builder()
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -54,28 +55,33 @@ class LocalVoicePlayer(private val context: Context) {
                 )
                 mp.setDataSource(caminhoArquivoLocal!!)
                 mp.setOnPreparedListener { prepared ->
+                    val aindaAtivo = synchronized(lock) { mediaPlayer === prepared }
+                    if (!aindaAtivo) {
+                        liberarMediaPlayer(prepared)
+                        return@setOnPreparedListener
+                    }
                     try {
-                        val sid = try { prepared.audioSessionId } catch (_: Exception) { 0 }
+                        val sid = runCatching { prepared.audioSessionId }.getOrDefault(0)
                         onInicioFala(sid)
                         prepared.start()
                     } catch (_: Exception) {
-                        pararInterno(notifyEnd = false)
+                        pararInterno()
                         mainHandler.post { onAcionarTtsFallback(textoFallback) }
                     }
                 }
                 mp.setOnCompletionListener {
+                    pararInterno()
                     onFimFala()
-                    pararInterno(notifyEnd = false)
                 }
                 mp.setOnErrorListener { _, _, _ ->
-                    pararInterno(notifyEnd = false)
+                    pararInterno()
                     mainHandler.post { onAcionarTtsFallback(textoFallback) }
                     true
                 }
                 mp.prepareAsync()
                 return
             } catch (_: Exception) {
-                pararInterno(notifyEnd = false)
+                pararInterno()
             }
         }
 
@@ -83,19 +89,22 @@ class LocalVoicePlayer(private val context: Context) {
     }
 
     fun parar() {
-        pararInterno(notifyEnd = false)
+        pararInterno()
     }
 
-    private fun pararInterno(notifyEnd: Boolean) {
-        try {
-            mediaPlayer?.let { mp ->
-                try { if (mp.isPlaying) mp.stop() } catch (_: Exception) {}
-                try { mp.reset() } catch (_: Exception) {}
-                try { mp.release() } catch (_: Exception) {}
-            }
-        } catch (_: Exception) {
-        } finally {
+    private fun pararInterno() {
+        val alvo = synchronized(lock) {
+            val atual = mediaPlayer
             mediaPlayer = null
+            atual
         }
+        liberarMediaPlayer(alvo)
+    }
+
+    private fun liberarMediaPlayer(mp: MediaPlayer?) {
+        if (mp == null) return
+        runCatching { if (mp.isPlaying) mp.stop() }
+        runCatching { mp.reset() }
+        runCatching { mp.release() }
     }
 }
