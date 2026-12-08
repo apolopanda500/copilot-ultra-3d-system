@@ -157,7 +157,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
     private val headerH get() = dp(62f)
     private val timeAxisH get() = dp(18f)
-    private val axisW get() = dp(56f)
+    private val axisW get() = dp(62f)
     private val padLeft get() = dp(8f)
 
     // ---------------- Paints ----------------
@@ -206,7 +206,7 @@ private fun sp(v: Float) = v * d * 0.96f
         color = Color.parseColor("#9FB0C7"); textSize = sp(8.5f)
     }
     private val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#9FB0C7"); textSize = sp(9f); textAlign = Paint.Align.RIGHT
+        color = Color.parseColor("#B4C4DA"); textSize = sp(9.5f); textAlign = Paint.Align.RIGHT
     }
     private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#8A9BB3"); textSize = sp(8.5f); textAlign = Paint.Align.CENTER
@@ -426,15 +426,15 @@ private fun sp(v: Float) = v * d * 0.96f
                     }
                     val dxPasso = event.x - lastPanX; val dyPasso = event.y - lastPanY
                     if (arrastandoEixoPreco) {
-                        val dyEixo = event.y - lastPanY
-                        com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY =
-                            (com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY * (1f + dyEixo * 0.004f))
-                                .coerceIn(0.45f, 2.6f)
-                    }
-                    if (arrastandoEixoPreco) {
-                        if (abs(dxPasso) > 0f) { aplicarPanPixels(dxPasso); usuarioNavegandoPassado = true }
-                        if (abs(dyPasso) > 0f) { zoomVertical = (zoomVertical * (1f - dyPasso * 0.004f)).coerceIn(0.2f, 25f); precoAuto = false }
-                        if (abs(dxPasso) > 0f || abs(dyPasso) > 0f) invalidate()
+                        // Arrasto na coluna de preço = UM único zoom vertical (exponencial).
+                        // Puxar para baixo afasta a escala (zoom out); para cima aproxima.
+                        // Antes o gesto mexia em dois fatores opostos e brigava consigo mesmo.
+                        if (abs(dyPasso) > 0f) {
+                            val fator = kotlin.math.exp((dyPasso / dp(200f)).toDouble()).toFloat()
+                            zoomVertical = (zoomVertical / fator).coerceIn(0.2f, 25f)
+                            precoAuto = false
+                            invalidate()
+                        }
                     } else {
                         if (abs(dxPasso) > 0f) { aplicarPanPixels(dxPasso); usuarioNavegandoPassado = true }
                         if (abs(dyPasso) > 0f) {
@@ -752,6 +752,7 @@ private fun sp(v: Float) = v * d * 0.96f
         offsetYPreco = 0f
         zoomVertical = 1f
         precoAuto = true
+        runCatching { com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.fatorZoomVerticalY = 1f }
         invalidate()
     }
 
@@ -781,6 +782,21 @@ private fun sp(v: Float) = v * d * 0.96f
         v >= 1000 -> "%,.1f".format(v)
         v >= 10 -> "%.2f".format(v)
         else -> "%.4f".format(v)
+    }
+
+    /** Arredonda o passo da escala para 1/2/2,5/5 x 10^n (rótulos limpos, estilo MT5/TradingView). */
+    private fun passoBonito(bruto: Double): Double {
+        if (!bruto.isFinite() || bruto <= 0.0) return 0.0000001
+        val magnitude = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(bruto)))
+        val norm = bruto / magnitude
+        val nice = when {
+            norm <= 1.0 -> 1.0
+            norm <= 2.0 -> 2.0
+            norm <= 2.5 -> 2.5
+            norm <= 5.0 -> 5.0
+            else -> 10.0
+        }
+        return nice * magnitude
     }
 
     private fun fmtVolume(v: Double): String = when {
@@ -939,26 +955,43 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
         tickPaint.color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
-        for (i in 0..5) {
-            val y = topo + precoH * i / 5f
-            canvas.drawLine(padLeft, y, right, y, gridPaint)
-            canvas.drawLine(right, y, right + dp(5f), y, tickPaint)
-            val preco = maxVal - range * i / 5.0
-            if (kotlin.math.abs(y - yPrecoAtualTag) >= dp(14f)) {
-                canvas.drawText(fmtPrice(preco), w - dp(4f), y + dp(3f), axisPaint)
+        run {
+            // Quantidade de divisões se adapta à altura útil e ao zoom atual:
+            // quanto mais afastado o zoom, menos rótulos e com valores "redondos".
+            val alvoDivisoes = (precoH / dp(34f)).toInt().coerceIn(2, 8)
+            val passo = passoBonito(range / alvoDivisoes.toDouble())
+            val alturaTexto = axisPaint.textSize + dp(5f)
+            var ultimoY = -1e9f
+            var ultimoTexto = ""
+            var guarda = 0
+            var valor = kotlin.math.ceil(minVal / passo) * passo
+            if (valor <= minVal) valor += passo
+            while (valor < maxVal && guarda < 60) {
+                guarda++
+                val y = yOf(valor).toFloat()
+                if (y in (topo + dp(1f))..(precoBottom - dp(1f))) {
+                    canvas.drawLine(padLeft, y, right, y, gridPaint)
+                    canvas.drawLine(right, y, right + dp(5f), y, tickPaint)
+                    val rotulo = fmtPrice(valor)
+                    val longeDaEtiqueta = kotlin.math.abs(y - yPrecoAtualTag) >= dp(18f)
+                    val longeDoAnterior = kotlin.math.abs(y - ultimoY) >= alturaTexto
+                    if (longeDaEtiqueta && longeDoAnterior && rotulo != ultimoTexto) {
+                        canvas.drawText(rotulo, w - dp(5f), y + dp(3f), axisPaint)
+                        ultimoY = y
+                        ultimoTexto = rotulo
+                    }
+                }
+                valor += passo
             }
         }
 
-        // Preço atual destacado: linha pontilhada + tag no eixo direito.
+        // Preço atual destacado: linha pontilhada; a etiqueta única é desenhada
+        // depois em "Linha do último preço + etiqueta viva" (evita etiqueta dupla).
         if (yAtualReal in topo..precoBottom) {
             linhaAtualPaint.color = corAtual
             canvas.drawLine(padLeft, yAtualReal, right, yAtualReal, linhaAtualPaint)
         }
         canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, tickPaint.apply { color = corAtual; strokeWidth = dp(1.2f) })
-        rectTmp.set(right + dp(1f), yPrecoAtualTag - dp(7f), w - dp(2f), yPrecoAtualTag + dp(7f))
-        tagBgPaint.color = corAtual
-        canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), tagBgPaint)
-        canvas.drawText(fmtPrice(precoAtual), w - dp(4f), rectTmp.centerY() + dp(3f), tagRightTextPaint)
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
         val passosTempo = 4

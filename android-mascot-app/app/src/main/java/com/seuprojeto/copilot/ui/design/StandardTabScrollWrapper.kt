@@ -86,7 +86,7 @@ object StandardTabScrollWrapper {
         conteudoInterno.setPadding(
             conteudoInterno.paddingLeft,
             conteudoInterno.paddingTop,
-            conteudoInterno.paddingRight + dp(context, 14),
+            conteudoInterno.paddingRight + dp(context, 30),
             conteudoInterno.paddingBottom + dp(context, 44)
         )
 
@@ -98,8 +98,8 @@ object StandardTabScrollWrapper {
             )
         )
 
-        // Zona de toque ampla (26dp) na borda direita + trilha visual fina (6dp) estilo PC
-        val larguraZonaToque = dp(context, 26)
+        // Zona de toque ampla (18dp) na borda direita + trilha visual fina (6dp) estilo PC
+        val larguraZonaToque = dp(context, 18)
         val larguraVisual = dp(context, 6)
         val alturaThumb = dp(context, 54)
 
