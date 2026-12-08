@@ -240,6 +240,39 @@ private fun sp(v: Float) = v * d * 0.96f
     private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val mediaPath = Path()
 
+    // Zero-GC no onDraw: paints/formatters/rect reutilizados durante pan, pinch e streaming.
+    private val rectTmp = RectF()
+    private val bordaFramePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.2f) }
+    private val axisBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bordaEixoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.2f) }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = dp(1f) }
+    private val linhaAtualPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = max(1f, d * 0.7f)
+        pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
+    }
+    private val tagRightTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textSize = sp(8.5f); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.RIGHT
+    }
+    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#E2E8F0"); textSize = dp(7.2f)
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.RIGHT
+    }
+    private val clockBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val scrollBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val scrollFgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val comparePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.5f, d * 1.2f); color = Color.parseColor("#FF9100") }
+    private val chipCenterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val emptyTitlePaint = Paint(textPaint).apply { textSize = sp(13f); color = Color.parseColor("#F87171") }
+    private val areaFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val areaLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.8f, d * 1.4f); color = Color.parseColor("#00E5FF") }
+    private val areaPath = Path()
+    private val areaFillPath = Path()
+    private val crosshairTimePaint = Paint(timePaint).apply { color = Color.WHITE }
+    private val footerPaint = Paint(smallPaint).apply { color = Color.parseColor("#64748B") }
+    private val fmtAno = SimpleDateFormat("yyyy", Locale.US)
+    private val fmtClockMs = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
     private val fmtData = SimpleDateFormat("dd/MM", Locale.getDefault())
     private val fmtDataAno = SimpleDateFormat("MM/yy", Locale.getDefault())
     private val fmtDataHora = SimpleDateFormat("dd/MM/yy", Locale.getDefault())
@@ -301,7 +334,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
     init {
         instanciaVisivel = java.lang.ref.WeakReference(this)
-        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } } catch (_: Exception) {}
+        restaurarCallbackGrafico()
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
             // Divisórias internas arrastáveis (Velas ↔ Indicadores, VOL ↔ RSI ↔ MACD)
@@ -494,10 +527,21 @@ private fun sp(v: Float) = v * d * 0.96f
         }
     }
 
+    private fun restaurarCallbackGrafico() {
+        runCatching { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = { postInvalidateOnAnimation() } }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        restaurarCallbackGrafico()
+    }
+
     override fun onDetachedFromWindow() {
         pararFling()
         velocityTracker?.recycle()
         velocityTracker = null
+        removeCallbacks(longPressRunnable)
+        runCatching { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = null }
         super.onDetachedFromWindow()
     }
 
@@ -677,7 +721,7 @@ private fun sp(v: Float) = v * d * 0.96f
     private fun iniciarFling(vx: Float) {
         // Mesma direção do arrasto: dx > 0 (dedo para a direita) aumenta offsetXCandles (passado).
         val vxSegura = vx.coerceIn(-3500f, 3500f)
-        if (abs(vxSegura) < dp(320f)) return
+        if (abs(vxSegura) < 180f) return
         pararFling()
         lastFlingX = 0
         val limite = (slotWidth() * max(1, closes.size) * 4f).toInt().coerceAtLeast(1000)
@@ -749,8 +793,8 @@ private fun sp(v: Float) = v * d * 0.96f
     private fun labelTempo(ms: Long): String {
         if (ms <= 0L) return ""
         if (intraday) return fmtHora.format(Date(ms))
-        val anoAtual = SimpleDateFormat("yyyy", Locale.getDefault()).format(Date()).toIntOrNull()
-        val anoVela = SimpleDateFormat("yyyy", Locale.getDefault()).format(Date(ms)).toIntOrNull()
+        val anoAtual = fmtAno.format(Date()).toIntOrNull()
+        val anoVela = fmtAno.format(Date(ms)).toIntOrNull()
         return if (anoAtual != null && anoVela != null && anoAtual != anoVela) fmtDataAno.format(Date(ms))
         else fmtData.format(Date(ms))
     }
@@ -785,21 +829,17 @@ private fun sp(v: Float) = v * d * 0.96f
         bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
             intArrayOf(corFundo, corEixo, Color.argb(255, (Color.red(corEixo)*0.8f).toInt(), (Color.green(corEixo)*0.8f).toInt(), (Color.blue(corEixo)*0.8f).toInt())),
             floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(android.graphics.RectF(0f, 0f, w, h), dp(10f), dp(10f), bgPaint)
+        rectTmp.set(0f, 0f, w, h)
+        canvas.drawRoundRect(rectTmp, dp(10f), dp(10f), bgPaint)
         bgPaint.shader = null
         // Borda/grade externa do gráfico (visível em volta de toda a área).
-        val bordaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.2f)
-            color = Color.argb(210, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
-        }
-        canvas.drawRoundRect(android.graphics.RectF(dp(1f), dp(1f), w - dp(1f), h - dp(1f)), dp(10f), dp(10f), bordaPaint)
+        bordaFramePaint.color = Color.argb(210, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
+        rectTmp.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
+        canvas.drawRoundRect(rectTmp, dp(10f), dp(10f), bordaFramePaint)
 
         if (closes.size < 2) {
             canvas.drawText(symbol, padLeft, dp(24f), textPaint)
-            canvas.drawText("SEM DADOS DE CANDLES", padLeft, h / 2f - dp(6f), Paint(textPaint).apply {
-                textSize = sp(13f); color = Color.parseColor("#F87171")
-            })
+            canvas.drawText("SEM DADOS DE CANDLES", padLeft, h / 2f - dp(6f), emptyTitlePaint)
             canvas.drawText("Verifique a conexao e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
             val radarStTxt = runCatching { com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.statusRadarTexto }.getOrDefault("Desconectado")
             val txtAguardar = when {
@@ -880,13 +920,9 @@ private fun sp(v: Float) = v * d * 0.96f
             volMediaPaint.color = Color.parseColor("#F59E0B")
             ema9Paint.color = Color.parseColor("#F59E0B")
         }
-        val axisBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D"); style = Paint.Style.FILL
-        }
-        canvas.drawRect(right, topo, w, baseTotal, axisBg)
-        val bordaEixoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#233862"); strokeWidth = dp(1.2f); style = Paint.Style.STROKE
-        }
+        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#090F1D")
+        canvas.drawRect(right, topo, w, baseTotal, axisBgPaint)
+        bordaEixoPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#233862")
         canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
@@ -902,10 +938,7 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         // Linha horizontal + verticais discretos; estilo MT5/XM com etiqueta atual no eixo direito.
-        val gridPaintAtual = Paint(gridPaint).apply { color = Color.parseColor("#94A3B8"); strokeWidth = max(1f, d * 0.6f) }
-        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"); strokeWidth = dp(1f)
-        }
+        tickPaint.color = if (isLightAxis) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
         for (i in 0..5) {
             val y = topo + precoH * i / 5f
             canvas.drawLine(padLeft, y, right, y, gridPaint)
@@ -918,28 +951,14 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Preço atual destacado: linha pontilhada + tag no eixo direito.
         if (yAtualReal in topo..precoBottom) {
-            val linhaAtualPaint = Paint(gridPaintAtual).apply {
-                color = corAtual
-                strokeWidth = max(1f, d * 0.7f)
-                pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
-            }
+            linhaAtualPaint.color = corAtual
             canvas.drawLine(padLeft, yAtualReal, right, yAtualReal, linhaAtualPaint)
         }
-        canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, Paint(tickPaint).apply { color = corAtual; strokeWidth = dp(1.2f) })
-        val atualTag = RectF(right + dp(1f), yPrecoAtualTag - dp(7f), w - dp(2f), yPrecoAtualTag + dp(7f))
+        canvas.drawLine(right, yPrecoAtualTag, right + dp(5f), yPrecoAtualTag, tickPaint.apply { color = corAtual; strokeWidth = dp(1.2f) })
+        rectTmp.set(right + dp(1f), yPrecoAtualTag - dp(7f), w - dp(2f), yPrecoAtualTag + dp(7f))
         tagBgPaint.color = corAtual
-        canvas.drawRoundRect(atualTag, dp(3f), dp(3f), tagBgPaint)
-        canvas.drawText(
-            fmtPrice(precoAtual),
-            w - dp(4f),
-            atualTag.centerY() + dp(3f),
-            Paint(axisPaint).apply {
-                color = Color.WHITE
-                textSize = sp(8.5f)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                textAlign = Paint.Align.RIGHT
-            }
-        )
+        canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), tagBgPaint)
+        canvas.drawText(fmtPrice(precoAtual), w - dp(4f), rectTmp.centerY() + dp(3f), tagRightTextPaint)
 
         // ---------------- Grid vertical + eixo de tempo (datas reais) ----------------
         val passosTempo = 4
@@ -977,13 +996,12 @@ private fun sp(v: Float) = v * d * 0.96f
             val thumbW = (trackW * visibleRatio).coerceAtLeast(dp(28f))
             val progress = if (maxOffset > 0f) 1f - (offsetClamped / maxOffset) else 1f
             val thumbLeft = trackLeft + ((trackW - thumbW) * progress).coerceIn(0f, (trackW - thumbW).coerceAtLeast(0f))
-            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 148, 163, 184); style = Paint.Style.FILL }
-            val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (seguirAoVivoSempre || offsetXCandles <= 0f) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8")
-                style = Paint.Style.FILL
-            }
-            canvas.drawRoundRect(RectF(trackLeft, trackTop, trackRight, trackBot), dp(2f), dp(2f), bg)
-            canvas.drawRoundRect(RectF(thumbLeft, trackTop, thumbLeft + thumbW, trackBot), dp(2f), dp(2f), fg)
+            val bg = scrollBgPaint.apply { color = Color.argb(90, 148, 163, 184) }
+            val fg = scrollFgPaint.apply { color = if (seguirAoVivoSempre || offsetXCandles <= 0f) Color.parseColor("#00E5FF") else Color.parseColor("#94A3B8") }
+            rectTmp.set(trackLeft, trackTop, trackRight, trackBot)
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), bg)
+            rectTmp.set(thumbLeft, trackTop, thumbLeft + thumbW, trackBot)
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), fg)
         }
 
         if (temVolume) {
@@ -1030,7 +1048,7 @@ private fun sp(v: Float) = v * d * 0.96f
         // ---------------- Candles / Formatos TradingView ----------------
         val formatoTv = try { com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.formatoAtual } catch (_: Exception) { com.seuprojeto.copilot.ui.design.FormatoGraficoTv.CANDLES }
         if (formatoTv == com.seuprojeto.copilot.ui.design.FormatoGraficoTv.AREA_LINHA) {
-            val pathLinha = Path(); val pathArea = Path()
+            areaPath.reset(); areaFillPath.reset()
             var primeiroX = -1f; var ultimoX = -1f
             for (i in 0 until n) {
                 val idx = inicio + i
@@ -1038,16 +1056,16 @@ private fun sp(v: Float) = v * d * 0.96f
                 val x = padLeft + i * slot + slot / 2f
                 val y = yOf(closes[idx]).toFloat()
                 if (primeiroX < 0f) {
-                    primeiroX = x; pathLinha.moveTo(x, y); pathArea.moveTo(x, precoBottom); pathArea.lineTo(x, y)
-                } else { pathLinha.lineTo(x, y); pathArea.lineTo(x, y) }
+                    primeiroX = x; areaPath.moveTo(x, y); areaFillPath.moveTo(x, precoBottom); areaFillPath.lineTo(x, y)
+                } else { areaPath.lineTo(x, y); areaFillPath.lineTo(x, y) }
                 ultimoX = x
             }
             if (primeiroX >= 0f && ultimoX > primeiroX) {
-                pathArea.lineTo(ultimoX, precoBottom); pathArea.close()
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; shader = android.graphics.LinearGradient(0f, topo, 0f, precoBottom, Color.argb(80,0,229,255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP) }
-                canvas.drawPath(pathArea, fill)
-                val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.8f, d*1.4f); color = Color.parseColor("#00E5FF") }
-                canvas.drawPath(pathLinha, lp)
+                areaFillPath.lineTo(ultimoX, precoBottom); areaFillPath.close()
+                areaFillPaint.shader = android.graphics.LinearGradient(0f, topo, 0f, precoBottom, Color.argb(80,0,229,255), Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawPath(areaFillPath, areaFillPaint)
+                areaFillPaint.shader = null
+                canvas.drawPath(areaPath, areaLinePaint)
             }
         } else {
             for (i in 0 until n) {
@@ -1075,7 +1093,6 @@ private fun sp(v: Float) = v * d * 0.96f
         try {
             val cmp = com.seuprojeto.copilot.ui.design.TradingViewProFeaturesEngine.serieComparadaNormalizada
             if (cmp.isNotEmpty()) {
-                val pCmp = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(1.5f, d*1.2f); color = Color.parseColor("#FF9100") }
                 mediaPath.reset(); var iniCmp=false
                 for (i in 0 until n) {
                     val idxC = inicio + i
@@ -1084,7 +1101,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     val y = yOf(cmp[idxC]).toFloat()
                     if (!iniCmp) { mediaPath.moveTo(x,y); iniCmp=true } else mediaPath.lineTo(x,y)
                 }
-                if (iniCmp) canvas.drawPath(mediaPath, pCmp)
+                if (iniCmp) canvas.drawPath(mediaPath, comparePaint)
             }
         } catch (_: Exception) {}
 
@@ -1097,18 +1114,19 @@ private fun sp(v: Float) = v * d * 0.96f
         linhaPrecoPaint.color = if (ultAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
         canvas.drawLine(padLeft, yUlt, right, yUlt, linhaPrecoPaint)
         tagBgPaint.color = if (ultAlta) Color.parseColor("#16A34A") else Color.parseColor("#DC2626")
-        canvas.drawRoundRect(RectF(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f)), dp(4f), dp(4f), tagBgPaint)
+        rectTmp.set(w - axisW + dp(1f), yTag - dp(9f), w - dp(2f), yTag + dp(9f))
+        canvas.drawRoundRect(rectTmp, dp(4f), dp(4f), tagBgPaint)
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
         // horário real da última atualização de preço (à esquerda do eixo, sem sobrepor)
         run {
-            val hh = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date())
-            val tp2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0"); textSize = dp(7.2f); typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.RIGHT }
+            val hh = fmtClockMs.format(Date())
             val bx2 = right - dp(4f)
             val by2 = (yTag - dp(13f)).coerceAtLeast(dp(22f))
-            val tw2 = tp2.measureText(hh)
-            val bg2 = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(160, 15, 23, 42); style = Paint.Style.FILL }
-            canvas.drawRoundRect(RectF(bx2 - tw2 - dp(5f), by2 - dp(8f), bx2 + dp(1f), by2 + dp(3f)), dp(3f), dp(3f), bg2)
-            canvas.drawText(hh, bx2, by2, tp2)
+            val tw2 = clockPaint.measureText(hh)
+            clockBgPaint.color = Color.argb(160, 15, 23, 42)
+            rectTmp.set(bx2 - tw2 - dp(5f), by2 - dp(8f), bx2 + dp(1f), by2 + dp(3f))
+            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), clockBgPaint)
+            canvas.drawText(hh, bx2, by2, clockPaint)
         }
 
 
@@ -1159,21 +1177,6 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.restore()
 
             // Scripts reais (/script, EMA/SMA/BB/HLINE) desenhados sobre a area de preco
-            com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026.desenharVolumeProfileVpvr(
-                canvas = canvas,
-                closes = closes,
-                volumes = volumes,
-                startIdx = inicio,
-                endIdx = fimDados,
-                minPreco = lastMinVal,
-                maxPreco = lastMaxVal,
-                left = padLeft,
-                top = topo,
-                right = right,
-                bottom = precoBottom,
-                isLight = isLightAxis
-            )
-
             com.seuprojeto.copilot.ui.design.ChartRealScriptEngine.renderizarScriptsSobreCandles(
                 context = context,
                 canvas = canvas,
@@ -1197,7 +1200,8 @@ private fun sp(v: Float) = v * d * 0.96f
             canvas.drawLine(padLeft, cy, right, cy, crosshairPaint)
             val precoCross = lastMaxVal - ((cy - lastTopo) / lastPrecoH.coerceAtLeast(1f)) * (lastMaxVal - lastMinVal)
             tagBgPaint.color = Color.parseColor("#334155")
-            canvas.drawRoundRect(RectF(w - axisW + dp(1f), cy - dp(9f), w - dp(2f), cy + dp(9f)), dp(4f), dp(4f), tagBgPaint)
+            rectTmp.set(w - axisW + dp(1f), cy - dp(9f), w - dp(2f), cy + dp(9f))
+            canvas.drawRoundRect(rectTmp, dp(4f), dp(4f), tagBgPaint)
             canvas.drawText(fmtPrice(precoCross), w - axisW / 2f - dp(1f), cy + dp(3.2f), tagTextPaint)
 
             val rel = ((cx - padLeft) / slot).toInt().coerceIn(0, (n - 1).coerceAtLeast(0))
@@ -1208,11 +1212,9 @@ private fun sp(v: Float) = v * d * 0.96f
                 else fmtDataHora.format(Date(times[idxCand]))
                 val tw = timePaint.measureText(label) + dp(12f)
                 tagBgPaint.color = Color.parseColor("#334155")
-                canvas.drawRoundRect(
-                    RectF(cx - tw / 2f, baseTotal - timeAxisH + dp(1f), cx + tw / 2f, baseTotal - dp(1f)),
-                    dp(4f), dp(4f), tagBgPaint
-                )
-                canvas.drawText(label, cx, baseTotal - dp(5.5f), Paint(timePaint).apply { color = Color.WHITE })
+                rectTmp.set(cx - tw / 2f, baseTotal - timeAxisH + dp(1f), cx + tw / 2f, baseTotal - dp(1f))
+                canvas.drawRoundRect(rectTmp, dp(4f), dp(4f), tagBgPaint)
+                canvas.drawText(label, cx, baseTotal - dp(5.5f), crosshairTimePaint)
             } else if (idxCand in closes.indices) {
                 idxFocoCross = idxCand.coerceIn(inicio, (fimDados - 1).coerceAtLeast(inicio))
             }
@@ -1358,8 +1360,7 @@ private fun sp(v: Float) = v * d * 0.96f
             padLeft, dp(17f), textPaint
         )
         if (fonte.isNotBlank()) {
-            val fontePaint = Paint(smallPaint).apply { textAlign = Paint.Align.RIGHT; color = Color.parseColor("#64748B") }
-            canvas.drawText(fonte, right, dp(16f), fontePaint)
+            canvas.drawText(fonte, right, dp(16f), footerPaint.apply { textAlign = Paint.Align.RIGHT })
         }
 
         valuePaint.color = if (corAlta) Color.parseColor("#22C55E") else Color.parseColor("#EF4444")
@@ -1393,9 +1394,8 @@ private fun sp(v: Float) = v * d * 0.96f
 
         fun marcaEma(x: Float, cor: Int) {
             tagBgPaint.color = cor
-            canvas.drawRoundRect(
-                RectF(x, topo + dp(4f), x + marcaW, topo + dp(11f)), dp(2f), dp(2f), tagBgPaint
-            )
+            rectTmp.set(x, topo + dp(4f), x + marcaW, topo + dp(11f))
+            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), tagBgPaint)
         }
 
         val emaAtivaUi = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(mostrarMedias)
@@ -1427,9 +1427,8 @@ private fun sp(v: Float) = v * d * 0.96f
             rotuloAuto,
             autoRect.centerX(),
             autoRect.centerY() + dp(3.2f),
-            Paint(smallPaint).apply {
+            chipCenterPaint.apply {
                 color = if (precoAuto) Color.WHITE else Color.parseColor("#94A3B8")
-                textAlign = Paint.Align.CENTER
                 isFakeBoldText = true
                 textSize = sp(8f)
             }
@@ -1441,9 +1440,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 "↕",
                 aoVivoSempreRect.left - dp(3f),
                 autoRect.centerY() + dp(3f),
-                Paint(smallPaint).apply {
-                    color = Color.parseColor("#38BDF8"); textAlign = Paint.Align.RIGHT; textSize = sp(9f)
-                }
+                chipCenterPaint.apply { color = Color.parseColor("#38BDF8"); textAlign = Paint.Align.RIGHT; textSize = sp(9f) }
             )
         }
         // ---------------- Chip "VIVO" (trava de acompanhamento automático) ----------------
@@ -1461,7 +1458,7 @@ private fun sp(v: Float) = v * d * 0.96f
             if (seguirAoVivoSempre) "● VIVO" else "○ LIVRE",
             aoVivoSempreRect.centerX(),
             aoVivoSempreRect.centerY() + dp(3.2f),
-            Paint(smallPaint).apply {
+            chipCenterPaint.apply {
                 color = Color.WHITE
                 textAlign = Paint.Align.CENTER
                 isFakeBoldText = true
@@ -1485,11 +1482,11 @@ private fun sp(v: Float) = v * d * 0.96f
             if (rotuloModo.isNotBlank()) {
                 val twM = smallPaint.measureText(rotuloModo) + dp(14f)
                 val baseM = baseTotal - timeAxisH - dp(4f)
-                val rM = RectF(padLeft + dp(4f), baseM - dp(16f), padLeft + dp(4f) + twM, baseM)
+                rectTmp.set(padLeft + dp(4f), baseM - dp(16f), padLeft + dp(4f) + twM, baseM)
                 tagBgPaint.color = Color.parseColor("#7C3AED")
-                canvas.drawRoundRect(rM, dp(5f), dp(5f), tagBgPaint)
-                canvas.drawText(rotuloModo, rM.left + dp(7f), baseM - dp(5f), Paint(smallPaint).apply {
-                    color = Color.WHITE; isFakeBoldText = true
+                canvas.drawRoundRect(rectTmp, dp(5f), dp(5f), tagBgPaint)
+                canvas.drawText(rotuloModo, rectTmp.left + dp(7f), baseM - dp(5f), chipCenterPaint.apply {
+                    color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.LEFT
                 })
             }
         }
@@ -1502,8 +1499,8 @@ private fun sp(v: Float) = v * d * 0.96f
             aoVivoRect.set(right - tw, base - dp(16f), right, base)
             tagBgPaint.color = Color.parseColor("#1D4ED8")
             canvas.drawRoundRect(aoVivoRect, dp(5f), dp(5f), tagBgPaint)
-            canvas.drawText(label, aoVivoRect.left + dp(7f), base - dp(5f), Paint(smallPaint).apply {
-                color = Color.WHITE; isFakeBoldText = true
+            canvas.drawText(label, aoVivoRect.left + dp(7f), base - dp(5f), chipCenterPaint.apply {
+                color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.LEFT
             })
         } else {
             aoVivoRect.setEmpty()

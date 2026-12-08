@@ -1964,7 +1964,8 @@ object Mt5ProfitMarketSuiteBuilder {
                 )
             }
 
-            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(8)
+            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+                .obterLiquidacoesPriorizadas(simboloPainel(), 8)
             liquidatedLines.forEachIndexed { idx, tv ->
                 val l = liqs.getOrNull(idx)
                 if (l == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }

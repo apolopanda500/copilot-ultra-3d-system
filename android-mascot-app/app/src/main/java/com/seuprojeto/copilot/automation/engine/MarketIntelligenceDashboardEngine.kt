@@ -222,7 +222,7 @@ object MarketIntelligenceDashboardEngine {
 
         // 2. Heatmap opcional para reutilizar este motor isoladamente.
         val heatW = ((right - left) * 0.15f).coerceIn(52f, 110f)
-        if (incluirHeatmap) renderizarHeatmap(canvas, minPreco, maxPreco, left, top, right, bottom, heatW, precoParaY = { precoParaY(it) })
+        if (incluirHeatmap) renderizarHeatmap(canvas, minPreco, maxPreco, left, top, right, bottom, heatW, simbolo, precoParaY = { precoParaY(it) })
 
         // 3. Linhas tracejadas de High & Low da janela + price.
         paintNivelLinha.color = Color.parseColor("#60A5FA")
@@ -308,9 +308,14 @@ object MarketIntelligenceDashboardEngine {
         right: Float,
         bottom: Float,
         heatW: Float,
+        simbolo: String,
         precoParaY: (Double) -> Float
     ) {
-        val liqs = RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes().take(8)
+        val baseAtivo = simbolo.replace("-", "").replace("/", "").uppercase(Locale.US)
+            .removeSuffix("USDT").removeSuffix("USD")
+        val liqs = RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
+            .filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
+            .take(8)
         val maxVol = liqs.maxOfOrNull { it.valorUsd }?.coerceAtLeast(1.0) ?: 1.0
         for (liq in liqs) {
             if (liq.preco !in minPreco..maxPreco) continue
