@@ -713,8 +713,55 @@ object RealtimeLiquidationRadarEngine {
         barraPressao.addView(barraCompra)
         card.addView(barraPressao)
 
+        // Lista fixa: 6 slots pré-alocados (sem removeAllViews/addView por tick) => sem "pulo" de layout.
+        val alturaFeed = dp(196)
+        val alturaSlot = dp(28)
         val feedContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                alturaFeed
+            )
+        }
+        data class SlotLiq(val row: LinearLayout, val badge: TextView, val corpo: TextView, val hora: TextView)
+        val slots = ArrayList<SlotLiq>(6)
+        repeat(6) {
+            val badge = TextView(context).apply {
+                text = ""
+                textSize = 9f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setPadding(dp(6), dp(1), dp(6), dp(1))
+                maxLines = 1
+            }
+            val corpo = TextView(context).apply {
+                text = "-"
+                textSize = 10f
+                typeface = Typeface.MONOSPACE
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val hora = TextView(context).apply {
+                text = ""
+                textSize = 9f
+                typeface = Typeface.MONOSPACE
+                maxLines = 1
+            }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    alturaSlot
+                ).apply { setMargins(0, 0, 0, dp(2)) }
+                addView(badge)
+                addView(corpo)
+                addView(hora)
+            }
+            feedContainer.addView(row)
+            slots.add(SlotLiq(row, badge, corpo, hora))
         }
         AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(context, feedContainer)
         card.addView(feedContainer)
@@ -751,97 +798,80 @@ object RealtimeLiquidationRadarEngine {
 
             val stResumo = statusResumo()
             txtStatus.text = stResumo
-            txtStatus.setTextColor(if (stResumo.startsWith("🟢") || stResumo.startsWith("🟡")) tAtual.accent() else tAtual.textSecondary())
+            txtStatus.setTextColor(if (stResumo.startsWith("??") || stResumo.startsWith("??")) tAtual.accent() else tAtual.textSecondary())
 
             txtResumo.text = when {
                 usarFluxo -> {
                     val pctC = if (totalFluxo > 0.0) ((compraJanela / totalFluxo) * 100.0).toInt() else 0
                     val pctV = 100 - pctC
                     if (totalLiquido > 0.0) {
-                        "Liquidações: Long \$${formatarK(totalLongLiquidadoUsd)} · Short \$${formatarK(totalShortLiquidadoUsd)}  |  " +
-                            "Fluxo ${JANELA_FLUXO_MS / 1000}s: Compra \$${formatarK(compraJanela)} ($pctC%) · Venda \$${formatarK(vendaJanela)} ($pctV%)"
+                        "Liquidações: Long $${formatarK(totalLongLiquidadoUsd)} | Short $${formatarK(totalShortLiquidadoUsd)}  |  " +
+                            "Fluxo ${JANELA_FLUXO_MS / 1000}s: Compra $${formatarK(compraJanela)} ($pctC%) | Venda $${formatarK(vendaJanela)} ($pctV%)"
                     } else {
-                        "Fluxo real ${JANELA_FLUXO_MS / 1000}s: Compra \$${formatarK(compraJanela)} ($pctC%) · Venda \$${formatarK(vendaJanela)} ($pctV%) — sem liquidação forçada no momento"
+                        "Fluxo real ${JANELA_FLUXO_MS / 1000}s: Compra $${formatarK(compraJanela)} ($pctC%) | Venda $${formatarK(vendaJanela)} ($pctV%) - sem liquidação forçada no momento"
                     }
                 }
                 liqRecente && totalLiquido > 0.0 -> {
                     val pctL = ((totalLongLiquidadoUsd / totalLiquido) * 100.0).toInt()
-                    "Sessão de liquidações: Longs \$${formatarK(totalLongLiquidadoUsd)} ($pctL%) · Shorts \$${formatarK(totalShortLiquidadoUsd)} (${100 - pctL}%)"
+                    "Sessão de liquidações: Longs $${formatarK(totalLongLiquidadoUsd)} ($pctL%) | Shorts $${formatarK(totalShortLiquidadoUsd)} (${100 - pctL}%)"
                 }
                 stResumo.contains("AO VIVO", ignoreCase = true) ->
-                    "AO VIVO · aguardando primeiro fluxo real do mercado..."
+                    "AO VIVO - aguardando primeiro fluxo real do mercado..."
                 stResumo.contains("Conectando", ignoreCase = true) || stResumo.contains("Reconectando", ignoreCase = true) ||
                     stResumo.contains("Falha", ignoreCase = true) || stResumo.contains("Sem internet", ignoreCase = true) -> stResumo
-                else -> "Radar ${if (stResumo.isBlank()) "pausado" else stResumo} — toque para iniciar"
+                else -> "Radar ${if (stResumo.isBlank()) "pausado" else stResumo} - toque para iniciar"
             }
             txtResumo.setTextColor(tAtual.textSecondary())
+            txtResumo.maxLines = 2
+            txtResumo.ellipsize = android.text.TextUtils.TruncateAt.END
 
-            feedContainer.removeAllViews()
-            val eventos = obterLiquidacoesPriorizadas(ultimoFiltro, 6)
-            for (ev in eventos) {
+            val eventos = obterLiquidacoesPriorizadas(ultimoFiltro, slots.size)
+            for (i in slots.indices) {
+                val slot = slots[i]
+                val ev = eventos.getOrNull(i)
+                val bg = slot.row.background as? GradientDrawable ?: GradientDrawable().also { slot.row.background = it }
+                if (ev == null) {
+                    slot.badge.text = ""
+                    slot.badge.background = null
+                    slot.corpo.text = if (i == 0 && eventos.isEmpty()) {
+                        when {
+                            usarFluxo || fluxoRecente -> {
+                                val pctC = if (totalFluxo > 0.0) ((compraJanela / totalFluxo) * 100.0).toInt() else 0
+                                "Fluxo real ativo - sem evento >= $10K. Compra ${formatarK(compraJanela)} ($pctC%) · Venda ${formatarK(vendaJanela)} (${100 - pctC}%)"
+                            }
+                            statusRadarTexto.contains("AO VIVO", true) -> "AO VIVO - aguardando primeiro fluxo real do mercado..."
+                            statusRadarTexto.contains("Conectando", true) || statusRadarTexto.contains("Reconectando", true) ||
+                                statusRadarTexto.contains("Falha", true) || statusRadarTexto.contains("Sem internet", true) -> statusRadarTexto
+                            else -> "Aguardando fluxo do mercado - toque para iniciar o radar"
+                        }
+                    } else "-"
+                    slot.corpo.setTextColor(tAtual.textSecondary())
+                    slot.hora.text = ""
+                    bg.cornerRadius = dp(6).toFloat()
+                    bg.setColor(if (i == 0 && eventos.isEmpty()) Color.TRANSPARENT else tAtual.bgInput())
+                    bg.setStroke(if (i == 0 && eventos.isEmpty()) 0 else 1, tAtual.borderCard())
+                    slot.row.alpha = if (i == 0 || eventos.isNotEmpty()) 1f else 0.35f
+                    continue
+                }
+
                 val corBadge = if (ev.isLongLiq)
                     (if (tAtual.isLight) Color.parseColor("#B91C1C") else Color.parseColor("#EF4444"))
                 else (if (tAtual.isLight) Color.parseColor("#047857") else Color.parseColor("#10B981"))
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(5), dp(8), dp(5))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(6).toFloat()
-                        setColor(tAtual.bgInput())
-                        setStroke(1, tAtual.borderCard())
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { setMargins(0, 0, 0, dp(4)) }
-                }
-                row.addView(TextView(context).apply {
-                    text = ev.lado
-                    textSize = 9f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(Color.WHITE)
-                    setPadding(dp(6), dp(2), dp(6), dp(2))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(4).toFloat()
-                        setColor(corBadge)
-                    }
-                })
+                val badgeBg = slot.badge.background as? GradientDrawable ?: GradientDrawable().also { slot.badge.background = it }
+                badgeBg.cornerRadius = dp(4).toFloat()
+                badgeBg.setColor(corBadge)
+                slot.badge.text = ev.lado
+                slot.badge.setTextColor(Color.WHITE)
+
                 val tierTxt = if (ev.tier.isNotEmpty()) " [${ev.tier}]" else ""
-                row.addView(TextView(context).apply {
-                    text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)}$tierTxt @ ${if (ev.preco >= 100) String.format(Locale.US, "%.2f", ev.preco) else String.format(Locale.US, "%.4f", ev.preco)}"
-                    textSize = 10f
-                    typeface = Typeface.MONOSPACE
-                    setTextColor(tAtual.textPrimary())
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                row.addView(TextView(context).apply {
-                    text = ev.horaMs
-                    textSize = 9f
-                    typeface = Typeface.MONOSPACE
-                    setTextColor(tAtual.textSecondary())
-                })
-                feedContainer.addView(row)
-            }
-            if (feedContainer.childCount == 0) {
-                val textoVazio = when {
-                    usarFluxo || fluxoRecente -> {
-                        val pctC = if (totalFluxo > 0.0) ((compraJanela / totalFluxo) * 100.0).toInt() else 0
-                        "Fluxo real ativo (@trade) — sem evento ≥ \$10K nos últimos segundos. " +
-                            "Pressão ${JANELA_FLUXO_MS / 1000}s: Compra \$${formatarK(compraJanela)} ($pctC%) · Venda \$${formatarK(vendaJanela)} (${100 - pctC}%)"
-                    }
-                    statusRadarTexto.contains("AO VIVO", true) -> "AO VIVO · aguardando primeiro fluxo real do mercado..."
-                    statusRadarTexto.contains("Conectando", true) || statusRadarTexto.contains("Reconectando", true) ||
-                        statusRadarTexto.contains("Falha", true) || statusRadarTexto.contains("Sem internet", true) -> statusRadarTexto
-                    else -> "Aguardando fluxo do mercado — toque para iniciar o radar"
-                }
-                feedContainer.addView(TextView(context).apply {
-                    text = textoVazio
-                    textSize = 9.5f
-                    typeface = Typeface.MONOSPACE
-                    setTextColor(tAtual.textSecondary())
-                    setPadding(dp(2), dp(4), dp(2), dp(4))
-                })
+                slot.corpo.text = "  ${ev.simbolo} · $${formatarK(ev.valorUsd)}$tierTxt @ ${if (ev.preco >= 100) String.format(Locale.US, "%.2f", ev.preco) else String.format(Locale.US, "%.4f", ev.preco)}"
+                slot.corpo.setTextColor(tAtual.textPrimary())
+                slot.hora.text = ev.horaMs
+                slot.hora.setTextColor(tAtual.textSecondary())
+                bg.cornerRadius = dp(6).toFloat()
+                bg.setColor(tAtual.bgInput())
+                bg.setStroke(1, tAtual.borderCard())
+                slot.row.alpha = 1f
             }
         }
 

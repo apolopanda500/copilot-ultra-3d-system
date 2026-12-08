@@ -1844,13 +1844,23 @@ object Mt5ProfitMarketSuiteBuilder {
         }
 
         // 3. Finished Trades + Liquidated Trades (LONG LIQ / SHORT LIQ), ordens grandes destacadas.
+        // Altura fixa + slots pré-alocados: evita "pulo" da página quando o tape atualiza a cada tick.
         val rowTrades = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(context, 6), 0, 0) }
-        val colFinished = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, 0, dp(context, 5), 0) } }
-        val colLiquidated = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+        val alturaColTrades = dp(context, 168)
+        val alturaLinhaTrade = dp(context, 28)
+        val colFinished = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, alturaColTrades, 1f).apply { setMargins(0, 0, dp(context, 5), 0) } }
+        val colLiquidated = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, alturaColTrades, 1f) }
         colFinished.addView(mkHeader("FINISHED TRADES"))
         colLiquidated.addView(mkHeader("LIQUIDATED TRADES"))
-        val finishedLines = (1..8).map { mkLine("-", corNeutra).also(colFinished::addView) }
-        val liquidatedLines = (1..8).map { mkLine("-", corNeutra).also(colLiquidated::addView) }
+        fun mkLineFixa(txt: String, cor: Int): TextView = mkLine(txt, cor).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, alturaLinhaTrade)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            includeFontPadding = false
+        }
+        val finishedLines = (1..6).map { mkLineFixa("-", corNeutra).also(colFinished::addView) }
+        val liquidatedLines = (1..6).map { mkLineFixa("-", corNeutra).also(colLiquidated::addView) }
         rowTrades.addView(colFinished); rowTrades.addView(colLiquidated)
 
         // No celular, DOM + Trades ficam em pilha quando não há largura; conteúdo segue completo.
@@ -1954,7 +1964,7 @@ object Mt5ProfitMarketSuiteBuilder {
 
         fun atualizarTrades() {
             val orderflow = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-            val trades = orderflow.obterTradesSnapshot().take(8)
+            val trades = orderflow.obterTradesSnapshot().take(finishedLines.size)
             finishedLines.forEachIndexed { idx, tv ->
                 val t = trades.getOrNull(idx)
                 if (t == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }
@@ -1971,7 +1981,7 @@ object Mt5ProfitMarketSuiteBuilder {
             }
 
             val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
-                .obterLiquidacoesPriorizadas(simboloPainel(), 8)
+                .obterLiquidacoesPriorizadas(simboloPainel(), liquidatedLines.size)
             liquidatedLines.forEachIndexed { idx, tv ->
                 val l = liqs.getOrNull(idx)
                 if (l == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }
