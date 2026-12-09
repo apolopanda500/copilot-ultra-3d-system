@@ -159,6 +159,15 @@ object PersistentTerminalDaemon {
         salvarEstadoSessoesEmDisco(context.applicationContext)
     }
 
+    fun restaurarLogAba(context: Context, abaId: Int, conteudo: String) {
+        val sb = logsPorAba.getOrPut(abaId) { StringBuilder() }
+        synchronized(sb) {
+            sb.clear()
+            sb.append(conteudo)
+        }
+        salvarEstadoSessoesEmDisco(context.applicationContext)
+    }
+
     fun listarSubProcessosVivos(): String {
         if (processosAtivos.isEmpty()) return "Nenhum sub-processo em execução."
         val agora = SystemClock.elapsedRealtime()
