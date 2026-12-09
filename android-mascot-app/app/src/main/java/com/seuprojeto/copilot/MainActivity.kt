@@ -862,6 +862,7 @@ class MainActivity : AppCompatActivity() {
             Handler(Looper.getMainLooper()).post {
                 if (geracao != mercadoGeracao || isFinishing || isDestroyed) return@post
                 runCatching {
+                    chartView.atualizarSimbolo(simboloFoco)
                     chartView.setCandles(
                         candles.open, candles.high, candles.low, candles.close,
                         candles.volume, candles.times, candles.fonte, rotulo

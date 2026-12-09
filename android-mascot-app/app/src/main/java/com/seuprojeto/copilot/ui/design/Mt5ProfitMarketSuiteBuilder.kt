@@ -275,6 +275,7 @@ object Mt5ProfitMarketSuiteBuilder {
             val rotulo = runCatching { com.seuprojeto.copilot.MarketData.timeframe(candles.timeframe).rotulo }.getOrDefault(tf.uppercase())
             chart.post {
                 runCatching {
+                    chart.atualizarSimbolo(simbolo)
                     chart.setCandles(candles.open, candles.high, candles.low, candles.close, candles.volume, candles.times, candles.fonte, rotulo)
                 }
             }
@@ -1676,6 +1677,8 @@ object Mt5ProfitMarketSuiteBuilder {
 
         val titulo = TextView(context).apply {
             text = if (domEhReferenciaCripto(simbolo)) "TERMINAL INSTITUCIONAL · DOM / TRADES (BTCUSDT · Ref. Live)" else "TERMINAL INSTITUCIONAL · DOM / TRADES (${simbolo.ifBlank { "--" }})"
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 11.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.accent())
@@ -1745,10 +1748,13 @@ object Mt5ProfitMarketSuiteBuilder {
             textSize = 24f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, dp(context, 36), 1f)
         }
         val infoTopo = TextView(context).apply {
             text = "Imbalance -- · LONG LIQ -- · SHORT LIQ --"
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
             setTextColor(tema.textSecondary())
@@ -1758,6 +1764,8 @@ object Mt5ProfitMarketSuiteBuilder {
         card.addView(topRow)
         val bitcoinMarketCapDominance = TextView(context).apply {
             text = "Bitcoin Market Cap: -- · Bitcoin Dominance: -- · 24h: --"
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(tema.textSecondary())
@@ -1767,6 +1775,9 @@ object Mt5ProfitMarketSuiteBuilder {
 
         fun mkHeader(txt: String): TextView = TextView(context).apply {
             text = txt
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
             textSize = 9.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textSecondary())
@@ -1774,6 +1785,9 @@ object Mt5ProfitMarketSuiteBuilder {
         }
         fun mkLine(txt: String, cor: Int): TextView = TextView(context).apply {
             text = txt
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
             textSize = 9f
             typeface = Typeface.MONOSPACE
             setTextColor(cor)
@@ -1798,23 +1812,23 @@ object Mt5ProfitMarketSuiteBuilder {
 
         fun mkCell(weight: Float): LinearLayout = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
+            layoutParams = LinearLayout.LayoutParams(0, dp(context, 22), weight)
         }
 
         repeat(10) {
             val bidBar = View(context).apply {
                 setBackgroundColor(corVerde); layoutParams = LinearLayout.LayoutParams(0, dp(context, 4), 0.1f).apply { setMargins(0, 0, dp(context, 3), 0) }
             }
-            val bidCell = mkLine("-", corVerde).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-            val imbCell = mkLine("-", corNeutra).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.75f) }
-            val priceCell = mkLine("-", Color.WHITE).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-            val askCell = mkLine("-", corVermelho).apply { gravity = Gravity.START; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+            val bidCell = mkLine("-", corVerde).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(0, dp(context, 22), 1f) }
+            val imbCell = mkLine("-", corNeutra).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, dp(context, 22), 0.75f) }
+            val priceCell = mkLine("-", Color.WHITE).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(0, dp(context, 22), 1f) }
+            val askCell = mkLine("-", corVermelho).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(0, dp(context, 22), 1f) }
             val askBar = View(context).apply {
                 setBackgroundColor(corVermelho); layoutParams = LinearLayout.LayoutParams(0, dp(context, 4), 0.1f).apply { setMargins(dp(context, 3), 0, 0, 0) }
             }
             val colBid = mkCell(1f).apply { addView(bidBar); addView(bidCell) }
             val colAsk = mkCell(1f).apply { addView(askCell); addView(askBar) }
-            val rowDom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val rowDom = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 22)) }
             rowDom.addView(colBid); rowDom.addView(imbCell); rowDom.addView(priceCell); rowDom.addView(colAsk)
             // Ajusta pesos da linha inteira por células já definidas.
             colDom.addView(rowDom)
@@ -1943,7 +1957,21 @@ object Mt5ProfitMarketSuiteBuilder {
 
         fun atualizarTrades() {
             val orderflow = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine
-            val trades = orderflow.obterTradesSnapshot().take(finishedLines.size)
+            var trades = orderflow.obterTradesSnapshot().take(finishedLines.size)
+            if (trades.isEmpty()) {
+                // @aggTrade pode vir silencioso em alguns IPs/regiões (Binance filtra o tópico):
+                // usa os trades/sweeps reais do Radar (@trade $10K+) como fonte equivalente.
+                val evs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+                    .obterLiquidacoesPriorizadas(simboloPainel(), finishedLines.size)
+                trades = evs.map { ev ->
+                    val compra = when {
+                        ev.lado.contains("COMPRA") -> true
+                        ev.lado.contains("VENDA") -> false
+                        else -> !ev.isLongLiq
+                    }
+                    com.seuprojeto.copilot.automation.engine.TradeExecutado(ev.preco, ev.valorUsd, compra, ev.horaMs.take(8))
+                }
+            }
             finishedLines.forEachIndexed { idx, tv ->
                 val t = trades.getOrNull(idx)
                 if (t == null) { tv.text = "-"; tv.setTextColor(corNeutra); return@forEachIndexed }

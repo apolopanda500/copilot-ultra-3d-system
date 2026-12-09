@@ -46,8 +46,10 @@ data class CandleOhlcSimples(val open: Float, val high: Float, val low: Float, v
 
 class MiniChartView(
     context: Context,
-    private val symbol: String = "XAUUSD"
+    symbolInicial: String = "XAUUSD"
 ) : View(context) {
+
+    @Volatile private var symbol: String = symbolInicial.trim().ifBlank { "XAUUSD" }
 
     // ---------------- Dados ----------------
     private var opens: List<Double> = emptyList()
@@ -102,6 +104,8 @@ class MiniChartView(
 
     /** Tela cheia limpa estilo MT5/XM: sem HUD/heatmap/tags/bolhas sobre as velas (só o gráfico). */
     @Volatile var modoTelaCheiaLimpa: Boolean = false
+    /** Liga/desliga somente o calor lateral (sem ativar VPVR/overlays no meio das velas). */
+    @Volatile var mostrarCalorLateral: Boolean = true
     private val aoVivoSempreRect = RectF()
     // Último preço recebido por streaming (tick a tick), se houver.
     @Volatile private var ultimoPrecoVivo: Double = 0.0
@@ -160,7 +164,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
     private val headerH get() = dp(62f)
     private val timeAxisH get() = dp(18f)
-    private val axisW get() = dp(48f)
+    private val axisW get() = dp(58f)
     private val padLeft get() = dp(8f)
 
     // ---------------- Paints ----------------
@@ -275,7 +279,7 @@ private fun sp(v: Float) = v * d * 0.96f
         color = Color.WHITE; textSize = sp(8.5f); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.RIGHT
     }
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E2E8F0"); textSize = dp(7.2f)
+        color = Color.parseColor("#E2E8F0"); textSize = dp(6.6f)
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); textAlign = Paint.Align.RIGHT
     }
     private val clockBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -310,7 +314,7 @@ private fun sp(v: Float) = v * d * 0.96f
     private val crosshairTimePaint = Paint(timePaint).apply { color = Color.WHITE }
     private val footerPaint = Paint(smallPaint).apply { color = Color.parseColor("#64748B") }
     private val fmtAno = SimpleDateFormat("yyyy", Locale.US)
-    private val fmtClockMs = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val fmtClock = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     private val fmtData = SimpleDateFormat("dd/MM", Locale.getDefault())
     private val fmtDataAno = SimpleDateFormat("MM/yy", Locale.getDefault())
@@ -610,7 +614,7 @@ private fun sp(v: Float) = v * d * 0.96f
     ) {
         lateralHeatCount = 0
         val range = maxVal - minVal
-        if (range <= 0.0 || precoBottom <= topo) return
+        if (range <= 0.0 || precoBottom <= topo || axisRight <= axisLeft + dp(8f)) return
         val precoH = precoBottom - topo
 
         data class NivelCalor(val preco: Double, val valorUsd: Double)
@@ -632,7 +636,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 }
             }
         }
-        if (niveis.isEmpty()) {
+        if (niveis.size < 6) {
             runCatching {
                 val dom = com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot()
                 for (n in dom) {
@@ -644,35 +648,62 @@ private fun sp(v: Float) = v * d * 0.96f
             }
         }
 
+        // 4. Fallback real: bolsões de volume negociado nas velas visíveis do timeframe atual.
+        // Garante que a barra direita nunca fique 100% preta em ativos/timeframes sem stream
+        // de liquidação/cluster/DOM no preço exibido (ex.: XAUUSD, EURUSD, 4H, 1D).
+        if (niveis.isEmpty() && closes.isNotEmpty() && volumes.isNotEmpty()) {
+            val buckets = 14
+            val stepPreco = range / buckets
+            val somas = DoubleArray(buckets)
+            val fimSafe = closes.size.coerceAtMost(volumes.size)
+            for (i in 0 until fimSafe) {
+                val p = closes[i]
+                val v = volumes[i]
+                if (p in minVal..maxVal && v > 0.0) {
+                    val b = (((p - minVal) / range) * buckets).toInt().coerceIn(0, buckets - 1)
+                    somas[b] += v * p
+                }
+            }
+            for (b in 0 until buckets) {
+                if (somas[b] > 0.0) {
+                    niveis.add(NivelCalor(minVal + (b + 0.5) * stepPreco, somas[b]))
+                }
+            }
+        }
+
         if (niveis.isEmpty()) return
         val maxUsd = niveis.maxOf { it.valorUsd }.coerceAtLeast(1.0)
-        val bandaH = dp(10f)
+        val bandaH = dp(11f)
         var ultimoYDesenhado = Float.NEGATIVE_INFINITY
 
-        for (item in niveis.sortedByDescending { it.valorUsd }.take(20)) {
+        for (item in niveis.sortedByDescending { it.valorUsd }.take(14)) {
             val y = (topo + ((maxVal - item.preco) / range) * precoH).toFloat()
             if (y < topo + bandaH || y > precoBottom - bandaH) continue
-            if (abs(y - ultimoYDesenhado) < bandaH + dp(1f)) continue
+            if (abs(y - ultimoYDesenhado) < bandaH + dp(2f)) continue
 
             val ratio = (item.valorUsd / maxUsd).toFloat().coerceIn(0f, 1f)
             val (corFundo, corBorda, corTexto) = when {
-                ratio >= 0.75f -> Triple(Color.argb(220, 245, 158, 11), Color.parseColor("#FCD34D"), Color.parseColor("#111827"))
-                ratio >= 0.45f -> Triple(Color.argb(190, 14, 165, 233), Color.parseColor("#38BDF8"), Color.parseColor("#F0F9FF"))
-                else -> Triple(Color.argb(170, 124, 58, 237), Color.parseColor("#A78BFA"), Color.parseColor("#F5F3FF"))
+                ratio >= 0.72f -> Triple(Color.argb(235, 245, 158, 11), Color.parseColor("#FDE047"), Color.parseColor("#090D16"))
+                ratio >= 0.42f -> Triple(Color.argb(215, 2, 132, 199), Color.parseColor("#38BDF8"), Color.WHITE)
+                else -> Triple(Color.argb(200, 109, 40, 217), Color.parseColor("#C4B5FD"), Color.WHITE)
             }
 
-            rectTmp.set(axisLeft + dp(1f), y - bandaH / 2f, axisRight - dp(1f), y + bandaH / 2f)
+            rectTmp.set(axisLeft + dp(2f), y - bandaH / 2f, axisRight - dp(2f), y + bandaH / 2f)
             lateralHeatBgPaint.color = corFundo
-            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), lateralHeatBgPaint)
+            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), lateralHeatBgPaint)
             lateralHeatBorderPaint.color = corBorda
-            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), lateralHeatBorderPaint)
+            canvas.drawRoundRect(rectTmp, dp(3f), dp(3f), lateralHeatBorderPaint)
 
-            val valorFmt = if (item.valorUsd >= 1_000_000.0) String.format(Locale.US, "$%.1fM", item.valorUsd / 1_000_000.0)
-            else String.format(Locale.US, "$%.0fK", item.valorUsd / 1_000.0)
-            lateralHeatTxtPaint.textSize = sp(6.8f)
+            val valorFmt = when {
+                item.valorUsd >= 1_000_000_000.0 -> String.format(Locale.US, "$%.1fB", item.valorUsd / 1_000_000_000.0)
+                item.valorUsd >= 1_000_000.0 -> String.format(Locale.US, "$%.1fM", item.valorUsd / 1_000_000.0)
+                item.valorUsd >= 1_000.0 -> String.format(Locale.US, "$%.0fK", item.valorUsd / 1_000.0)
+                else -> String.format(Locale.US, "$%.0f", item.valorUsd)
+            }
+            lateralHeatTxtPaint.textSize = sp(7.2f)
             lateralHeatTxtPaint.color = corTexto
             val baseline = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
-            canvas.drawText(valorFmt, axisLeft + dp(2f), baseline, lateralHeatTxtPaint)
+            canvas.drawText(valorFmt, axisLeft + dp(4f), baseline, lateralHeatTxtPaint)
 
             if (lateralHeatCount < lateralHeatYs.size) {
                 lateralHeatYs[lateralHeatCount] = y
@@ -714,15 +745,33 @@ private fun sp(v: Float) = v * d * 0.96f
         timeframeRotulo: String? = null
     ) {
         // Guarda: alinha tudo no menor tamanho comum (evita IndexOutOfBounds)
-        val n = minOf(open.size, high.size, low.size, close.size)
+        var n = minOf(open.size, high.size, low.size, close.size)
+        // Descarta velas discrepantes de outro ativo (ex.: 1 candle EURUSD 1.08 misturado no BTC 47k):
+        // mediana dos closes; fora de [mediana/5, mediana*5] sai da lista.
+        var openF = open; var highF = high; var lowF = low; var closeF = close
+        var volumeF = volume; var timesF = candlesTimes
+        if (n >= 4) {
+            val ordenados = close.subList(0, n).sorted()
+            val mediana = ordenados[ordenados.size / 2]
+            if (mediana > 0.0) {
+                val idxValidos = (0 until n).filter { val c = close[it]; c >= mediana / 5.0 && c <= mediana * 5.0 }
+                if (idxValidos.size >= 2 && idxValidos.size < n) {
+                    openF = idxValidos.map { open[it] }; highF = idxValidos.map { high[it] }
+                    lowF = idxValidos.map { low[it] }; closeF = idxValidos.map { close[it] }
+                    volumeF = if (volume.size >= n) idxValidos.map { volume[it] } else emptyList()
+                    timesF = if ((candlesTimes?.size ?: 0) >= n) idxValidos.map { candlesTimes?.getOrNull(it) ?: 0L } else emptyList()
+                    n = closeF.size
+                }
+            }
+        }
         val corte = max(0, n - 160)
         atualizarDadosSemPrenderCamera(
-            open.subList(corte, n),
-            high.subList(corte, n),
-            low.subList(corte, n),
-            close.subList(corte, n),
-            if (volume.size >= n) volume.subList(corte, n) else emptyList(),
-            if ((candlesTimes?.size ?: 0) >= n) (candlesTimes?.subList(corte, n) ?: emptyList()) else emptyList(),
+            openF.subList(corte, n),
+            highF.subList(corte, n),
+            lowF.subList(corte, n),
+            closeF.subList(corte, n),
+            if (volumeF.size >= n) volumeF.subList(corte, n) else emptyList(),
+            if ((timesF?.size ?: 0) >= n) (timesF?.subList(corte, n) ?: emptyList()) else emptyList(),
             fonteNome,
             timeframeRotulo
         )
@@ -731,6 +780,21 @@ private fun sp(v: Float) = v * d * 0.96f
         mostrarCrosshair = false
         visibleCount = visibleCount.coerceIn(12, max(12, closes.size))
         clampOffset()
+        invalidate()
+    }
+
+    /**
+     * Troca o símbolo exibido no cabeçalho e descarta candles antigos de outro ativo,
+     * evitando o bug de EURUSD no título com preço do Bitcoin e variação absurda.
+     */
+    fun atualizarSimbolo(novoSimbolo: String) {
+        val limpo = novoSimbolo.trim()
+        if (limpo.isEmpty() || symbol.equals(limpo, ignoreCase = true)) return
+        symbol = limpo
+        opens = emptyList(); highs = emptyList(); lows = emptyList()
+        closes = emptyList(); volumes = emptyList(); times = emptyList()
+        offsetXCandles = -8f
+        resetEscalaPreco()
         invalidate()
     }
 
@@ -979,6 +1043,12 @@ private fun sp(v: Float) = v * d * 0.96f
         val corFundo = tema?.corFundo ?: if (isLightTheme) Color.WHITE else Color.parseColor("#0B1220")
         val corGrade = tema?.corGrade ?: if (isLightTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#2A2E39")
         val corEixo = tema?.corEixo ?: if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#070D17")
+        // Contraste do cabeçalho/OHLC/eixo de tempo: escuro no tema claro, claro no tema escuro.
+        textPaint.color = if (isLightTheme) Color.parseColor("#0F172A") else Color.parseColor("#F8FAFC")
+        ohlcPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
+        timePaint.color = if (isLightTheme) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
+        smallPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")
+        footerPaint.color = if (isLightTheme) Color.parseColor("#64748B") else Color.parseColor("#64748B")
         gridPaint.color = corGrade
         gridVerticalPaint.color = Color.argb(180, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
         separadorPaint.color = corGrade
@@ -1085,7 +1155,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Calor com valores reais dentro da barra lateral (igual à Live BTC);
         // no modo limpo MT5/XM (tela cheia) fica desligado pelo toggle 🔥.
-        if (!modoTelaCheiaLimpa) desenharCalorNaBarraLateral(canvas, right, w, topo, precoBottom, minVal, maxVal)
+        if (mostrarCalorLateral) desenharCalorNaBarraLateral(canvas, right, w, topo, precoBottom, minVal, maxVal)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
         // Grid horizontal + eixo de preço à direita.
@@ -1341,12 +1411,13 @@ private fun sp(v: Float) = v * d * 0.96f
         // Relógio em ms sob o badge, dentro da coluna do eixo (nunca sobre os rótulos da escala,
         // que já pulam a faixa yTag-18dp..yTag+26dp). Perto da borda inferior, vai para cima do badge.
         run {
-            val hh = fmtClockMs.format(Date())
+            val hh = fmtClock.format(Date())
             val clockH = dp(12f)
             var clockTop = yTag + dp(10f)
             if (clockTop + clockH > precoBottom - dp(2f)) clockTop = yTag - dp(10f) - clockH
             clockTop = clockTop.coerceAtLeast(topo)
             clockBgPaint.color = if (isLightAxis) Color.parseColor("#E2E8F0") else Color.parseColor("#0F172A")
+            clockPaint.color = if (isLightAxis) Color.parseColor("#0F172A") else Color.parseColor("#E2E8F0")
             rectTmp.set(w - axisW + dp(2f), clockTop, w - dp(2f), clockTop + clockH)
             canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), clockBgPaint)
             val baselineClock = rectTmp.centerY() - (clockPaint.descent() + clockPaint.ascent()) / 2f
@@ -1662,7 +1733,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val w20 = smallPaint.measureText(label9)
         val w100 = smallPaint.measureText(label21)
         val totalLargura = marcaW + gapMarca + w20 + gapEntre + marcaW + gapMarca + w100
-        val legendaX = right - totalLargura
+        val legendaX = right - totalLargura - dp(8f)
         legendaEmaRect.set(legendaX - dp(6f), topo + dp(1f), right, topo + dp(17f))
 
         fun marcaEma(x: Float, cor: Int) {
@@ -1672,7 +1743,7 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         val emaAtivaUi = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(mostrarMedias)
-        smallPaint.color = if (emaAtivaUi) Color.parseColor("#9FB0C7") else Color.parseColor("#475569")
+        smallPaint.color = if (emaAtivaUi) (if (isLightAxis) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")) else (if (isLightAxis) Color.parseColor("#64748B") else Color.parseColor("#475569"))
         marcaEma(legendaX, if (emaAtivaUi) (if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#F59E0B")) else Color.parseColor("#6B5A34"))
         canvas.drawText(label9, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
@@ -1680,7 +1751,7 @@ private fun sp(v: Float) = v * d * 0.96f
         marcaEma(x21, if (emaAtivaUi) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
         canvas.drawText(label21, x21 + marcaW + gapMarca, topo + dp(12f), smallPaint)
 
-        smallPaint.color = Color.parseColor("#9FB0C7")
+        smallPaint.color = if (isLightAxis) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")
 
         // ---------------- Chip AUTO da escala de preço (barra superior, longe do eixo) ----------------
         // Fica no cabeçalho à direita, antes da coluna de preço, para nunca

@@ -254,6 +254,12 @@ object ChartScriptAndDrawingEngine {
         val paintBoxSl = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val paintBorda = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.2f; style = Paint.Style.STROKE }
         val paintScript = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2.8f; style = Paint.Style.STROKE }
+        val paintPillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val paintPillBorda = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.4f }
+        val paintPillTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = paintTexto.textSize
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
         val paintDash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeWidth = 1.6f; style = Paint.Style.STROKE; pathEffect = DashPathEffect(floatArrayOf(10f, 8f), 0f)
             // Cor adaptada ao tema ativo: deriva da cor do texto (já ajustado por
@@ -288,10 +294,34 @@ object ChartScriptAndDrawingEngine {
             val risco = abs(sim.precoEntrada - sim.stopLoss).coerceAtLeast(0.0001)
             val retorno = abs(sim.takeProfit - sim.precoEntrada)
             val rr = "%.2f".format(retorno / risco)
-            val plSim = "RR 1:$rr"
-            canvas.drawText("${sim.tipo} $plSim", xInicio + 8f, min(yEntrada, yTp) - 6f, paintTexto)
-            canvas.drawText("TP ${fmt(sim.takeProfit)}", xInicio + 8f, yTp - 4f, paintTexto)
-            canvas.drawText("SL ${fmt(sim.stopLoss)}", xInicio + 8f, ySl + 12f, paintTexto)
+            val txtLado = sim.tipo
+            val txtRR = "RR 1:$rr"
+            val txtTp = "TP ${fmt(sim.takeProfit)}"
+            val txtSl = "SL ${fmt(sim.stopLoss)}"
+            val padPill = 6f
+            val pillH = paintTexto.textSize + 8f
+            val pillR = 4f
+
+            fun desenharPill(texto: String, xRef: Float, centroY: Float, alinhamentoDireita: Boolean, corBordaPill: Int) {
+                val pillW = paintPillTxt.measureText(texto) + padPill * 2f
+                val xEsq = if (alinhamentoDireita) xRef - pillW else xRef
+                val top = centroY - pillH / 2f
+                paintPillBg.color = Color.parseColor("#CC0F172A")
+                canvas.drawRoundRect(xEsq, top, xEsq + pillW, top + pillH, pillR, pillR, paintPillBg)
+                paintPillBorda.color = corBordaPill
+                canvas.drawRoundRect(xEsq, top, xEsq + pillW, top + pillH, pillR, pillR, paintPillBorda)
+                val baseTxt = top + pillH / 2f - (paintPillTxt.descent() + paintPillTxt.ascent()) / 2f
+                canvas.drawText(texto, xEsq + padPill, baseTxt, paintPillTxt)
+            }
+
+            // BUY/SELL ancorado à esquerda e RR à direita da linha: nunca se encavalem.
+            val yLado = min(yEntrada, yTp) - pillH / 2f - 4f
+            desenharPill(txtLado, xInicio + 8f, yLado, alinhamentoDireita = false, corBordaPill = Color.parseColor("#00E5FF"))
+            desenharPill(txtRR, xFim - 2f, yLado, alinhamentoDireita = true, corBordaPill = Color.parseColor("#00E5FF"))
+
+            // TP e SL em pílulas próprias, legíveis no tema claro e no escuro.
+            desenharPill(txtTp, xInicio + 8f, yTp - pillH / 2f - 4f, alinhamentoDireita = false, corBordaPill = Color.parseColor("#00E676"))
+            desenharPill(txtSl, xInicio + 8f, ySl + pillH / 2f + 4f, alinhamentoDireita = false, corBordaPill = Color.parseColor("#FF2E54"))
         }
 
         for (linha in linhasTendencia.toList()) {
