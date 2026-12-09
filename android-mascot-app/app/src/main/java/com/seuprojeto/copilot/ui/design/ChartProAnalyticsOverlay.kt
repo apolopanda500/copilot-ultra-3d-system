@@ -53,7 +53,8 @@ object ChartProAnalyticsOverlay {
         offsetX: Float,
         toqueX: Float?,
         toqueY: Float?,
-        isLight: Boolean = false
+        isLight: Boolean = false,
+        incluirSubIndicadores: Boolean = true
     ) {
         if (candles.size < 3 || maxPreco <= minPreco) return
         // Contraste adaptativo das linhas douradas no tema claro.
@@ -133,8 +134,11 @@ object ChartProAnalyticsOverlay {
             }
         }
 
-        if (macdAtiva) desenharMacd(canvas, candles, larguraCandles, alturaGrafico, passoX, offsetX, rsiAtiva)
-        if (rsiAtiva) desenharRsi(canvas, candles, larguraCandles, alturaGrafico, passoX, offsetX, macdAtiva)
+        // RSI/MACD agora são desenhados nas faixas próprias (ResizablePaneAndSubIndicatorEngine).
+        if (incluirSubIndicadores) {
+            if (macdAtiva) desenharMacd(canvas, candles, larguraCandles, alturaGrafico, passoX, offsetX, rsiAtiva)
+            if (rsiAtiva) desenharRsi(canvas, candles, larguraCandles, alturaGrafico, passoX, offsetX, macdAtiva)
+        }
 
         if (toqueX != null && toqueY != null && toqueX in 0f..larguraCandles) {
             canvas.drawLine(toqueX, 0f, toqueX, alturaGrafico, paintCrosshair)
