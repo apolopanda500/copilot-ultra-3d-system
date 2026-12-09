@@ -41,6 +41,9 @@ import java.net.URL
 
 object ChartFullscreenAndLiveNewsAddon {
 
+    @Volatile
+    private var dialogTelaCheiaAtivo: Dialog? = null
+
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     fun criarCardNoticiasTempoReal(
@@ -164,7 +167,7 @@ object ChartFullscreenAndLiveNewsAddon {
         onTrocarTimeframe: (String) -> Unit,
         onAbrirIndicadores: () -> Unit = {
             TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) {
-                chartView.postInvalidate(); chartView.invalidate()
+                chartView.invalidarCacheCalorLateral()
             }
         },
         onAbrirScripts: () -> Unit = {
@@ -174,6 +177,9 @@ object ChartFullscreenAndLiveNewsAddon {
         },
         onSincronizarAoSair: () -> Unit = {}
     ) {
+        // Proteção contra dupla abertura (dois toques rápidos no ⛶).
+        if (dialogTelaCheiaAtivo?.isShowing == true) return
+
         val parentOriginal = chartView.parent as? ViewGroup ?: return
         val indexOriginal = parentOriginal.indexOfChild(chartView)
         val paramsOriginais = chartView.layoutParams
@@ -184,7 +190,8 @@ object ChartFullscreenAndLiveNewsAddon {
         runCatching { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false) }
 
         chartView.atualizarSimbolo(simboloAtual)
-        chartView.modoTelaCheiaLimpa = true
+        // false: Liquidações/Sinais/Display funcionam livremente (cada camada tem toggle próprio).
+        chartView.modoTelaCheiaLimpa = false
         parentOriginal.removeView(chartView)
 
         val bgFundo = Color.parseColor("#060A12")
@@ -197,6 +204,7 @@ object ChartFullscreenAndLiveNewsAddon {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(false)
+        dialogTelaCheiaAtivo = dialog
 
         val root = FrameLayout(context).apply {
             setBackgroundColor(bgFundo)
@@ -382,7 +390,7 @@ object ChartFullscreenAndLiveNewsAddon {
         chartView.elevation = 0f
         chartView.translationZ = 0f
         chartView.isClickable = true
-        chartView.modoTelaCheiaLimpa = true
+        chartView.modoTelaCheiaLimpa = false
         main.addView(workspaceXm)
         root.addView(main)
         root.addView(copilotPanel)
@@ -398,7 +406,7 @@ object ChartFullscreenAndLiveNewsAddon {
                     context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
                         .getString("tf_ativo", "1h") ?: "1h"
                 )
-                val precisaCandles = (agora - ultimoRefreshCandlesMs) >= 5_000L
+                val precisaCandles = (agora - ultimoRefreshCandlesMs) >= 6_000L
                 if (precisaCandles) ultimoRefreshCandlesMs = agora
 
                 // Tick imediato do mid real do DOM (sem rede) quando o stream está ativo.
@@ -425,8 +433,8 @@ object ChartFullscreenAndLiveNewsAddon {
                         if (candles != null && candles.valido) {
                             val rotulo = runCatching { MarketData.timeframe(candles.timeframe).rotulo }
                                 .getOrDefault(tfAtivo)
-                            chartView.atualizarSimbolo(simboloAtual)
-                            chartView.setCandles(
+                            // Nunca apaga crosshair/mira nem prende a câmera no sync de 6s.
+                            chartView.atualizarDadosSemPrenderCamera(
                                 candles.open, candles.high, candles.low, candles.close,
                                 candles.volume, candles.times, candles.fonte, rotulo
                             )
@@ -478,6 +486,7 @@ object ChartFullscreenAndLiveNewsAddon {
         }
 
         dialog.setOnDismissListener {
+            dialogTelaCheiaAtivo = null
             chartView.removeCallbacks(sync)
             chartView.modoTelaCheiaLimpa = false
             chartView.modoCabecalhoCompactoXm = false
@@ -491,8 +500,7 @@ object ChartFullscreenAndLiveNewsAddon {
             } else {
                 parentOriginal.addView(chartView)
             }
-            chartView.postInvalidate()
-            chartView.invalidate()
+            chartView.invalidarCacheCalorLateral()
             if (mascoteEstavaVisivel) {
                 runCatching { MascotOverlayService.instance?.atualizarVisibilidadePorAba(true) }
             }

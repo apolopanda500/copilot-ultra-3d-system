@@ -242,7 +242,7 @@ object XmGlobalTerminalLayoutBuilder {
         btnCalor = itemToolbar("🔥 Calor") {
             chartView.mostrarCalorLateral = !chartView.mostrarCalorLateral
             btnCalor?.setTextColor(if (chartView.mostrarCalorLateral) Color.parseColor("#FACC15") else COR_TEXTO)
-            chartView.invalidate()
+            chartView.invalidarCacheCalorLateral()
         }
         btnCalor.setTextColor(if (chartView.mostrarCalorLateral) Color.parseColor("#FACC15") else COR_TEXTO)
         toolbar.addView(btnCalor)

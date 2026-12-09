@@ -65,7 +65,7 @@ object Mt5ProfitMarketSuiteBuilder {
     private var termoBusca = ""
 
     private val moedasFiltro = mutableSetOf("USD", "EUR", "GBP", "JPY", "BRL")
-    private var impactoFiltro = "TODOS"
+    private var impactoFiltro = "ALTO"
     // Navegação do calendário: offset em dias (0 = hoje), -N passado, +N futuro
     private var calDiaOffset = 0
     // Filtro temporal: TODOS, PASSADO, AGORA, FUTURO
@@ -174,16 +174,19 @@ object Mt5ProfitMarketSuiteBuilder {
                 if (binSym != null) {
                     val url = java.net.URL("https://api.binance.com/api/v3/ticker/price?symbol=$binSym")
                     val conn = (url.openConnection() as java.net.HttpURLConnection).apply { connectTimeout=2500; readTimeout=2500 }
-                    if (conn.responseCode == 200) {
-                        val txt = conn.inputStream.bufferedReader().use { it.readText() }
-                        val o = org.json.JSONObject(txt)
-                        preco = o.optDouble("price", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+                    try {
+                        if (conn.responseCode == 200) {
+                            val txt = conn.inputStream.bufferedReader().use { it.readText() }
+                            val o = org.json.JSONObject(txt)
+                            preco = o.optDouble("price", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+                        }
+                    } finally {
+                        runCatching { conn.disconnect() }
                     }
                 }
                 if (preco == null) {
-                    // fallback: quote cache/yahoo
-                    val q = com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[simbolo.uppercase()]
-                        ?: com.seuprojeto.copilot.MarketData.fetchQuotes(true, context)[simbolo.uppercase()]
+                    // fallback: apenas cache em memória/offline (sem rede síncrona na thread do pulso)
+                    val q = com.seuprojeto.copilot.MarketData.obterQuotesCached(context)[simbolo.uppercase()]
                     preco = q?.preco
                 }
                 val p = preco ?: return@Thread
@@ -421,7 +424,7 @@ object Mt5ProfitMarketSuiteBuilder {
                                 if (chave == "LIQUIDACOES") com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
                             }
                         }
-                        chartView.postInvalidate()
+                        if (chave == "LIQUIDACOES") chartView.invalidarCacheCalorLateral() else chartView.postInvalidate()
                         atualizarPainelCamadas()
                     }
                 }
@@ -506,7 +509,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 chartView = chartView,
                 simboloAtual = obterAtivoFocado(context),
                 onTrocarTimeframe = onTrocarTimeframe,
-                onAbrirIndicadores = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.postInvalidate(); chartView.invalidate() } },
+                onAbrirIndicadores = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.invalidarCacheCalorLateral() } },
                 onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
                 onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
             )
@@ -995,6 +998,7 @@ object Mt5ProfitMarketSuiteBuilder {
                         val v = !TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES")
                         TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo = v
                         com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = v
+                        chartView.invalidarCacheCalorLateral()
                     }
                     10 -> ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
                     11 -> {
@@ -1010,6 +1014,7 @@ object Mt5ProfitMarketSuiteBuilder {
                         ChartProAnalyticsOverlay.mostrarEma9e21 = false
                         ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
                         com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
+                        chartView.invalidarCacheCalorLateral()
                         IndicatorScriptEngine.limparTodosScripts(context)
                     }
                 }
@@ -1197,7 +1202,7 @@ object Mt5ProfitMarketSuiteBuilder {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btnImp = TextView(context).apply {
-            text = "Imp: TODOS"
+            text = "Imp: $impactoFiltro"
             textSize = 10f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(if (temaCal().isLight) Color.parseColor("#B45309") else Color.parseColor("#FF9100"))
@@ -1212,6 +1217,8 @@ object Mt5ProfitMarketSuiteBuilder {
             text = com.seuprojeto.copilot.automation.engine.EconomicCalendarTtlCacheEngine.obterStatusCacheTtl(context)
             textSize = 8.5f
             typeface = Typeface.MONOSPACE
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(temaCal().accent())
             setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1307,6 +1314,39 @@ object Mt5ProfitMarketSuiteBuilder {
         AppGlobalThemeEngine.vincularAutoTemaEmContainerDinamico(context, listaContainer)
         var cacheEventos: List<EventoMacro3Em1> = emptyList()
         var carregando = false
+        // Paginação fixa: no máximo 5 eventos por vez (o card nunca ocupa várias telas).
+        var paginaAtual = 0
+        val itensPorPagina = 5
+
+        val paginacaoRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 6), 0, 0)
+        }
+        fun botaoPagina(rotulo: String): TextView = TextView(context).apply {
+            text = rotulo
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(temaCal().textPrimary())
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(temaCal().bgInput())
+                setStroke(1, temaCal().borderCard())
+            }
+            setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4))
+        }
+        val btnPagAnt = botaoPagina("◀ Ant.")
+        val txtPagInfo = TextView(context).apply {
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(temaCal().textSecondary())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnPagProx = botaoPagina("Próx. ▶")
+        paginacaoRow.addView(btnPagAnt)
+        paginacaoRow.addView(txtPagInfo)
+        paginacaoRow.addView(btnPagProx)
 
         fun pintarChipsTempo() {
             val tema = temaCal()
@@ -1398,7 +1438,15 @@ object Mt5ProfitMarketSuiteBuilder {
                 return
             }
 
-            filtrados.forEachIndexed { idx, ev ->
+            val totalPags = ((filtrados.size + itensPorPagina - 1) / itensPorPagina).coerceAtLeast(1)
+            paginaAtual = paginaAtual.coerceIn(0, totalPags - 1)
+            paginacaoRow.visibility = if (totalPags > 1) View.VISIBLE else View.GONE
+            txtPagInfo.text = "Página ${paginaAtual + 1} de $totalPags"
+            btnPagAnt.alpha = if (paginaAtual > 0) 1f else 0.4f
+            btnPagProx.alpha = if (paginaAtual < totalPags - 1) 1f else 0.4f
+            val iniPag = paginaAtual * itensPorPagina
+            val fimPag = (iniPag + itensPorPagina).coerceAtMost(filtrados.size)
+            filtrados.subList(iniPag, fimPag).forEachIndexed { idx, ev ->
                 val temaRow = temaCal()
                 val tsEv = parseDataIso(ev.dataIso)?.time
                 val passado = tsEv != null && tsEv < agoraMs - 30 * 60_000L && !ev.ehHojeRj
@@ -1481,7 +1529,7 @@ object Mt5ProfitMarketSuiteBuilder {
 
         chipsTempo.forEachIndexed { i, tv ->
             val f = listOf("TODOS","PASSADO","AGORA","FUTURO")[i]
-            tv.setOnClickListener { calFiltroTempo = f; renderizarEventos() }
+            tv.setOnClickListener { calFiltroTempo = f; paginaAtual = 0; renderizarEventos() }
         }
 
         for (m in listOf("USD", "EUR", "GBP", "JPY", "BRL", "AUD", "CAD", "CHF", "NZD")) {
@@ -1507,6 +1555,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 setOnClickListener {
                     if (moedasFiltro.contains(m)) moedasFiltro.remove(m) else moedasFiltro.add(m)
                     pintar()
+                    paginaAtual = 0
                     renderizarEventos()
                 }
             }
@@ -1522,10 +1571,19 @@ object Mt5ProfitMarketSuiteBuilder {
         btnImp.setOnClickListener {
             impactoFiltro = when (impactoFiltro) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }
             btnImp.text = "Imp: $impactoFiltro"
+            paginaAtual = 0
+            renderizarEventos()
+        }
+        btnPagAnt.setOnClickListener {
+            if (paginaAtual > 0) { paginaAtual--; renderizarEventos() }
+        }
+        btnPagProx.setOnClickListener {
+            paginaAtual++
             renderizarEventos()
         }
 
         card.addView(listaContainer)
+        card.addView(paginacaoRow)
         carregar()
         return card
     }

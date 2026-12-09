@@ -130,10 +130,31 @@ object XmGlobalChartWorkspaceBuilder {
         topBar.addView(divisorVertical())
 
         var btnCalor: TextView? = null
+
+        // Botão Display ▾ (estilo MEXC Futures: Posições, TP/SL, Countdown, Calor, Liquidações)
+        topBar.addView(botaoToolbar("👁 Display ▾") { anchor ->
+            mostrarPopoverDisplayMexc(context, anchor, chartView) {
+                btnCalor?.background = if (chartView.mostrarCalorLateral) bgCard(corAtivo, corAtivo, 5, context) else null
+            }
+        })
+        topBar.addView(divisorVertical())
+
+        // Botão Reset Rápido (escala AUTO + câmera de volta ao ao vivo)
+        topBar.addView(botaoToolbar("⟲ Reset") {
+            chartView.resetarParaTempoRealTradingView()
+        })
+        topBar.addView(divisorVertical())
+
+        // Botão Snapshot (captura o gráfico e abre a folha de compartilhamento)
+        topBar.addView(botaoToolbar("📷") {
+            capturarECompartilharSnapshot(context, chartView)
+        })
+        topBar.addView(divisorVertical())
+
         btnCalor = botaoToolbar("🔥 Calor", destaque = chartView.mostrarCalorLateral) {
             chartView.mostrarCalorLateral = !chartView.mostrarCalorLateral
             btnCalor?.background = if (chartView.mostrarCalorLateral) bgCard(corAtivo, corAtivo, 5, context) else null
-            chartView.invalidate()
+            chartView.invalidarCacheCalorLateral()
         }
         topBar.addView(btnCalor)
         topBar.addView(divisorVertical())
@@ -153,6 +174,8 @@ object XmGlobalChartWorkspaceBuilder {
         val bodyContainer = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+        // removeView seguro: na tela cheia o mesmo chartView pode vir de outro container.
+        (chartView.parent as? android.view.ViewGroup)?.removeView(chartView)
         bodyContainer.addView(chartView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -163,6 +186,9 @@ object XmGlobalChartWorkspaceBuilder {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 44), dp(context, 30), 0, 0) // respeita dock + cabeçalho compacto (24dp)
         }
+
+        var txtPrecoVender: TextView? = null
+        var txtPrecoComprar: TextView? = null
 
         fun criarCaixaOrdem(titulo: String, corBg: Int, isCompra: Boolean): LinearLayout =
             LinearLayout(context).apply {
@@ -176,6 +202,15 @@ object XmGlobalChartWorkspaceBuilder {
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
                 })
+                val txtPreco = TextView(context).apply {
+                    text = "--"
+                    textSize = 9.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.WHITE)
+                    maxLines = 1
+                }
+                addView(txtPreco)
+                if (isCompra) txtPrecoComprar = txtPreco else txtPrecoVender = txtPreco
                 setOnClickListener { onOrdemRapida(isCompra) }
             }
 
@@ -188,6 +223,18 @@ object XmGlobalChartWorkspaceBuilder {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ))
+
+        // Bid/Ask ao vivo dentro das caixas VENDER/COMPRAR, tick a tick (encadeia o listener anterior).
+        val prevListener = chartView.onPrecoAoVivoListener
+        chartView.onPrecoAoVivoListener = { preco, varPct ->
+            prevListener?.invoke(preco, varPct)
+            if (preco.isFinite() && preco > 0.0) {
+                val spread = (preco * 0.0002).coerceAtLeast(if (preco >= 100.0) 0.10 else 0.0002)
+                val fmt = if (preco >= 100.0) "%,.2f" else "%.4f"
+                txtPrecoVender?.text = String.format(java.util.Locale.US, fmt, preco - spread * 0.5)
+                txtPrecoComprar?.text = String.format(java.util.Locale.US, fmt, preco + spread * 0.5)
+            }
+        }
 
         // 3. Dock lateral esquerdo retrátil (36dp)
         val dockWrapper = LinearLayout(context).apply {
@@ -435,6 +482,117 @@ object XmGlobalChartWorkspaceBuilder {
         popup = PopupWindow(container, dp(context, 210), LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
             elevation = dp(context, 8).toFloat()
             showAsDropDown(anchor, dp(context, 40), -anchor.height)
+        }
+    }
+
+    /** Popover 👁 Display ▾ estilo MEXC: Posições, TP/SL, Countdown, Calor e Liquidações. */
+    private fun mostrarPopoverDisplayMexc(
+        context: Context,
+        anchor: View,
+        chartView: MiniChartView,
+        onEstadoMudou: () -> Unit = {}
+    ) {
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bgCard(Color.parseColor("#1E222D"), Color.parseColor("#2A2E39"), 6, context)
+            setPadding(0, dp(context, 6), 0, dp(context, 6))
+        }
+
+        data class ItemDisplay(val rotulo: String, val get: () -> Boolean, val set: (Boolean) -> Unit)
+
+        val itens = listOf(
+            ItemDisplay(
+                "Posições Abertas",
+                { ChartInteractiveOrderLinesEngine.mostrarPosicoes },
+                { ChartInteractiveOrderLinesEngine.mostrarPosicoes = it }
+            ),
+            ItemDisplay(
+                "TP / SL Arrastável",
+                { ChartInteractiveOrderLinesEngine.mostrarTpSl },
+                { ChartInteractiveOrderLinesEngine.mostrarTpSl = it }
+            ),
+            ItemDisplay(
+                "Countdown da Vela",
+                { ChartInteractiveOrderLinesEngine.mostrarCountdownVela },
+                { ChartInteractiveOrderLinesEngine.mostrarCountdownVela = it }
+            ),
+            ItemDisplay(
+                "Calor Lateral",
+                { chartView.mostrarCalorLateral },
+                { ativo ->
+                    chartView.mostrarCalorLateral = ativo
+                    chartView.invalidarCacheCalorLateral()
+                }
+            ),
+            ItemDisplay(
+                "Liquidações no Gráfico",
+                {
+                    runCatching {
+                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico
+                    }.getOrDefault(true)
+                },
+                { ativo ->
+                    runCatching {
+                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = ativo
+                        TradingViewProWorkspaceEngine.LISTA_INDICADORES
+                            .firstOrNull { it.id == "LIQUIDACOES" }?.ativo = ativo
+                    }
+                    chartView.invalidarCacheCalorLateral()
+                }
+            )
+        )
+
+        lateinit var renderItens: () -> Unit
+        renderItens = {
+            container.removeAllViews()
+            for (item in itens) {
+                val ligado = item.get()
+                container.addView(TextView(context).apply {
+                    text = (if (ligado) "☑  " else "☐  ") + item.rotulo
+                    textSize = 11.5f
+                    setTextColor(if (ligado) Color.WHITE else Color.parseColor("#787B86"))
+                    setPadding(dp(context, 12), dp(context, 7), dp(context, 16), dp(context, 7))
+                    setOnClickListener {
+                        item.set(!ligado)
+                        renderItens()
+                        onEstadoMudou()
+                        chartView.invalidate()
+                    }
+                })
+            }
+        }
+        renderItens()
+
+        PopupWindow(container, dp(context, 200), LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+            elevation = dp(context, 8).toFloat()
+            showAsDropDown(anchor, 0, dp(context, 4))
+        }
+    }
+
+    /** Snapshot do gráfico (cacheDir/snapshots via FileProvider) + folha de compartilhamento. */
+    private fun capturarECompartilharSnapshot(context: Context, chartView: MiniChartView) {
+        runCatching {
+            val w = chartView.width
+            val h = chartView.height
+            if (w <= 0 || h <= 0) return
+            val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            chartView.draw(c)
+            val pasta = java.io.File(context.cacheDir, "snapshots").apply { mkdirs() }
+            val arq = java.io.File(pasta, "chart_${System.currentTimeMillis()}.png")
+            arq.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", arq
+            )
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(
+                android.content.Intent.createChooser(intent, "Compartilhar snapshot")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 }

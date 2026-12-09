@@ -113,6 +113,10 @@ class MiniChartView(
 
     /** Callback disparado a cada tick ao vivo para atualizar Bid/Ask na boleta XM. */
     var onPrecoAoVivoListener: ((precoAtual: Double, variacaoPct: Double) -> Unit)? = null
+
+    /** Callbacks de gestão visual de ordens no gráfico (arraste de TP/SL e fechamento). */
+    var onAlterarTpSlListener: ((ordemId: String, novoTp: Double?, novoSl: Double?) -> Unit)? = null
+    var onFecharPosicaoListener: ((ordemId: String) -> Unit)? = null
     private val aoVivoSempreRect = RectF()
     // Último preço recebido por streaming (tick a tick), se houver.
     @Volatile private var ultimoPrecoVivo: Double = 0.0
@@ -448,6 +452,24 @@ private fun sp(v: Float) = v * d * 0.96f
                 return@setOnTouchListener true
             }
 
+            // 0º: Arraste de TP / SL ou clique em Fechar Posição direto no gráfico
+            if (com.seuprojeto.copilot.ui.design.ChartInteractiveOrderLinesEngine.processarToqueOrdens(
+                    event = event,
+                    simbolo = symbol.ifBlank { "ATIVO" },
+                    minPreco = lastMinVal,
+                    maxPreco = lastMaxVal,
+                    top = lastTopo,
+                    bottom = lastTopo + lastPrecoH,
+                    onAlterarTpSl = { id, tp, sl -> onAlterarTpSlListener?.invoke(id, tp, sl) },
+                    onFecharPosicao = { id -> onFecharPosicaoListener?.invoke(id) },
+                    onInvalidate = { invalidate() }
+                )
+            ) {
+                removeCallbacks(longPressRunnable)
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return@setOnTouchListener true
+            }
+
             // 1º: Estudos/desenho têm prioridade total sobre as divisórias invisíveis.
             // Assim, arrastar P1/P2/P3 perto da base das velas nunca é roubado pela divisória.
             run {
@@ -678,6 +700,13 @@ private fun sp(v: Float) = v * d * 0.96f
         return wsOk && radarOk
     }
 
+    /** Força reconstrução imediata do perfil térmico (chamar ao alternar Calor/Liquidações). */
+    fun invalidarCacheCalorLateral() {
+        perfilRealChave = ""
+        perfilRealUltimaAtualizacaoMs = 0L
+        invalidate()
+    }
+
     /** Reconstrói (somente quando os dados mudam) o perfil ancorado em níveis reais de preço. */
     private fun reconstruirPerfilRealSeNecessario() {
         val liqAtiva = liquidacoesExibicaoAtiva()
@@ -840,6 +869,7 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         val ribbonW = dp(2.8f)
+        val liqVisivel = liquidacoesExibicaoAtiva()
         val limiarZona = densMax * 0.55
 
         canvas.save()
@@ -852,14 +882,17 @@ private fun sp(v: Float) = v * d * 0.96f
         rectTmp.set(axisLeft, topo, axisRight, barraBottom)
         canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
-        // Ribbons sutis contínuos nas bordas esquerda (vermelho) e direita (verde) em toda a barra
-        lateralHeatBgPaint.color = Color.argb(38, 239, 68, 68)
-        rectTmp.set(axisLeft, topo, axisLeft + ribbonW, barraBottom)
-        canvas.drawRect(rectTmp, lateralHeatBgPaint)
+        // Ribbons sutis contínuos nas bordas esquerda (vermelho) e direita (verde) em toda a barra.
+        // Com Liquidações desligadas, somem na hora — fica só o perfil térmico de volume.
+        if (liqVisivel) {
+            lateralHeatBgPaint.color = Color.argb(38, 239, 68, 68)
+            rectTmp.set(axisLeft, topo, axisLeft + ribbonW, barraBottom)
+            canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
-        lateralHeatBgPaint.color = Color.argb(38, 34, 197, 94)
-        rectTmp.set(axisRight - ribbonW, topo, axisRight, barraBottom)
-        canvas.drawRect(rectTmp, lateralHeatBgPaint)
+            lateralHeatBgPaint.color = Color.argb(38, 34, 197, 94)
+            rectTmp.set(axisRight - ribbonW, topo, axisRight, barraBottom)
+            canvas.drawRect(rectTmp, lateralHeatBgPaint)
+        }
 
         // Degradê suave de continuidade entre o topo da barra e a máxima histórica (globalMax),
         // e entre a mínima histórica (globalMin) e o fundo do gráfico (precoBottom).
@@ -913,8 +946,8 @@ private fun sp(v: Float) = v * d * 0.96f
             rectTmp.set(axisLeft, yTop, axisRight, yBot + 0.6f)
             canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
-            // Ribbons direcionais ancorados no preço
-            if (bin.total > 0.0) {
+            // Ribbons direcionais ancorados no preço (liquidacoes) — suprimidos com LIQUIDACOES off
+            if (liqVisivel && bin.total > 0.0) {
                 val shareV = (bin.venda / bin.total).toFloat().coerceIn(0f, 1f)
                 val shareC = (bin.compra / bin.total).toFloat().coerceIn(0f, 1f)
                 val intBase = (bin.total / densMax).toFloat().coerceIn(0f, 1f)
@@ -1969,7 +2002,7 @@ private fun sp(v: Float) = v * d * 0.96f
         canvas.drawText(fmtPrice(ultPreco), w - axisW / 2f - dp(1f), yTag + dp(3.2f), tagTextPaint)
         // Relógio em ms sob o badge, dentro da coluna do eixo (nunca sobre os rótulos da escala,
         // que já pulam a faixa yTag-18dp..yTag+26dp). Perto da borda inferior, vai para cima do badge.
-        run {
+        if (com.seuprojeto.copilot.ui.design.ChartInteractiveOrderLinesEngine.mostrarCountdownVela) run {
             val hh = fmtClock.format(Date())
             val clockH = dp(12f)
             var clockTop = yTag + dp(10f)
@@ -2114,6 +2147,21 @@ private fun sp(v: Float) = v * d * 0.96f
                 top = topo,
                 right = rightEng,
                 bottom = precoBottom
+            )
+        } catch (_: Exception) {}
+
+        // Linhas interativas de Posição Aberta + TP / SL arrastáveis (estilo MEXC / MT5)
+        try {
+            com.seuprojeto.copilot.ui.design.ChartInteractiveOrderLinesEngine.desenharOrdensNoGrafico(
+                canvas = canvas,
+                simbolo = symbol.ifBlank { "ATIVO" },
+                minPreco = lastMinVal,
+                maxPreco = lastMaxVal,
+                left = padLeft,
+                top = topo,
+                right = right,
+                bottom = precoBottom,
+                axisRight = w
             )
         } catch (_: Exception) {}
 
