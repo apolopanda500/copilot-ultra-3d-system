@@ -27,9 +27,13 @@ object CryptoVault {
     private const val GCM_IV_BYTES = 12
 
     @Synchronized
-    private fun getOrCreateKey(): SecretKey {
+    private fun getOrCreateKey(forcarRecriacao: Boolean = false): SecretKey {
         val ks = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (forcarRecriacao) {
+            runCatching { ks.deleteEntry(KEY_ALIAS) }
+        } else {
+            (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
         generator.init(
@@ -49,7 +53,12 @@ object CryptoVault {
     @Synchronized
     fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        } catch (_: Exception) {
+            // Chave invalidada pelo SO (troca de PIN/biometria): apaga o alias e recria.
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(forcarRecriacao = true))
+        }
         val iv = cipher.iv
         val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val out = ByteArray(iv.size + encrypted.size)

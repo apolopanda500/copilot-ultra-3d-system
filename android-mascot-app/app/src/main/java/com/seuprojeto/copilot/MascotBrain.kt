@@ -24,11 +24,18 @@ object MascotBrain {
     private val TZ_BR = TimeZone.getTimeZone("America/Sao_Paulo")
     private val LOCALE_BR = Locale("pt", "BR")
 
+    private val RE_ACENTOS = Regex("\\p{M}+")
+    private val RE_CHARS_PERMITIDOS = Regex("[^a-z0-9+\\-*/().,: ]")
+    private val RE_ESPACOS = Regex("\\s+")
+    private val RE_OPERACAO = Regex("""\d+\s*[-+*/]\s*\d+""")
+    private val RE_VEZES_X = Regex("""(\d)\s*[x×]\s*(\d)""", RegexOption.IGNORE_CASE)
+    private val RE_EXPR_EXTRAIR = Regex("""[0-9(][0-9\s.+\-*/()]*[0-9)]""")
+
     private fun norm(s: String): String = Normalizer
         .normalize(s.lowercase(LOCALE_BR), Normalizer.Form.NFD)
-        .replace(Regex("\\p{M}+"), "")
-        .replace(Regex("[^a-z0-9+\\-*/().,: ]"), " ")
-        .replace(Regex("\\s+"), " ").trim()
+        .replace(RE_ACENTOS, "")
+        .replace(RE_CHARS_PERMITIDOS, " ")
+        .replace(RE_ESPACOS, " ").trim()
 
     private val PALETAS = mapOf(
         Intencao.CALCULAR to listOf("calcular", "quanto e", "quanto da", "conta", "resultado", "somar", "subtrair", "multiplicar", "dividir"),
@@ -46,20 +53,22 @@ object MascotBrain {
         Intencao.AJUDA to listOf("ajuda", "help", "comandos", "o que voce faz", "o que vc faz", "como usar")
     )
 
+    private val PALETAS_NORM: Map<Intencao, List<String>> by lazy {
+        PALETAS.mapValues { (_, palavras) -> palavras.map { norm(it) }.filter { it.isNotEmpty() } }
+    }
+
     fun detectar(comando: String): Intencao {
         val cmd = norm(comando)
         if (cmd.isBlank()) return Intencao.DESCONHECIDA
         var melhor: Intencao = Intencao.DESCONHECIDA
         var melhorScore = 0
-        for ((intencao, palavras) in PALETAS) {
+        for ((intencao, palavras) in PALETAS_NORM) {
             var score = 0
-            for (p in palavras) {
-                val pn = norm(p)
-                if (pn.isEmpty()) continue
+            for (pn in palavras) {
                 if (cmd == pn) score += 6
                 else if (cmd.contains(pn)) score += if (pn.contains(" ")) 4 else 2
             }
-            if (intencao == Intencao.CALCULAR && Regex("""\d+\s*[-+*/]\s*\d+""").containsMatchIn(cmd)) score += 4
+            if (intencao == Intencao.CALCULAR && RE_OPERACAO.containsMatchIn(cmd)) score += 4
             if (score > melhorScore) {
                 melhorScore = score
                 melhor = intencao
@@ -182,8 +191,7 @@ object MascotBrain {
 
     private fun extrairExpressao(cmd: String): String {
         val normalizado = cmd.lowercase(LOCALE_BR)
-            .replace("x", "*")
-            .replace("×", "*")
+            .replace(RE_VEZES_X, "$1*$2")
             .replace("÷", "/")
             .replace("vezes", "*")
             .replace("multiplicado por", "*")
@@ -191,8 +199,8 @@ object MascotBrain {
             .replace("mais", "+")
             .replace("menos", "-")
             .replace(",", ".")
-        val match = Regex("""[0-9(][0-9\s.+\-*/()]*[0-9)]""").find(normalizado)
-        return match?.value?.replace(Regex("\\s+"), "") ?: normalizado
+        val match = RE_EXPR_EXTRAIR.find(normalizado)
+        return match?.value?.replace(RE_ESPACOS, "") ?: normalizado
     }
 
     private fun formatarNumero(n: Double): String =

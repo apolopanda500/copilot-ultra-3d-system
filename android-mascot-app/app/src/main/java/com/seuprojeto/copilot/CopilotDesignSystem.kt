@@ -369,6 +369,8 @@ object CopilotDesignSystem {
         val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         isAllCaps = false
         text = label
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
         textSize = 10f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         gravity = Gravity.CENTER

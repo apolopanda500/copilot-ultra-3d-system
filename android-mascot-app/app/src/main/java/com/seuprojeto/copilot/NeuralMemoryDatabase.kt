@@ -13,6 +13,13 @@ import android.database.sqlite.SQLiteOpenHelper
 class NeuralMemoryDatabase(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "copilot_hc_memory.db", null, 1) {
 
+    init {
+        // WAL: leituras não bloqueiam escritas (e vice-versa) em varreduras concorrentes.
+        setWriteAheadLoggingEnabled(true)
+    }
+
+    @Volatile private var insertsDesdePoda = 0
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS memories (" +
@@ -47,7 +54,11 @@ class NeuralMemoryDatabase(context: Context) :
             put("created_at", System.currentTimeMillis())
         }
         db.insert("memories", null, values)
-        db.execSQL("DELETE FROM memories WHERE id NOT IN (SELECT id FROM memories ORDER BY id DESC LIMIT 500)")
+        // Poda a cada 25 inserções em vez de varrer a tabela a cada storeMemory (menos I/O flash).
+        if (++insertsDesdePoda >= 25) {
+            insertsDesdePoda = 0
+            db.execSQL("DELETE FROM memories WHERE id NOT IN (SELECT id FROM memories ORDER BY id DESC LIMIT 500)")
+        }
     }
 
     @Synchronized

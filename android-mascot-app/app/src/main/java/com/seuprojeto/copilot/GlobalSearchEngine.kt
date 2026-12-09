@@ -51,6 +51,8 @@ class GlobalSearchEngine private constructor() {
     private val observadores = CopyOnWriteArraySet<(SearchItem) -> Unit>()
 
     companion object {
+        private val RE_ACENTOS = Regex("\\p{M}+")
+
         @Volatile private var _instance: GlobalSearchEngine? = null
         val instance: GlobalSearchEngine
             get() = _instance ?: synchronized(this) {
@@ -168,7 +170,7 @@ class GlobalSearchEngine private constructor() {
 
     private fun normalizar(s: String): String =
         Normalizer.normalize(s.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
+            .replace(RE_ACENTOS, "")
 
     fun buscar(query: String): List<SearchItem> {
         val snapshot = indexedList

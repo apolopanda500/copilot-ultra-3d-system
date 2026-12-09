@@ -87,6 +87,9 @@ object TarefasAutomaticas {
         if (CopilotCoreState.isSystemPaused || CopilotMasterStopController.foiParadoManualmente(appCtx)) {
             return "Sistema em pausa manual. Libere o /stop ou retome o sistema antes de iniciar."
         }
+        if (!CopilotInteractionGuard.podeAgirNaTela(appCtx)) {
+            return "Interação na tela não liberada. Ative um modo de trabalho no mascote antes de iniciar."
+        }
         val pkg = appAlvo(appCtx)
             ?: return "Nenhum app de vídeos/recompensas instalado. Instale um e toque de novo."
         val intent = appCtx.packageManager.getLaunchIntentForPackage(pkg)

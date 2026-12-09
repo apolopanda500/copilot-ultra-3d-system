@@ -51,7 +51,7 @@ fun htmlPuterJs(): String {
     <html>
     <head><meta charset="UTF-8"><title>Puter Bridge</title></head>
     <body>
-    <script src="https://puter.com"></script>
+    <script src="https://js.puter.com/v2/"></script>
     <script>
     window.puterBridge = {
       gerarImagem: function(prompt, modelo, largura, altura) {

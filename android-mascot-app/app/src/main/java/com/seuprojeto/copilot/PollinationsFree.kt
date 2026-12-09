@@ -19,18 +19,20 @@ object PollinationsFree {
     /** URL de imagem gratuita para avatar/roupa/corpo do mascote. */
     fun imagemUrl(prompt: String, model: String = "tongyi-mai/z-image-turbo"): String {
         val mod = model.trim().ifEmpty { "tongyi-mai/z-image-turbo" }
-        return "$BASE/image/${encodePath(prompt)}?model=${encodeQuery(mod)}&width=512&height=512"
+        val limpo = prompt.trim().take(450)
+        return "$BASE/image/${encodePath(limpo)}?model=${encodeQuery(mod)}&width=512&height=512"
     }
 
-    /** URL de voz TTS gratuita. */
+    /** URL de voz TTS gratuita (endpoint oficial: /{texto}?model=openai-audio&voice=...). */
     fun vozUrl(texto: String, voz: String = "nova"): String {
         val v = voz.trim().ifEmpty { "nova" }
-        return "$BASE/audio/${encodePath(texto)}?voice=${encodeQuery(v)}"
+        val limpo = texto.trim().take(500)
+        return "$BASE/${encodePath(limpo)}?model=openai-audio&voice=${encodeQuery(v)}"
     }
 
     /** URL de modelo 3D gratuito (corpo do mascote). */
     fun modelo3DUrl(prompt: String): String =
-        "$BASE/3d/${encodePath(prompt)}?model=microsoft%2Ftrellis-2&resolution=low"
+        "$BASE/${encodePath(prompt.trim().take(400))}?model=microsoft%2Ftrellis-2&resolution=low"
 
     /** Prompt padrão para gerar roupas/corpos variados do mascote. */
     fun promptMascote(tipo: String, roupa: String, cor: String): String =

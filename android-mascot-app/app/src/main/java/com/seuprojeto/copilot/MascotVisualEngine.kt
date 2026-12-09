@@ -36,6 +36,10 @@ class MascotVisualEngine(
     val baseScale: Float = 0.60f
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun rodarNaMain(acao: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) acao() else mainHandler.post(acao)
+    }
     private val historicoEmojis = ArrayDeque<String>()
 
     fun emojiVivo(candidatos: List<String>): String {
@@ -105,6 +109,7 @@ class MascotVisualEngine(
     fun cycleNextNormalSkin(): String = cycleNextSkinInCurrentMode().title
 
     fun spawnEmojiReaction(emoji: String) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { spawnEmojiReaction(emoji) }; return }
         if (!container.isAttachedToWindow || container.width == 0 || container.height == 0) return
         runCatching { onExpandWindow?.invoke() }
 
@@ -145,6 +150,7 @@ class MascotVisualEngine(
     }
 
     fun moveToBezier(targetX: Float, targetY: Float, onEnd: (() -> Unit)? = null) {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { moveToBezier(targetX, targetY, onEnd) }; return }
         val view = avatarView
         val path = Path().apply {
             moveTo(view.x, view.y)
@@ -201,6 +207,8 @@ class MascotVisualEngine(
     }
 
     fun playWave() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playWave() }; return }
+        mainHandler.removeCallbacksAndMessages(null)
         spawnEmojiReaction("👋")
         avatarView.acenar(1600L)
         activeNode.rotation = Rotation(10f, 28f, 0f)
@@ -210,6 +218,8 @@ class MascotVisualEngine(
     }
 
     fun playDance() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playDance() }; return }
+        mainHandler.removeCallbacksAndMessages(null)
         spawnEmojiReaction("💃")
         avatarView.acenar(2400L)
         var count = 0
@@ -227,12 +237,14 @@ class MascotVisualEngine(
     }
 
     fun playBow() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playBow() }; return }
         spawnEmojiReaction("🙇")
         activeNode.rotation = Rotation(55f, 0f, 0f)
         mainHandler.postDelayed({ activeNode.rotation = Rotation(0f, 0f, 0f) }, 620L)
     }
 
     fun playJump() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playJump() }; return }
         spawnEmojiReaction("🦘")
         avatarView.squashAndStretch()
         mainHandler.postDelayed({ avatarView.squashAndStretch() }, 240L)
@@ -240,6 +252,8 @@ class MascotVisualEngine(
     }
 
     fun playSpin() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playSpin() }; return }
+        mainHandler.removeCallbacksAndMessages(null)
         spawnEmojiReaction("🌀")
         val base = activeNode.scale
         val big = Scale(base.x * 1.25f, base.y * 1.25f, base.z * 1.25f)
@@ -274,6 +288,8 @@ class MascotVisualEngine(
     }
 
     fun playTransformUltra() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { mainHandler.post { playTransformUltra() }; return }
+        mainHandler.removeCallbacksAndMessages(null)
         spawnEmojiReaction("⚡")
         val base = activeNode.scale
         val cargas = listOf(0.85f, 0.72f, 0.85f, 0.72f, 0.9f)

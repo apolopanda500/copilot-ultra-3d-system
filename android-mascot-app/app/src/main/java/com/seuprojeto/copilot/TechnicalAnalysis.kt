@@ -31,13 +31,24 @@ object TechnicalAnalysis {
     private fun f1(v: Double): String = String.format(Locale.US, "%.1f", v)
     private fun f2(v: Double): String = String.format(Locale.US, "%.2f", v)
 
+    /** Substitui NaN/Infinity pelo último valor finito válido (nunca propaga NaN p/ entrada/stop/alvo). */
+    private fun sanitizarSerie(values: List<Double>): List<Double> {
+        var ultimoValido = 1.0
+        return values.map { v ->
+            if (v.isFinite()) {
+                ultimoValido = v
+                v
+            } else ultimoValido
+        }
+    }
+
     fun analisar(open: List<Double>, high: List<Double>, low: List<Double>, close: List<Double>): Setup? {
         val n = minOf(open.size, high.size, low.size, close.size)
         if (n < 30) return null
 
-        val hSub = if (high.size == n) high else high.takeLast(n)
-        val lSub = if (low.size == n) low else low.takeLast(n)
-        val cSub = if (close.size == n) close else close.takeLast(n)
+        val hSub = sanitizarSerie(if (high.size == n) high else high.takeLast(n))
+        val lSub = sanitizarSerie(if (low.size == n) low else low.takeLast(n))
+        val cSub = sanitizarSerie(if (close.size == n) close else close.takeLast(n))
 
         val ema20 = ema(cSub, 20).last()
         val ema100 = ema(cSub, minOf(100, n - 1)).last()
@@ -146,10 +157,11 @@ object TechnicalAnalysis {
         val p = period.coerceAtLeast(1)
         val k = 2.0 / (p + 1)
         val out = ArrayList<Double>(values.size)
-        var prev = values.first()
+        var prev = if (values.isEmpty() || !values.first().isFinite()) 0.0 else values.first()
         out.add(prev)
         for (i in 1 until values.size) {
-            prev = values[i] * k + prev * (1 - k)
+            val v = if (values[i].isFinite()) values[i] else prev
+            prev = v * k + prev * (1 - k)
             out.add(prev)
         }
         return out

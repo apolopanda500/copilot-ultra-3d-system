@@ -75,9 +75,11 @@ object MascotVozes {
     }
 
     fun urlTtsPollinations(texto: String, voz: String): String {
-        val pathTexto = URLEncoder.encode(texto.trim(), "UTF-8").replace("+", "%20")
+        val limpo = texto.trim().take(500)
+        val pathTexto = URLEncoder.encode(limpo, "UTF-8").replace("+", "%20")
         val queryVoz = URLEncoder.encode(voz.trim().ifEmpty { "nova" }, "UTF-8")
-        return "https://pollinations.ai"
+        // Endpoint oficial de áudio: https://pollinations.ai/{texto}?model=openai-audio&voice=...
+        return "https://pollinations.ai/$pathTexto?model=openai-audio&voice=$queryVoz"
     }
 
     fun configTtsPuter(texto: String, voz: String, provedor: ProvedorVozGratis): String {

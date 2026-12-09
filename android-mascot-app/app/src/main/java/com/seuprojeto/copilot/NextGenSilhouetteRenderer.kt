@@ -40,6 +40,12 @@ object NextGenSilhouetteRenderer {
     private var crestGradient: LinearGradient? = null
     private var crestGradientKey: Int = 0
     private var rimGradient: LinearGradient? = null
+    private val rimMatrixCached = android.graphics.Matrix()
+    private val tempPathCached = Path()
+    private val TIPOS_HUMANOIDES = setOf(
+        TiposMascote.ROBO, TiposMascote.ASTRONAUTA, TiposMascote.NINJA,
+        TiposMascote.SAMURAI, TiposMascote.CIBORGUE, TiposMascote.MAGO
+    )
 
     /** Pinturas reutilizadas para evitar allocates no onDraw */
     private val paintCorpo = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -275,7 +281,7 @@ object NextGenSilhouetteRenderer {
     private fun desenharLacoFeminino(canvas: Canvas, r: Float, cor: Int) {
         paintFill.color = cor
         val y = -r * 0.82f
-        val path = Path().apply {
+        val path = tempPathCached.apply { reset()
             moveTo(0f, y)
             lineTo(-r * 0.26f, y - r * 0.18f)
             lineTo(-r * 0.26f, y + r * 0.10f)
@@ -339,7 +345,7 @@ object NextGenSilhouetteRenderer {
     private fun desenharSilhuetaRobo(canvas: Canvas, r: Float, corPrim: Int, corSec: Int) {
         // Cabeça blindada: chanfros laterais, testa reta e maxilar reforçado.
         paintCorpo.style = Paint.Style.FILL
-        val path = Path().apply {
+        val path = tempPathCached.apply { reset()
             moveTo(-r * 0.58f, -r * 0.74f)
             lineTo(r * 0.58f, -r * 0.74f)
             lineTo(r * 0.78f, -r * 0.52f)
@@ -369,7 +375,7 @@ object NextGenSilhouetteRenderer {
         // Visor central hexagonal
         paintFill.style = Paint.Style.FILL
         paintFill.color = corSec
-        val hex = Path().apply {
+        val hex = tempPathCached.apply { reset()
             val rx = r * 0.26f
             val ry = r * 0.20f
             for (i in 0..5) {
@@ -1019,11 +1025,7 @@ object NextGenSilhouetteRenderer {
     ) {
         // FX genérico compartilhado (pernas/crista/núcleo) só em tipos humanoides compatíveis.
         // Para os demais, a silhueta do tipo já é a geometria exclusiva (sem corpo base por trás).
-        val tipoNome = tipo.name.uppercase()
-        val humanoideCompativel = tipoNome in setOf(
-            "ROBO", "ASTRONAUTA", "NINJA", "SAMURAI", "CIBORGUE", "MAGO"
-        )
-        if (!humanoideCompativel) return
+        if (tipo !in TIPOS_HUMANOIDES) return
 
         // Misturador de alpha local (cor + alfa 0-255)
         fun comAlfa(cor: Int, alfa: Int) =
@@ -1080,9 +1082,9 @@ object NextGenSilhouetteRenderer {
                 Shader.TileMode.CLAMP
             )
         }
-        val rimMatrix = android.graphics.Matrix()
-        rimMatrix.setScale(r, r)
-        rimGradient?.setLocalMatrix(rimMatrix)
+        rimMatrixCached.reset()
+        rimMatrixCached.setScale(r, r)
+        rimGradient?.setLocalMatrix(rimMatrixCached)
         rimPaintCached.shader = rimGradient
         // Path de recorte circular (reutilizado, sem alocação por frame)
         rimClipPath.rewind()

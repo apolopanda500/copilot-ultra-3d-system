@@ -131,6 +131,9 @@ object CustomVoiceLibrary {
     }
 
     fun addImported(ctx: Context, profile: CustomVoiceProfile) = synchronized(lock) {
+        // LOCAL_FILE inválido (relativo, com ".." ou inexistente) nunca persiste:
+        // evita quebrar a reprodução depois por Scoped Storage (Android 11+).
+        if (profile.sourceType == VoiceSourceType.LOCAL_FILE && !isLocalFileAvailable(profile)) return@synchronized
         val list = loadCustom(ctx)
         list.removeAll { it.id == profile.id }
         list.add(0, profile)
@@ -150,6 +153,8 @@ object CustomVoiceLibrary {
 
     fun isLocalFileAvailable(profile: CustomVoiceProfile): Boolean {
         if (profile.sourceType != VoiceSourceType.LOCAL_FILE || profile.source.isBlank()) return false
+        // Só caminhos absolutos sem travessia: nada de relativos/".." fora do alcance do app.
+        if (!File(profile.source).isAbsolute || profile.source.contains("..")) return false
         return runCatching {
             val f = File(profile.source)
             f.exists() && f.isFile && f.length() > 0L

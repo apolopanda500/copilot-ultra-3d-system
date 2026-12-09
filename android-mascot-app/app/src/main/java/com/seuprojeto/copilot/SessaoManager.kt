@@ -143,7 +143,10 @@ object SessaoManager {
         }
     }
 
+    @Volatile private var sincronizandoNuvem = false
+
     fun sincronizarNuvem(ctx: Context) {
+        if (sincronizandoNuvem) return
         val appCtx = ctx.applicationContext
         val dados = payload(appCtx) ?: return
         val conta = dados.optString("email")
@@ -158,6 +161,7 @@ object SessaoManager {
             Settings.Secure.getString(appCtx.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
         }.getOrDefault("")
 
+        sincronizandoNuvem = true
         Thread {
             var ok = false
             var msg = "Hub indisponível agora"
@@ -210,6 +214,7 @@ object SessaoManager {
                 .putString("nuvem_msg", msg)
                 .putString("nuvem_quando", quando)
                 .apply()
+            sincronizandoNuvem = false
         }.start()
     }
 }

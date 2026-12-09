@@ -129,16 +129,17 @@ object MascotGamerProgression {
         levelRequirements[level.coerceIn(MIN_LEVEL, MAX_LEVEL)] ?: 100
 
     fun getStats(context: Context): MascotStats {
-        val sp = prefs(context)
+        val appCtx = context.applicationContext
+        val sp = prefs(appCtx)
         val level = sp.getInt("level", MIN_LEVEL).coerceIn(MIN_LEVEL, MAX_LEVEL)
         val xp = sp.getInt("xp", 0).coerceAtLeast(0)
         return MascotStats(
             level = level,
             currentXp = xp,
             xpToNextLevel = requiredXP(level),
-            statInteligencia = sp.getInt("stat_int", 10),
-            statAgilidade = sp.getInt("stat_agi", 10),
-            statPrecisao = sp.getInt("stat_pre", 10),
+            statInteligencia = sp.getInt("stat_int", 10) + runCatching { MascotInventory.bonusInt(appCtx) }.getOrDefault(0),
+            statAgilidade = sp.getInt("stat_agi", 10) + runCatching { MascotInventory.bonusAgi(appCtx) }.getOrDefault(0),
+            statPrecisao = sp.getInt("stat_pre", 10) + runCatching { MascotInventory.bonusPre(appCtx) }.getOrDefault(0),
             rankTitle = levelNames[level] ?: "Aprendiz Cibernético"
         )
     }

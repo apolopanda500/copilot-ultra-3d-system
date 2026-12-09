@@ -282,8 +282,10 @@ class OnboardingWizardActivity : AppCompatActivity() {
 
     private fun botaoGenero(rotulo: String, cor: Int, genero: GeneroMascote): Button =
         Button(this).apply {
+            val generoRpg = if (genero == GeneroMascote.FEMININO) MascotGender.FEMININE else MascotGender.MASCULINE
+            val selecionado = runCatching { MascotRpgEngine.getSelectedGender(this@OnboardingWizardActivity) == generoRpg }.getOrDefault(false)
             isAllCaps = false
-            text = rotulo
+            text = if (selecionado) "✓ $rotulo" else rotulo
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -295,12 +297,13 @@ class OnboardingWizardActivity : AppCompatActivity() {
                 clarear(cor, 0.18f), cor
             )).apply {
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), clarear(cor, 0.4f))
+                setStroke(dp(if (selecionado) 2 else 1), if (selecionado) Color.parseColor("#FFFFFF") else clarear(cor, 0.4f))
             }
             setOnClickListener {
                 com.seuprojeto.copilot.ui.design.GenderSystemReal.definirGeneroReal(
                     this@OnboardingWizardActivity, genero
                 )
+                runCatching { previewView?.acenar(900L) }
                 renderStep(0)
             }
         }

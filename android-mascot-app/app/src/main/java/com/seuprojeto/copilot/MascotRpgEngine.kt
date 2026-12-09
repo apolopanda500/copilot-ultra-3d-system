@@ -67,11 +67,14 @@ object MascotRpgEngine {
     }
 
     fun setGender(context: Context, gender: MascotGender) {
-        prefs(context).edit()
+        val appCtx = context.applicationContext
+        prefs(appCtx).edit()
             .putString("gender", gender.name)
             .putInt("skin_index", 1)
             .remove("skin_override")
             .apply()
+        // Sincroniza o perfil persistido (fonte única do estado visual do mascote).
+        runCatching { MascotProgressSave.update(appCtx) { it.gender = gender.name } }
     }
 
     fun getCurrentSkin(context: Context, mode: CopilotMode): RpgMascotSkin {

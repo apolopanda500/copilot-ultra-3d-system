@@ -20,10 +20,6 @@ enum class EstadoMascote { QUIETO, PASSEAR, INTERAGIR, DORMIR }
 object ComportamentoMascote {
 
     private val TZ_BR = TimeZone.getTimeZone("America/Sao_Paulo")
-    private const val CACHE_CLIMA_MS = 30L * 60L * 1000L
-
-    @Volatile private var ultimoClimaResumo: ClimaTempo.Resumo? = null
-    @Volatile private var ultimoClimaElapsedMs: Long = 0L
 
     fun decidir(ctx: Context): EstadoMascote {
         val s = HumanIdleWatcher.segundosSemHumano()
@@ -48,17 +44,7 @@ object ComportamentoMascote {
         EstadoMascote.DORMIR -> "Boa noite. Descansando."
     }
 
-    private suspend fun obterClimaComCache(): ClimaTempo.Resumo? {
-        val agora = SystemClock.elapsedRealtime()
-        val cache = ultimoClimaResumo
-        if (cache != null && (agora - ultimoClimaElapsedMs) < CACHE_CLIMA_MS) {
-            return cache
-        }
-        return withContext(Dispatchers.IO) {
-            ClimaTempo.buscar()?.also { novo ->
-                ultimoClimaResumo = novo
-                ultimoClimaElapsedMs = SystemClock.elapsedRealtime()
-            }
-        }
-    }
+    private suspend fun obterClimaComCache(): ClimaTempo.Resumo? =
+        // Cache único de 10 min vive dentro de ClimaTempo.buscar() (sem duplicar estado aqui).
+        withContext(Dispatchers.IO) { ClimaTempo.buscar() }
 }

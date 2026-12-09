@@ -43,9 +43,17 @@ class SecretUnlockController(
     }
 
     private fun isInBottomLeftCorner(winX: Int, winY: Int, height: Int): Boolean {
-        val dm = appContext.resources.displayMetrics
-        val inLeft = winX <= (dm.widthPixels * 0.25)
-        val inBottom = (winY + height) >= (dm.heightPixels * 0.75)
+        // Android 11+: WindowMetrics reflete a janela real (tela cheia/rotação), não só displayMetrics.
+        val (larguraTela, alturaTela) = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val wm = appContext.getSystemService(android.content.Context.WINDOW_SERVICE) as? android.view.WindowManager
+            val b = wm?.currentWindowMetrics?.bounds
+            if (b != null) b.width() to b.height()
+            else appContext.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        } else {
+            appContext.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        }
+        val inLeft = winX <= (larguraTela * 0.25)
+        val inBottom = (winY + height) >= (alturaTela * 0.75)
         return inLeft && inBottom
     }
 

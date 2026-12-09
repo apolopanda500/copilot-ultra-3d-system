@@ -128,6 +128,7 @@ object MascotProgressSave {
 
     @Synchronized
     fun importJson(ctx: Context, rawJson: String): Boolean {
+        if (rawJson.length > 64_000) return false
         val appCtx = ctx.applicationContext
         val obj = SafeReadingGuard.parseJsonSeguro(rawJson.ifBlank { "{}" }) ?: return false
         return try {

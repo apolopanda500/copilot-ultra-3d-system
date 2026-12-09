@@ -22,6 +22,7 @@ class DashboardActivity : Activity() {
         val tema = AppGlobalThemeEngine.obterTemaAtual(this)
         val scroll = ScrollView(this).apply {
             setBackgroundColor(tema.bgRoot())
+            fitsSystemWindows = true
         }
         val pad = CopilotDesignSystem.dp(this, 14)
         rootContainer = LinearLayout(this).apply {
@@ -43,7 +44,8 @@ class DashboardActivity : Activity() {
         rootContainer.removeAllViews()
 
         val stats = MascotGamerProgression.getStats(this)
-        val nivelBat = AdaptiveBatteryGovernor.getBatteryLevel(this)
+        val energiaTxt = runCatching { AdaptiveBatteryGovernor.resumoCurto(this) }.getOrDefault("N/D")
+        val resumoDia = runCatching { LivingMemory.resumoDoDia(this) }.getOrDefault("Sem resumo do dia.")
         val fpsAlvo = MascotOverlayService.instance?.getCurrentTargetFps() ?: 60f
 
         val card = CopilotDesignSystem.createCard(this)
@@ -55,10 +57,20 @@ class DashboardActivity : Activity() {
                     "Indicador" to "Valor Atual",
                     "Nível & XP" to "Nível ${stats.level} · ${stats.currentXp}/${stats.xpToNextLevel} XP",
                     "Patente" to stats.rankTitle,
-                    "Bateria" to if (nivelBat >= 0) "$nivelBat%" else "N/D",
+                    "Energia" to energiaTxt,
                     "FPS Alvo 3D" to String.format(Locale.US, "%.0f FPS", fpsAlvo)
                 )
             )
+        )
+        card.addView(
+            CopilotDesignSystem.createSecondaryText(this, "Hoje: $resumoDia").apply {
+                setPadding(
+                    CopilotDesignSystem.dp(this@DashboardActivity, 4),
+                    CopilotDesignSystem.dp(this@DashboardActivity, 8),
+                    CopilotDesignSystem.dp(this@DashboardActivity, 4),
+                    CopilotDesignSystem.dp(this@DashboardActivity, 2)
+                )
+            }
         )
         rootContainer.addView(card)
         rootContainer.addView(

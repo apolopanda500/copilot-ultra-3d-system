@@ -36,6 +36,41 @@ object VoiceDownloader {
     fun voicesDir(context: Context): File =
         File(context.applicationContext.filesDir, "voices").apply { mkdirs() }
 
+    @Volatile private var receptorRegistrado = false
+    private val downloadsPendentes = mutableMapOf<Long, Pair<String, String>>()
+
+    /** Quando o DownloadManager conclui, promove a voz de URL para LOCAL_FILE offline-first. */
+    private fun registrarReceptorConclusao(appCtx: Context, downloadId: Long, safeId: String, nome: String) {
+        synchronized(downloadsPendentes) { downloadsPendentes[downloadId] = safeId to nome }
+        if (receptorRegistrado) return
+        receptorRegistrado = true
+        val receptor = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: android.content.Intent) {
+                val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+                if (id < 0L) return
+                val (sId, rot) = synchronized(downloadsPendentes) { downloadsPendentes.remove(id) } ?: return
+                val destino = File(appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "copilot_voices/$sId.voice")
+                if (destino.exists() && destino.length() > 0L) {
+                    val hash = calcularHashSHA256(destino) ?: ""
+                    registrarNovaVoce(
+                        appCtx,
+                        BaixadoVoceMetadata(sId, rot, source = destino.absolutePath, sha256 = hash, provedor = "download_local"),
+                        asLocalFile = true
+                    )
+                }
+            }
+        }
+        val filtro = android.content.IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                appCtx.registerReceiver(receptor, filtro, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appCtx.registerReceiver(receptor, filtro)
+            }
+        }
+    }
+
     fun calcularHashSHA256(arquivo: File): String? = try {
         val digest = MessageDigest.getInstance("SHA-256")
         arquivo.inputStream().use { input ->
@@ -128,7 +163,8 @@ object VoiceDownloader {
                         .setAllowedOverMetered(true)
                         .setAllowedOverRoaming(true)
                     req.setDestinationInExternalFilesDir(appCtx, Environment.DIRECTORY_DOWNLOADS, "copilot_voices/$safeId.voice")
-                    dm.enqueue(req)
+                    val downloadId = dm.enqueue(req)
+                    registrarReceptorConclusao(appCtx, downloadId, safeId, nome)
                 }.onFailure {
                     runCatching {
                         CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Download indisponivel; URL registrada", it.message ?: "erro")

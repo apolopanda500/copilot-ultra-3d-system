@@ -115,6 +115,13 @@ object DjController {
         get() = prefs?.getBoolean("modo_dj", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("modo_dj", v)?.apply() }
 
+    /** Persistência garantida mesmo antes de init(ctx) explícito (usa p(ctx)). */
+    fun isModoDjAtivo(ctx: Context): Boolean = p(ctx).getBoolean("modo_dj", false)
+
+    fun setModoDjAtivo(ctx: Context, ativo: Boolean) {
+        p(ctx).edit().putBoolean("modo_dj", ativo).apply()
+    }
+
     private val HYPE = listOf(
         "Aqui é surreal! Sobe o som!",
         "Que batida é essa, galera!",

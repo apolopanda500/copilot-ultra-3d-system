@@ -104,6 +104,15 @@ public final class MascoteArte {
     private static final Path PATH_CORPO = new Path();
     private static final Path PATH_EXTRA = new Path();
     private static final RectF RECT_TMP = new RectF();
+    private static LinearGradient cachedCorpoGrad = null;
+    private static LinearGradient cachedCabecaGrad = null;
+    private static float lastGradCx = Float.NaN;
+    private static float lastGradCy = Float.NaN;
+    private static float lastGradR = Float.NaN;
+    private static float lastGradCabecaY = Float.NaN;
+    private static float lastGradCabecaR = Float.NaN;
+    private static int lastGradTopo = 0;
+    private static int lastGradBase = 0;
 
     public static Paleta paletaPorId(String id) {
         if (id != null) {
@@ -173,9 +182,25 @@ public final class MascoteArte {
         desenharBraco(c, cx + r * 0.88f, cy + r * 0.25f, r, p,
                 (float) (0.92f + agitacao * amplitude - reachAmount * 0.9f - aceno * 2.35f + onda));
 
-        // 3. Corpo com gradiente
-        PAINT_FILL.setShader(new LinearGradient(cx, cy - r * 0.55f, cx, cy + r * 0.55f,
-                p.corpoTopo, p.corpoBase, Shader.TileMode.CLAMP));
+        // 3. Corpo com gradiente (cacheado por frame: zero alocação no onDraw)
+        float gradCabecaY = cy - r * 0.42f;
+        float gradCabecaR = r * 0.62f * respiracao;
+        if (cachedCorpoGrad == null || cx != lastGradCx || cy != lastGradCy || r != lastGradR
+                || gradCabecaY != lastGradCabecaY || gradCabecaR != lastGradCabecaR
+                || p.corpoTopo != lastGradTopo || p.corpoBase != lastGradBase) {
+            lastGradCx = cx;
+            lastGradCy = cy;
+            lastGradR = r;
+            lastGradCabecaY = gradCabecaY;
+            lastGradCabecaR = gradCabecaR;
+            lastGradTopo = p.corpoTopo;
+            lastGradBase = p.corpoBase;
+            cachedCorpoGrad = new LinearGradient(cx, cy - r * 0.55f, cx, cy + r * 0.55f,
+                    p.corpoTopo, p.corpoBase, Shader.TileMode.CLAMP);
+            cachedCabecaGrad = new LinearGradient(cx, gradCabecaY - gradCabecaR, cx, gradCabecaY + gradCabecaR,
+                    p.corpoTopo, p.corpoBase, Shader.TileMode.CLAMP);
+        }
+        PAINT_FILL.setShader(cachedCorpoGrad);
         c.drawPath(PATH_CORPO, PAINT_FILL);
         PAINT_FILL.setShader(null);
 
@@ -193,8 +218,7 @@ public final class MascoteArte {
         float cabecaR = r * 0.62f * respiracao;
         boolean temVisor = (tipo == TiposMascote.ROBO || tipo == TiposMascote.ALIEN || tipo == TiposMascote.ASTRONAUTA);
 
-        PAINT_FILL.setShader(new LinearGradient(cx, cabecaY - cabecaR, cx, cabecaY + cabecaR,
-                p.corpoTopo, p.corpoBase, Shader.TileMode.CLAMP));
+        PAINT_FILL.setShader(cachedCabecaGrad);
         c.drawCircle(cx, cabecaY, cabecaR, PAINT_FILL);
         PAINT_FILL.setShader(null);
         c.drawCircle(cx, cabecaY, cabecaR, PAINT_LINE);

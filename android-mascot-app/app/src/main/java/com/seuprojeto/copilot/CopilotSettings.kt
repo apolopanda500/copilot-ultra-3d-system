@@ -233,11 +233,14 @@ object CopilotSettings {
         get() = p().getBoolean("modo_ultra", false)
         set(v) = p().edit().putBoolean("modo_ultra", v).apply()
 
-    fun obterTipoIndex(context: Context): Int =
-        context.applicationContext.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).getInt("tipo_index", 0)
+    fun obterTipoIndex(context: Context): Int {
+        init(context)
+        return tipoIndex
+    }
 
     fun salvarTipoIndex(context: Context, index: Int) {
-        context.applicationContext.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE).edit().putInt("tipo_index", index).apply()
+        init(context)
+        tipoIndex = index
     }
 
     fun definirModoAtivo(context: Context, ativo: Boolean) {

@@ -9,19 +9,28 @@ package com.seuprojeto.copilot
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import java.util.Locale
 
 object ConfiguracaoApps {
     private const val PREFS = "copilot_config_apps"
+    private const val CACHE_TTL_MS = 30_000L
+
+    @Volatile private var cacheApps: List<Pair<String, String>> = emptyList()
+    @Volatile private var cacheAppsMs: Long = 0L
 
     private fun p(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Lista apenas aplicativos reais com ícone abrível no launcher (exceto o próprio Copilot). */
-    fun appsInstalados(ctx: Context): List<Pair<String, String>> {
+    /** Lista apenas aplicativos reais com ícone abrível no launcher (exceto o próprio Copilot). Cache de 30s. */
+    fun appsInstalados(ctx: Context, forcarAtualizacao: Boolean = false): List<Pair<String, String>> {
+        val agora = SystemClock.elapsedRealtime()
+        if (!forcarAtualizacao && cacheApps.isNotEmpty() && (agora - cacheAppsMs) < CACHE_TTL_MS) {
+            return cacheApps
+        }
         val appCtx = ctx.applicationContext
         val pm = appCtx.packageManager
-        return runCatching {
+        val lista = runCatching {
             pm.getInstalledApplications(0)
                 .filter { it.packageName != appCtx.packageName }
                 .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
@@ -32,6 +41,11 @@ object ConfiguracaoApps {
                 }
                 .sortedBy { it.second.lowercase(Locale.ROOT) }
         }.getOrDefault(emptyList())
+        if (lista.isNotEmpty()) {
+            cacheApps = lista
+            cacheAppsMs = agora
+        }
+        return lista
     }
 
     /** App configurado para um modo (ou null se não configurado). */

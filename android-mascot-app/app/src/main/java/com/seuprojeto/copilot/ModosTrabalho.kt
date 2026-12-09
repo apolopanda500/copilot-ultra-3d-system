@@ -141,7 +141,7 @@ object ModosTrabalho {
     }
 
     @Synchronized
-    fun registrarAtivacao(ctx: Context, modo: ModoTrabalho) {
+    private fun registrarAtivacao(ctx: Context, modo: ModoTrabalho) {
         val appCtx = ctx.applicationContext
         val agora = SimpleDateFormat("HH:mm:ss", LOCALE_BR).apply { timeZone = TZ_BR }.format(Date())
         val linhas = p(appCtx).getString("historico_modos", "").orEmpty()

@@ -103,8 +103,9 @@ class MascotPresenceController(
         stopOrganicIdleLife()
         if (mascotNode == null) return
 
+        val ecoAtivo = runCatching { AdaptiveBatteryGovernor.isEcoModeEnabled(rootContainer.context) }.getOrDefault(false)
         lifePulseAnimator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 3200L
+            duration = if (ecoAtivo) 6400L else 3200L
             repeatCount = ValueAnimator.INFINITE
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->

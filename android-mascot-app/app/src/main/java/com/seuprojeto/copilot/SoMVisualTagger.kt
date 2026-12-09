@@ -24,7 +24,7 @@ object SoMVisualTagger {
         val nodes: Map<Int, AccessibilityNodeInfo>
     ) {
         fun recycleAll(rootNode: AccessibilityNodeInfo? = null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
             for (node in nodes.values) {
                 if (node !== rootNode) {
                     @Suppress("DEPRECATION")
@@ -89,7 +89,7 @@ object SoMVisualTagger {
                 }
             }
 
-            if (!mantidoNoMapa && node !== rootNode && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (!mantidoNoMapa && node !== rootNode && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 @Suppress("DEPRECATION")
                 runCatching { node.recycle() }
             }
@@ -97,7 +97,7 @@ object SoMVisualTagger {
 
         while (fila.isNotEmpty()) {
             val restante = fila.removeFirst()
-            if (restante !== rootNode && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (restante !== rootNode && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 @Suppress("DEPRECATION")
                 runCatching { restante.recycle() }
             }

@@ -397,13 +397,11 @@ class MascotOverlayService : Service() {
                 cmd.contains("codigo", true) || cmd.contains("workspace", true) || cmd.contains("/models", true)
             if (roteamentoAgente) {
                 showBubble("🤖 Agente: processando...")
-                Thread {
+                serviceScope.launch {
                     try {
-                        val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
-                        val resp = kotlinx.coroutines.runBlocking {
-                            agente.processarEntradaUnificada(cmd) { badge, titulo, detalhe ->
-                                try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
-                            }
+                        val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this@MascotOverlayService)
+                        val resp = agente.processarEntradaUnificada(cmd) { badge, titulo, detalhe ->
+                            try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
                         }
                         val fala = resp.take(280).ifBlank { "Concluído." }
                         try { showBubble(fala.take(140)) } catch (_: Exception) {}
@@ -411,7 +409,7 @@ class MascotOverlayService : Service() {
                     } catch (e: Exception) {
                         try { showBubble("Erro no agente: ${e.message.orEmpty().take(80)}") } catch (_: Exception) {}
                     }
-                }.start()
+                }
             } else {
                 WakeCommandDispatcher.dispatch(
                     context = this,
@@ -647,6 +645,8 @@ class MascotOverlayService : Service() {
     // =====================================================================
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceJob = kotlinx.coroutines.SupervisorJob()
+    private val serviceScope = kotlinx.coroutines.CoroutineScope(serviceJob + kotlinx.coroutines.Dispatchers.IO)
     private val passeioHandler = Handler(Looper.getMainLooper())
     private var passeioRunnable: Runnable? = null
     private var ultimaFalaOciosaMs = 0L
@@ -1227,15 +1227,13 @@ class MascotOverlayService : Service() {
 
     /** Fallback: executa no proprio servico e grava cada passo no terminal persistente. */
     private fun executarComandoNoServico(comando: String, abaId: Int) {
-        Thread {
+        serviceScope.launch {
             try {
-                val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this)
-                val resp = kotlinx.coroutines.runBlocking {
-                    agente.processarEntradaUnificada(comando) { badge, titulo, detalhe ->
-                        val linha = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
-                        try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, linha) } catch (_: Exception) {}
-                        try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
-                    }
+                val agente = com.seuprojeto.copilot.automation.engine.CopilotProAgentCore(this@MascotOverlayService)
+                val resp = agente.processarEntradaUnificada(comando) { badge, titulo, detalhe ->
+                    val linha = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
+                    try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, linha) } catch (_: Exception) {}
+                    try { com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(com.seuprojeto.copilot.data.memory.CategoriaEvento.IA_VOZ, "[$badge] $titulo", detalhe) } catch (_: Exception) {}
                 }
                 val texto = resp.trim().ifBlank { "Concluido." }
                 try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, texto) } catch (_: Exception) {}
@@ -1248,12 +1246,21 @@ class MascotOverlayService : Service() {
                 try { com.seuprojeto.copilot.automation.engine.PersistentTerminalDaemon.registrarSaidaNaAba(this@MascotOverlayService, abaId, erro) } catch (_: Exception) {}
                 try { mainHandler.post { showBubble(erro.take(120)) } } catch (_: Exception) {}
             }
-        }.start()
+        }
     }
 
     fun showBubble(texto: String) {
+        if (texto.isBlank()) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            showBubbleInterno(texto)
+        } else {
+            mainHandler.post { showBubbleInterno(texto) }
+        }
+    }
+
+    private fun showBubbleInterno(texto: String) {
         try {
-            if (texto.isBlank()) return
+            if (texto.isBlank() || instance !== this) return
             android.util.Log.i("MascotOverlay", "BOLHA: $texto")
             removerBolha()
 
@@ -1301,7 +1308,8 @@ class MascotOverlayService : Service() {
 
     /** Agendador de emojis de pensamento fora de hora. */
     private fun agendarEmojiPensamento() {
-        Handler(Looper.getMainLooper()).postDelayed({
+        mainHandler.postDelayed({
+            if (instance !== this) return@postDelayed
             try {
                 if (!CopilotCoreState.isSystemPaused && !minimized) {
                     val emojis = listOf("\uD83D\uDCAD", "\uD83E\uDD14", "✨", "\uD83C\uDFAE", "⚡", "\uD83D\uDCA1", "\uD83E\uDDE0")
@@ -2290,6 +2298,7 @@ class MascotOverlayService : Service() {
         wifiLock = null
         try { if (::interactionController.isInitialized) interactionController.detach() } catch (_: Exception) {}
         try { if (::memoryDb.isInitialized) memoryDb.close() } catch (_: Exception) {}
+        runCatching { serviceJob.cancel() }
         mainHandler.removeCallbacksAndMessages(null)
         removerBolha()
         try { wm.removeViewImmediate(rootContainerView ?: rootContainer) } catch (_: Exception) {}

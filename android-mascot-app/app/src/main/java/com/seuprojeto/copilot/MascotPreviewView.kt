@@ -29,6 +29,8 @@ class MascotPreviewView(
     }
 
     private fun startLifeLoop() {
+        if (!isAttachedToWindow || visibility != VISIBLE) return
+        if (animator?.isRunning == true) return
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
             duration = 3200L
@@ -41,14 +43,23 @@ class MascotPreviewView(
         }
     }
 
+    private fun stopLifeLoop() {
+        animator?.cancel()
+        animator = null
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         startLifeLoop()
     }
 
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == VISIBLE) startLifeLoop() else stopLifeLoop()
+    }
+
     override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
+        stopLifeLoop()
         super.onDetachedFromWindow()
     }
 

@@ -68,6 +68,8 @@ object MascotAppearanceCatalog {
 
     private val allCached: List<MascotAppearance> by lazy { masculino + feminino }
 
+    private val byIdMap: Map<String, MascotAppearance> by lazy { allCached.associateBy { it.id } }
+
     fun all(): List<MascotAppearance> = allCached
 
     fun byGender(g: MascotGender?): List<MascotAppearance> = when (g) {
@@ -77,7 +79,7 @@ object MascotAppearanceCatalog {
     }
 
     fun byId(id: String?): MascotAppearance? =
-        if (id.isNullOrBlank()) null else allCached.firstOrNull { it.id == id }
+        if (id.isNullOrBlank()) null else byIdMap[id]
 
     fun defaultFor(g: MascotGender): MascotAppearance = byGender(g).first()
 }

@@ -16,11 +16,16 @@ object CopilotCoreState {
     @Volatile
     private var modeListener: ((CopilotMode) -> Unit)? = null
 
+    @Volatile
+    private var modoAtual: CopilotMode = CopilotMode.NORMAL
+
+    /** Modo visual real (NORMAL/ULTRA_SECRET); a trava de segurança é isSystemPaused, separada. */
     var currentMode: CopilotMode
-        get() = CopilotMode.NORMAL
-        set(_) {
-            CopilotSettings.modoUltra = false
-            modeListener?.invoke(CopilotMode.NORMAL)
+        get() = modoAtual
+        set(novo) {
+            modoAtual = novo
+            CopilotSettings.modoUltra = novo == CopilotMode.ULTRA_SECRET
+            modeListener?.invoke(novo)
         }
 
     fun registerModeListener(l: (CopilotMode) -> Unit) {
@@ -32,8 +37,9 @@ object CopilotCoreState {
     }
 
     fun toggleUltraSecretMode(onChanged: (CopilotMode) -> Unit) {
-        isSystemPaused = false
-        CopilotSettings.modoUltra = false
-        onChanged(CopilotMode.NORMAL)
+        // Alterna só o modo visual; isSystemPaused (trava de segurança) fica intacta.
+        val novo = if (modoAtual == CopilotMode.ULTRA_SECRET) CopilotMode.NORMAL else CopilotMode.ULTRA_SECRET
+        currentMode = novo
+        onChanged(novo)
     }
 }

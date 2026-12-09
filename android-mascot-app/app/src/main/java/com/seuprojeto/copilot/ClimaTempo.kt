@@ -7,6 +7,7 @@
  */
 package com.seuprojeto.copilot
 
+import android.os.SystemClock
 import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import java.net.HttpURLConnection
 import java.net.URL
@@ -23,6 +24,11 @@ object ClimaTempo {
         val minC: Double,
         val chuvaProb: Int
     )
+
+    private const val CACHE_TTL_MS = 10 * 60_000L
+    @Volatile private var cacheResumo: Resumo? = null
+    @Volatile private var cacheChave: String = ""
+    @Volatile private var cacheMs: Long = 0L
 
     private fun codigoParaTexto(c: Int): String = when (c) {
         0 -> "Céu limpo ☀️"
@@ -41,7 +47,13 @@ object ClimaTempo {
         else -> "Tempo variável 🌤️"
     }
 
-    fun buscar(lat: Double = -22.90, lon: Double = -43.56): Resumo? {
+    fun buscar(lat: Double = -22.90, lon: Double = -43.56, forcarAtualizacao: Boolean = false): Resumo? {
+        val chave = String.format(Locale.US, "%.2f_%.2f", lat, lon)
+        val agora = SystemClock.elapsedRealtime()
+        val salvo = cacheResumo
+        if (!forcarAtualizacao && salvo != null && chave == cacheChave && (agora - cacheMs) < CACHE_TTL_MS) {
+            return salvo
+        }
         val urlStr = String.format(
             Locale.US,
             "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f" +
@@ -58,14 +70,14 @@ object ClimaTempo {
                 readTimeout = 8_000
                 setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
             }
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: return salvo
 
         return try {
-            if (conn.responseCode !in 200..299) return null
+            if (conn.responseCode !in 200..299) return salvo
             val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val json = SafeReadingGuard.parseJsonSeguro(raw) ?: return null
-            val cur = json.optJSONObject("current") ?: return null
-            val daily = json.optJSONObject("daily") ?: return null
+            val json = SafeReadingGuard.parseJsonSeguro(raw) ?: return salvo
+            val cur = json.optJSONObject("current") ?: return salvo
+            val daily = json.optJSONObject("daily") ?: return salvo
 
             val temp = cur.optDouble("temperature_2m", Double.NaN)
             val code = cur.optInt("weather_code", -1)
@@ -73,11 +85,15 @@ object ClimaTempo {
             val maxC = daily.optJSONArray("temperature_2m_max")?.optDouble(0, temp) ?: temp
             val minC = daily.optJSONArray("temperature_2m_min")?.optDouble(0, temp) ?: temp
             val chuva = daily.optJSONArray("precipitation_probability_max")?.optInt(0, 0) ?: 0
-            if (temp.isNaN()) return null
+            if (temp.isNaN()) return salvo
 
-            Resumo(temp, vento, code, codigoParaTexto(code), maxC, minC, chuva)
+            val novo = Resumo(temp, vento, code, codigoParaTexto(code), maxC, minC, chuva)
+            cacheResumo = novo
+            cacheChave = chave
+            cacheMs = agora
+            novo
         } catch (_: Exception) {
-            null
+            salvo
         } finally {
             runCatching { conn.disconnect() }
         }

@@ -948,8 +948,26 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // 2. Parte inferior da barra lateral 100% sincronizada com os valores reais de VOL / RSI / MACD
         if (barraBottom > precoBottom + dp(2f)) {
-            if (faixasSub.isEmpty()) {
-                // Caso nenhum sub-indicador esteja ligado, mantém degradê base elegante
+            val faixasReais = if (faixasSub.isNotEmpty()) {
+                faixasSub
+            } else {
+                // Fallback: detecta os sub-indicadores ativos mesmo sem faixas passadas pelo chamador.
+                val ativos = buildList {
+                    val vOn = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
+                    val rOn = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI") }.getOrDefault(false)
+                    val mOn = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)
+                    if (vOn && volumes.isNotEmpty() && volumes.any { it > 0 }) add("VOL")
+                    if (rOn) add("RSI")
+                    if (mOn) add("MACD")
+                }
+                if (ativos.isNotEmpty()) {
+                    com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.calcularFaixasSubIndicadores(
+                        context, ativos, precoBottom, barraBottom
+                    )
+                } else emptyList()
+            }
+
+            if (faixasReais.isEmpty()) {
                 val corBaseInf = corPerfil(0.18f)
                 lateralHeatBgPaint.color = Color.argb(52, Color.red(corBaseInf), Color.green(corBaseInf), Color.blue(corBaseInf))
                 rectTmp.set(axisLeft, precoBottom, axisRight, barraBottom)
@@ -957,16 +975,33 @@ private fun sp(v: Float) = v * d * 0.96f
             } else {
                 val ultIdx = (closes.size - 1).coerceAtLeast(0)
                 val ultAlta = closes.getOrElse(ultIdx) { 0.0 } >= opens.getOrElse(ultIdx) { 0.0 }
+                val maxLargTexto = (axisRight - axisLeft) - dp(6f)
 
-                for ((subId, subTopRaw, subBotRaw) in faixasSub) {
+                fun desenharTextoAjustado(txt: String, x: Float, y: Float, cor: Int, spBase: Float) {
+                    lateralHeatTxtPaint.textSize = sp(spBase)
+                    lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
+                    lateralHeatTxtPaint.color = cor
+                    val larg = lateralHeatTxtPaint.measureText(txt)
+                    if (larg > maxLargTexto && larg > 0f) {
+                        lateralHeatTxtPaint.textSize = (lateralHeatTxtPaint.textSize * (maxLargTexto / larg)).coerceAtLeast(sp(4.5f))
+                    }
+                    canvas.drawText(txt, x, y, lateralHeatTxtPaint)
+                    lateralHeatTxtPaint.clearShadowLayer()
+                }
+
+                for ((subId, subTopRaw, subBotRaw) in faixasReais) {
                     val sTop = subTopRaw.coerceAtLeast(precoBottom)
                     val sBot = subBotRaw.coerceAtMost(barraBottom)
-                    if (sBot - sTop < dp(8f)) continue
+                    val faixaH = sBot - sTop
+                    if (faixaH < dp(6f)) continue
 
-                    // Linha divisória alinhada exatamente com a divisória do subpainel
-                    lateralHeatBorderPaint.color = Color.argb(110, 148, 163, 184)
-                    lateralHeatBorderPaint.strokeWidth = dp(0.8f)
+                    lateralHeatBorderPaint.color = Color.argb(130, 148, 163, 184)
+                    lateralHeatBorderPaint.strokeWidth = dp(0.9f)
                     canvas.drawLine(axisLeft, sTop, axisRight, sTop, lateralHeatBorderPaint)
+
+                    val cy = (sTop + sBot) * 0.5f
+                    val cabeDuasLinhas = faixaH >= dp(20f)
 
                     when (subId.uppercase(Locale.US)) {
                         "VOL" -> {
@@ -975,46 +1010,46 @@ private fun sp(v: Float) = v * d * 0.96f
                             var somaM = 0.0
                             for (j in iniM..ultIdx) somaM += volumes.getOrElse(j) { 0.0 }
                             val mediaM = (somaM / (ultIdx - iniM + 1)).coerceAtLeast(0.0001)
-                            val mult = (volAtual / mediaM).coerceIn(0.1, 4.0)
-                            val tVol = (mult / 2.5).toFloat().coerceIn(0.20f, 1f)
+                            val mult = (volAtual / mediaM).coerceIn(0.1, 9.9)
+                            val tVol = (mult / 2.5).toFloat().coerceIn(0.22f, 1f)
 
                             val corVol = if (ultAlta) Color.parseColor("#10B981") else Color.parseColor("#EF4444")
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 axisLeft, sTop, axisRight, sBot,
-                                Color.argb((45 + 75 * tVol).toInt(), Color.red(corVol), Color.green(corVol), Color.blue(corVol)),
-                                Color.argb((25 + 45 * tVol).toInt(), 30, 41, 59),
+                                Color.argb((55 + 80 * tVol).toInt(), Color.red(corVol), Color.green(corVol), Color.blue(corVol)),
+                                Color.argb((28 + 45 * tVol).toInt(), 30, 41, 59),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
                             canvas.drawRect(rectTmp, lateralHeatBgPaint)
                             lateralHeatBgPaint.shader = null
 
-                            // Ribbon lateral na cor do agressor
-                            lateralHeatBgPaint.color = Color.argb(180, Color.red(corVol), Color.green(corVol), Color.blue(corVol))
+                            lateralHeatBgPaint.color = Color.argb(195, Color.red(corVol), Color.green(corVol), Color.blue(corVol))
                             if (ultAlta) rectTmp.set(axisRight - ribbonW, sTop, axisRight, sBot)
                             else rectTmp.set(axisLeft, sTop, axisLeft + ribbonW, sBot)
                             canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
-                            // Valores reais: Volume em USD/unid + multiplicador vs MA20
                             val precoRef = closes.getOrElse(ultIdx) { 1.0 }
                             val simUp = symbol.uppercase(Locale.US)
                             val ehUsd = simUp.endsWith("USD") || simUp.endsWith("USDT")
-                            val volRealFmt = if (ehUsd) "$" + fmtVolume(volAtual * precoRef) else fmtVolume(volAtual)
-                            val multFmt = String.format(Locale.US, "%.1fx", mult)
+                            val volValor = if (ehUsd) volAtual * precoRef else volAtual
+                            val volRealFmt = if (volValor > 0.0) {
+                                (if (ehUsd) "$" else "") + fmtVolume(volValor)
+                            } else {
+                                "VOL ${fmtVolume(mediaM)}"
+                            }
+                            val multFmt = String.format(Locale.US, "VOL %.1fx", mult)
+                            val corTxtVol = if (ultAlta) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
 
-                            lateralHeatTxtPaint.textSize = sp(6.2f)
-                            lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
-                            lateralHeatTxtPaint.color = if (ultAlta) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
-                            val cy = (sTop + sBot) * 0.5f
-                            canvas.drawText(volRealFmt, axisLeft + dp(3.5f), cy - dp(1f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.textSize = sp(5.6f)
-                            lateralHeatTxtPaint.color = Color.parseColor("#FDE047")
-                            canvas.drawText("VOL $multFmt", axisLeft + dp(3.5f), cy + dp(7.5f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.clearShadowLayer()
+                            if (cabeDuasLinhas) {
+                                desenharTextoAjustado(volRealFmt, axisLeft + dp(3.5f), cy - dp(1.5f), corTxtVol, 6.4f)
+                                desenharTextoAjustado(multFmt, axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#FDE047"), 5.5f)
+                            } else {
+                                desenharTextoAjustado("$volRealFmt · ${String.format(Locale.US, "%.1fx", mult)}", axisLeft + dp(3.5f), cy + dp(2.5f), corTxtVol, 5.8f)
+                            }
                         }
 
-                        "RSI" -> {
+                        "RSI", "RSI_14" -> {
                             val rsiVal = calcularRsiAtualRapido(closes, 14)
                             val (corRsi, tagZona) = when {
                                 rsiVal >= 70.0 -> Color.parseColor("#EF4444") to "SOBRECOMPRA"
@@ -1024,29 +1059,26 @@ private fun sp(v: Float) = v * d * 0.96f
                             }
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 0f, sTop, 0f, sBot,
-                                Color.argb(85, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
-                                Color.argb(35, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
+                                Color.argb(90, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
+                                Color.argb(40, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
                             canvas.drawRect(rectTmp, lateralHeatBgPaint)
                             lateralHeatBgPaint.shader = null
 
-                            val yNivelRsi = sTop + (((100.0 - rsiVal.coerceIn(0.0, 100.0)) / 100.0) * (sBot - sTop)).toFloat()
+                            val yNivelRsi = sTop + (((100.0 - rsiVal.coerceIn(0.0, 100.0)) / 100.0) * faixaH).toFloat()
                             lateralHeatBorderPaint.color = Color.WHITE
                             lateralHeatBorderPaint.strokeWidth = dp(1.2f)
                             canvas.drawLine(axisLeft, yNivelRsi, axisRight, yNivelRsi, lateralHeatBorderPaint)
 
-                            lateralHeatTxtPaint.textSize = sp(6.5f)
-                            lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
-                            lateralHeatTxtPaint.color = Color.WHITE
-                            val cy = (sTop + sBot) * 0.5f
-                            canvas.drawText(String.format(Locale.US, "RSI %.1f", rsiVal), axisLeft + dp(3.5f), cy - dp(1f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.textSize = sp(5.4f)
-                            lateralHeatTxtPaint.color = Color.parseColor("#E2E8F0")
-                            canvas.drawText(tagZona, axisLeft + dp(3.5f), cy + dp(7.5f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.clearShadowLayer()
+                            val rsiTxt = String.format(Locale.US, "RSI %.1f", rsiVal)
+                            if (cabeDuasLinhas) {
+                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy - dp(1.5f), Color.WHITE, 6.5f)
+                                desenharTextoAjustado(tagZona, axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#FDE047"), 5.2f)
+                            } else {
+                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy + dp(2.5f), Color.WHITE, 6.0f)
+                            }
                         }
 
                         "MACD" -> {
@@ -1057,25 +1089,22 @@ private fun sp(v: Float) = v * d * 0.96f
 
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 0f, sTop, 0f, sBot,
-                                Color.argb(80, Color.red(corMacd), Color.green(corMacd), Color.blue(corMacd)),
-                                Color.argb(30, 15, 23, 42),
+                                Color.argb(85, Color.red(corMacd), Color.green(corMacd), Color.blue(corMacd)),
+                                Color.argb(35, 15, 23, 42),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
                             canvas.drawRect(rectTmp, lateralHeatBgPaint)
                             lateralHeatBgPaint.shader = null
 
-                            lateralHeatTxtPaint.textSize = sp(6.1f)
-                            lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
-                            lateralHeatTxtPaint.color = if (pos) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
-                            val cy = (sTop + sBot) * 0.5f
                             val histFmt = if (abs(histV) >= 10.0) String.format(Locale.US, "%+.1f", histV) else String.format(Locale.US, "%+.3f", histV)
-                            canvas.drawText("H $histFmt", axisLeft + dp(3.5f), cy - dp(1f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.textSize = sp(5.4f)
-                            lateralHeatTxtPaint.color = Color.parseColor("#93C5FD")
-                            canvas.drawText("MACD", axisLeft + dp(3.5f), cy + dp(7.5f), lateralHeatTxtPaint)
-                            lateralHeatTxtPaint.clearShadowLayer()
+                            val corTxtMacd = if (pos) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+                            if (cabeDuasLinhas) {
+                                desenharTextoAjustado("H $histFmt", axisLeft + dp(3.5f), cy - dp(1.5f), corTxtMacd, 6.2f)
+                                desenharTextoAjustado("MACD", axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#93C5FD"), 5.4f)
+                            } else {
+                                desenharTextoAjustado("M $histFmt", axisLeft + dp(3.5f), cy + dp(2.5f), corTxtMacd, 5.8f)
+                            }
                         }
                     }
                 }

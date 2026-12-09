@@ -13,6 +13,32 @@ object MercadoFoco {
     private const val PREFS_SETUP = "copilot_setup_prefs"
     private const val PREFS_GERAL = "copilot_prefs"
 
+    private val RE_ACENTOS = Regex("\\p{M}+")
+
+    private val REGRAS_SIMBOLOS: List<Pair<String, Regex>> by lazy {
+        listOf(
+            "XAUUSD" to listOf("xauusd", "xau", "ouro", "gold"),
+            "XAGUSD" to listOf("xagusd", "xag", "prata", "silver"),
+            "BTCUSD" to listOf("btcusd", "btc", "bitcoin"),
+            "ETHUSD" to listOf("ethusd", "eth", "ethereum"),
+            "BNBUSD" to listOf("bnbusd", "bnb", "binancecoin"),
+            "SOLUSD" to listOf("solusd", "solana"),
+            "XRPUSD" to listOf("xrpusd", "xrp", "ripple"),
+            "ADAUSD" to listOf("adausd", "cardano"),
+            "EURUSD" to listOf("eurusd", "euro"),
+            "GBPUSD" to listOf("gbpusd", "libra", "gbp"),
+            "USDJPY" to listOf("usdjpy", "iene", "jpy"),
+            "WTI" to listOf("wti", "petroleo", "oil"),
+            "Brent" to listOf("brent"),
+            "NAS100" to listOf("nas100", "nasdaq"),
+            "US30" to listOf("us30", "dow", "dowjones"),
+            "US500" to listOf("us500", "sp500", "s&p")
+        ).map { (simbolo, termos) ->
+            val pattern = termos.joinToString("|") { "\\b" + Regex.escape(it) + "\\b" }
+            simbolo to Regex(pattern)
+        }
+    }
+
     fun simboloAtual(context: Context): String {
         val appCtx = context.applicationContext
         val setup = appCtx.getSharedPreferences(PREFS_SETUP, Context.MODE_PRIVATE)
@@ -24,30 +50,13 @@ object MercadoFoco {
 
     /** Mapeia menções naturais no texto para o símbolo real do universo do app. */
     fun simboloMencionado(texto: String): String? {
+        if (texto.isBlank()) return null
         val low = Normalizer.normalize(texto.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
-        fun tem(vararg termos: String): Boolean = termos.any { termo ->
-            Regex("\\b" + Regex.escape(termo) + "\\b").containsMatchIn(low)
+            .replace(RE_ACENTOS, "")
+        for ((simbolo, regex) in REGRAS_SIMBOLOS) {
+            if (regex.containsMatchIn(low)) return simbolo
         }
-        return when {
-            tem("xauusd", "xau", "ouro", "gold") -> "XAUUSD"
-            tem("xagusd", "xag", "prata", "silver") -> "XAGUSD"
-            tem("btcusd", "btc", "bitcoin") -> "BTCUSD"
-            tem("ethusd", "eth", "ethereum") -> "ETHUSD"
-            tem("bnbusd", "bnb", "binancecoin") -> "BNBUSD"
-            tem("solusd", "solana") -> "SOLUSD"
-            tem("xrpusd", "xrp", "ripple") -> "XRPUSD"
-            tem("adausd", "cardano") -> "ADAUSD"
-            tem("eurusd", "euro") -> "EURUSD"
-            tem("gbpusd", "libra", "gbp") -> "GBPUSD"
-            tem("usdjpy", "iene", "jpy") -> "USDJPY"
-            tem("wti", "petroleo", "oil") -> "WTI"
-            tem("brent") -> "Brent"
-            tem("nas100", "nasdaq") -> "NAS100"
-            tem("us30", "dow", "dowjones") -> "US30"
-            tem("us500", "sp500", "s&p") -> "US500"
-            else -> null
-        }
+        return null
     }
 
     fun formatarPreco(valor: Double): String {

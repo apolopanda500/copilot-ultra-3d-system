@@ -146,6 +146,10 @@ class MascotInteractionController(
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
                     if (hypot(dx.toDouble(), dy.toDouble()) > 12.0) {
+                        // Virou arraste: cancela o tap pendente para o teclado não abrir no meio do movimento.
+                        processarToques?.let { mainHandler.removeCallbacks(it) }
+                        processarToques = null
+                        contadorToques = 0
                         isDragging = true
                         params.x = clampX(initialX + dx, params.width)
                         params.y = clampY(initialY + dy, params.height)

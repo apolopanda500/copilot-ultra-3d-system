@@ -21,6 +21,7 @@ class HistoryActivity : Activity() {
         val tema = AppGlobalThemeEngine.obterTemaAtual(this)
         val scroll = ScrollView(this).apply {
             setBackgroundColor(tema.bgRoot())
+            fitsSystemWindows = true
         }
         val pad = CopilotDesignSystem.dp(this, 14)
         rootContainer = LinearLayout(this).apply {

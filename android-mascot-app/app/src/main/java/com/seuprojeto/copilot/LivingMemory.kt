@@ -49,6 +49,7 @@ object LivingMemory {
     /**
      * Fecha o ciclo diário com um resumo 100% baseado em eventos reais e poda chaves antigas.
      */
+    @Synchronized
     fun garantirDigestDiario(ctx: Context) {
         val appCtx = ctx.applicationContext
         val pref = p(appCtx)

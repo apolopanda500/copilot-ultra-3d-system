@@ -139,6 +139,13 @@ class LoginActivity : AppCompatActivity() {
         nomeEdit = campo("Nome", false)
         emailEdit = campo("E-mail", false)
         senhaEdit = campo("Senha", true)
+        senhaEdit.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        senhaEdit.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                entrarOuCriar()
+                true
+            } else false
+        }
         card.addView(nomeEdit)
         card.addView(emailEdit)
         card.addView(senhaEdit)
@@ -309,8 +316,14 @@ class LoginActivity : AppCompatActivity() {
             setModo(true)
             return
         }
+        val segsBloqueio = AccountManager.segundosBloqueioRestantes()
+        if (segsBloqueio > 0) {
+            erro("Muitas tentativas incorretas. Aguarde ${segsBloqueio}s para tentar novamente.")
+            return
+        }
         if (!AccountManager.verificarSenha(this, senha)) {
-            erro("Senha incorreta. Tente novamente.")
+            val novoBloq = AccountManager.segundosBloqueioRestantes()
+            erro(if (novoBloq > 0) "Muitas tentativas. Bloqueado por ${novoBloq}s." else "Senha incorreta. Tente novamente.")
             return
         }
         AccountManager.entrar(this)

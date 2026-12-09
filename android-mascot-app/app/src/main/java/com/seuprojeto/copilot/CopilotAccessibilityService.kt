@@ -40,6 +40,16 @@ class CopilotAccessibilityService : AccessibilityService() {
     private var lastVolTime = 0L
     private var lastSoMMap: SoMVisualTagger.TagMap? = null
 
+    // Executor e cliente HTTP reutilizados: zero thread/cliente órfãos por screenshot/kill-switch.
+    private val screenshotExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val killSwitchClient = OkHttpClient()
+
+    private fun reciclarSeguro(node: AccessibilityNodeInfo?) {
+        if (node == null || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) return
+        @Suppress("DEPRECATION")
+        runCatching { node.recycle() }
+    }
+
     // --- Autopilot 24/7 + faxina de anúncios com espera ---
     private val adHandler = Handler(Looper.getMainLooper())
     private var adPkg: String? = null
@@ -76,6 +86,7 @@ class CopilotAccessibilityService : AccessibilityService() {
                     android.util.Log.d("TAREFAS_LOOP", "tryAdvance=$agiu")
                     if (agiu) ScreenEventLog.registrar("TAREFA", pkg ?: "ação automática")
                 }
+                reciclarSeguro(root)
             } catch (e: Exception) {
                 android.util.Log.e("TAREFAS_LOOP", "erro: ${e.message}")
             }
@@ -267,8 +278,11 @@ class CopilotAccessibilityService : AccessibilityService() {
             if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
                 val ponto = runCatching {
                     val b = Rect()
-                    event.source?.getBoundsInScreen(b)
-                    if (b.width() > 0 && b.height() > 0) b.exactCenterX() to b.exactCenterY() else null
+                    val src = event.source
+                    src?.getBoundsInScreen(b)
+                    val centro = if (b.width() > 0 && b.height() > 0) b.exactCenterX() to b.exactCenterY() else null
+                    reciclarSeguro(src)
+                    centro
                 }.getOrNull()
                 MascotOverlayService.instance?.reagirAClique(ponto?.first, ponto?.second)
             }
@@ -283,7 +297,10 @@ class CopilotAccessibilityService : AccessibilityService() {
             // Faxina de anúncios chatos: detecta, aguarda os segundos configurados e fecha.
             if (event != null && (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                         event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
-                if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) return
+                if (tentarFecharAnuncio(root, pkg, event.className?.toString(), event.text.joinToString(" "))) {
+                    reciclarSeguro(root)
+                    return
+                }
 
                 // 2. Tarefas de recompensa: coleta / PLAY / avança vídeos (modos TAREFAS/1-toque).
                 //    Também corre com o turno ATIVO — é exatamente aí que o play precisa ser apertado.
@@ -293,11 +310,13 @@ class CopilotAccessibilityService : AccessibilityService() {
                         ScreenEventLog.registrar("TAREFA", pkg ?: "recompensa coletada")
                         MissionEngine.registrar(applicationContext, "tarefas", 1)
                         LivingMemory.registrar(applicationContext, "TAREFA", "Recompensa coletada em ${pkg ?: "app"}.")
+                        reciclarSeguro(root)
                         return
                     }
                 }
             }
         }
+        reciclarSeguro(root)
     }
 
     /** Tenta fechar o anúncio atual de forma automática (sem espera manual). */
@@ -361,7 +380,9 @@ class CopilotAccessibilityService : AccessibilityService() {
     private fun tentarFecharAnuncioAtual(): Boolean {
         val root = rootInActiveWindow ?: return false
         val pkg = adPkg ?: root.packageName?.toString()
-        return tentarFecharAnuncio(root, pkg, adCls, adTitulo)
+        val fechou = tentarFecharAnuncio(root, pkg, adCls, adTitulo)
+        reciclarSeguro(root)
+        return fechou
     }
 
     fun performPhysicalTap(x: Float, y: Float) {
@@ -389,7 +410,7 @@ class CopilotAccessibilityService : AccessibilityService() {
                 val req = Request.Builder().url(url)
                     .post("{}".toRequestBody("application/json".toMediaType()))
                     .build()
-                OkHttpClient().newCall(req).enqueue(object : Callback {
+                killSwitchClient.newCall(req).enqueue(object : Callback {
                     override fun onFailure(call: okhttp3.Call, e: IOException) {}
                     override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
                         response.close()
@@ -407,7 +428,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         var ok = false
         val latch = java.util.concurrent.CountDownLatch(1)
         try {
-            takeScreenshot(0, java.util.concurrent.Executors.newSingleThreadExecutor(),
+            takeScreenshot(0, screenshotExecutor,
                 object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
                         try {
@@ -460,7 +481,7 @@ class CopilotAccessibilityService : AccessibilityService() {
         var base64: String? = null
         val latch = java.util.concurrent.CountDownLatch(1)
         try {
-            takeScreenshot(0, java.util.concurrent.Executors.newSingleThreadExecutor(),
+            takeScreenshot(0, screenshotExecutor,
                 object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
                         try {

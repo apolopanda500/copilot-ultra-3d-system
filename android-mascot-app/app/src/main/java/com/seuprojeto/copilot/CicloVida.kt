@@ -34,6 +34,7 @@ object CicloVida {
     private fun p(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    @Synchronized
     fun dominioAtual(ctx: Context): Dominio {
         val appCtx = ctx.applicationContext
         val prefs = p(appCtx)
@@ -52,6 +53,7 @@ object CicloVida {
         return ORDEM[idx]
     }
 
+    @Synchronized
     fun avancarDominio(ctx: Context) {
         val appCtx = ctx.applicationContext
         dominioAtual(appCtx) // garante virada diária antes de incrementar
