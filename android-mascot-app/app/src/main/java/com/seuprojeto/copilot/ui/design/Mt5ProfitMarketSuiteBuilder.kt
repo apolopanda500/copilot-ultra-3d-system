@@ -337,6 +337,46 @@ object Mt5ProfitMarketSuiteBuilder {
         refChartView = WeakReference(chartView)
         timeframeAtual = tfIdCanonico(timeframeAtivo)
 
+        // Histórico infinito: perto da borda esquerda, busca o lote anterior (1.000 velas) em background.
+        chartView.onCarregarMaisHistoricoListener = { primeiroTsMs ->
+            val appCtx = context.applicationContext
+            val sim = obterAtivoFocado(appCtx).ifBlank { "BTCUSD" }
+            val tf = tfIdCanonico(
+                appCtx.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                    .getString("tf_ativo", "1h") ?: "1h"
+            )
+            val yahooOvr = runCatching {
+                val arr = org.json.JSONArray(
+                    appCtx.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                        .getString("mercado_custom_ativos_v1", "[]") ?: "[]"
+                )
+                (0 until arr.length()).firstNotNullOfOrNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@firstNotNullOfOrNull null
+                    if (o.optString("simbolo", "").trim().equals(sim, true)) {
+                        o.optString("yahoo", "").trim().takeIf { it.isNotBlank() }
+                    } else null
+                }
+            }.getOrNull()
+            Thread {
+                val loteAntigo = runCatching {
+                    com.seuprojeto.copilot.MarketData.fetchCandlesAnteriores(sim, tf, primeiroTsMs, yahooOvr)
+                }.getOrNull()
+                chartView.post {
+                    // Só anexa se o ativo em foco ainda é o mesmo do disparo (sem misturar séries).
+                    val aindaMesmoAtivo = obterAtivoFocado(appCtx).equals(sim, true)
+                    if (aindaMesmoAtivo && loteAntigo != null && loteAntigo.valido) {
+                        chartView.anexarCandlesPassadosNoInicio(
+                            loteAntigo.open, loteAntigo.high, loteAntigo.low,
+                            loteAntigo.close, loteAntigo.volume, loteAntigo.times
+                        )
+                    } else {
+                        // Libera a trava mesmo sem lote (início real da série ou falha de rede).
+                        chartView.anexarCandlesPassadosNoInicio(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+                    }
+                }
+            }.start()
+        }
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 18))
