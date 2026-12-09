@@ -83,9 +83,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
-    // AndroidX generated per-package R classes: required by AndroidX Startup/Work at runtime.
-    runtimeOnly(files(layout.buildDirectory.file("intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar").get().asFile))
-
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
