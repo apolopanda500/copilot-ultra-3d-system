@@ -510,7 +510,9 @@ object XmGlobalTerminalLayoutBuilder {
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        val switch1Clique = Switch(context).apply { isChecked = true }
+        // Desligado por padrão: tocar em VENDER/COMPRAR só seleciona o lado;
+        // o envio exige o toque explícito em "Colocar ordem..." (com confirmação no chamador).
+        val switch1Clique = Switch(context).apply { isChecked = false }
         linha1Clique.addView(switch1Clique)
         painelOrdemDireito.addView(linha1Clique)
 

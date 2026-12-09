@@ -256,176 +256,18 @@ object ChartFullscreenAndLiveNewsAddon {
             }
         }
 
-        // 1. TOP BAR MINIMALISTA (estilo MT5/XM mobile) — só o essencial.
-        val topBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(bgBarra)
-            setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3))
-            elevation = dp(context, 8).toFloat()
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-        topBar.addView(pill("✕ Sair", Color.parseColor("#04101C"), verdeMt5) { dialog.dismiss() })
-
-        var emPaisagem = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val btnGirar = pill(if (emPaisagem) "Retrato" else "Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {}
-        btnGirar.setOnClickListener {
-            emPaisagem = !emPaisagem
-            activity?.requestedOrientation = if (emPaisagem) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-            btnGirar.text = if (emPaisagem) "Retrato" else "Girar"
-            ViewCompat.requestApplyInsets(root)
-        }
-        topBar.addView(btnGirar)
-
-        val tfInicialCanon = MarketData.timeframeIdCanonico(
-            context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-                .getString("tf_ativo", "1h") ?: "1h"
-        )
-        val rotuloInicial = chartView.rotuloTimeframeAtual().ifBlank {
-            runCatching { MarketData.timeframe(tfInicialCanon).rotulo }.getOrDefault(tfInicialCanon)
-        }
-        val lblStatusTf = TextView(context).apply {
-            text = "$simboloAtual · $rotuloInicial"
-            textSize = 11f
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(cianoAtivo)
-            setPadding(dp(context, 3), 0, dp(context, 6), 0)
-        }
-        topBar.addView(lblStatusTf)
-
-        val scrollTf = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            isFocusable = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val rowTf = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        var requisicaoTfSeq = 0
-        val tfs = listOf("1m", "3m", "5m", "10m", "15m", "30m", "1H", "2H", "4H", "12H", "1D", "1S", "1M")
-        val tfButtons = LinkedHashMap<String, TextView>()
-        for (tf in tfs) {
-            val tfCanon = MarketData.timeframeIdCanonico(tf)
-            val ativoInicial = (tfCanon == tfInicialCanon)
-            val btnTf = pill(
-                tf,
-                if (ativoInicial) Color.parseColor("#04101C") else Color.parseColor("#CBD5E1"),
-                if (ativoInicial) cianoAtivo else Color.parseColor("#111827")
-            ) {
-                tfButtons.forEach { (k, v) ->
-                    if (k == tf) {
-                        aplicarEstiloPill(v, Color.parseColor("#04101C"), cianoAtivo, Color.WHITE)
-                    } else {
-                        aplicarEstiloPill(v, Color.parseColor("#CBD5E1"), Color.parseColor("#111827"))
-                    }
-                }
-                context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
-                    .edit().putString("tf_ativo", tfCanon).apply()
-                val seq = ++requisicaoTfSeq
-                // Mostra o rótulo EXATO do botão (1m vs 1M) — sem uppercase que confunde minuto/mês.
-                lblStatusTf.text = "$simboloAtual · $tf ⏳"
-                runCatching { onTrocarTimeframe(tf) }
-                Thread {
-                    val candles = runCatching {
-                        MarketData.fetchCandles(
-                            displaySymbol = simboloAtual,
-                            timeframeId = tfCanon,
-                            force = false,
-                            context = context.applicationContext
-                        )
-                    }.getOrNull()
-                    chartView.post {
-                        if (!dialog.isShowing || seq != requisicaoTfSeq) return@post
-                        if (candles != null && candles.valido) {
-                            val rotulo = runCatching {
-                                MarketData.timeframe(candles.timeframe).rotulo
-                            }.getOrDefault(tf)
-                            chartView.atualizarSimbolo(simboloAtual)
-                            chartView.setCandles(
-                                candles.open, candles.high, candles.low, candles.close,
-                                candles.volume, candles.times, candles.fonte, rotulo
-                            )
-                            lblStatusTf.text = "$simboloAtual · $rotulo"
-                        } else {
-                            lblStatusTf.text = "$simboloAtual · $tf"
-                        }
-                        chartView.postInvalidate()
-                        chartView.invalidate()
-                    }
-                }.start()
-            }
-            tfButtons[tf] = btnTf
-            rowTf.addView(btnTf)
-        }
-        scrollTf.addView(rowTf)
-        topBar.addView(scrollTf)
-
-        // 2. FERRAMENTAS recolhidas por padrão (gráfico fica 100% limpo).
-        val toolsScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            isFocusable = false
-            visibility = View.GONE
-            setBackgroundColor(bgBarra)
-            setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3))
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-        val rowTools = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        rowTools.addView(pill("Indicadores", Color.parseColor("#04101C"), cianoAtivo) { onAbrirIndicadores() })
-        rowTools.addView(pill("Scripts", Color.parseColor("#04101C"), Color.parseColor("#38BDF8")) { onAbrirScripts() })
-        rowTools.addView(pill("AUTO", verdeMt5, Color.parseColor("#111827")) {
-            chartView.resetarParaTempoRealTradingView()
-            chartView.postInvalidate(); chartView.invalidate()
-        })
-        val ferramentas = listOf(
-            FerramentaEstudoGrafico.MIRA_OHLC to "Mira",
-            FerramentaEstudoGrafico.LINHA_TENDENCIA to "Tendência",
-            FerramentaEstudoGrafico.LINHA_HORIZONTAL to "Linha",
-            FerramentaEstudoGrafico.RETANGULO_ZONA to "Caixa",
-            FerramentaEstudoGrafico.FIBONACCI to "Fibo",
-            FerramentaEstudoGrafico.CANAL_PARALELO to "Canal",
-            FerramentaEstudoGrafico.REGUA to "Régua"
-        )
-        for ((f, nome) in ferramentas) {
-            rowTools.addView(pill(nome, Color.parseColor("#E2E8F0"), Color.parseColor("#111827")) {
-                ChartInteractiveDrawingToolsEngine.ferramentaAtiva = f
-                chartView.postInvalidate(); chartView.invalidate()
-            })
-        }
-        rowTools.addView(pill("Desfazer", Color.parseColor("#FACC15"), Color.parseColor("#1E293B")) {
-            ChartInteractiveDrawingToolsEngine.desfazerUltimoEstudo(simboloAtual)
-            chartView.postInvalidate(); chartView.invalidate()
-        })
-        toolsScroll.addView(rowTools)
-
         // Painel rápido do Copilot (criar scripts/setups/editar linhas) dentro da tela cheia.
         val copilotPanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             setBackgroundColor(bgBarra)
             setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = FrameLayout.LayoutParams(
+                dp(context, 250),
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.END
+            ).apply { topMargin = dp(context, 48) }
+            elevation = dp(context, 8).toFloat()
         }
         val cmdRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -476,51 +318,75 @@ object ChartFullscreenAndLiveNewsAddon {
         quickRow.addView(pill("Preço", Color.parseColor("#FACC15"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) { chartView.postInvalidate() } })
         quickRow.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0); chartView.postInvalidate() })
         quickRow.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) { ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual); chartView.postInvalidate() })
-        copilotPanel.addView(quickRow)
+        val quickScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(quickRow)
+        }
+        copilotPanel.addView(quickScroll)
 
-        val btnCalor = pill("🔥 Calor", Color.parseColor("#FACC15"), Color.parseColor("#111827")) {
-            chartView.mostrarCalorLateral = !chartView.mostrarCalorLateral
+        val extraRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 4), 0, 0)
+        }
+        extraRow.addView(pill("✕ Sair", Color.parseColor("#04101C"), verdeMt5) { dialog.dismiss() })
+        var emPaisagemFs = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val btnGirarFs = pill(if (emPaisagemFs) "Retrato" else "Girar", Color.WHITE, Color.parseColor("#1E3A8A")) {}
+        btnGirarFs.setOnClickListener {
+            emPaisagemFs = !emPaisagemFs
+            activity?.requestedOrientation = if (emPaisagemFs) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            btnGirarFs.text = if (emPaisagemFs) "Retrato" else "Girar"
+            ViewCompat.requestApplyInsets(root)
+        }
+        extraRow.addView(btnGirarFs)
+        extraRow.addView(pill("AUTO", verdeMt5, Color.parseColor("#111827")) {
+            chartView.resetarParaTempoRealTradingView()
             chartView.postInvalidate(); chartView.invalidate()
-        }
-        topBar.addView(btnCalor)
+        })
+        copilotPanel.addView(extraRow)
 
-        val btnCopilot = pill("🤖 IA", cianoAtivo, Color.parseColor("#111827")) {
-            copilotPanel.visibility = if (copilotPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        topBar.addView(btnCopilot)
+        val formatoAntes = TradingViewProFeaturesEngine.formatoAtual
+        TradingViewProFeaturesEngine.formatoAtual = FormatoGraficoTv.CANDLES
 
-        val btnToggleTools = pill("🛠", cianoAtivo, Color.parseColor("#111827")) {
-            toolsScroll.visibility = if (toolsScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-        topBar.addView(btnToggleTools)
-        // 3. ÁREA 100% GRÁFICO LIMPO (nada além do gráfico).
-        val chartContainer = FrameLayout(context).apply {
-            clipChildren = false
-            clipToPadding = false
-            setBackgroundColor(bgFundo)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-        }
-        chartView.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
+        val tfInicialCanonFs = MarketData.timeframeIdCanonico(
+            context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                .getString("tf_ativo", "1h") ?: "1h"
         )
+        val rotuloAtualFs = chartView.rotuloTimeframeAtual().ifBlank {
+            runCatching { MarketData.timeframe(tfInicialCanonFs).rotulo }.getOrDefault(tfInicialCanonFs)
+        }
+        val workspaceXm = XmGlobalChartWorkspaceBuilder.criarWorkspaceXmGlobal(
+            context = context,
+            chartView = chartView,
+            simboloAtual = simboloAtual,
+            timeframeAtual = rotuloAtualFs,
+            onSelecionarTimeframe = { tf -> runCatching { onTrocarTimeframe(tf) } },
+            onAbrirIndicadores = { onAbrirIndicadores() },
+            onOrdemRapida = { isCompra ->
+                val ladoTxt = if (isCompra) "COMPRA" else "VENDA"
+                android.app.AlertDialog.Builder(context)
+                    .setTitle("Confirmar ordem — $ladoTxt")
+                    .setMessage("$ladoTxt a mercado em $simboloAtual?\n\nA execução real exige conexão MT5 ativa. Nada será enviado agora.")
+                    .setPositiveButton("Confirmar") { _, _ ->
+                        android.widget.Toast.makeText(context, "Ordem simulada registrada (sem envio).", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            },
+            onAbrirCopilot = {
+                copilotPanel.visibility = if (copilotPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            },
+            onAlternarTelaCheia = { dialog.dismiss() }
+        )
+
         chartView.elevation = 0f
         chartView.translationZ = 0f
         chartView.isClickable = true
         chartView.modoTelaCheiaLimpa = true
-        val formatoAntes = TradingViewProFeaturesEngine.formatoAtual
-        TradingViewProFeaturesEngine.formatoAtual = FormatoGraficoTv.CANDLES
-        chartContainer.addView(chartView)
-
-        main.addView(topBar)
-        main.addView(copilotPanel)
-        main.addView(toolsScroll)
-        main.addView(chartContainer)
+        main.addView(workspaceXm)
         root.addView(main)
+        root.addView(copilotPanel)
+
 
         // Loop ao vivo dedicado (nunca congela na tela cheia).
         var ultimoRefreshCandlesMs = 0L
@@ -564,7 +430,6 @@ object ChartFullscreenAndLiveNewsAddon {
                                 candles.open, candles.high, candles.low, candles.close,
                                 candles.volume, candles.times, candles.fonte, rotulo
                             )
-                            lblStatusTf.text = "$simboloAtual · $rotulo"
                         } else if (quote != null && quote.preco > 0.0) {
                             chartView.atualizarPrecoAoVivo(quote.preco)
                         }
@@ -615,6 +480,7 @@ object ChartFullscreenAndLiveNewsAddon {
         dialog.setOnDismissListener {
             chartView.removeCallbacks(sync)
             chartView.modoTelaCheiaLimpa = false
+            chartView.modoCabecalhoCompactoXm = false
             TradingViewProFeaturesEngine.formatoAtual = formatoAntes
             chartView.parent?.requestDisallowInterceptTouchEvent(false)
             activity?.requestedOrientation = orientacaoOriginal

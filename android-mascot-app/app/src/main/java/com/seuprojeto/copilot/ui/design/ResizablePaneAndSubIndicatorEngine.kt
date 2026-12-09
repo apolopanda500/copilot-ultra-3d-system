@@ -76,6 +76,11 @@ object ResizablePaneAndSubIndicatorEngine {
     private val pathArea = Path()
     private val rectTmpSub = RectF()
 
+    // Cache de RSI/MACD por chave dos closes: zeros GC de recálculo por frame no onDraw.
+    private var cacheIndChave: String = ""
+    private var cacheRsi14: DoubleArray = DoubleArray(0)
+    private var cacheMacdPar: Pair<DoubleArray, DoubleArray> = Pair(DoubleArray(0), DoubleArray(0))
+
     fun obterPesoIndicador(context: Context, id: String): Float =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getFloat("peso_ind_${id.uppercase()}", 1.0f).coerceIn(0.35f, 3.0f)
@@ -122,12 +127,12 @@ object ResizablePaneAndSubIndicatorEngine {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Divisoria principal: exatamente onde e desenhada (fim das velas).
-                if (abs(event.y - subTopo) <= 30f) {
+                if (abs(event.y - subTopo) <= 16f) {
                     divisorArrastandoId = "MAIN_SUB"; dragStartYLocal = event.y
                     ratioInicialDrag = obterProporcaoSubIndicadores(context); onAtualizarCanvas(); return true
                 }
                 for (i in 0 until faixas.size - 1) {
-                    if (abs(event.y - faixas[i].third) <= 26f) {
+                    if (abs(event.y - faixas[i].third) <= 14f) {
                         divisorArrastandoId = "SUB_$i"; dragStartYLocal = event.y
                         pesoAInicial = obterPesoIndicador(context, faixas[i].first)
                         pesoBInicial = obterPesoIndicador(context, faixas[i + 1].first)
@@ -213,8 +218,14 @@ object ResizablePaneAndSubIndicatorEngine {
         val corpoW = max(dpf(context, 2.5f), slot * 0.74f).coerceAtMost(dpf(context, 26f))
         val barraBaseH = dpf(context, 3.8f)
 
-        val rsiSerie = if (faixasSub.any { it.first.startsWith("RSI") }) calcularRsi(closes, 14) else DoubleArray(0)
-        val macdPar = if (faixasSub.any { it.first == "MACD" }) calcularMacd(closes) else Pair(DoubleArray(0), DoubleArray(0))
+        val chaveCloses = "${closes.size}_${closes.firstOrNull()}_${closes.lastOrNull()}_${closes.getOrNull(closes.size / 2)}"
+        if (chaveCloses != cacheIndChave) {
+            cacheIndChave = chaveCloses
+            cacheRsi14 = calcularRsi(closes, 14)
+            cacheMacdPar = calcularMacd(closes)
+        }
+        val rsiSerie = if (faixasSub.any { it.first.startsWith("RSI") }) cacheRsi14 else DoubleArray(0)
+        val macdPar = if (faixasSub.any { it.first == "MACD" }) cacheMacdPar else Pair(DoubleArray(0), DoubleArray(0))
 
         paintSubLabel.textSize = dpf(context, 7.5f)
         paintSubLinha.strokeWidth = max(1.2f, dpf(context, 1.05f))

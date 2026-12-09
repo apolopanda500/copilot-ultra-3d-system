@@ -40,6 +40,7 @@ object XmGlobalChartWorkspaceBuilder {
         onSelecionarTimeframe: (String) -> Unit,
         onAbrirIndicadores: () -> Unit,
         onOrdemRapida: (isCompra: Boolean) -> Unit,
+        onAbrirCopilot: () -> Unit = {},
         onAlternarTelaCheia: () -> Unit
     ): LinearLayout {
         chartView.modoCabecalhoCompactoXm = true
@@ -135,6 +136,9 @@ object XmGlobalChartWorkspaceBuilder {
             chartView.invalidate()
         }
         topBar.addView(btnCalor)
+        topBar.addView(divisorVertical())
+
+        topBar.addView(botaoToolbar("🤖 Copilot") { onAbrirCopilot() })
         topBar.addView(divisorVertical())
 
         topBar.addView(botaoToolbar("⛶") { onAlternarTelaCheia() })

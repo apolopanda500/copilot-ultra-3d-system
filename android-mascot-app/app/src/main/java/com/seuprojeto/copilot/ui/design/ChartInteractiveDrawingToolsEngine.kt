@@ -300,8 +300,8 @@ object ChartInteractiveDrawingToolsEngine {
     private fun precoParaY(p: Double, minPreco: Double, maxPreco: Double, top: Float, chartH: Float): Float =
         (top + chartH) - (((p - minPreco) / (maxPreco - minPreco)).toFloat() * chartH)
 
-    private fun hitHandle(x: Float, y: Float, hx: Float, hy: Float, r: Float = 36f): Boolean =
-        abs(x - hx) <= r && abs(y - hy) <= r
+    private fun hitHandle(x: Float, y: Float, hx: Float, hy: Float, r: Float = 72f): Boolean =
+        kotlin.math.hypot((x - hx).toDouble(), (y - hy).toDouble()) <= r
 
     private fun distSegmento(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
         val dx = bx - ax; val dy = by - ay
