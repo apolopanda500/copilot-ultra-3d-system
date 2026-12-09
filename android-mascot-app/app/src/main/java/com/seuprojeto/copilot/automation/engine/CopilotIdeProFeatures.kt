@@ -55,8 +55,15 @@ object CopilotIdeProFeatures {
     }
 
     fun abrirArquivoNumerado(context: Context, caminhoRelativo: String): String {
-        val f = File(File(context.filesDir, "copilot_workspace"), caminhoRelativo.trim())
-        if (!f.exists()) return "Arquivo não encontrado: $caminhoRelativo"
+        val root = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+        val limpo = caminhoRelativo.trim().trimStart('/').replace('\\', '/')
+        val f = File(root, limpo)
+        val fCanon = runCatching { f.canonicalPath }.getOrNull()
+            ?: return "Arquivo não encontrado: $caminhoRelativo"
+        if (!fCanon.startsWith(root.canonicalPath + File.separator)) {
+            return "Arquivo não encontrado ou fora do workspace: $caminhoRelativo"
+        }
+        if (!f.exists() || !f.isFile) return "Arquivo não encontrado: $caminhoRelativo"
         return f.readLines(Charsets.UTF_8).take(300)
             .mapIndexed { idx, line -> "${(idx + 1).toString().padStart(3, ' ')} | $line" }
             .joinToString("\n")

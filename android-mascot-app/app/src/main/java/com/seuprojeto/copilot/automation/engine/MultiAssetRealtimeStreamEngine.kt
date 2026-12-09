@@ -81,6 +81,7 @@ object MultiAssetRealtimeStreamEngine {
     @Volatile private var ultimoTickEmitMs = 0L
     private var pollJob: Job? = null
     private var alertaJob: Job? = null
+    private var reconexaoWsJob: Job? = null
     private var hostIdx = 0
     private var tentativasWs = 0
     @Volatile private var contextoApp: Context? = null
@@ -188,7 +189,8 @@ object MultiAssetRealtimeStreamEngine {
                 tentativasWs++
                 hostIdx++
                 val espera = (500L * tentativasWs).coerceAtMost(8_000L)
-                scope.launch {
+                reconexaoWsJob?.cancel()
+                reconexaoWsJob = scope.launch {
                     delay(espera)
                     if (simboloStreamingAtual == simbolo) conectarWebSocketCripto(simbolo, par)
                 }
@@ -412,6 +414,8 @@ object MultiAssetRealtimeStreamEngine {
 
     private fun pararStreamInterno() {
         simboloStreamingAtual = ""
+        reconexaoWsJob?.cancel()
+        reconexaoWsJob = null
         try { webSocketAtual?.close(1000, "Troca de ativo") } catch (_: Exception) {}
         webSocketAtual = null
         pollJob?.cancel()

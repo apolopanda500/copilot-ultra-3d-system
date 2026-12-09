@@ -36,12 +36,13 @@ object BotForgeAndConnectorEngine {
             return@withContext "Formato invalido. Uso: /bot telegram <TOKEN_BOTFATHER> [chat_id]"
         }
 
+        var connRef: HttpURLConnection? = null
         try {
             val conn = (URL("https://api.telegram.org/bot$token/getMe").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 requestMethod = "GET"
-            }
+            }.also { connRef = it }
             val code = conn.responseCode
             val body = runCatching {
                 (if (code in 200..299) conn.inputStream else conn.errorStream)
@@ -67,7 +68,7 @@ object BotForgeAndConnectorEngine {
             "Bot Telegram conectado com sucesso.\n• Nome: $botNome (@$botUser)\n• Envie mensagens com: /bot send <mensagem>"
         } catch (e: Exception) {
             "Erro de rede ao conectar bot Telegram: ${e.message}"
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     fun vincularChatIdTelegram(context: Context, chatId: String): String {
@@ -106,6 +107,7 @@ object BotForgeAndConnectorEngine {
             val nome = sanitizeName(nomeWebhook)
             val urlStr = sp.getString("webhook_$nome", null)
                 ?: return@withContext "Webhook '$nome' nao encontrado."
+            var connRef: HttpURLConnection? = null
             return@withContext try {
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
@@ -113,7 +115,7 @@ object BotForgeAndConnectorEngine {
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     connectTimeout = 8000
                     readTimeout = 8000
-                }
+                }.also { connRef = it }
                 val payload = JSONObject().put("content", texto).put("text", texto).toString()
                 conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
@@ -121,7 +123,7 @@ object BotForgeAndConnectorEngine {
                 else "Falha no envio webhook (HTTP $code)."
             } catch (e: Exception) {
                 "Erro ao disparar webhook: ${e.message}"
-            }
+            } finally { runCatching { connRef?.disconnect() } }
         }
 
         val token = sp.getString("telegram_token", "") ?: ""
@@ -130,6 +132,7 @@ object BotForgeAndConnectorEngine {
             return@withContext "Nenhum bot conectado. Use /bot telegram <TOKEN> ou /bot webhook <nome> <URL>."
         }
 
+        var connRef: HttpURLConnection? = null
         try {
             if (chatId.isBlank()) {
                 chatId = descobrirChatIdTelegram(token) ?: ""
@@ -144,7 +147,7 @@ object BotForgeAndConnectorEngine {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 connectTimeout = 8000
                 readTimeout = 8000
-            }
+            }.also { connRef = it }
             val body = JSONObject().put("chat_id", chatId).put("text", texto).toString()
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
@@ -152,16 +155,17 @@ object BotForgeAndConnectorEngine {
             else "Erro ao enviar pelo Telegram (HTTP $code)."
         } catch (e: Exception) {
             "Falha de rede no Telegram: ${e.message}"
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun descobrirChatIdTelegram(token: String): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val conn = (URL("https://api.telegram.org/bot$token/getUpdates?offset=-1&limit=1").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 requestMethod = "GET"
-            }
+            }.also { connRef = it }
             if (conn.responseCode != 200) return null
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val arr = json.optJSONArray("result") ?: return null
@@ -172,7 +176,7 @@ object BotForgeAndConnectorEngine {
             if (id == 0L) null else id.toString()
         } catch (_: Exception) {
             null
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     /** /bot criar <plataforma> <descricao> */

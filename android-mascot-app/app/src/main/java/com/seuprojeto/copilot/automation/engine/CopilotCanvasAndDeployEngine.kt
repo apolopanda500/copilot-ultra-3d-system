@@ -57,7 +57,9 @@ object CopilotCanvasAndDeployEngine {
             context.startActivity(chooser)
             "Compartilhamento aberto para: ${arquivo.absolutePath}"
         } catch (e: Exception) {
-            "Falha ao compartilhar arquivo: ${e.message}"
+            // FileProvider pode falhar p/ paths fora dos roots mapeados: sheet espelha no cache.
+            runCatching { OmniFileUniverseEngine.compartilharArquivoViaSheet(context, arquivo) }
+                .getOrElse { "Falha ao compartilhar arquivo: ${e.message}" }
         }
     }
 

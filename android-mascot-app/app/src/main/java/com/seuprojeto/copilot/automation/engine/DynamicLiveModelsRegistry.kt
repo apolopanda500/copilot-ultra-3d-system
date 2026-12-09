@@ -92,11 +92,12 @@ object DynamicLiveModelsRegistry {
 
     private fun buscarPollinationsAoVivo(): List<ModeloDinamicoVivo> {
         val lista = mutableListOf<ModeloDinamicoVivo>()
+        var connRef: HttpURLConnection? = null
         try {
             val conn = (URL("https://text.pollinations.ai/models").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 8_000
-            }
+            }.also { connRef = it }
             if (conn.responseCode == 200) {
                 val arr = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
                 for (i in 0 until arr.length().coerceAtMost(8)) {
@@ -116,7 +117,7 @@ object DynamicLiveModelsRegistry {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {} finally { runCatching { connRef?.disconnect() } }
 
         if (lista.isEmpty()) {
             lista.add(
@@ -140,12 +141,13 @@ object DynamicLiveModelsRegistry {
         apenasGratis: Boolean
     ): List<ModeloDinamicoVivo> {
         val out = mutableListOf<ModeloDinamicoVivo>()
+        var connRef: HttpURLConnection? = null
         try {
             val conn = (URL(modelsUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 connectTimeout = 10_000
                 readTimeout = 12_000
-            }
+            }.also { connRef = it }
             if (conn.responseCode == 200) {
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 val data = json.optJSONArray("data") ?: return out
@@ -168,17 +170,18 @@ object DynamicLiveModelsRegistry {
                     if (out.size >= 15) break
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {} finally { runCatching { connRef?.disconnect() } }
         return out
     }
 
     private fun buscarGeminiModelsAoVivo(apiKey: String): List<ModeloDinamicoVivo> {
         val out = mutableListOf<ModeloDinamicoVivo>()
+        var connRef: HttpURLConnection? = null
         try {
             val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 12_000
-            }
+            }.also { connRef = it }
             if (conn.responseCode == 200) {
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 val models = json.optJSONArray("models") ?: return out
@@ -202,7 +205,7 @@ object DynamicLiveModelsRegistry {
                     if (out.size >= 8) break
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {} finally { runCatching { connRef?.disconnect() } }
         return out
     }
 

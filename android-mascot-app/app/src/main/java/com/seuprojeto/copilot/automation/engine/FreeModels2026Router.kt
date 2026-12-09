@@ -56,13 +56,14 @@ object FreeModels2026Router {
             }.getOrDefault(emptyList())
             if (lista.isNotEmpty()) return lista
         }
+        var connRef: HttpURLConnection? = null
         return try {
             val conn = (URL(endpointModelos).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8_000
                 readTimeout = 12_000
                 setRequestProperty("Authorization", "Bearer $apiKey")
-            }
+            }.also { connRef = it }
             if (conn.responseCode !in 200..299) return emptyList()
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val arr = json.optJSONArray("data") ?: return emptyList()
@@ -81,7 +82,7 @@ object FreeModels2026Router {
             ids
         } catch (_: Exception) {
             emptyList()
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     /**
@@ -421,6 +422,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         user: String,
         tokensEntrada: Int
     ): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -429,7 +431,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Authorization", "Bearer $apiKey")
-            }
+            }.also { connRef = it }
             val payload = JSONObject().apply {
                 put("model", model)
                 put("temperature", 0.2)
@@ -449,7 +451,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             } else null
         } catch (_: Exception) {
             null
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun chamarAnthropic(
@@ -461,6 +463,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         user: String,
         tokensEntrada: Int
     ): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -470,7 +473,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("x-api-key", apiKey)
                 setRequestProperty("anthropic-version", "2023-06-01")
-            }
+            }.also { connRef = it }
             val payload = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 2048)
@@ -487,7 +490,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
                 atualizarTelemetriaTokens(nomeExibicao, tokensEntrada + (texto.length / 4))
                 texto
             } else null
-        } catch (_: Exception) { null }
+        } catch (_: Exception) { null } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun chamarGeminiGratuito(
@@ -496,6 +499,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
         user: String,
         tokensEntrada: Int
     ): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$apiKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
@@ -504,7 +508,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
                 readTimeout = 35_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
+            }.also { connRef = it }
             val body = JSONObject().apply {
                 put("contents", JSONArray().apply {
                     put(JSONObject().put("parts", JSONArray().apply {
@@ -523,10 +527,11 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             } else null
         } catch (_: Exception) {
             null
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun chamarPollinationsSemChave(system: String, user: String, tokensEntrada: Int): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val prompt = URLEncoder.encode("$system\n\n$user", "UTF-8")
             val url = URL("https://text.pollinations.ai/$prompt")
@@ -534,7 +539,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
                 requestMethod = "GET"
                 connectTimeout = 15_000
                 readTimeout = 35_000
-            }
+            }.also { connRef = it }
             if (conn.responseCode in 200..299) {
                 val texto = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
                 if (texto.isNotBlank() && !texto.startsWith("<")) {
@@ -544,7 +549,7 @@ val geminiKey = prefs.getString("key_gemini", "") ?: ""
             } else null
         } catch (_: Exception) {
             null
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun atualizarTelemetriaTokens(modelo: String, novosTokens: Int) {

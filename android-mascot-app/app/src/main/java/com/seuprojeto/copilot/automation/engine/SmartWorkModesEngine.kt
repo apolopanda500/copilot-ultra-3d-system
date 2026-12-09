@@ -220,7 +220,10 @@ object SmartWorkModesEngine {
 
     private fun iniciarLoopDoModo(appCtx: Context) {
         jobExecucaoModo?.cancel()
+        jobExecucaoModo = null
         if (!sistemaLigado) return
+        // LIVRE é companhia passiva: nenhum ciclo periódico (0% de wakeups em repouso).
+        if (modoAtivo == ModoTrabalhoUltra.LIVRE) return
 
         jobExecucaoModo = scope.launch {
             while (isActive && sistemaLigado && !CopilotMasterStopController.foiParadoManualmente(appCtx)) {
@@ -252,6 +255,8 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.VIGILANCIA -> {
+                // Varredura de tela exige consentimento explícito (política de segurança).
+                if (!runCatching { com.seuprojeto.copilot.CopilotInteractionGuard.podeAgirNaTela(appCtx) }.getOrDefault(false)) return
                 val sinais = runCatching { MascotWorldSystem.scanRadar(appCtx) }.getOrDefault(emptyList())
                 if (sinais.isNotEmpty()) {
                     CentralEventHub.registrar(CategoriaEvento.IA_VOZ, "Sentinela Ativa", "Detectado: ${sinais.first().label}")
@@ -334,7 +339,9 @@ object SmartWorkModesEngine {
             }
 
             ModoTrabalhoUltra.JOGAR_P2E -> {
-                // Executado pelo GamePlayAndLearnEngine sem spam de eventos no hub
+                // Executado pelo GamePlayAndLearnEngine sem spam de eventos no hub.
+                // Sem consentimento de toques automáticos, o motor de jogo não age na tela.
+                if (!runCatching { com.seuprojeto.copilot.CopilotInteractionGuard.podeAgirNaTela(appCtx) }.getOrDefault(false)) return
             }
 
             ModoTrabalhoUltra.LIVRE -> {

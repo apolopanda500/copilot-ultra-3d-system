@@ -48,8 +48,9 @@ object BackgroundLivingAndXpEngine {
 
     fun registrarAprendizadoDiarioReal(context: Context, licaoReal: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val hoje = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val fusoSp = java.util.TimeZone.getTimeZone("America/Sao_Paulo")
+        val hoje = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = fusoSp }.format(Date())
+        val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = fusoSp }.format(Date())
         val arr = try { JSONArray(prefs.getString("diario_aprendizados_json", "[]")) } catch (_: Exception) { JSONArray() }
         val entrada = JSONObject().apply {
             put("data", hoje)

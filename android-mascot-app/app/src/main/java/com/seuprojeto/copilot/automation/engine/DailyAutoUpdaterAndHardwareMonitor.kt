@@ -68,12 +68,13 @@ object DailyAutoUpdaterAndHardwareMonitor {
             val salvo = prefs.getString("catalogo_json", "[]") ?: "[]"
             return@withContext converterArrayParaLista(JSONArray(salvo))
         }
+        var connRef: HttpURLConnection? = null
         try {
             val endpoint = "${urlHub.trimEnd('/')}/ai/free-catalog${if (forcarAgora) "?forcar=true" else ""}"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 10000
-            }
+            }.also { connRef = it }
             if (conn.responseCode == 200) {
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                 val arr = json.optJSONArray("modelos") ?: JSONArray()
@@ -82,7 +83,7 @@ object DailyAutoUpdaterAndHardwareMonitor {
                     return@withContext converterArrayParaLista(arr)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {} finally { runCatching { connRef?.disconnect() } }
         val cache = prefs.getString("catalogo_json", "[]") ?: "[]"
         converterArrayParaLista(JSONArray(cache))
     }

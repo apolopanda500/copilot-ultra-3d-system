@@ -658,13 +658,9 @@ if (token == "/buscar" || token == "/grep") {
                 return "⚡ Resultado: ${GoogleUniversalAssistantTools.calcularExpressao(arg)}"
             }
             "/rm" -> {
-                if (arg.isEmpty() || arg.contains("..")) return "Uso: /rm <caminho_arquivo_no_projeto>"
-                val alvo = File(AutonomousAgenticWorkspaceEngine.obterProjetoAtual(context), arg)
-                return if (alvo.exists() && alvo.isFile && alvo.delete()) {
-                    "🗑️ Arquivo removido: $arg"
-                } else {
-                    "⚠️ Arquivo '$arg' não encontrado."
-                }
+                if (arg.isEmpty()) return "Uso: /rm <caminho_arquivo_no_projeto>"
+                // Validação canonicalPath + backup na .lixeira (não apaga por File.delete direto).
+                return WorkspaceCrudExecutionValidator.excluirComSeguranca(context, arg)
             }
             "/script" -> {
                 val res = ChartRealScriptEngine.compilarEAdicionarScript(context, arg)

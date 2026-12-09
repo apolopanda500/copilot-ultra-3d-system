@@ -159,7 +159,12 @@ object AutonomousAgenticWorkspaceEngine {
             }
             val codigo = limparMarkdown(brutoIa)
             if (codigo.isNotBlank()) {
-                val fileOut = File(projDir, relPath).apply { parentFile?.mkdirs() }
+                val fileOut = File(projDir, relPath.replace('\\', '/'))
+                if (!fileOut.canonicalPath.startsWith(projDir.canonicalPath + File.separator)) {
+                    relatorio.add("  ✗ $relPath (caminho bloqueado fora do projeto)")
+                    continue
+                }
+                fileOut.parentFile?.mkdirs()
                 fileOut.writeText(codigo + "\n", Charsets.UTF_8)
                 relatorio.add("  ✓ $relPath (${codigo.lines().size} linhas · ${fileOut.length()} bytes)")
                 contextoJaGerado.appendLine("- $relPath: ${codigo.lines().take(12).joinToString(" | ").take(240)}")

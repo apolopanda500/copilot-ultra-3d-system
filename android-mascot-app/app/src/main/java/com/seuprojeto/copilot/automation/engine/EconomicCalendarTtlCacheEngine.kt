@@ -164,12 +164,13 @@ object EconomicCalendarTtlCacheEngine {
     }
 
     private fun baixarJson(url: String, headers: Map<String, String>): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 12_000
                 headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            }
+            }.also { connRef = it }
             if (conn.responseCode != 200) return null
             val texto = conn.inputStream.bufferedReader().use { it.readText() }.trim()
             if (texto.startsWith("[")) {
@@ -181,7 +182,7 @@ object EconomicCalendarTtlCacheEngine {
             } else null
         } catch (_: Exception) {
             null
-        }
+        } finally { runCatching { connRef?.disconnect() } }
     }
 
     /** Texto discreto para o selo do calendário (ex.: "TTL 12m · renova em 348m"). */

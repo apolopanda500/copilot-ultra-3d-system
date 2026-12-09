@@ -1022,18 +1022,27 @@ class CopilotProAgentCore(private val context: Context) {
             var ok = true
             when (tool) {
                 "read_file" -> {
-                    val f = File(workspaceDir, alvo)
-                    val txt = if (f.exists()) f.readText(Charsets.UTF_8) else "Arquivo não encontrado: $alvo"
+                    val f = resolverNoWorkspace(alvo)
+                    val txt = when {
+                        f == null -> "Caminho bloqueado fora do workspace: $alvo"
+                        f.exists() -> f.readText(Charsets.UTF_8)
+                        else -> "Arquivo não encontrado: $alvo"
+                    }
                     onStreamPasso("READ", alvo, txt.take(1200))
-                    resumoFinal.appendLine("📄 Lido: $alvo")
+                    resumoFinal.appendLine(if (f == null) "⛔ Bloqueado: $alvo" else "📄 Lido: $alvo")
                 }
                 "write_file" -> {
-                    criarCheckpointAntesDeEditar(alvo, "Antes de editar $alvo")
-                    val f = File(workspaceDir, alvo)
-                    f.parentFile?.mkdirs()
-                    f.writeText(conteudo, Charsets.UTF_8)
-                    onStreamPasso("WRITE", "Salvo + Checkpoint: $alvo", conteudo.take(1200))
-                    resumoFinal.appendLine("✅ Editado: $alvo")
+                    val f = resolverNoWorkspace(alvo)
+                    if (f == null) {
+                        onStreamPasso("WRITE", "Bloqueado fora do workspace: $alvo", "")
+                        resumoFinal.appendLine("⛔ Caminho bloqueado: $alvo")
+                    } else {
+                        criarCheckpointAntesDeEditar(alvo, "Antes de editar $alvo")
+                        f.parentFile?.mkdirs()
+                        f.writeText(conteudo, Charsets.UTF_8)
+                        onStreamPasso("WRITE", "Salvo + Checkpoint: $alvo", conteudo.take(1200))
+                        resumoFinal.appendLine("✅ Editado: $alvo")
+                    }
                 }
                 "search" -> {
                     val hits = workspaceDir.walkTopDown().filter { it.isFile }.flatMap { file ->
@@ -1369,7 +1378,7 @@ class CopilotProAgentCore(private val context: Context) {
     private fun fmtPct(v: Double): String = "${if (v >= 0) "+" else ""}${fmtNum(v)}%"
 
     private fun criarCheckpointAntesDeEditar(caminhoRelativo: String, descricao: String) {
-        val alvo = File(workspaceDir, caminhoRelativo)
+        val alvo = resolverNoWorkspace(caminhoRelativo) ?: return
         val anterior = if (alvo.exists()) alvo.readText(Charsets.UTF_8) else ""
         val id = "ckpt_${System.currentTimeMillis()}"
         val obj = JSONObject().apply {
@@ -1387,7 +1396,8 @@ class CopilotProAgentCore(private val context: Context) {
         val json = JSONObject(ultimo.readText(Charsets.UTF_8))
         val caminho = json.getString("caminho")
         val anterior = json.getString("anterior")
-        val alvo = File(workspaceDir, caminho)
+        val alvo = resolverNoWorkspace(caminho)
+            ?: return "Caminho do checkpoint bloqueado fora do workspace: $caminho"
         if (anterior.isEmpty()) alvo.delete() else alvo.writeText(anterior, Charsets.UTF_8)
         ultimo.delete()
         val msg = "Checkpoint restaurado: $caminho"
@@ -1490,9 +1500,9 @@ class CopilotProAgentCore(private val context: Context) {
         return "Regra salva: $novaRegra"
     }
 
-    private fun sincronizarModelos(onStream: (String, String, String) -> Unit): String {
+    private suspend fun sincronizarModelos(onStream: (String, String, String) -> Unit): String {
         return try {
-            val modelos = kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) }
+            val modelos = com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true)
             val msg = "Catálogo vivo sincronizado: ${modelos.size} modelo(s) descobertos.\n" +
                 modelos.take(12).joinToString("\n") { "• ${it.nomeExibicao}${if (it.isGratuito) " [free]" else ""}" }
             onStream("MODELS", "Sync ao vivo", msg)
@@ -1572,11 +1582,21 @@ class CopilotProAgentCore(private val context: Context) {
         return msg
     }
 
+    /** Resolve caminho dentro de copilot_workspace; null se canonicalPath escapar (anti path-traversal de IA). */
+    private fun resolverNoWorkspace(caminhoRel: String): File? {
+        val limpo = caminhoRel.trim().trimStart('/').replace('\\', '/')
+        if (limpo.isEmpty()) return null
+        val alvo = File(workspaceDir, limpo)
+        val raizCanon = workspaceDir.canonicalPath
+        val alvoCanon = runCatching { alvo.canonicalPath }.getOrNull() ?: return null
+        return if (alvoCanon.startsWith(raizCanon + File.separator)) alvo else null
+    }
+
     private suspend fun executarPushRapido(cmd: String, onStream: (String, String, String) -> Unit): String {
         val partes = cmd.split(" ", limit = 3)
         val arquivo = partes.getOrNull(1) ?: return "Uso: /push caminho/arquivo \"mensagem\""
         val msgCommit = partes.getOrNull(2)?.trim('"') ?: "update: $arquivo via Copilot Mobile"
-        val f = File(workspaceDir, arquivo)
+        val f = resolverNoWorkspace(arquivo) ?: return "Caminho bloqueado fora do workspace: $arquivo"
         if (!f.exists()) return "Arquivo não encontrado no workspace: $arquivo"
         val res = GitHubApiDirectEngine.commitEPushArquivoReal(
             context, "apolopanda500/copilot-ultra-3d-system", arquivo, f.readText(Charsets.UTF_8), msgCommit
@@ -1587,6 +1607,7 @@ class CopilotProAgentCore(private val context: Context) {
     }
 
     private fun chamarHubNeural(cmd: String): String? {
+        var connRef: HttpURLConnection? = null
         return try {
             val base = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
             val json = JSONObject().apply {
@@ -1601,16 +1622,17 @@ class CopilotProAgentCore(private val context: Context) {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
+            }.also { connRef = it }
             conn.outputStream.use { it.write(json.toString().toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode in 200..299) {
                 val raw = conn.inputStream.bufferedReader().use { it.readText() }
                 try { JSONObject(raw).optString("resposta", raw).ifBlank { raw } } catch (_: Exception) { raw }
             } else null
-        } catch (_: Exception) { null }
+        } catch (_: Exception) { null } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun chamarMcpRemotoNoHub(path: String, payloadJson: String): String {
+        var connRef: HttpURLConnection? = null
         return try {
             val base = UnifiedEcosystemRouter.URL_HUB_PRODUCAO.trimEnd('/')
             val rota = if (path.startsWith("/")) path else "/$path"
@@ -1622,11 +1644,11 @@ class CopilotProAgentCore(private val context: Context) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 }
-            }
+            }.also { connRef = it }
             if (payloadJson.isNotBlank()) conn.outputStream.use { it.write(payloadJson.toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() }.take(800)
             else "HTTP ${conn.responseCode}"
-        } catch (e: Exception) { "Offline (${e.message})" }
+        } catch (e: Exception) { "Offline (${e.message})" } finally { runCatching { connRef?.disconnect() } }
     }
 
     private fun extrairJson(raw: String): JSONObject? {

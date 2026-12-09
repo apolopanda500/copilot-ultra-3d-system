@@ -226,7 +226,9 @@ object CanvasArtifactStudioEngine {
             context.startActivity(intent)
             "📂 Abrindo ${arquivo.name} com o app padrão do aparelho..."
         } catch (e: Exception) {
-            "⚠️ Não foi possível abrir ${arquivo.name}: ${e.message}\nUse /canvas compartilhar ${arquivo.name}."
+            // FileProvider pode falhar p/ paths fora dos roots mapeados: opener espelha no cache.
+            runCatching { UniversalArchiveAndFileOpener.abrirComAplicativoExterno(context, arquivo) }
+                .getOrElse { "⚠️ Não foi possível abrir ${arquivo.name}: ${e.message}\nUse /canvas compartilhar ${arquivo.name}." }
         }
     }
 

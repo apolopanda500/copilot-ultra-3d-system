@@ -106,6 +106,7 @@ object AutoLanguageDetectorAndTranslator {
             }
         }
 
+        if (cacheTraducoes.size > 400) cacheTraducoes.clear()
         cacheTraducoes[limpo] = resultado
         return resultado
     }
