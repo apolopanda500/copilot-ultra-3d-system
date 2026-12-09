@@ -345,12 +345,12 @@ object MarketData {
         if (!force) {
             val cached = candlesCache[key]
             if (cached != null && agora - cached.ts < candlesTtl(tf) && cached.valor.close.isNotEmpty()) {
-                return cached.valor
+                return ordenarResultadoCandles(cached.valor)
             }
         }
         if (context != null && !com.seuprojeto.copilot.automation.engine.OfflineResilienceAndLocalEngine.temInternetAtiva(context)) {
             val off = carregarCandlesCacheOffline(context, key)
-            if (off.valido) return off
+            if (off.valido) return ordenarResultadoCandles(off)
         }
         val ehCripto = displaySymbol in BINANCE && yahooSymbolOverride.isNullOrBlank()
         val primaria = if (ehCripto) {
@@ -368,9 +368,9 @@ object MarketData {
             if (context != null) salvarCandlesCacheOffline(context, key, resultado)
         } else if (context != null) {
             val off = carregarCandlesCacheOffline(context, key)
-            if (off.valido) return off
+            if (off.valido) return ordenarResultadoCandles(off)
         }
-        return if (resultado.close.isEmpty()) vazioCandles else resultado
+        return if (resultado.close.isEmpty()) vazioCandles else ordenarResultadoCandles(resultado)
     }
 
     private fun salvarCandlesCacheOffline(context: android.content.Context, key: String, c: Candles) {
@@ -400,6 +400,22 @@ object MarketData {
         } catch (_: Exception) { vazioCandles }
     }
 
+    /** Reaplica a invariante cronológica em retornos de cache/fallback sem descartar séries sem timestamps. */
+    private fun ordenarResultadoCandles(candles: Candles): Candles {
+        val n = minOf(candles.open.size, candles.high.size, candles.low.size, candles.close.size)
+        if (n == 0 || candles.times.size < n) return candles
+        return normalizarCandlesCronologicos(
+            timeframe = candles.timeframe.ifBlank { "1d" },
+            opens = candles.open,
+            highs = candles.high,
+            lows = candles.low,
+            closes = candles.close,
+            volumes = candles.volume,
+            times = candles.times,
+            fonte = candles.fonte
+        )
+    }
+
     /** Intraday expira rápido (60s); diário/semanal pode ficar 10 minutos em cache. */
     private fun candlesTtl(tf: Timeframe): Long = when (tf.id) {
         "1m" -> 15_000L
@@ -408,6 +424,63 @@ object MarketData {
         "1d" -> 5 * 60_000L
         "1w", "1mo" -> 15 * 60_000L
         else -> CANDLES_TTL_MS
+    }
+
+    /**
+     * Normaliza qualquer série para ordem cronológica crescente em epoch ms
+     * (times[0] = mais antigo -> times.last() = mais recente), deduplicando por timestamp.
+     * Aceita timestamps em segundos (converte) ou ms. Linhas com close inválido saem;
+     * open/high/low inválidos viram o próprio close. Pré-requisito de [agregar].
+     */
+    private fun normalizarCandlesCronologicos(
+        timeframe: String,
+        opens: List<Double>,
+        highs: List<Double>,
+        lows: List<Double>,
+        closes: List<Double>,
+        volumes: List<Double>,
+        times: List<Long>,
+        fonte: String
+    ): Candles {
+        val n = minOf(opens.size, highs.size, lows.size, closes.size, times.size)
+        if (n == 0) return vazioCandles
+
+        data class Barra(val t: Long, val o: Double, val h: Double, val l: Double, val c: Double, val v: Double)
+
+        val ordenadas = ArrayList<Barra>(n)
+        for (i in 0 until n) {
+            val rawT = times[i]
+            val tMs = if (rawT in 1..9_999_999_999L) rawT * 1000L else rawT
+            val c = closes[i]
+            if (tMs <= 0L || !c.isFinite() || c <= 0.0) continue
+            ordenadas.add(
+                Barra(
+                    t = tMs,
+                    o = opens[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    h = highs[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    l = lows[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    c = c,
+                    v = volumes.getOrElse(i) { 0.0 }.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                )
+            )
+        }
+
+        val unicas = ordenadas
+            .sortedBy { it.t }
+            .distinctBy { it.t }
+
+        if (unicas.isEmpty()) return vazioCandles
+
+        return Candles(
+            open = unicas.map { it.o },
+            high = unicas.map { it.h },
+            low = unicas.map { it.l },
+            close = unicas.map { it.c },
+            volume = unicas.map { it.v },
+            times = unicas.map { it.t },
+            fonte = fonte,
+            timeframe = timeframe
+        )
     }
 
     /** Agrupa N velas em uma (open da 1ª, close da última, máxima/mínima, volume somado). */
@@ -466,7 +539,11 @@ object MarketData {
             Candles(opens, highs, lows, closes, volumes, times, "Yahoo Finance", tf.id)
         } catch (_: Exception) { vazioCandles }
         if (!direto.valido) return direto
-        return agregar(direto, tf.fatorAgregacao, tf.id)
+        val ordenado = normalizarCandlesCronologicos(
+            tf.id, direto.open, direto.high, direto.low, direto.close, direto.volume, direto.times, direto.fonte
+        )
+        if (!ordenado.valido) return ordenado
+        return agregar(ordenado, tf.fatorAgregacao, tf.id)
     }
 
     /** Cripto: klines reais da Binance (OHLCV) em qualquer timeframe, com failover para o espelho oficial. */
@@ -489,8 +566,8 @@ object MarketData {
                         l += k.optDouble(3, Double.NaN); c += k.optDouble(4, Double.NaN)
                         v += k.optDouble(5, 0.0); t += k.optLong(0, 0L)
                     }
-                    val limpo = Candles(o, h, l, c, v, t, "Binance", tf.id)
-                    if (limpo.open.any { it.isNaN() }) return@use null
+                    val limpo = normalizarCandlesCronologicos(tf.id, o, h, l, c, v, t, "Binance")
+                    if (!limpo.valido) return@use null
                     if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
                 }
             } catch (_: Exception) { null }
@@ -542,14 +619,14 @@ object MarketData {
                                 o += oo; h += hh; l += ll; c += cc
                                 v += k.optDouble(5, 0.0); t += ts
                             }
-                            val limpo = Candles(o, h, l, c, v, t, "Binance Histórico", tf.id)
+                            val limpo = normalizarCandlesCronologicos(tf.id, o, h, l, c, v, t, "Binance Histórico")
                             if (limpo.valido) {
                                 if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
                             } else null
                         }
                     }
                 } catch (_: Exception) { null }
-                if (lote != null && lote.valido) return lote
+                if (lote != null && lote.valido) return ordenarResultadoCandles(lote)
             }
         }
 
@@ -599,14 +676,14 @@ object MarketData {
                             v += aVol?.optDouble(i, 0.0)?.takeIf { !it.isNaN() && it > 0 } ?: 0.0
                             t += tsMs
                         }
-                        val limpo = Candles(o, h, l, c, v, t, "Yahoo Histórico", tf.id)
+                        val limpo = normalizarCandlesCronologicos(tf.id, o, h, l, c, v, t, "Yahoo Histórico")
                         if (limpo.valido) {
                             if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
                         } else null
                     }
                 }
             } catch (_: Exception) { null }
-            if (lote != null && lote.valido) return lote
+            if (lote != null && lote.valido) return ordenarResultadoCandles(lote)
         }
         return null
     }

@@ -20,7 +20,8 @@ data class ScriptPlotAtivo(
     val tipo: String,
     val periodo: Int,
     val precoNivel: Double,
-    val corHex: String
+    val corHex: String,
+    val espessura: Float = 2.4f
 )
 
 object ChartRealScriptEngine {
@@ -63,7 +64,8 @@ object ChartRealScriptEngine {
                         tipo = o.getString("tipo"),
                         periodo = o.optInt("periodo", 20),
                         precoNivel = o.optDouble("precoNivel", 0.0),
-                        corHex = o.optString("corHex", "#00E5FF")
+                        corHex = o.optString("corHex", "#00E5FF"),
+                        espessura = o.optDouble("espessura", 2.4).toFloat().coerceIn(1f, 5f)
                     )
                 )
             }
@@ -122,8 +124,9 @@ object ChartRealScriptEngine {
      * Compila e ativa um script real no gráfico a partir de comandos Pine/Script ou linguagem natural.
      * Exemplos suportados: ema(50), plot(ema(21), color=#00E676), sma(100), hline(1.0850), bb(20), limpar.
      */
-    fun compilarEAdicionarScript(context: Context, codigoRaw: String): String {
+    fun compilarEAdicionarScript(context: Context, codigoRaw: String, espessura: Float? = null): String {
         val cmd = codigoRaw.trim()
+        val espessuraSegura = (espessura ?: 2.4f).coerceIn(1f, 5f)
         if (cmd.isEmpty()) {
             return "Digite uma instrução de script (ex: ema(50), sma(200), bb(20) ou hline(95000))."
         }
@@ -179,6 +182,7 @@ object ChartRealScriptEngine {
                             .put("periodo", per)
                             .put("precoNivel", 0.0)
                             .put("corHex", corDetectada)
+                            .put("espessura", espessuraSegura.toDouble())
                     )
                     adicionados.add(titulo)
                 }
@@ -288,6 +292,7 @@ object ChartRealScriptEngine {
         for (sc in scripts) {
             val cor = runCatching { Color.parseColor(sc.corHex) }.getOrDefault(Color.CYAN)
             paintLinha.color = cor
+            paintLinha.strokeWidth = sc.espessura.coerceIn(1f, 5f)
             paintLabel.color = cor
 
             if (sc.tipo == "HLINE" && sc.precoNivel in minPreco..maxPreco) {
@@ -319,10 +324,10 @@ object ChartRealScriptEngine {
                 }
                 if (ini) {
                     canvas.drawPath(pathPlot, paintLinha)
-                    paintLinha.strokeWidth = 1.5f
+                    paintLinha.strokeWidth = (sc.espessura * 0.6f).coerceAtLeast(0.8f)
                     canvas.drawPath(pathUpper, paintLinha)
                     canvas.drawPath(pathLower, paintLinha)
-                    paintLinha.strokeWidth = 2.4f
+                    paintLinha.strokeWidth = sc.espessura
                     val ultimoValor = mid.indices.lastOrNull { mid[it].isFinite() }?.let { mid[it] } ?: 0.0
                     canvas.drawText(
                         "${sc.titulo} ${"%.1f".format(ultimoValor)}",

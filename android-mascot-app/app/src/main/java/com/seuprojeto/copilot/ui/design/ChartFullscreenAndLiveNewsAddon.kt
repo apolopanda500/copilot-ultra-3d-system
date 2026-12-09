@@ -166,7 +166,7 @@ object ChartFullscreenAndLiveNewsAddon {
         simboloAtual: String,
         onTrocarTimeframe: (String) -> Unit,
         onAbrirIndicadores: () -> Unit = {
-            TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) {
+            MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) {
                 chartView.invalidarCacheCalorLateral()
             }
         },

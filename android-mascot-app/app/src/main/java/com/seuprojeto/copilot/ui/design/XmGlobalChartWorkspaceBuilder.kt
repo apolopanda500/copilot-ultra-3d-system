@@ -137,7 +137,11 @@ object XmGlobalChartWorkspaceBuilder {
         topBar.addView(btnEstiloVela)
         topBar.addView(divisorVertical())
 
-        topBar.addView(botaoToolbar("ƒx Indicadores") { onAbrirIndicadores() })
+        topBar.addView(botaoToolbar("ƒx Indicadores") {
+            MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) {
+                chartView.invalidarCacheCalorLateral()
+            }
+        })
         topBar.addView(divisorVertical())
 
         // Botão Display ▾ (estilo MEXC Futures: Posições, TP/SL, Countdown, Calor, Liquidações)

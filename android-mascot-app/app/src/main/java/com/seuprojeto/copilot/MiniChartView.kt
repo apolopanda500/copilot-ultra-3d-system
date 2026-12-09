@@ -171,6 +171,9 @@ class MiniChartView(
 
     private val aoVivoRect = RectF()
     private val legendaEmaRect = RectF()
+    // Árvore dobrável de indicadores estilo MEXC (▾ EMA / ▾ VOL com valores ao vivo).
+    private var legendaArvoreExpandida = true
+    private val legendaArvoreRect = RectF()
 
     // ---------------- Densidade / medidas ----------------
     private val d = resources.displayMetrics.density
@@ -306,6 +309,7 @@ private fun sp(v: Float) = v * d * 0.96f
     // Throttle de ticks de rede: durante gesto (pan/pinch) redesenha a cada frame;
     // fora de gesto, agrupa ticks em ~15 FPS (65 ms) em vez de invalidar a cada pacote.
     private var emGestoToque = false
+    private var ultimoFundoAplicado: Int = Int.MIN_VALUE
     private var tickInvalidatePend = false
     private val tickInvalidateRunnable = Runnable {
         tickInvalidatePend = false
@@ -361,6 +365,9 @@ private fun sp(v: Float) = v * d * 0.96f
             }
 
             override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                if (closes.size < 2) return false
+                val factorBruto = detector.scaleFactor
+                if (!factorBruto.isFinite() || factorBruto <= 0.01f) return false
                 val spanX = detector.currentSpanX.coerceAtLeast(dp(16f))
                 val prevSpanX = detector.previousSpanX.coerceAtLeast(dp(16f))
                 val spanY = detector.currentSpanY.coerceAtLeast(dp(16f))
@@ -368,16 +375,18 @@ private fun sp(v: Float) = v * d * 0.96f
                 val scaleGeral = detector.scaleFactor.coerceIn(0.80f, 1.25f)
 
                 val razao = detector.currentSpanX / detector.currentSpanY.coerceAtLeast(1f)
-                val fx = when {
+                val fxBruto = when {
                     razao > 2.4f -> (spanX / prevSpanX).coerceIn(0.80f, 1.25f)
                     razao < 0.42f -> 1f
                     else -> scaleGeral
                 }
-                val fy = when {
+                val fyBruto = when {
                     razao < 0.42f -> (spanY / prevSpanY).coerceIn(0.80f, 1.25f)
                     razao > 2.4f -> 1f
                     else -> 1f + (scaleGeral - 1f) * 0.65f
                 }
+                val fx = fxBruto.takeIf { it.isFinite() && it > 0f } ?: 1f
+                val fy = fyBruto.takeIf { it.isFinite() && it > 0f } ?: 1f
 
                 // Zoom horizontal contínuo ancorado no foco (mesmo limite Float/Int: sem zona morta).
                 val minVis = 12f
@@ -404,7 +413,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     aplicarPanPixels(mdx)
                     usuarioNavegandoPassado = true
                 }
-                if (abs(mdy) > 0.1f) {
+                if (abs(mdy) > 0.1f && zoomVertical.isFinite() && zoomVertical != 0f) {
                     val precoH = precoAltura()
                     if (precoH > 0f) {
                         offsetYPreco = (offsetYPreco + (mdy / precoH) * (1f / zoomVertical)).coerceIn(-6f, 6f)
@@ -430,6 +439,11 @@ private fun sp(v: Float) = v * d * 0.96f
         // Sem camada de hardware: em Dialog redimensionado (tela cheia) o buffer de camada
         // pode ser descartado durante o gesto e o gráfico piscar/sumir até soltar o dedo.
         setLayerType(android.view.View.LAYER_TYPE_NONE, null)
+        // Fundo opaco próprio sincronizado com corFundo no onDraw (sem descarte de buffer no HWUI).
+        setBackgroundColor(Color.parseColor("#0B1220"))
+        isClickable = true
+        isFocusable = false
+        setWillNotDraw(false)
         instanciaVisivel = java.lang.ref.WeakReference(this)
         restaurarCallbackGrafico()
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
@@ -614,6 +628,10 @@ private fun sp(v: Float) = v * d * 0.96f
                             }
                             autoRect.contains(tapX, tapY) -> resetEscalaPreco()
                             offsetXCandles != -8f && aoVivoRect.contains(tapX, tapY) -> irAoVivo()
+                            legendaArvoreRect.contains(tapX, tapY) -> {
+                                legendaArvoreExpandida = !legendaArvoreExpandida
+                                invalidate()
+                            }
                             legendaEmaRect.contains(tapX, tapY) -> {
                                 val novo = !(com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21"))
                                 com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES.find { it.id == "EMA_9" }?.ativo = novo
@@ -728,7 +746,11 @@ private fun sp(v: Float) = v * d * 0.96f
         val volSum = if (volumes.isEmpty()) 0.0 else volumes.sumOf { if (it.isFinite()) it else 0.0 }
         val hiMax = highs.maxOrNull() ?: 0.0
         val loMin = lows.minOrNull() ?: 0.0
-        val chaveDados = "${symbol}_${closes.size}_${closes.lastOrNull()}_${hiMax}_${loMin}_${volSum}_${closes.lastIndex}_liq:$liqAtiva"
+        val isLightTheme = runCatching {
+            com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight
+        }.getOrDefault(false)
+        val chaveDados = "${symbol}_${closes.size}_${closes.lastOrNull()}_${hiMax}_${loMin}_${volSum}_${closes.lastIndex}_liq:$liqAtiva" +
+            "_visibleCount:$visibleCount _light:$isLightTheme"
 
         val agora = System.currentTimeMillis()
         if (chaveDados == perfilRealChave && perfilRealCache.isNotEmpty()) return
@@ -1189,7 +1211,7 @@ private fun sp(v: Float) = v * d * 0.96f
         lateralHeatTxtPaint.textSize = sp(6.3f)
         lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         aplicarSombraSeEscuro()
-        val passoTexto = dp(10.5f)
+        val passoTexto = dp(12f)
         var ultimoY = Float.NEGATIVE_INFINITY
         for (bi in peaks.sortedByDescending { totalArr[it] }.take(12)) {
             val bin = bins[bi]
@@ -1198,6 +1220,11 @@ private fun sp(v: Float) = v * d * 0.96f
             val y = yPreco(pMid)
             if (y < topo + dp(5f) || y > precoBottom - dp(5f)) continue
             if (abs(y - ultimoY) < passoTexto) continue
+            var colide = false
+            for (k in 0 until lateralHeatCount) {
+                if (abs(y - lateralHeatYs[k]) < passoTexto) { colide = true; break }
+            }
+            if (colide) continue
             val valor = bin.total
             val t = Math.pow((valor / densMax).coerceIn(0.0, 1.0), 0.50).toFloat()
             val corTxt = if (isLight) {
@@ -1241,6 +1268,9 @@ private fun sp(v: Float) = v * d * 0.96f
                 if (preco !in minVal..maxVal) return
                 val y = yPreco(preco)
                 if (y < topo + dp(5f) || y > precoBottom - dp(5f)) return
+                for (k in 0 until lateralHeatCount) {
+                    if (abs(y - lateralHeatYs[k]) < passoTexto) return
+                }
                 lateralHeatTxtPaint.color = cor
                 val txt = "$rotulo ${fmtPrice(preco)}"
                 var larg = lateralHeatTxtPaint.measureText(txt)
@@ -1251,6 +1281,10 @@ private fun sp(v: Float) = v * d * 0.96f
                 }
                 val base = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
                 canvas.drawText(txt, axisRight - dp(2f) - larg, base, lateralHeatTxtPaint)
+                if (lateralHeatCount < lateralHeatYs.size) {
+                    lateralHeatYs[lateralHeatCount] = y
+                    lateralHeatCount++
+                }
             }
             rotuloFaixa(highSessao, "High", if (isLight) Color.parseColor("#0369A1") else Color.parseColor("#38BDF8"))
             rotuloFaixa(lowSessao, "Low", if (isLight) Color.parseColor("#B91C1C") else Color.parseColor("#F87171"))
@@ -1362,6 +1396,23 @@ private fun sp(v: Float) = v * d * 0.96f
                 }
             }
         }
+
+        // Sem ordenar antes do recorte, uma série invertida perderia o presente e manteria o passado errado.
+        val timesParaOrdenar = timesF
+        if (n > 1 && timesParaOrdenar != null && timesParaOrdenar.size >= n) {
+            val indicesCronologicos = (0 until n).sortedBy { timesParaOrdenar[it] }
+            if (indicesCronologicos != (0 until n).toList()) {
+                val openOrdenado = indicesCronologicos.map { openF[it] }
+                val highOrdenado = indicesCronologicos.map { highF[it] }
+                val lowOrdenado = indicesCronologicos.map { lowF[it] }
+                val closeOrdenado = indicesCronologicos.map { closeF[it] }
+                val volumeOrdenado = if (volumeF.size >= n) indicesCronologicos.map { volumeF[it] } else emptyList()
+                val timesOrdenado = indicesCronologicos.map { timesParaOrdenar[it] }
+                openF = openOrdenado; highF = highOrdenado; lowF = lowOrdenado; closeF = closeOrdenado
+                volumeF = volumeOrdenado; timesF = timesOrdenado
+            }
+        }
+
         val corte = max(0, n - 6000)
         atualizarDadosSemPrenderCamera(
             openF.subList(corte, n),
@@ -1507,7 +1558,7 @@ private fun sp(v: Float) = v * d * 0.96f
         // Preserva o histórico já anexado à esquerda (paginação) que a série nova ainda não contém:
         // sem isso, o sync de 6s descartaria todos os lotes antigos já carregados.
         val headKeep = if (temTimesNovos && times.isNotEmpty() && closes.isNotEmpty()) {
-            val primeiroNovo = candlesTimes!!.firstOrNull { it > 0L } ?: 0L
+            val primeiroNovo = candlesTimes!!.take(n).filter { it > 0L }.minOrNull() ?: 0L
             if (primeiroNovo > 0L) {
                 val idxHead = times.indexOfFirst { it >= primeiroNovo }
                 if (idxHead < 0) times.size else idxHead
@@ -1532,6 +1583,7 @@ private fun sp(v: Float) = v * d * 0.96f
         times = if (temTimesNovos) {
             times.subList(headIni, headKeep) + candlesTimes!!.subList(corte, n)
         } else emptyList()
+        garantirOrdemCrescenteInterna()
         fonte = fonteNome.orEmpty()
         rotuloTf = timeframeRotulo.orEmpty()
         // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
@@ -1549,16 +1601,25 @@ private fun sp(v: Float) = v * d * 0.96f
 
     private fun clampOffset() {
         val n = closes.size
-        if (offsetXCandles == -8f) return // sentinela "Ao Vivo" (margem futura fixa) nunca é clampada
+        if (!offsetXCandles.isFinite()) offsetXCandles = 0f
         if (n <= 0) {
             offsetXCandles = 0f
             return
         }
-        if (!offsetXCandles.isFinite()) offsetXCandles = 0f
-        val vis = visibleCountFloat.coerceIn(10f, max(12, n.coerceAtMost(500)).toFloat())
-        val maxPassado = (n - vis).coerceAtLeast(0f)
-        val maxFuturo = -(vis * 0.45f)
-        offsetXCandles = offsetXCandles.coerceIn(maxFuturo, maxPassado)
+
+        val maxVis = max(12, n.coerceAtMost(500)).toFloat().coerceAtLeast(12f)
+        val minVis = 10f
+        if (!visibleCountFloat.isFinite()) {
+            visibleCountFloat = maxVis
+        } else {
+            visibleCountFloat = visibleCountFloat.coerceIn(minVis, maxVis)
+        }
+
+        if (offsetXCandles == -8f) return // sentinela "Ao Vivo" (margem futura fixa)
+        val vis = visibleCountFloat.coerceIn(minVis, maxVis)
+        val minOff = -(vis * 0.45f)
+        val maxOff = (n - vis).coerceAtLeast(0f)
+        offsetXCandles = offsetXCandles.coerceIn(minOff, maxOff)
     }
 
     /** Dispara o carregamento do lote anterior ao encostar perto da borda esquerda (uma vez por timestamp). */
@@ -1567,7 +1628,7 @@ private fun sp(v: Float) = v * d * 0.96f
         val (inicioAtual, _) = janela()
         val primeiroTs = times.firstOrNull() ?: 0L
         if (inicioAtual <= 50 && primeiroTs > 0L && !carregandoMaisHistorico &&
-            primeiroTs != ultimoTimestampSolicitado && closes.size < 6000
+            primeiroTs != ultimoTimestampSolicitado && closes.size in 60 until 6000
         ) {
             carregandoMaisHistorico = true
             ultimoTimestampSolicitado = primeiroTs
@@ -1575,9 +1636,27 @@ private fun sp(v: Float) = v * d * 0.96f
         }
     }
 
+    /** Garante times[0] mais antigo -> times.last() mais recente, mantendo todos os arrays alinhados. */
+    private fun garantirOrdemCrescenteInterna() {
+        val n = opens.size
+        if (n < 2 || highs.size != n || lows.size != n || closes.size != n || times.size != n) return
+        val indicesCronologicos = (0 until n).sortedBy { times[it] }
+        if (indicesCronologicos == (0 until n).toList()) return
+
+        val volumesAlinhados = volumes.size == n
+        opens = indicesCronologicos.map { opens[it] }
+        highs = indicesCronologicos.map { highs[it] }
+        lows = indicesCronologicos.map { lows[it] }
+        closes = indicesCronologicos.map { closes[it] }
+        volumes = if (volumesAlinhados) indicesCronologicos.map { volumes[it] } else volumes
+        times = indicesCronologicos.map { times[it] }
+    }
+
     /**
-     * Anexa candles antigos (epoch ms, como `times`) à esquerda preservando a câmera:
-     * o offset é medido a partir da direita, então antepor não desloca o que está sendo visto.
+     * Anexa candles antigos à esquerda preservando a câmera: ordena o lote por timestamp
+     * crescente (s/ms normalizados), mantém só ts < primeiro atual e capa em 6.000 cortando
+     * o passado mais distante. Como as posições são medidas a partir da direita
+     * (n - idx), antepor NÃO desloca o candle em análise — offsetXCandles fica intacto.
      * Chamadas com lista vazia apenas liberam a trava de carregamento.
      */
     fun anexarCandlesPassadosNoInicio(
@@ -1589,42 +1668,66 @@ private fun sp(v: Float) = v * d * 0.96f
         antTimes: List<Long>
     ) {
         carregandoMaisHistorico = false
-        if (antClose.isEmpty() || closes.isEmpty()) return
-        val primeiroAtual = times.firstOrNull() ?: return
-        val nAnt = minOf(antOpen.size, antHigh.size, antLow.size, antClose.size)
+        if (antClose.isEmpty() || times.isEmpty() || closes.isEmpty()) return
 
-        val addOpen = ArrayList<Double>(); val addHigh = ArrayList<Double>()
-        val addLow = ArrayList<Double>(); val addClose = ArrayList<Double>()
-        val addVol = ArrayList<Double>(); val addTimes = ArrayList<Long>()
-        val indicesOrdenados = (0 until nAnt).filter { i ->
-            val ts = antTimes.getOrElse(i) { 0L }
-            ts > 0L && ts < primeiroAtual
-        }.sortedBy { antTimes.getOrElse(it) { 0L } }
-        for (i in indicesOrdenados) {
-            val ts = antTimes[i]
-            addOpen += antOpen[i]; addHigh += antHigh[i]; addLow += antLow[i]
-            addClose += antClose[i]
-            addVol += antVol.getOrElse(i) { 0.0 }
-            addTimes += ts
+        val primeiroAtualRaw = times.first()
+        val primeiroAtualMs = if (primeiroAtualRaw in 1..9_999_999_999L) primeiroAtualRaw * 1000L else primeiroAtualRaw
+
+        data class Velha(val t: Long, val o: Double, val h: Double, val l: Double, val c: Double, val v: Double)
+        val nAnt = minOf(antOpen.size, antHigh.size, antLow.size, antClose.size, antTimes.size)
+        val lote = ArrayList<Velha>(nAnt)
+        for (i in 0 until nAnt) {
+            val rawT = antTimes[i]
+            val tMs = if (rawT in 1..9_999_999_999L) rawT * 1000L else rawT
+            if (tMs <= 0L || tMs >= primeiroAtualMs) continue
+            val c = antClose[i]
+            if (!c.isFinite() || c <= 0.0) continue
+            lote.add(
+                Velha(
+                    t = tMs,
+                    o = antOpen[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    h = antHigh[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    l = antLow[i].takeIf { it.isFinite() && it > 0.0 } ?: c,
+                    c = c,
+                    v = antVol.getOrElse(i) { 0.0 }.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                )
+            )
         }
-        if (addClose.isEmpty()) return
+
+        val ordenadas = lote.sortedBy { it.t }.distinctBy { it.t }
+        if (ordenadas.isEmpty()) return
 
         val volAlinhado = volumes.size >= closes.size && closes.isNotEmpty()
-        val totalNovo = addClose.size + closes.size
-        val dropHead = max(0, totalNovo - 6000)
-        val de = minOf(dropHead, addClose.size)
-        val inseridos = addClose.size - de
-        opens = addOpen.subList(de, addClose.size) + opens
-        highs = addHigh.subList(de, addClose.size) + highs
-        lows = addLow.subList(de, addClose.size) + lows
-        closes = addClose.subList(de, addClose.size) + closes
-        volumes = if (volAlinhado) {
-            addVol.subList(de, addClose.size) + volumes
-        } else emptyList()
-        times = addTimes.subList(de, addClose.size) + times
+        val novoOpen = ArrayList<Double>(ordenadas.size + opens.size)
+        val novoHigh = ArrayList<Double>(ordenadas.size + highs.size)
+        val novoLow = ArrayList<Double>(ordenadas.size + lows.size)
+        val novoClose = ArrayList<Double>(ordenadas.size + closes.size)
+        val novoVol = ArrayList<Double>(ordenadas.size + volumes.size)
+        val novoTimes = ArrayList<Long>(ordenadas.size + times.size)
+
+        for (v in ordenadas) {
+            novoOpen.add(v.o); novoHigh.add(v.h); novoLow.add(v.l)
+            novoClose.add(v.c); novoVol.add(v.v); novoTimes.add(v.t)
+        }
+        novoOpen.addAll(opens); novoHigh.addAll(highs); novoLow.addAll(lows)
+        novoClose.addAll(closes)
+        if (volAlinhado) novoVol.addAll(volumes)
+        novoTimes.addAll(times)
+
+        // Limita em 6.000 candles descartando apenas os mais antigos (índice 0), nunca o presente.
+        val excesso = (novoClose.size - 6000).coerceAtLeast(0)
+        opens = if (excesso > 0) novoOpen.subList(excesso, novoOpen.size).toList() else novoOpen
+        highs = if (excesso > 0) novoHigh.subList(excesso, novoHigh.size).toList() else novoHigh
+        lows = if (excesso > 0) novoLow.subList(excesso, novoLow.size).toList() else novoLow
+        closes = if (excesso > 0) novoClose.subList(excesso, novoClose.size).toList() else novoClose
+        volumes = when {
+            !volAlinhado -> emptyList()
+            excesso > 0 -> novoVol.subList(excesso, novoVol.size).toList()
+            else -> novoVol
+        }
+        times = if (excesso > 0) novoTimes.subList(excesso, novoTimes.size).toList() else novoTimes
+
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses = closes } catch (_: Exception) {}
-        // Os índices antigos deslocam +inseridos; sem compensar o offset a câmera pula de candle.
-        offsetXCandles += inseridos.toFloat()
         clampOffset()
         invalidarCacheCalorLateral()
     }
@@ -1708,12 +1811,21 @@ private fun sp(v: Float) = v * d * 0.96f
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
         if (n <= 0) return 0 to 0
+        if (n == 1) return 0 to 1
         clampOffset()
-        val visInt = kotlin.math.ceil(visibleCountFloat.toDouble()).toInt().coerceIn(2, max(2, n))
-        val fimDesejado = kotlin.math.ceil((n - offsetXCandles).toDouble()).toInt() + 1
+
+        val safeVisibleCountFloat = if (visibleCountFloat.isFinite()) {
+            visibleCountFloat
+        } else {
+            max(12, n.coerceAtMost(500)).toFloat()
+        }
+        val safeOffsetXCandles = if (offsetXCandles.isFinite()) offsetXCandles else 0f
+        val visInt = kotlin.math.ceil(safeVisibleCountFloat.toDouble()).toInt().coerceIn(2, max(2, n))
+        val fimDesejado = kotlin.math.ceil((n - safeOffsetXCandles).toDouble()).toInt() + 1
         val fim = fimDesejado.coerceIn(2, max(2, n))
         val inicio = (fim - visInt - 2).coerceIn(0, (fim - 2).coerceAtLeast(0))
-        return inicio to fim
+        // Garantia dura: nenhuma janela degenerada durante pan/pinch pode suprimir o onDraw.
+        return inicio.coerceAtLeast(0).coerceAtMost((fim - 2).coerceAtLeast(0)) to fim
     }
 
     private fun slotWidth(): Float {
@@ -1773,6 +1885,20 @@ private fun sp(v: Float) = v * d * 0.96f
         return out
     }
 
+    // Cache Zero-GC das EMAs da árvore de legendas: durante pan/pinch os closes não mudam,
+    // então recalcular 3 séries de até 6.000 itens a cada frame é desperdício puro.
+    private var emaCacheChave: String = ""
+    private val emaCachePorPeriodo = HashMap<Int, List<Double>>(4)
+
+    private fun emaCached(periodo: Int): List<Double> {
+        val chave = "${closes.size}_${closes.firstOrNull()}_${closes.lastOrNull()}"
+        if (chave != emaCacheChave) {
+            emaCacheChave = chave
+            emaCachePorPeriodo.clear()
+        }
+        return emaCachePorPeriodo.getOrPut(periodo) { ema(closes, periodo) }
+    }
+
         /** Não expande por conta própria; respeita EXACTLY/AT_MOST do pai (altura fixa no Terminal). */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -1792,9 +1918,26 @@ private fun sp(v: Float) = v * d * 0.96f
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        // Blindagem de estado: NaN/Infinity de pinch/pan rápido nunca chega aos cálculos abaixo.
+        val nTotalSeg = closes.size
+        val maxVisSeg = max(12, nTotalSeg.coerceAtMost(500)).toFloat()
+        if (!visibleCountFloat.isFinite() || visibleCountFloat < 6f) {
+            visibleCountFloat = min(65, nTotalSeg).toFloat().coerceAtLeast(6f)
+        } else {
+            visibleCountFloat = visibleCountFloat.coerceIn(6f, maxVisSeg)
+        }
+        if (!zoomVertical.isFinite() || zoomVertical <= 0.05f) zoomVertical = 1f
+        else zoomVertical = zoomVertical.coerceIn(0.15f, 12f)
+        if (!offsetYPreco.isFinite()) offsetYPreco = 0f
+        if (!offsetXCandles.isFinite()) offsetXCandles = 0f
+
         val tema = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual }.getOrNull()
         val isLightTheme = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
         val corFundo = if (isLightTheme) Color.parseColor("#FFFFFF") else Color.parseColor("#0B1220")
+        if (corFundo != ultimoFundoAplicado) {
+            ultimoFundoAplicado = corFundo
+            setBackgroundColor(corFundo)
+        }
         val corGrade = if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B")
         val corEixo = if (isLightTheme) Color.parseColor("#F8FAFC") else Color.parseColor("#070D17")
         // Contraste do cabeçalho/OHLC/eixo de tempo: escuro no tema claro, claro no tema escuro.
@@ -1816,6 +1959,7 @@ private fun sp(v: Float) = v * d * 0.96f
         canvas.drawRoundRect(rectTmp, dp(10f), dp(10f), bordaFramePaint)
 
         if (closes.size < 2) {
+            android.util.Log.w("MiniChartView", "onDraw sem candles: symbol=$symbol size=${closes.size} emGesto=$emGestoToque")
             canvas.drawText(symbol, padLeft, dp(24f), textPaint)
             canvas.drawText("SEM DADOS DE CANDLES", padLeft, h / 2f - dp(6f), emptyTitlePaint)
             canvas.drawText("Verifique a conexao e toque em ATUALIZAR.", padLeft, h / 2f + dp(14f), smallPaint)
@@ -2136,6 +2280,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 val idx = inicio + i
                 if (idx !in closes.indices) continue
                 val x = xOfIdx(idx)
+                // Zero-GC: vela fora da área visível nem pavio nem corpo desenha (zoom-out amplo).
+                if (x + corpoW < padLeft || x - corpoW > right) continue
                 val yo = yOf(opens[idx]); val yc = yOf(closes[idx])
                 val yh = yOf(highs[idx]); val yl = yOf(lows[idx])
                 val alta = closes[idx] >= opens[idx]
@@ -2269,7 +2415,8 @@ private fun sp(v: Float) = v * d * 0.96f
         } catch (_: Exception) {}
 
         var idxFocoCross = -1
-        if (mostrarCrosshair && crosshairX >= padLeft && crosshairX <= right) {
+        // Crosshair isolado: qualquer erro aqui nunca apaga velas/estudos já desenhados.
+        if (mostrarCrosshair && crosshairX.isFinite() && crosshairY.isFinite() && crosshairX >= padLeft && crosshairX <= right) runCatching {
             val cx = crosshairX.coerceIn(padLeft, right)
             val cy = crosshairY.coerceIn(topo, volumeBottom)
             canvas.drawLine(cx, topo, cx, volumeBottom, crosshairPaint)
@@ -2364,9 +2511,8 @@ private fun sp(v: Float) = v * d * 0.96f
         } catch (_: Exception) {}
 
         // Terminal institucional: heatmap DOM/liquidez + sinais estruturais + supply/demand.
-        // Durante o gesto (arrasto/pinch/fling) pula a alocação pesada e mantém 120 FPS;
-        // ao parar, os sinais reaparecem no frame seguinte.
-        if (!emGestoToque && flingScroller.isFinished) try {
+        // Conteúdo permanece visível durante arrasto/pinch/fling; emGestoToque não oculta indicadores.
+        try {
             val candlesJanela = ArrayList<FloatArray>((fimDados - inicio).coerceAtLeast(0))
             var ci = inicio
             var primeiroReal = inicio
@@ -2557,6 +2703,79 @@ private fun sp(v: Float) = v * d * 0.96f
         val ohlc = "O ${fmtPrice(opens[foco])}  H ${fmtPrice(highs[foco])}  L ${fmtPrice(lows[foco])}  C ${fmtPrice(closes[foco])}"
         canvas.drawText(ohlc, padLeft, dp(55f), ohlcPaint)
         } // fim else cabeçalho completo (3 linhas)
+
+        // ---------------- Árvore Dobrável de Indicadores (estilo MEXC: ▾ EMA / ▾ VOL) ----------------
+        run {
+            val yBaseArvore = topo + dp(6f)
+            val xArvore = padLeft + dp(2f)
+            val corSeta = if (isLightAxis) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
+            val seta = if (legendaArvoreExpandida) "▾" else "▸"
+
+            val ema9On = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") }.getOrDefault(false)
+            val ema21On = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(false)
+            val ema200On = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200") }.getOrDefault(false)
+            val temEma = ema9On || ema21On || ema200On
+
+            if (temEma || temVolume || rsiAtivo || macdAtivo) {
+                val tipoOrigSmall = smallPaint.typeface
+                val tamOrigSmall = smallPaint.textSize
+                val corOrigSmall = smallPaint.color
+                smallPaint.textSize = sp(8.2f)
+                smallPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                var yLinha = yBaseArvore + dp(9f)
+                var maxLargArvore = dp(90f)
+
+                if (!legendaArvoreExpandida) {
+                    val resumo = buildString {
+                        append(seta).append(" ")
+                        if (temEma) append("EMA ")
+                        if (temVolume) append("VOL ")
+                        if (rsiAtivo) append("RSI ")
+                        if (macdAtivo) append("MACD")
+                    }.trim()
+                    smallPaint.color = corSeta
+                    canvas.drawText(resumo, xArvore, yLinha, smallPaint)
+                    maxLargArvore = max(maxLargArvore, smallPaint.measureText(resumo) + dp(12f))
+                    legendaArvoreRect.set(xArvore - dp(4f), yBaseArvore, xArvore + maxLargArvore, yLinha + dp(6f))
+                } else {
+                    if (temEma) {
+                        val e9 = if (ema9On) emaCached(9).getOrElse(foco) { closes[foco] } else null
+                        val e21 = if (ema21On) emaCached(21).getOrElse(foco) { closes[foco] } else null
+                        val e200 = if (ema200On) emaCached(200).getOrElse(foco) { closes[foco] } else null
+                        val txtEma = buildString {
+                            append("$seta EMA ")
+                            if (e9 != null) append("EMA9:${fmtPrice(e9)}  ")
+                            if (e21 != null) append("EMA21:${fmtPrice(e21)}  ")
+                            if (e200 != null) append("EMA200:${fmtPrice(e200)}")
+                        }.trim()
+                        smallPaint.color = if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
+                        canvas.drawText(txtEma, xArvore, yLinha, smallPaint)
+                        maxLargArvore = max(maxLargArvore, smallPaint.measureText(txtEma) + dp(12f))
+                        yLinha += dp(12f)
+                    }
+                    if (temVolume && volumes.isNotEmpty()) {
+                        val vFoco = volumes.getOrElse(foco) { 0.0 }
+                        fun mediaVol(p: Int): Double {
+                            val ini = max(0, foco - p + 1)
+                            var s = 0.0
+                            for (k in ini..foco) s += volumes.getOrElse(k) { 0.0 }
+                            return s / (foco - ini + 1).coerceAtLeast(1)
+                        }
+                        val txtVol = "$seta VOL:${fmtVolume(vFoco)}  MA(5):${fmtVolume(mediaVol(5))}  MA(10):${fmtVolume(mediaVol(10))}  MA(20):${fmtVolume(mediaVol(20))}"
+                        smallPaint.color = if (isLightAxis) Color.parseColor("#6D28D9") else Color.parseColor("#A855F7")
+                        canvas.drawText(txtVol, xArvore, yLinha, smallPaint)
+                        maxLargArvore = max(maxLargArvore, smallPaint.measureText(txtVol) + dp(12f))
+                        yLinha += dp(6f)
+                    }
+                    legendaArvoreRect.set(xArvore - dp(4f), yBaseArvore, xArvore + maxLargArvore, yLinha)
+                }
+                smallPaint.typeface = tipoOrigSmall
+                smallPaint.textSize = tamOrigSmall
+                smallPaint.color = corOrigSmall
+            } else {
+                legendaArvoreRect.setEmpty()
+            }
+        }
 
         // ---------------- Legenda EMA (toque liga/desliga) ----------------
         // No modo compacto XM a linha única substitui legenda/chips para não colidir.

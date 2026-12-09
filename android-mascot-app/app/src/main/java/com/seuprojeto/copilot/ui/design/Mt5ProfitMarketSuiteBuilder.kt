@@ -424,7 +424,13 @@ object Mt5ProfitMarketSuiteBuilder {
         // =========================================================================
         // 1. TOPO ESTILO PROFIT MOBILE + METATRADER 5 (BOLETA ANALÍTICA + GRÁFICO)
         // =========================================================================
-        val cardChart = criarCardDark(context, "#1E3A8A")
+        val cardChart = criarCardDark(context, "#1E3A8A").apply {
+            // Container do gráfico nunca captura toque/ripple: quem recebe o gesto é o chartView.
+            isClickable = false
+            isFocusable = false
+            foreground = null
+            stateListAnimator = null
+        }
 
         val painelCamadasAtivas = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -518,10 +524,6 @@ object Mt5ProfitMarketSuiteBuilder {
         rowTopTools.addView(pillAcao("Ferramentas", "#00E676") {
             abrirPainelDesenhoAvancado(context, chartView)
         })
-        rowTopTools.addView(pillAcao("VPVR", "#FACC15") {
-            ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
-            chartView.postInvalidate(); chartView.invalidate()
-        })
         rowTopTools.addView(pillAcao("Indicadores", "#FACC15") {
             abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
         })
@@ -549,7 +551,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 chartView = chartView,
                 simboloAtual = obterAtivoFocado(context),
                 onTrocarTimeframe = onTrocarTimeframe,
-                onAbrirIndicadores = { TradingViewProWorkspaceEngine.abrirModalIndicadoresTv(context) { chartView.invalidarCacheCalorLateral() } },
+                onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral() } },
                 onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
                 onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
             )
@@ -604,67 +606,275 @@ object Mt5ProfitMarketSuiteBuilder {
         scrollTfs.addView(rowTfs)
         cardChart.addView(scrollTfs)
 
-        // Barra de ferramentas de estudo grafico (Mira, Tendencia, Linha, Caixa, Fibo)
+        // Barra unificada estilo XM/MEXC (compacta, sem fila gigante de 23 botões soltos)
         run {
-            val rowDraw = LinearLayout(context).apply {
+            val scrollBarUnificada = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                setPadding(0, dp(context, 2), 0, dp(context, 4))
+            }
+            val barRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, dp(context, 4))
             }
-            val drawBtns = mutableListOf<TextView>()
-            fun pintarDraw() {
-                drawBtns.forEach { b ->
-                    val f = b.tag as? FerramentaEstudoGrafico
-                    val ativo = f != null && ChartInteractiveDrawingToolsEngine.ferramentaAtiva == f
-                    b.setTextColor(if (ativo) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textSecondary())
-                    b.background = GradientDrawable().apply {
-                        cornerRadius = dp(context, 6).toFloat()
-                        setColor(if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#101827"))
-                        setStroke(1, if (ativo) Color.parseColor("#00E5FF") else Color.parseColor("#24324D"))
+
+            fun mkChipBar(rotulo: String, destaque: Boolean = false): TextView = TextView(context).apply {
+                text = rotulo
+                textSize = 10f
+                maxLines = 1
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(if (destaque) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(context, 6).toFloat()
+                    setColor(if (destaque) Color.parseColor("#00E5FF") else Color.parseColor("#111827"))
+                    setStroke(1, if (destaque) Color.parseColor("#00E5FF") else Color.parseColor("#24324D"))
+                }
+                setPadding(dp(context, 9), dp(context, 5), dp(context, 9), dp(context, 5))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, dp(context, 5), 0) }
+            }
+
+            fun abrirMenuGrupo(anchor: View, titulo: String, itens: List<Pair<String, FerramentaEstudoGrafico>>, onSel: () -> Unit) {
+                val popBox = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(context, 8).toFloat()
+                        setColor(Color.parseColor("#181C27"))
+                        setStroke(1, Color.parseColor("#2E3446"))
+                    }
+                    setPadding(0, dp(context, 6), 0, dp(context, 6))
+                }
+                popBox.addView(TextView(context).apply {
+                    text = titulo
+                    textSize = 9.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#848E9C"))
+                    setPadding(dp(context, 12), dp(context, 4), dp(context, 12), dp(context, 4))
+                })
+                var pop: android.widget.PopupWindow? = null
+                for ((nome, tool) in itens) {
+                    popBox.addView(TextView(context).apply {
+                        text = nome
+                        textSize = 11.5f
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(context, 12), dp(context, 7), dp(context, 16), dp(context, 7))
+                        setOnClickListener {
+                            pop?.dismiss()
+                            ChartInteractiveDrawingToolsEngine.selecionarFerramenta(tool)
+                            onSel()
+                            chartView.invalidate()
+                        }
+                    })
+                }
+                pop = android.widget.PopupWindow(popBox, dp(context, 215), LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+                    elevation = dp(context, 8).toFloat()
+                    showAsDropDown(anchor, 0, dp(context, 4))
+                }
+            }
+
+            lateinit var btnCursor: TextView
+            lateinit var btnLinhas: TextView
+            lateinit var btnFiboSmc: TextView
+            lateinit var btnOrdens: TextView
+            lateinit var btnIma: TextView
+            lateinit var btnDisplay: TextView
+
+            fun atualizarEstadosBarra() {
+                val f = ChartInteractiveDrawingToolsEngine.ferramentaAtiva
+                val grupoLinhas = setOf(
+                    FerramentaEstudoGrafico.MIRA_OHLC, FerramentaEstudoGrafico.REGUA,
+                    FerramentaEstudoGrafico.TEXTO_CALLOUT,
+                    FerramentaEstudoGrafico.LINHA_TENDENCIA, FerramentaEstudoGrafico.RAIO_TENDENCIA,
+                    FerramentaEstudoGrafico.LINHA_ESTENDIDA, FerramentaEstudoGrafico.LINHA_INFO,
+                    FerramentaEstudoGrafico.ANGULO_TENDENCIA, FerramentaEstudoGrafico.LINHA_HORIZONTAL,
+                    FerramentaEstudoGrafico.RAIO_HORIZONTAL, FerramentaEstudoGrafico.LINHA_VERTICAL,
+                    FerramentaEstudoGrafico.CRUZ_POSICAO, FerramentaEstudoGrafico.SETA_DIRECAO
+                )
+                val grupoOrdens = setOf(FerramentaEstudoGrafico.POSICAO_LONG, FerramentaEstudoGrafico.POSICAO_SHORT)
+
+                fun aplicarAtivo(tv: TextView, on: Boolean) {
+                    tv.setTextColor(if (on) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
+                    (tv.background as? GradientDrawable)?.apply {
+                        setColor(if (on) Color.parseColor("#00E5FF") else Color.parseColor("#111827"))
+                        setStroke(1, if (on) Color.parseColor("#00E5FF") else Color.parseColor("#24324D"))
+                    }
+                }
+                aplicarAtivo(btnCursor, f == FerramentaEstudoGrafico.NAVEGAR)
+                aplicarAtivo(btnLinhas, f in grupoLinhas)
+                aplicarAtivo(btnOrdens, f in grupoOrdens)
+                aplicarAtivo(btnFiboSmc, f != FerramentaEstudoGrafico.NAVEGAR && f !in grupoLinhas && f !in grupoOrdens)
+                aplicarAtivo(btnIma, ChartInteractiveDrawingToolsEngine.snapMagneticoAtivo)
+            }
+
+            btnCursor = mkChipBar("↖ Cursor", true).apply {
+                setOnClickListener {
+                    ChartInteractiveDrawingToolsEngine.selecionarFerramenta(FerramentaEstudoGrafico.NAVEGAR)
+                    atualizarEstadosBarra(); chartView.invalidate()
+                }
+            }
+            btnLinhas = mkChipBar("╱ Linhas ▾").apply {
+                setOnClickListener { anchor ->
+                    abrirMenuGrupo(anchor, "LINHAS & VETORES", listOf(
+                        "✛  Mira OHLC" to FerramentaEstudoGrafico.MIRA_OHLC,
+                        "╱  Linha de Tendência" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
+                        "↗  Raio Estendido" to FerramentaEstudoGrafico.RAIO_TENDENCIA,
+                        "⇔  Linha Estendida" to FerramentaEstudoGrafico.LINHA_ESTENDIDA,
+                        "ℹ  Linha de Informação" to FerramentaEstudoGrafico.LINHA_INFO,
+                        "∠  Ângulo de Tendência" to FerramentaEstudoGrafico.ANGULO_TENDENCIA,
+                        "—  Linha Horizontal" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
+                        "→  Raio Horizontal" to FerramentaEstudoGrafico.RAIO_HORIZONTAL,
+                        "|  Linha Vertical" to FerramentaEstudoGrafico.LINHA_VERTICAL,
+                        "✛  Cruz de Posição" to FerramentaEstudoGrafico.CRUZ_POSICAO,
+                        "➤  Seta de Direção" to FerramentaEstudoGrafico.SETA_DIRECAO,
+                        "✛  Régua de Medição" to FerramentaEstudoGrafico.REGUA,
+                        "💬  Callout de Texto" to FerramentaEstudoGrafico.TEXTO_CALLOUT
+                    )) { atualizarEstadosBarra() }
+                }
+            }
+            btnFiboSmc = mkChipBar("☰ Fibo & SMC ▾").apply {
+                setOnClickListener { anchor ->
+                    abrirMenuGrupo(anchor, "FIBONACCI, CANAIS & SMC", listOf(
+                        "☰  Retração Fibonacci (OTE)" to FerramentaEstudoGrafico.FIBONACCI,
+                        "↗  Extensão Fibonacci 3P" to FerramentaEstudoGrafico.FIB_EXTENSAO,
+                        "◢  Leque de Fibonacci" to FerramentaEstudoGrafico.FIB_FAN,
+                        "∠  Leque de Gann" to FerramentaEstudoGrafico.GANN_FAN,
+                        "▭  Order Block / FVG 50%" to FerramentaEstudoGrafico.SMC_ORDER_BLOCK,
+                        "▭  Zona Oferta/Demanda" to FerramentaEstudoGrafico.RETANGULO_ZONA,
+                        "▦  Faixa de Preço/Tempo" to FerramentaEstudoGrafico.FAIXA_PRECO_TEMPO,
+                        "▥  Canal Paralelo" to FerramentaEstudoGrafico.CANAL_PARALELO,
+                        "≣  Canal de Regressão" to FerramentaEstudoGrafico.CANAL_REGRESSAO,
+                        "Ψ  Garfo de Andrews" to FerramentaEstudoGrafico.PITCHFORK_ANDREWS,
+                        "Ψ  Garfo de Schiff" to FerramentaEstudoGrafico.PITCHFORK_SCHIFF,
+                        "∿  VWAP Ancorado" to FerramentaEstudoGrafico.VWAP_ANCORADO,
+                        "∿  Ondas de Elliott (0-5)" to FerramentaEstudoGrafico.ONDAS_ELLIOTT,
+                        "◇  Padrão Harmônico XABCD" to FerramentaEstudoGrafico.PADRAO_XABCD
+                    )) { atualizarEstadosBarra() }
+                }
+            }
+            btnOrdens = mkChipBar("⇅ Ordem ▾").apply {
+                setOnClickListener { anchor ->
+                    abrirMenuGrupo(anchor, "PROJEÇÃO DE RISCO/RETORNO", listOf(
+                        "▲  Posição Comprada (Long)" to FerramentaEstudoGrafico.POSICAO_LONG,
+                        "▼  Posição Vendida (Short)" to FerramentaEstudoGrafico.POSICAO_SHORT
+                    )) { atualizarEstadosBarra() }
+                }
+            }
+            val btnIndicadores = mkChipBar("ƒx Indicadores").apply {
+                setOnClickListener {
+                    MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) {
+                        chartView.invalidarCacheCalorLateral()
                     }
                 }
             }
-            fun mkBtn(label: String, f: FerramentaEstudoGrafico?): TextView = TextView(context).apply {
-                text = label; tag = f; textSize = 9.5f; maxLines = 1
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
-            }
-            rowDraw.removeAllViews()
-            val ferramentas = listOf(
-                "Mira" to FerramentaEstudoGrafico.MIRA_OHLC,
-                "Tendencia" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
-                "Raio" to FerramentaEstudoGrafico.RAIO_TENDENCIA,
-                "Linha" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
-                "Caixa" to FerramentaEstudoGrafico.RETANGULO_ZONA,
-                "Fibo" to FerramentaEstudoGrafico.FIBONACCI,
-                "Canal" to FerramentaEstudoGrafico.CANAL_PARALELO,
-                "Régua" to FerramentaEstudoGrafico.REGUA,
-                "Compra" to FerramentaEstudoGrafico.POSICAO_LONG,
-                "Venda" to FerramentaEstudoGrafico.POSICAO_SHORT
-            )
-            for ((lbl, f) in ferramentas) {
-                val b = mkBtn(lbl, f)
-                b.setOnClickListener {
-                    ChartInteractiveDrawingToolsEngine.ferramentaAtiva =
-                        if (ChartInteractiveDrawingToolsEngine.ferramentaAtiva == f) FerramentaEstudoGrafico.NAVEGAR else f
-                    pintarDraw(); chartView.invalidate()
+            btnDisplay = mkChipBar("👁 Display ▾").apply {
+                setOnClickListener { anchor ->
+                    val popBox = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(context, 8).toFloat()
+                            setColor(Color.parseColor("#181C27"))
+                            setStroke(1, Color.parseColor("#2E3446"))
+                        }
+                        setPadding(0, dp(context, 6), 0, dp(context, 6))
+                    }
+                    data class ItemDisp(val rotulo: String, val get: () -> Boolean, val set: (Boolean) -> Unit)
+                    val itensDisp = listOf(
+                        ItemDisp("Calor Lateral", { chartView.mostrarCalorLateral }, { ativo ->
+                            chartView.mostrarCalorLateral = ativo
+                            chartView.invalidarCacheCalorLateral()
+                        }),
+                        ItemDisp("Liquidações no Gráfico", { TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES") }, { ativo ->
+                            TradingViewProWorkspaceEngine.setLiquidacoesAtivo(ativo)
+                            chartView.invalidarCacheCalorLateral()
+                        }),
+                        ItemDisp("Posições Abertas", { ChartInteractiveOrderLinesEngine.mostrarPosicoes }, { ChartInteractiveOrderLinesEngine.mostrarPosicoes = it }),
+                        ItemDisp("TP / SL Arrastável", { ChartInteractiveOrderLinesEngine.mostrarTpSl }, { ChartInteractiveOrderLinesEngine.mostrarTpSl = it }),
+                        ItemDisp("Countdown da Vela", { ChartInteractiveOrderLinesEngine.mostrarCountdownVela }, { ChartInteractiveOrderLinesEngine.mostrarCountdownVela = it })
+                    )
+                    lateinit var renderDisp: () -> Unit
+                    renderDisp = {
+                        popBox.removeAllViews()
+                        popBox.addView(TextView(context).apply {
+                            text = "DISPLAY"
+                            textSize = 9.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#848E9C"))
+                            setPadding(dp(context, 12), dp(context, 4), dp(context, 12), dp(context, 4))
+                        })
+                        for (item in itensDisp) {
+                            val ligado = item.get()
+                            popBox.addView(TextView(context).apply {
+                                text = (if (ligado) "☑  " else "☐  ") + item.rotulo
+                                textSize = 11.5f
+                                setTextColor(if (ligado) Color.WHITE else Color.parseColor("#848E9C"))
+                                setPadding(dp(context, 12), dp(context, 7), dp(context, 16), dp(context, 7))
+                                setOnClickListener {
+                                    item.set(!ligado)
+                                    renderDisp()
+                                    chartView.invalidate()
+                                }
+                            })
+                        }
+                    }
+                    renderDisp()
+                    android.widget.PopupWindow(popBox, dp(context, 215), LinearLayout.LayoutParams.WRAP_CONTENT, true).apply {
+                        elevation = dp(context, 8).toFloat()
+                        showAsDropDown(anchor, 0, dp(context, 4))
+                    }
                 }
-                drawBtns.add(b); rowDraw.addView(b)
             }
-            val btnDesfazer = mkBtn("Desfazer", null).apply {
+            btnIma = mkChipBar("🧲 Imã").apply {
+                setOnClickListener {
+                    ChartInteractiveDrawingToolsEngine.snapMagneticoAtivo =
+                        !ChartInteractiveDrawingToolsEngine.snapMagneticoAtivo
+                    atualizarEstadosBarra()
+                }
+            }
+            val btnLimpar = mkChipBar("🗑").apply {
+                setTextColor(Color.parseColor("#FF5252"))
+                setOnClickListener {
+                    val sim = obterAtivoFocado(context)
+                    if (!ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(sim)) {
+                        ChartInteractiveDrawingToolsEngine.limparEstudosDoSimbolo(sim)
+                    }
+                    ChartInteractiveDrawingToolsEngine.selecionarFerramenta(FerramentaEstudoGrafico.NAVEGAR)
+                    atualizarEstadosBarra(); chartView.invalidate()
+                }
+            }
+            val btnDesfazer = mkChipBar("↩ Desfazer").apply {
                 setOnClickListener {
                     ChartInteractiveDrawingToolsEngine.desfazerUltimoEstudo(obterAtivoFocado(context))
                     chartView.invalidate()
                 }
             }
-            val btnLimpar = mkBtn("Limpar", null).apply {
+            val btnTelaCheia = mkChipBar("⛶").apply {
                 setOnClickListener {
-                    ChartInteractiveDrawingToolsEngine.limparEstudosDoAtivo(obterAtivoFocado(context))
-                    ChartInteractiveDrawingToolsEngine.ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
-                    pintarDraw(); chartView.invalidate()
+                    ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(
+                        context = context,
+                        chartView = chartView,
+                        simboloAtual = obterAtivoFocado(context),
+                        onTrocarTimeframe = onTrocarTimeframe,
+                        onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral() } },
+                        onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
+                        onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
+                    )
                 }
             }
+            barRow.addView(btnCursor)
+            barRow.addView(btnLinhas)
+            barRow.addView(btnFiboSmc)
+            barRow.addView(btnOrdens)
+            barRow.addView(btnIndicadores)
+            barRow.addView(btnDisplay)
+            barRow.addView(btnIma)
+            barRow.addView(btnDesfazer)
+            barRow.addView(btnLimpar)
+            barRow.addView(btnTelaCheia)
+            scrollBarUnificada.addView(barRow)
+            atualizarEstadosBarra()
+            cardChart.addView(scrollBarUnificada)
+
             val rowEdicao = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -703,8 +913,6 @@ object Mt5ProfitMarketSuiteBuilder {
                 }
             }
             chartView.postDelayed(syncEdicao, 200L)
-            pintarDraw()
-            cardChart.addView(rowDraw)
             cardChart.addView(rowEdicao)
         }
 
@@ -1762,7 +1970,8 @@ object Mt5ProfitMarketSuiteBuilder {
                     setColor(tema.bgCard())
                     setStroke(dp(context, 2), tema.borderCard())
                 } else {
-                    setColor(Color.argb(185,12,19,36))
+                    // Opaco: fundo semi-transparente faz o HWUI descartar buffer da view filha no toque.
+                    setColor(Color.parseColor("#0C1324"))
                     setStroke(dp(context, 2), Color.parseColor(corBordaHex))
                 }
             }
