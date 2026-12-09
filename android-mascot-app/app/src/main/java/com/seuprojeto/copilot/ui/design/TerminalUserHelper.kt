@@ -28,7 +28,8 @@ object TerminalUserHelper {
         AtalhoTerminalUsuario("🔋 Sistema", "/sys", false),
         AtalhoTerminalUsuario("🧵 Processos", "/ps", false),
         AtalhoTerminalUsuario("🪟 Janela", "/window", false),
-        AtalhoTerminalUsuario("💾 Sessões", "/sessions", false)
+        AtalhoTerminalUsuario("💾 Sessões", "/sessions", false),
+        AtalhoTerminalUsuario("🚀 Projeto", "/projeto ", true)
     )
 
     fun gerarBoasVindasInterativa(apelidoUsuario: String): String {
@@ -103,7 +104,9 @@ object TerminalUserHelper {
         val known = listOf(
             "/help", "/models", "/mcp", "/rules", "/undo", "/compact", "/push", "/theme", "/sys", "/battery",
             "/script", "/setup", "/backup", "/stop", "/time", "/save", "/load", "/clean", "/ps", "/kill",
-            "/window", "/session", "/sessions", "/clone", "/build-apk", "/audio", "/fixtext", "/zip", "/tree", "/open", "/map"
+            "/window", "/session", "/sessions", "/clone", "/build-apk", "/audio", "/fixtext", "/zip", "/tree", "/open", "/map",
+            "/projeto", "/projetos", "/editar", "/codigo", "/ver", "/git", "/deploy", "/preview", "/swarm",
+            "/hash", "/base64", "/json", "/run", "/ssh"
         )
         if (known.any { c == it || c.startsWith("$it ") }) return null
         val token = c.substringBefore(' ')

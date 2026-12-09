@@ -39,7 +39,10 @@ object TerminalBottomDockBuilder {
         }
         campoInput.apply {
             hint = "Comando, /ajuda ou pergunte algo..."; textSize = 12.5f; setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary()); setHintTextColor(Color.parseColor("#64748B")); background = null; setPadding(dp(context, 10), dp(context, 6), dp(context, 8), dp(context, 6)); imeOptions = EditorInfo.IME_ACTION_SEND; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            maxLines = 1; isSingleLine = true
+            setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
+            setOnKeyListener { _, keyCode, event -> if (keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
         }
         val btnEnviar = TextView(context).apply {
             text = "Executar"; textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.parseColor("#04101C")); setPadding(dp(context, 13), dp(context, 7), dp(context, 13), dp(context, 7)); background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(Color.parseColor("#00E5FF")) }

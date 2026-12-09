@@ -51,7 +51,7 @@ object TermiusInspiredTerminalHub {
         val h = host.optString("host")
         val port = host.optInt("port", 22)
         val alvo = if (user.isNotBlank()) "$user@$h:$port" else "$h:$port"
-        val acoes = arrayOf("Testar conectividade SSH", "Copiar alvo", "Inserir /ssh ping", "Remover host")
+        val acoes = arrayOf("Testar conectividade SSH", "Copiar alvo", "Inserir /ssh ping", "Editar host", "Remover host")
         AlertDialog.Builder(context)
             .setTitle(label.ifBlank { alvo })
             .setItems(acoes) { _, i ->
@@ -63,7 +63,8 @@ object TermiusInspiredTerminalHub {
                         android.widget.Toast.makeText(context, "Host copiado.", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     2 -> onExecutarComando("/ssh $alvo")
-                    3 -> removerHost(context, host)
+                    3 -> abrirDialogoEditarHost(context, host)
+                    4 -> removerHost(context, host)
                 }
             }
             .setNegativeButton("Voltar", null)
@@ -125,16 +126,77 @@ object TermiusInspiredTerminalHub {
             .show()
     }
 
+    private fun mostrarMsgHost(context: Context, titulo: String, msg: String) {
+        // Handler na main thread funciona com qualquer Context (Activity, wrapper, dialog).
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                AlertDialog.Builder(context).setTitle(titulo).setMessage(msg).setPositiveButton("OK", null).show()
+            }
+        }
+    }
+
+    private fun abrirDialogoEditarHost(context: Context, hostAntigo: JSONObject) {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 16), dp(context, 8), dp(context, 16), 0) }
+        fun campoEd(hint: String, valor: String): EditText = EditText(context).apply {
+            this.hint = hint
+            setText(valor)
+            setTextColor(tema.textPrimary())
+            setHintTextColor(tema.textSecondary())
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 8).toFloat()
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
+            }
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
+        }
+        val nome = campoEd("Nome (ex: VPS Prod)", hostAntigo.optString("label"))
+        val user = campoEd("Usuário (ex: root)", hostAntigo.optString("user"))
+        val hostF = campoEd("Host/IP (ex: 1.2.3.4)", hostAntigo.optString("host"))
+        val portF = campoEd("Porta (padrão 22)", hostAntigo.optInt("port", 22).toString())
+        box.addView(nome); box.addView(user); box.addView(hostF); box.addView(portF)
+        AlertDialog.Builder(context)
+            .setTitle("Editar host SSH")
+            .setView(box)
+            .setPositiveButton("Salvar") { _, _ ->
+                val hNovo = hostF.text.toString().trim()
+                if (hNovo.isBlank() || hNovo.contains("..") || hNovo.contains(" ")) return@setPositiveButton
+                val arr = JSONArray()
+                carregarHosts(context).forEach { atual ->
+                    val mesmo = atual.optString("label") == hostAntigo.optString("label") &&
+                        atual.optString("host") == hostAntigo.optString("host") &&
+                        atual.optString("user") == hostAntigo.optString("user")
+                    if (mesmo) {
+                        arr.put(JSONObject().apply {
+                            put("label", nome.text.toString().trim().ifBlank { hNovo })
+                            put("user", user.text.toString().trim())
+                            put("host", hNovo)
+                            put("port", portF.text.toString().trim().toIntOrNull() ?: 22)
+                        })
+                    } else {
+                        arr.put(atual)
+                    }
+                }
+                salvarHosts(context, arr)
+                android.widget.Toast.makeText(context, "Host atualizado.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun testarHost(context: Context, host: String, port: Int) {
+        val hLimpo = host.trim()
+        if (hLimpo.isBlank() || hLimpo.contains("..") || hLimpo.contains(" ") || port !in 1..65535) {
+            mostrarMsgHost(context, "Teste de host", "⚠️ Host inválido: informe IP/hostname e porta válidos (sem espaços).")
+            return
+        }
         Thread {
             val msg = try {
-                Socket().use { s -> s.connect(InetSocketAddress(host, port), 5000); "✅ SSH/TCP acessível: $host:$port" }
+                Socket().use { s -> s.connect(InetSocketAddress(hLimpo, port), 5000); "✅ SSH/TCP acessível: $hLimpo:$port" }
             } catch (e: Exception) {
-                "⚠️ Sem conexão: $host:$port (${e.javaClass.simpleName})"
+                "⚠️ Sem conexão: $hLimpo:$port (${e.javaClass.simpleName})"
             }
-            (context as? android.app.Activity)?.runOnUiThread {
-                AlertDialog.Builder(context).setTitle("Teste de host").setMessage(msg).setPositiveButton("OK", null).show()
-            }
+            mostrarMsgHost(context, "Teste de host", msg)
         }.start()
     }
 

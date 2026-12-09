@@ -119,19 +119,25 @@ object TerminalLocalRuntimeAndPreviewEngine {
         chamarIa: suspend (systemPrompt: String, userPrompt: String) -> String
     ): String = coroutineScope {
         val arqJob = async {
-            runCatching {
-                chamarIa("Você é o Agente Arquiteto 2026. Defina em 4 tópicos objetivos a melhor arquitetura, stack e fluxo de dados.", tema)
-            }.getOrElse { "⚠️ Falha na resposta do Arquiteto: ${it.message.orEmpty().take(120)}" }
+            kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                runCatching {
+                    chamarIa("Você é o Agente Arquiteto 2026. Defina em 4 tópicos objetivos a melhor arquitetura, stack e fluxo de dados.", tema)
+                }.getOrElse { "⚠️ Falha na resposta do Arquiteto: ${it.message.orEmpty().take(120)}" }
+            } ?: "⏱️ Tempo limite excedido no Arquiteto (25s)."
         }
         val devJob = async {
-            runCatching {
-                chamarIa("Você é o Agente Engenheiro Principal 2026. Forneça o núcleo de implementação prática e otimizada.", tema)
-            }.getOrElse { "⚠️ Falha na resposta do Engenheiro: ${it.message.orEmpty().take(120)}" }
+            kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                runCatching {
+                    chamarIa("Você é o Agente Engenheiro Principal 2026. Forneça o núcleo de implementação prática e otimizada.", tema)
+                }.getOrElse { "⚠️ Falha na resposta do Engenheiro: ${it.message.orEmpty().take(120)}" }
+            } ?: "⏱️ Tempo limite excedido no Engenheiro (25s)."
         }
         val secJob = async {
-            runCatching {
-                chamarIa("Você é o Agente Auditor de Segurança & Performance 2026. Aponte riscos, edge cases e otimizações críticas.", tema)
-            }.getOrElse { "⚠️ Falha na resposta do Auditor: ${it.message.orEmpty().take(120)}" }
+            kotlinx.coroutines.withTimeoutOrNull(25_000L) {
+                runCatching {
+                    chamarIa("Você é o Agente Auditor de Segurança & Performance 2026. Aponte riscos, edge cases e otimizações críticas.", tema)
+                }.getOrElse { "⚠️ Falha na resposta do Auditor: ${it.message.orEmpty().take(120)}" }
+            } ?: "⏱️ Tempo limite excedido no Auditor (25s)."
         }
 
         val rArq = arqJob.await().trim().ifBlank { "Sem resposta." }

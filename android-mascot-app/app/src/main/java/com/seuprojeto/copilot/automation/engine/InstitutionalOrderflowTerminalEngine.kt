@@ -9,6 +9,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.widget.TextView
 import com.seuprojeto.copilot.data.memory.SafeReadingGuard
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -101,6 +103,19 @@ object InstitutionalOrderflowTerminalEngine {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
     private val rectTmp = RectF()
+
+    /**
+     * Trava altura/linhas de um TextView institucional: números nunca quebram nem
+     * empurram o layout; overflow é truncado e fonte monoespaçada evita re-medição.
+     */
+    fun configurarTextViewAlturaTravada(tv: TextView, linhasFixas: Int) {
+        tv.minLines = linhasFixas
+        tv.maxLines = linhasFixas
+        tv.isSingleLine = linhasFixas == 1
+        tv.ellipsize = TextUtils.TruncateAt.END
+        tv.includeFontPadding = false
+        tv.typeface = Typeface.create(Typeface.MONOSPACE, tv.typeface?.style ?: Typeface.NORMAL)
+    }
 
     fun iniciarStreamOrderflow(context: Context, simboloRaw: String, onUpdate: () -> Unit) {
         val base = normalizarBase(simboloRaw)
@@ -306,8 +321,17 @@ object InstitutionalOrderflowTerminalEngine {
 
     fun obterDomSnapshot(): List<NivelDom> = synchronized(niveisDom) { niveisDom.toList() }
     fun obterTradesSnapshot(): List<TradeExecutado> = synchronized(tradesRecentes) { tradesRecentes.toList() }
+    @Volatile private var clustersAtualizadosEmMs = 0L
+
     fun obterClustersSnapshot(): List<ClusterHeatmap> {
-        atualizarClustersHeatmap()
+        // Cache de 700ms: o onDraw do gráfico chama isto por frame e não deve
+        // reconstruir agrupamentos DOM+liquidações a cada desenho.
+        val agora = System.currentTimeMillis()
+        val vazio = synchronized(clustersHeatmap) { clustersHeatmap.isEmpty() }
+        if (vazio || agora - clustersAtualizadosEmMs >= 700L) {
+            atualizarClustersHeatmap()
+            clustersAtualizadosEmMs = agora
+        }
         return synchronized(clustersHeatmap) { clustersHeatmap.toList() }
     }
 
@@ -439,28 +463,47 @@ object InstitutionalOrderflowTerminalEngine {
         return Color.rgb(r, g, b)
     }
 
-    /** Resumo compacto do DOM real (@depth20) para o painel lateral da tela cheia. */
+    /** Resumo compacto do DOM real (@depth20). EXATAMENTE 8 linhas para altura fixa. */
     fun resumoDomCompacto(simboloRaw: String): String {
         val dom = obterDomSnapshot()
         val mid = precoMidDom
-        if (dom.isEmpty() || mid <= 0.0) return "DOM aguardando stream real..."
+        val sb = StringBuilder()
+        if (dom.isEmpty() || mid <= 0.0) {
+            sb.appendLine("Mid: ---  · Imbalance: 50%")
+            sb.appendLine("Bids: $0  · Asks: $0")
+            repeat(3) { sb.appendLine("BID --- · $0") }
+            sb.appendLine("ASK --- · $0")
+            sb.appendLine("ASK --- · $0")
+            sb.append("ASK --- · $0")
+            return sb.toString()
+        }
         val totalBidUsd = dom.sumOf { it.qtdBid * it.preco }
         val totalAskUsd = dom.sumOf { it.qtdAsk * it.preco }
-        val sb = StringBuilder()
-        sb.appendLine("Mid: ${String.format(Locale.US, "%,.2f", mid)} · Imbalance: $imbalancePctDom%")
+        sb.appendLine(String.format(Locale.US, "Mid: %,.2f · Imbalance: %d%%", mid, imbalancePctDom))
         sb.appendLine("Bids: ${formatarUsdCurto(totalBidUsd)} · Asks: ${formatarUsdCurto(totalAskUsd)}")
         val bidsTop = dom.filter { it.qtdBid > 0.0 }.sortedByDescending { it.preco }.take(3)
-        bidsTop.forEach { n ->
-            sb.appendLine("BID ${String.format(Locale.US, "%,.2f", n.preco)} · ${formatarUsdCurto(n.qtdBid * n.preco)}")
+        for (i in 0 until 3) {
+            val n = bidsTop.getOrNull(i)
+            if (n != null) {
+                sb.appendLine(String.format(Locale.US, "BID %,.2f · %s", n.preco, formatarUsdCurto(n.qtdBid * n.preco)))
+            } else {
+                sb.appendLine("BID --- · $0")
+            }
         }
         val asksTop = dom.filter { it.qtdAsk > 0.0 }.sortedBy { it.preco }.take(3)
-        asksTop.forEach { n ->
-            sb.appendLine("ASK ${String.format(Locale.US, "%,.2f", n.preco)} · ${formatarUsdCurto(n.qtdAsk * n.preco)}")
+        for (i in 0 until 3) {
+            val n = asksTop.getOrNull(i)
+            val linha = if (n != null) {
+                String.format(Locale.US, "ASK %,.2f · %s", n.preco, formatarUsdCurto(n.qtdAsk * n.preco))
+            } else {
+                "ASK --- · $0"
+            }
+            if (i < 2) sb.appendLine(linha) else sb.append(linha)
         }
-        return sb.toString().trim()
+        return sb.toString()
     }
 
-    /** Resumo de fluxo (@aggTrade reais) + liquidações reais priorizadas pelo ativo. */
+    /** Resumo de fluxo (@aggTrade reais) + liquidações reais. EXATAMENTE 6 linhas para altura fixa. */
     fun resumoFluxoELiquidacoes(simboloRaw: String): String {
         val trades = obterTradesSnapshot()
         val comprasUsd = trades.filter { it.isCompra }.sumOf { it.valorUsd }
@@ -469,20 +512,18 @@ object InstitutionalOrderflowTerminalEngine {
             RealtimeLiquidationRadarEngine.obterLiquidacoesPriorizadas(simboloRaw, 5)
         }.getOrDefault(emptyList())
         val sb = StringBuilder()
-        when {
-            trades.isNotEmpty() -> sb.appendLine("Compras: ${formatarUsdCurto(comprasUsd)} · Vendas: ${formatarUsdCurto(vendasUsd)} (${trades.size} trades)")
-            liqs.isNotEmpty() -> sb.appendLine("Últimas Liquidações Reais (${liqs.size})")
-            else -> sb.appendLine("Fluxo aguardando trades reais...")
-        }
-        if (liqs.isEmpty()) {
-            sb.append("Sem liquidações recentes (stream real)")
-        } else {
-            liqs.forEach { l ->
+        sb.appendLine("Compras: ${formatarUsdCurto(comprasUsd)} · Vendas: ${formatarUsdCurto(vendasUsd)} (${trades.size})")
+        for (i in 0 until 5) {
+            val l = liqs.getOrNull(i)
+            val linha = if (l != null) {
                 val ladoTxt = if (l.isLongLiq) "LONG LIQ" else "SHORT LIQ"
-                sb.appendLine("$ladoTxt ${l.simbolo} ${formatarUsdCurto(l.valorUsd)}")
+                "$ladoTxt ${l.simbolo} ${formatarUsdCurto(l.valorUsd)}"
+            } else {
+                if (i == 0 && liqs.isEmpty()) "Aguardando liquidações reais..." else "—"
             }
+            if (i < 4) sb.appendLine(linha) else sb.append(linha)
         }
-        return sb.toString().trim()
+        return sb.toString()
     }
 
     private fun formatarUsdCurto(v: Double): String = when {

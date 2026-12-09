@@ -33,43 +33,6 @@ object CicloTrabalho {
     private const val INTERVALO_SWIPE_MS = 28_000L
     private const val COOLDOWN_REABRIR_MS = 120_000L
 
-    // Seções que o copilot procura e aprende sozinho
-    private val SECOES = listOf(
-        "missão", "missões", "missao", "missoes", "tarefa", "tarefas", "ganhar", "ganhe",
-        "ganhos", "recompensa", "recompensas", "centro de tarefas", "central de tarefas",
-        "caixa", "caixinha", "baú", "bau", "presente", "check-in", "checkin", "diário",
-        "diario", "daily", "bônus", "bonus", "moedas", "gold"
-    )
-    private val COLETAR = listOf(
-        "coletar", "receber", "resgatar", "reivindicar", "claim", "collect", "pegar",
-        "obter", "pronto", "done", "completed", "concluído", "concluido", "retirar"
-    )
-    private val ASSISTIR = listOf(
-        "assistir", "ver vídeo", "ver video", "watch video", "reproduzir", "watch"
-    )
-    private val PERIGOSOS = listOf(
-        "instalar", "baixar", "download", "comprar", "pagar", "depositar", "sacar",
-        "saque", "apagar", "excluir", "sair", "logout", "desconectar", "login",
-        "senha", "compartilhar", "compartilhe", "share", "configurações", "configuracoes", "cupom",
-        "whatsapp", "telegram", "jogar", "jogo", "minigame", "mini game", "game",
-        "aposta", "apostar", "roleta", "sorteio", "recarregar", "aplicar",
-        "abrir", "abrir app", "prosseguir", "autorizar", "recusar",
-        "convite", "convidar", "convide", "indicar", "indique", "enviar", "send",
-        "link", "copiar", "colar", "mensagem", "amigo", "amigos"
-    )
-
-    /** Botões que avançam uma missão (assistir vídeo para acelerar é o principal). */
-    private val ACOES_MISSAO = listOf(
-        "assistir", "ver vídeo", "ver video", "watch", "continuar", "acelerar",
-        "fazer", "ir para", "começar", "comecar", "iniciar", "obter", "participar"
-    )
-
-    // Missões: valores em dinheiro/moedas e progresso "3/10" ou "30%"
-    private val VALOR_RE = Regex(
-        """(?i)(r\$\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:k|mil)?\s*(?:golds?|moedas?|pontos?|coins?|diamantes?))"""
-    )
-    private val PROGRESSO_RE = Regex("""(\d{1,4})\s*(?:[/·]\s*|\s+de\s+)(\d{1,4})""", RegexOption.IGNORE_CASE)
-    private val PORCENTO_RE = Regex("""(\d{1,3})\s*%""")
     private val PACOTES_PROIBIDOS = listOf(
         "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
         "org.telegram.messenger.web", "com.instagram.android", "com.facebook.katana",
@@ -77,7 +40,13 @@ object CicloTrabalho {
         "com.samsung.android.messaging", "com.twitter.android", "com.snapchat.android"
     )
 
-    private fun p(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun p(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun reciclarRaiz(node: android.view.accessibility.AccessibilityNodeInfo?) {
+        if (node == null || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) return
+        @Suppress("DEPRECATION")
+        runCatching { node.recycle() }
+    }
 
     /**
      * Build novo instalado = contadores zerados (mede só o turno atual).
@@ -254,6 +223,7 @@ object CicloTrabalho {
         // Humano em app pessoal/mídia (YouTube, música, etc.): não interfere nem reabre apps.
         val raiz = svc.rootInActiveWindow
         val pkg = raiz?.packageName?.toString()
+        reciclarRaiz(raiz)
         if (pkg != null && AdSweeper.ehAppPessoal(pkg)) {
             if (ativo(ctx)) parar(ctx, "app pessoal em uso")
             p(ctx).edit().putString("motivo_pausa", "app pessoal em uso").apply()

@@ -41,6 +41,21 @@ object TerminalCodingAndGitDeployEngine {
         val cmd = entradaRaw.trim()
         val low = cmd.lowercase(Locale.US)
 
+        if (low == "/projeto list" || low == "/projetos") {
+            val ws = obterWorkspace(appCtx)
+            val dirs = ws.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.map { it.name }.orEmpty()
+            val atual = obterProjetoAtivoDir(appCtx).name
+            return if (dirs.isEmpty()) "Nenhum projeto criado ainda. Use: /projeto <nome> <web|python|kotlin|mql5>"
+            else "📁 Projetos no Workspace (ativo: $atual):\n" + dirs.joinToString("\n") { if (it == atual) "  ▶ $it" else "  • $it" }
+        }
+        if (low.startsWith("/projeto usar ")) {
+            val alvoNome = cmd.substringAfter("usar ").trim().replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val dirProj = File(obterWorkspace(appCtx), alvoNome)
+            if (!dirProj.exists() || !dirProj.isDirectory) return "⚠️ Projeto '$alvoNome' não encontrado."
+            appCtx.getSharedPreferences(PREFS_DEV, Context.MODE_PRIVATE).edit().putString("projeto_ativo", alvoNome).apply()
+            return "✅ Projeto ativo alterado para '$alvoNome'."
+        }
+
         // 1. CRIAR PROJETO COMPLETO DO ZERO (/projeto <nome> <stack>)
         if (low.startsWith("/projeto ") || low.startsWith("criar projeto ")) {
             val args = cmd.substringAfter(" ").removePrefix("projeto ").trim().split("\\s+".toRegex())
@@ -458,6 +473,27 @@ object TerminalCodingAndGitDeployEngine {
                         if (wfs.length() > 0) {
                             val wfId = wfs.optJSONObject(0)?.optLong("id", -1L) ?: -1L
                             if (wfId <= 0L) return@withContext "Workflow encontrado, mas sem ID válido."
+                            // Branch padrão real do repositório (fallback "main") — evita HTTP 422 em repos "master".
+                            var branchRef = "main"
+                            var connRepo: HttpURLConnection? = null
+                            try {
+                                connRepo = (URL("https://api.github.com/repos/$alvo").openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "GET"
+                                    connectTimeout = 8_000
+                                    readTimeout = 15_000
+                                    setRequestProperty("Authorization", "Bearer $tokenGithub")
+                                    setRequestProperty("Accept", "application/vnd.github+json")
+                                    setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
+                                }
+                                if (connRepo?.responseCode == 200) {
+                                    val rawRepo = connRepo?.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                                    val repoObj = SafeReadingGuard.parseJsonSeguro(rawRepo)
+                                    branchRef = repoObj?.optString("default_branch", "main")?.ifBlank { "main" } ?: "main"
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                runCatching { connRepo?.disconnect() }
+                            }
                             val dispUrl = URL("https://api.github.com/repos/$alvo/actions/workflows/$wfId/dispatches")
                             connDisp = (dispUrl.openConnection() as HttpURLConnection).apply {
                                 requestMethod = "POST"
@@ -469,7 +505,7 @@ object TerminalCodingAndGitDeployEngine {
                                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                                 setRequestProperty("User-Agent", "CopilotUltra3D/13.0")
                             }
-                            connDisp?.outputStream?.use { it.write("""{"ref":"main"}""".toByteArray(Charsets.UTF_8)) }
+                            connDisp?.outputStream?.use { it.write(JSONObject().put("ref", branchRef).toString().toByteArray(Charsets.UTF_8)) }
                             val dispCode = connDisp?.responseCode ?: -1
                             if (dispCode == 204) {
                                 return@withContext "⚙️ Pipeline CI/CD disparado com sucesso em github.com/$alvo!"

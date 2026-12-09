@@ -239,8 +239,12 @@ object AdSweeper {
 
     /** chave = "rotulo|x|y" — mesma estrutura gravada como "armadilha:<pkg>|<chave>". */
     private fun bloqueado(chave: String, ctx: android.content.Context? = null, pkg: String? = null): Boolean {
-        val quando = falhas[chave] ?: 0L
-        if (System.currentTimeMillis() - quando < 120_000L) return true
+        val agora = System.currentTimeMillis()
+        val quando = falhas[chave]
+        if (quando != null) {
+            if (agora - quando < 120_000L) return true
+            falhas.remove(chave)
+        }
         if (ctx != null && pkg != null) {
             if (prefsAd(ctx).getInt("armadilha:$pkg|$chave", 0) >= 2) return true
         }
@@ -255,11 +259,6 @@ object AdSweeper {
     private fun ehFechar(texto: String): Boolean {
         val t = texto.lowercase().trim()
         return ROTULOS_FECHAR.any { t == it || t.startsWith(it) }
-    }
-
-    private fun bloqueado(chave: String): Boolean {
-        val quando = falhas[chave] ?: return false
-        return System.currentTimeMillis() - quando < 120_000L
     }
 
     /**
@@ -282,7 +281,8 @@ object AdSweeper {
         if (ctx != null && com.seuprojeto.copilot.automation.engine.CopilotMasterStopController
                 .foiParadoManualmente(ctx.applicationContext)
         ) return null
-        if (ehAppPessoal(pkg)) {
+        // Escudo total: nunca atua em apps pessoais nem em bancos/financeiros/ajustes.
+        if (ehAppPessoal(pkg) || ehAmbienteSensivel(pkg)) {
             resetarEspera()
             return null
         }
@@ -379,6 +379,7 @@ object AdSweeper {
 
     /** Chamado quando a tela NÃO mudou depois do toque: X mentiroso. */
     fun registrarFalha(rotulo: String, x: Int, y: Int) {
+        if (falhas.size > 120) falhas.clear()
         falhas["${rotulo.lowercase()}|$x|$y"] = System.currentTimeMillis()
     }
 

@@ -64,14 +64,31 @@ object TerminalFullSpaceDockBuilder {
             hint = "Comando, pedido ou /ajuda..."; textSize = 12.5f; setTextColor(corTextoInput); setHintTextColor(corHint); background = null
             setPadding(dp(context, 8), dp(context, 6), dp(context, 6), dp(context, 6)); imeOptions = EditorInfo.IME_ACTION_SEND
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            maxLines = 1; isSingleLine = true
+            setOnEditorActionListener { _, actionId, _ -> if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
+            setOnKeyListener { _, keyCode, event -> if (keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN) { val cmd = text.toString().trim(); if (cmd.isNotEmpty()) { setText(""); onExecutarComando(cmd) }; true } else false }
         }
         val btnEnviar = TextView(context).apply {
             text = "Enviar"; textSize = 11.5f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C")); setPadding(dp(context, 13), dp(context, 7), dp(context, 13), dp(context, 7))
             background = GradientDrawable().apply { cornerRadius = dp(context, 8).toFloat(); setColor(corAcento) }
             setOnClickListener { val cmd = campoInput.text.toString().trim(); if (cmd.isNotEmpty()) { campoInput.setText(""); onExecutarComando(cmd) } }
         }
-        rowInput.addView(btnAnexo); rowInput.addView(btnHist); rowInput.addView(campoInput); rowInput.addView(btnEnviar); dock.addView(rowInput)
+        val btnLimparInput = TextView(context).apply {
+            text = "✕"; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(if (tema.isLight) tema.textSecondary() else Color.parseColor("#94A3B8")); setPadding(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7))
+            background = GradientDrawable().apply { cornerRadius = dp(context, 7).toFloat(); setColor(corBtnFundo) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(context, 4), 0, 0, 0) }
+            visibility = View.GONE
+            setOnClickListener { campoInput.setText(""); visibility = View.GONE }
+        }
+        campoInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                btnLimparInput.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        rowInput.addView(btnAnexo); rowInput.addView(btnHist); rowInput.addView(campoInput); rowInput.addView(btnLimparInput); rowInput.addView(btnEnviar); dock.addView(rowInput)
         return dock
     }
 }

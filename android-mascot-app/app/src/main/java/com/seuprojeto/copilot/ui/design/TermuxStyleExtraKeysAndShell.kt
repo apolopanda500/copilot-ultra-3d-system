@@ -102,6 +102,16 @@ object TermuxStyleExtraKeysAndShell {
         editText.text.replace(minOf(inicio, fim), maxOf(inicio, fim), texto)
     }
 
+    /** Sandbox: resolve caminho relativo apenas dentro do workspace (bloqueia ../ e absolutos). */
+    private fun resolverSeguroNoWorkspace(ws: File, alvoRel: String): File? {
+        val limpo = alvoRel.trim().trim('"', '\'')
+        if (limpo.isEmpty()) return null
+        val candidato = File(ws, limpo)
+        val wsCanon = ws.canonicalPath
+        val candCanon = runCatching { candidato.canonicalPath }.getOrNull() ?: return null
+        return if (candCanon.startsWith(wsCanon + File.separator)) candidato else null
+    }
+
     suspend fun executarComandoShellEstiloTermux(context: Context, linhaRaw: String): String? = withContext(Dispatchers.IO) {
         val cmd = linhaRaw.trim()
         val low = cmd.lowercase()
@@ -125,14 +135,16 @@ object TermuxStyleExtraKeysAndShell {
 
             low.startsWith("cat ") -> {
                 val alvo = cmd.substringAfter(" ").trim()
-                val arq = File(ws, alvo)
+                val arq = resolverSeguroNoWorkspace(ws, alvo)
+                    ?: return@withContext "cat: $alvo: Acesso negado fora do workspace"
                 if (arq.exists() && arq.isFile) arq.readText(Charsets.UTF_8).take(10_000)
                 else "cat: $alvo: Arquivo ou diretorio inexistente"
             }
 
             low.startsWith("wc ") -> {
                 val alvo = cmd.substringAfterLast(" ").trim()
-                val arq = File(ws, alvo)
+                val arq = resolverSeguroNoWorkspace(ws, alvo)
+                    ?: return@withContext "wc: $alvo: Acesso negado fora do workspace"
                 if (arq.exists() && arq.isFile) {
                     val txt = arq.readText(Charsets.UTF_8)
                     val linhas = txt.lines().size

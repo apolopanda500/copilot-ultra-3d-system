@@ -113,6 +113,27 @@ object TerminalSessionVault {
         }
     }
 
+    /** Resumos leves das sessões salvas para cards/listas na UI (nome, data, abas, prévia do log). */
+    fun obterResumosSessoes(context: Context): List<ResumoSessaoSalva> {
+        val arquivos = pasta(context.applicationContext).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return emptyList()
+        return arquivos.mapNotNull { f ->
+            val j = runCatching { SafeReadingGuard.parseJsonSeguro(f.readText(Charsets.UTF_8)) }.getOrNull() ?: return@mapNotNull null
+            val abas = j.optJSONArray("abas") ?: JSONArray()
+            val ultimaLinha = if (abas.length() > 0) {
+                abas.optJSONObject(0)?.optString("log", "")?.lines()?.lastOrNull { it.isNotBlank() }?.take(60).orEmpty()
+            } else ""
+            ResumoSessaoSalva(
+                nome = j.optString("nome", f.nameWithoutExtension),
+                dataHora = j.optString("data_hora", ""),
+                totalAbas = abas.length().coerceAtLeast(1),
+                resumoPreview = ultimaLinha.ifBlank { "Pronta para continuar" }
+            )
+        }
+    }
+
     fun restaurarSessaoSalva(
         context: Context,
         nomeSessaoRaw: String,
@@ -143,6 +164,28 @@ object TerminalSessionVault {
             val abaAtivaId = json.optInt("aba_ativa_id", 1)
             val arr = json.optJSONArray("abas") ?: JSONArray()
 
+            // Backup de emergência: snapshot do estado ATUAL antes de sobrescrever no load.
+            runCatching {
+                val abasBackup = JSONArray()
+                for ((idB, tituloB) in snapshotAbas) {
+                    val logB = snapshotLogs[idB] ?: PersistentTerminalDaemon.obterLogAba(appCtx, idB)
+                    if (logB.isNotBlank()) {
+                        abasBackup.put(JSONObject().apply {
+                            put("id", idB); put("titulo", tituloB); put("log", logB.takeLast(18_000))
+                        })
+                    }
+                }
+                if (abasBackup.length() > 0) {
+                    val pacoteBackup = JSONObject().apply {
+                        put("nome", "autosave_antes_load")
+                        put("data_hora", SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).apply { timeZone = TZ_BR }.format(Date()))
+                        put("aba_ativa_id", snapshotAbaAtiva)
+                        put("abas", abasBackup)
+                    }
+                    File(dir, "autosave_antes_load.json").writeText(pacoteBackup.toString(), Charsets.UTF_8)
+                }
+            }
+
             val novosLogs = mutableMapOf<Int, String>()
             val novasAbas = mutableListOf<Pair<Int, String>>()
 
@@ -154,8 +197,7 @@ object TerminalSessionVault {
 
                 novasAbas.add(id to titulo)
                 novosLogs[id] = log
-                PersistentTerminalDaemon.limparLogAba(appCtx, id)
-                PersistentTerminalDaemon.registrarSaidaNaAba(appCtx, id, log)
+                PersistentTerminalDaemon.restaurarLogAba(appCtx, id, log)
                 onRecriarAbaNaUi(id, titulo, log, id == abaAtivaId)
             }
 

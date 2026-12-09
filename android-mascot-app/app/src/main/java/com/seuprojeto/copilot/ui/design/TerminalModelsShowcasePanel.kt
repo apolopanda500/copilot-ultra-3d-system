@@ -14,6 +14,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.seuprojeto.copilot.automation.engine.ZeroConfigAutoBootstrap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class InfoModeloTerminal(
     val id: String,
@@ -262,16 +266,16 @@ object TerminalModelsShowcasePanel {
         btnSync.setOnClickListener {
             btnSync.text = "Sincronizando..."
             btnSync.isEnabled = false
-            Thread {
-                runCatching { kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) } }
-                val act = context as? android.app.Activity
-                val ui = Runnable {
-                    btnSync.text = "🔄 Sincronizar Modelos Ao Vivo"
-                    btnSync.isEnabled = true
-                    renderModelos()
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { com.seuprojeto.copilot.automation.engine.DynamicLiveModelsRegistry.sincronizarModelosAoVivo(context, forcar = true) }
+                withContext(Dispatchers.Main) {
+                    if (dialog.isShowing) {
+                        btnSync.text = "🔄 Sincronizar Modelos Ao Vivo"
+                        btnSync.isEnabled = true
+                        renderModelos()
+                    }
                 }
-                if (act != null) act.runOnUiThread(ui) else btnSync.post(ui)
-            }.start()
+            }
         }
 
         card.addView(scrollLista)
@@ -282,7 +286,7 @@ object TerminalModelsShowcasePanel {
 
     private fun abrirDialogoChaveOpcional(context: Context, modelo: InfoModeloTerminal, onAtivado: (String) -> Unit) {
         val input = EditText(context).apply { hint = "Cole sua chave gratuita (${modelo.provedorKey})" }
-        AlertDialog.Builder(context)
+        val builder = AlertDialog.Builder(context)
             .setTitle("Ativar ${modelo.nome}")
             .setMessage("${modelo.descricaoClara}\n\nOpcional: cole sua chave. Ou cancele para continuar no modo Zero-Key.")
             .setView(input)
@@ -299,6 +303,15 @@ object TerminalModelsShowcasePanel {
                 }
             }
             .setNegativeButton("Continuar Zero-Key", null)
-            .show()
+        if (modelo.provedorKey.isNotBlank()) {
+            builder.setNeutralButton("Remover chave") { _, _ ->
+                runCatching { ZeroConfigAutoBootstrap.configurarChaveOpcionalUsuario(context, modelo.provedorKey, "") }
+                context.getSharedPreferences("copilot_free_models_2026", Context.MODE_PRIVATE).edit()
+                    .putBoolean("modo_zero_key_ativo", true)
+                    .apply()
+                android.widget.Toast.makeText(context, "Chave removida — modo Zero-Key ativo.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        builder.show()
     }
 }

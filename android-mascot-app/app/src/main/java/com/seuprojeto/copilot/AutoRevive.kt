@@ -76,11 +76,19 @@ object AutoRevive {
         if (!Settings.canDrawOverlays(appCtx)) return false
         if (MascotOverlayService.instance != null) return true
 
-        return runCatching {
+        // Android 12+: iniciar FGS em background pode lançar
+        // ForegroundServiceStartNotAllowedException — nunca crashar o processo.
+        return try {
             val i = Intent(appCtx, MascotOverlayService::class.java)
             ContextCompat.startForegroundService(appCtx, i)
             true
-        }.getOrDefault(false)
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
     }
 }
 

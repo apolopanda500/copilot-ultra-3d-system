@@ -92,11 +92,11 @@ object TerminalSyntaxColorizer {
         val trim = linha.trim()
         val corBase = when {
             trim.contains("] $ ") || trim.startsWith("$ ") -> paleta.comando
-            trim.startsWith("[DONE]") || trim.startsWith("[OK]") || trim.startsWith("?") || trim.startsWith("??") -> paleta.sucesso
-            trim.startsWith("[PLAN]") || trim.startsWith("[THINK]") || trim.startsWith("[MERCADO]") || trim.startsWith("[CHART]") -> paleta.plan
-            trim.startsWith("[IMG]") || trim.startsWith("[CANVAS]") || trim.startsWith("[IA]") || trim.startsWith("[KEY]") -> paleta.tag
-            trim.startsWith("??") || trim.contains("Não encontrei") -> paleta.alerta
-            trim.startsWith("[ERRO]") || trim.startsWith("Erro") || trim.startsWith("Falha") -> paleta.erro
+            trim.startsWith("[DONE]") || trim.startsWith("[OK]") || trim.startsWith("✅") || trim.startsWith("✓") || trim.startsWith("🚀") -> paleta.sucesso
+            trim.startsWith("[PLAN]") || trim.startsWith("[THINK]") || trim.startsWith("[MERCADO]") || trim.startsWith("[CHART]") || trim.startsWith("🧠") -> paleta.plan
+            trim.startsWith("[IMG]") || trim.startsWith("[CANVAS]") || trim.startsWith("[IA]") || trim.startsWith("[KEY]") || trim.startsWith("🔔") -> paleta.tag
+            trim.startsWith("[WARN]") || trim.startsWith("⚠️") || trim.startsWith("⏱️") || trim.contains("Não encontrei") -> paleta.alerta
+            trim.startsWith("[ERRO]") || trim.startsWith("❌") || trim.startsWith("Erro") || trim.startsWith("Falha") -> paleta.erro
             trim.startsWith("#") || trim.startsWith("**") -> paleta.titulo
             else -> paleta.texto
         }

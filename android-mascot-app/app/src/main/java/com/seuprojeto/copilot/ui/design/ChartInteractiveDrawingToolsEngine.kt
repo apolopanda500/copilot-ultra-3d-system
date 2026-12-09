@@ -30,7 +30,7 @@ data class EstudoDesenhado(
     var preco1: Double,
     var idx2: Int,
     var preco2: Double,
-    var preco3: Double = 0.0, // Stop Loss nas posições Long/Short (preco2 = Take Profit; preco1 = Entrada)
+    var preco3: Double = 0.0, // Stop Loss nas posicoes Long/Short (preco2 = Take Profit; preco1 = Entrada)
     var corHex: String = "#00E5FF",
     var espessura: Float = 2.8f
 )

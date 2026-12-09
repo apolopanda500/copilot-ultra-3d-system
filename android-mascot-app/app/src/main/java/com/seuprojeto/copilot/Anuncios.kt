@@ -45,7 +45,7 @@ object Anuncios {
     private val CONTAGEM_RE = Regex("""(\d{1,3})\s*(s\b|seg\b|segundos?\b)""", RegexOption.IGNORE_CASE)
 
     private fun reciclar(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo) {
-        if (node != null && node !== root && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (node != null && node !== root && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             @Suppress("DEPRECATION")
             runCatching { node.recycle() }
         }

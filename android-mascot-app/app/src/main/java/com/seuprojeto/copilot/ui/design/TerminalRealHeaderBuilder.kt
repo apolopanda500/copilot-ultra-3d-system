@@ -48,6 +48,8 @@ object TerminalRealHeaderBuilder {
 
         val txtWorkspacePath = TextView(context).apply {
             textSize = 11.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.MONOSPACE
             setTextColor(tema.accent())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -55,6 +57,8 @@ object TerminalRealHeaderBuilder {
 
         val txtContextoReal = TextView(context).apply {
             textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.MONOSPACE
             setTextColor(tema.textSecondary())
         }
@@ -65,6 +69,8 @@ object TerminalRealHeaderBuilder {
 
         val txtTelemetriaReal = TextView(context).apply {
             textSize = 10.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = Typeface.MONOSPACE
             setTextColor(tema.textPrimary())
             setPadding(0, 0, 0, dp(context, 6))
@@ -77,12 +83,21 @@ object TerminalRealHeaderBuilder {
         (barraModelos.layoutParams as? LinearLayout.LayoutParams)?.setMargins(0, 0, 0, 0)
         card.addView(barraModelos)
 
+        var cacheTotalArquivos = 0
+        var cacheLivreGb = "0.0"
+        var ultimaColetaFsMs = 0L
         val atualizar: (Int, Int, String) -> Unit = { abaAtiva, bufferChars, salvoEm ->
-            val wsDir = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
-            val totalArquivos = wsDir.walkTopDown().count { it.isFile && !it.path.contains(".lixeira") }
-
-            val stat = StatFs(context.filesDir.path)
-            val livreGb = "%.1f".format((stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0))
+            // Cache de 2s: walkTopDown + StatFs na UI thread a cada atualização engasgava o terminal.
+            val agoraFs = android.os.SystemClock.elapsedRealtime()
+            if (agoraFs - ultimaColetaFsMs >= 2000L || ultimaColetaFsMs == 0L) {
+                ultimaColetaFsMs = agoraFs
+                val wsDir = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+                cacheTotalArquivos = wsDir.walkTopDown().count { it.isFile && !it.path.contains(".lixeira") }
+                val stat = StatFs(context.filesDir.path)
+                cacheLivreGb = "%.1f".format((stat.availableBlocksLong * stat.blockSizeLong) / (1024.0 * 1024.0 * 1024.0))
+            }
+            val totalArquivos = cacheTotalArquivos
+            val livreGb = cacheLivreGb
 
             val pctContexto = ((bufferChars.toFloat() / 16000f) * 100f).toInt().coerceIn(0, 100)
             val processosVivos = try { PersistentTerminalDaemon.listarSubProcessosVivos() } catch (_: Exception) { "0 proc" }

@@ -17,6 +17,52 @@ import java.util.Locale
 /** Links, teste vivo e limpeza real (10/10). Nada é marcado como testado sem verificação física. */
 object TerminalLinksAndProjectRunner {
 
+    /** Conta { } ignorando strings, chars e comentários // e /* */ (checagem determinística). */
+    private fun contarChavesForaDeStrings(code: String): Pair<Int, Int> {
+        var abre = 0
+        var fecha = 0
+        var i = 0
+        val n = code.length
+        while (i < n) {
+            val c = code[i]
+            val prox = if (i + 1 < n) code[i + 1] else ' '
+            when {
+                c == '"' && prox == '"' && i + 2 < n && code[i + 2] == '"' -> {
+                    // String crua """..."""
+                    val fim = code.indexOf("\"\"\"", i + 3)
+                    i = if (fim < 0) n else fim + 3
+                }
+                c == '"' -> {
+                    i++
+                    while (i < n && code[i] != '"' && code[i] != '\n') {
+                        if (code[i] == '\\') i++
+                        i++
+                    }
+                    i++
+                }
+                c == '\'' -> {
+                    i++
+                    while (i < n && code[i] != '\'' && code[i] != '\n') {
+                        if (code[i] == '\\') i++
+                        i++
+                    }
+                    i++
+                }
+                c == '/' && prox == '/' -> {
+                    while (i < n && code[i] != '\n') i++
+                }
+                c == '/' && prox == '*' -> {
+                    val fim = code.indexOf("*/", i + 2)
+                    i = if (fim < 0) n else fim + 2
+                }
+                c == '{' -> { abre++; i++ }
+                c == '}' -> { fecha++; i++ }
+                else -> i++
+            }
+        }
+        return abre to fecha
+    }
+
     suspend fun testarProjetoAoVivo(context: Context, nomeOuCaminho: String): String = withContext(Dispatchers.IO) {
         val t0 = SystemClock.elapsedRealtime()
         val appCtx = context.applicationContext
@@ -80,11 +126,14 @@ object TerminalLinksAndProjectRunner {
                 "kt", "kts", "java", "js", "jsx", "ts", "tsx", "mq5", "mqh" -> {
                     val code = arq.readText(Charsets.UTF_8)
                     val erroLexico = PolyglotBigProjectEngine.validarSintaxeBasica(arq.name, code)
-                    if (erroLexico != null) {
-                        erros++
-                        erroLexico
-                    } else {
-                        "sintaxe estrutural OK (${code.lines().size} linhas, ${tam}B)"
+                    val (abreChaves, fechaChaves) = contarChavesForaDeStrings(code)
+                    when {
+                        erroLexico != null -> { erros++; erroLexico }
+                        abreChaves != fechaChaves -> {
+                            erros++
+                            "chaves desbalanceadas: {=$abreChaves }=$fechaChaves (falta fechar bloco)"
+                        }
+                        else -> "sintaxe estrutural OK (${code.lines().size} linhas, ${tam}B)"
                     }
                 }
                 else -> "arquivo íntegro (${tam}B)"
@@ -157,10 +206,11 @@ object TerminalLinksAndProjectRunner {
                 FileProvider.getUriForFile(app, authority, arquivo)
                 arquivo
             }.getOrElse {
-                val pastaView = File(app.cacheDir, "view_media_tmp").apply { mkdirs() }
+                val pastaView = File(app.cacheDir, "view_tmp").apply { mkdirs() }
                 val copia = File(pastaView, arquivo.name)
-                arquivo.copyTo(copia, overwrite = true)
-                copia
+                val mesmaOrigem = runCatching { arquivo.canonicalFile == copia.canonicalFile }.getOrDefault(false)
+                if (!mesmaOrigem) arquivo.copyTo(copia, overwrite = true)
+                if (mesmaOrigem) arquivo else copia
             }
 
             val uri = FileProvider.getUriForFile(app, authority, arquivoParaUri)
@@ -198,7 +248,7 @@ object TerminalLinksAndProjectRunner {
         return candidates.firstOrNull { cand ->
             if (!cand.exists()) return@firstOrNull false
             val canon = runCatching { cand.canonicalPath }.getOrNull() ?: return@firstOrNull false
-            canon.startsWith(wsCanon) || canon.startsWith(filesCanon)
+            canon.startsWith(wsCanon + File.separator) || canon.startsWith(filesCanon + File.separator)
         }?.canonicalFile
     }
 }

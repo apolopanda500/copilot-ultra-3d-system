@@ -111,8 +111,17 @@ object BibliotecaConhecimento {
 
     private fun contemPalavraOuFraseExata(textoNorm: String, chaveNorm: String): Boolean {
         if (textoNorm == chaveNorm) return true
-        val regex = Regex("(?:^|\\s)" + Regex.escape(chaveNorm) + "(?:$|\\s)")
-        return regex.containsMatchIn(textoNorm)
+        // Verificação por bordas sem compilar Regex a cada chamada (texto já normalizado).
+        var inicio = 0
+        while (true) {
+            val idx = textoNorm.indexOf(chaveNorm, inicio)
+            if (idx < 0) return false
+            val antesOk = idx == 0 || textoNorm[idx - 1] == ' '
+            val fim = idx + chaveNorm.length
+            val depoisOk = fim >= textoNorm.length || textoNorm[fim] == ' '
+            if (antesOk && depoisOk) return true
+            inicio = idx + 1
+        }
     }
 
     /** Busca por tema livre sem falso positivo de substring (ex.: "ia" não casa com "hidratacao"). */

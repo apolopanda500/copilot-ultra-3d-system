@@ -52,6 +52,8 @@ object AutopilotEngine {
         // 1) Vira o dia em São Paulo / grava a memória do dia anterior
         runCatching { MissionEngine.resetarDiaSePreciso(appCtx) }
         runCatching { LivingMemory.garantirDigestDiario(appCtx) }
+        // Governança de bateria: modo eco entra/sai sozinho conforme nível/carga (ciclo de 30s).
+        runCatching { AdaptiveBatteryGovernor.evaluateAutoEco(appCtx) }
 
         // 2) Aprende com o app em primeiro plano
         val fg = ScreenEventLog.appForeground

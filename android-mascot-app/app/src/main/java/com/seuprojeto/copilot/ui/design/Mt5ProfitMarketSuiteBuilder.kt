@@ -1700,6 +1700,9 @@ object Mt5ProfitMarketSuiteBuilder {
         }
         val voiceToggle = TextView(context).apply {
             textSize = 9.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
         }
@@ -1727,6 +1730,9 @@ object Mt5ProfitMarketSuiteBuilder {
         // Rótulo da seção no padrão do dashboard de referência ("MULTITIMEFRAME TREND").
         card.addView(TextView(context).apply {
             text = "MULTITIMEFRAME TREND"
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
             textSize = 9.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textSecondary())
@@ -1739,6 +1745,9 @@ object Mt5ProfitMarketSuiteBuilder {
         fun mkPillTf(label: String): TextView = TextView(context).apply {
             text = "$label ···"
             tag = label
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            includeFontPadding = false
             textSize = 9.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
@@ -1883,7 +1892,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val macroViews = mutableMapOf<String, TextView>()
         fun mkMacroCell(label: String): LinearLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0, dp(context, 3), dp(context, 4), dp(context, 3)) }
-            addView(TextView(context).apply { text = label; textSize = 8.5f; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(corAzul) })
+            addView(TextView(context).apply { text = label; textSize = 8.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); setTextColor(corAzul) })
             val valor = mkLine("--", Color.WHITE).apply { textSize = 9f; setPadding(0, dp(context, 1), 0, 0) }
             macroViews[label] = valor
             addView(valor)
@@ -2122,7 +2131,12 @@ object Mt5ProfitMarketSuiteBuilder {
             }
         }
         card.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: android.view.View) { card.post(refresher) }
+            override fun onViewAttachedToWindow(v: android.view.View) {
+                card.post(refresher)
+                // Trava a altura interna na primeira medição: ticks nunca encolhem o card
+                // (o ScrollView interno não pula de posição durante atualizações ao vivo).
+                card.post { if (card.height > 0) card.minimumHeight = card.height }
+            }
             override fun onViewDetachedFromWindow(v: android.view.View) { card.removeCallbacks(refresher) }
         })
 

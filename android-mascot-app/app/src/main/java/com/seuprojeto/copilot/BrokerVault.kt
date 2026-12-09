@@ -31,7 +31,7 @@ object BrokerVault {
         WEBHOOK("webhook", "Webhook universal (Profit/Tryd)")
     }
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("copilot_brokers", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("copilot_brokers", Context.MODE_PRIVATE)
 
     fun salvar(ctx: Context, broker: Broker, apiKey: String, apiSecret: String) {
         prefs(ctx).edit()
@@ -80,7 +80,7 @@ object BrokerVault {
     private fun hmacSha256(chave: String, dados: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(chave.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        return mac.doFinal(dados.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return mac.doFinal(dados.toByteArray(Charsets.UTF_8)).joinToString("") { String.format(java.util.Locale.US, "%02x", it) }
     }
 
     private fun testBinance(ctx: Context, b: Broker): String {
@@ -150,7 +150,7 @@ object BrokerVault {
     private fun testWebhook(ctx: Context, b: Broker): String {
         val url = apiKey(ctx, b) // no webhook, o "key" é a própria URL
         if (url.isBlank()) return "ERRO: salve a URL do webhook no campo de chave."
-        if (!url.startsWith("http")) return "ERRO: a URL deve começar com http(s)://"
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return "ERRO: a URL deve começar com https:// ou http://"
         return try {
             val json = """{"ping": true, "origem": "Copilot Ultra 3D"}"""
             val req = Request.Builder().url(url)

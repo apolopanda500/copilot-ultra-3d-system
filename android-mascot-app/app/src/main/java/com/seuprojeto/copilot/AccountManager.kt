@@ -23,6 +23,14 @@ object AccountManager {
     private const val ITERATIONS = 120_000
     private const val KEY_BITS = 256
 
+    @Volatile private var falhasConsecutivas = 0
+    @Volatile private var bloqueadoAteElapsedMs = 0L
+
+    fun segundosBloqueioRestantes(): Int {
+        val falta = bloqueadoAteElapsedMs - android.os.SystemClock.elapsedRealtime()
+        return if (falta > 0L) ((falta + 999L) / 1000L).toInt() else 0
+    }
+
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -35,6 +43,9 @@ object AccountManager {
 
     /** Cria ou substitui a conta (nome, email, senha). */
     fun criarConta(ctx: Context, nome: String, email: String, senha: String) {
+        if (nome.trim().isEmpty() || email.trim().isEmpty() || senha.length < 4) return
+        falhasConsecutivas = 0
+        bloqueadoAteElapsedMs = 0L
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hashB64 = Base64.encodeToString(derivarHashBytes(senha, salt), Base64.NO_WRAP)
         prefs(ctx).edit()
@@ -47,17 +58,31 @@ object AccountManager {
     }
 
     fun verificarSenha(ctx: Context, senha: String): Boolean {
+        // Rate-limit progressivo anti-força-bruta (memória do processo).
+        if (android.os.SystemClock.elapsedRealtime() < bloqueadoAteElapsedMs) return false
         val saltB64 = prefs(ctx).getString("salt", null) ?: return false
         val esperadoB64 = prefs(ctx).getString("hash", null) ?: return false
-        return runCatching {
+        val ok = runCatching {
             val salt = Base64.decode(saltB64, Base64.NO_WRAP)
             val esperado = Base64.decode(esperadoB64, Base64.NO_WRAP)
             val atual = derivarHashBytes(senha, salt)
             MessageDigest.isEqual(atual, esperado)
         }.getOrDefault(false)
+        if (ok) {
+            falhasConsecutivas = 0
+            bloqueadoAteElapsedMs = 0L
+        } else {
+            falhasConsecutivas++
+            if (falhasConsecutivas >= 5) {
+                val penalidadeMs = (15_000L * (falhasConsecutivas - 4)).coerceAtMost(120_000L)
+                bloqueadoAteElapsedMs = android.os.SystemClock.elapsedRealtime() + penalidadeMs
+            }
+        }
+        return ok
     }
 
     fun trocarSenha(ctx: Context, senhaAtual: String, novaSenha: String): Boolean {
+        if (novaSenha.length < 4) return false
         if (!verificarSenha(ctx, senhaAtual)) return false
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val hashB64 = Base64.encodeToString(derivarHashBytes(novaSenha, salt), Base64.NO_WRAP)
@@ -72,6 +97,8 @@ object AccountManager {
         "Não é possível recuperar a senha localmente. Exclua a conta em Ajustes e crie uma nova — a senha nunca sai deste celular."
 
     fun excluirConta(ctx: Context) {
+        falhasConsecutivas = 0
+        bloqueadoAteElapsedMs = 0L
         prefs(ctx).edit().clear().apply()
     }
 

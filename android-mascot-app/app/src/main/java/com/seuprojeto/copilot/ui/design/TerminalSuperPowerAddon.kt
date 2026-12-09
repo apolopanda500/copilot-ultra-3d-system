@@ -21,23 +21,27 @@ object TerminalSuperPowerAddon {
     fun registrarNoHistorico(comando: String) {
         val limpo = comando.trim()
         if (limpo.isEmpty() || limpo.lowercase().startsWith("/key ")) return
-        if (historicoComandos.lastOrNull() != limpo) {
-            historicoComandos.add(limpo)
-            if (historicoComandos.size > 40) historicoComandos.removeAt(0)
+        synchronized(historicoComandos) {
+            if (historicoComandos.lastOrNull() != limpo) {
+                historicoComandos.add(limpo)
+                if (historicoComandos.size > 40) historicoComandos.removeAt(0)
+            }
+            cursorHistorico = historicoComandos.size
         }
-        cursorHistorico = historicoComandos.size
     }
 
-    fun obterComandoAnterior(): String? {
-        if (historicoComandos.isEmpty()) return null
-        cursorHistorico = (cursorHistorico - 1).coerceAtLeast(0)
-        return historicoComandos[cursorHistorico]
+    fun obterComandoAnterior(): String? = synchronized(historicoComandos) {
+        if (historicoComandos.isEmpty()) null else {
+            cursorHistorico = (cursorHistorico - 1).coerceAtLeast(0)
+            historicoComandos[cursorHistorico]
+        }
     }
 
-    fun obterComandoProximo(): String {
-        if (historicoComandos.isEmpty()) return ""
-        cursorHistorico = (cursorHistorico + 1).coerceAtMost(historicoComandos.size)
-        return if (cursorHistorico < historicoComandos.size) historicoComandos[cursorHistorico] else ""
+    fun obterComandoProximo(): String = synchronized(historicoComandos) {
+        if (historicoComandos.isEmpty()) "" else {
+            cursorHistorico = (cursorHistorico + 1).coerceAtMost(historicoComandos.size)
+            if (cursorHistorico < historicoComandos.size) historicoComandos[cursorHistorico] else ""
+        }
     }
 
     suspend fun executarPipelineComCronometro(
@@ -112,8 +116,22 @@ object TerminalSuperPowerAddon {
                         onExibirPreviaNoConsole("📄 [PRÉVIA: ${arquivo.name}]\n$conteudo")
                     }
                     1 -> {
-                        val texto = runCatching { arquivo.readText(Charsets.UTF_8) }.getOrDefault(arquivo.absolutePath)
-                        runCatching { CopilotCanvasAndDeployEngine.compartilharArquivoCriado(context, arquivo.absolutePath) }
+                        val extCanvas = arquivo.extension.lowercase()
+                        val textual = extCanvas in setOf("txt", "md", "kt", "kts", "py", "js", "jsx", "ts", "tsx", "json", "html", "css", "mq5", "mqh", "sql", "xml", "csv", "java", "c", "h", "cpp")
+                        if (textual) {
+                            val texto = runCatching { arquivo.readText(Charsets.UTF_8) }.getOrDefault("")
+                            CoroutineScope(Dispatchers.Main).launch {
+                                runCatching {
+                                    CopilotCanvasAndDeployEngine.criarEAbrirCanvas(
+                                        context,
+                                        arquivo.nameWithoutExtension.take(30).ifBlank { "canvas" },
+                                        texto
+                                    )
+                                }
+                            }
+                        } else {
+                            runCatching { CopilotCanvasAndDeployEngine.compartilharArquivoCriado(context, arquivo.absolutePath) }
+                        }
                     }
                     2 -> CopilotCanvasAndDeployEngine.compartilharArquivoCriado(context, arquivo.absolutePath)
                 }
