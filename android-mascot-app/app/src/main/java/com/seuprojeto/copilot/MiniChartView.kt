@@ -64,6 +64,7 @@ class MiniChartView(
 
     // ---------------- Estado de navegação (câmera livre estilo TradingView) ----------------
     private var visibleCount = 60
+    private var visibleCountFloat = 60f       // escala contínua do pinch (sem saltos de 1 vela)
     private var offsetXCandles = 0f        // Câmera livre: 0 = live, >0 = passado, <0 = futuro
     private var panRestante = 0f          // sobra fracionária do arrasto (pan fino)
     private var crosshairX = -1f
@@ -106,6 +107,12 @@ class MiniChartView(
     @Volatile var modoTelaCheiaLimpa: Boolean = false
     /** Liga/desliga somente o calor lateral (sem ativar VPVR/overlays no meio das velas). */
     @Volatile var mostrarCalorLateral: Boolean = true
+
+    /** Cabeçalho interno de 1 linha estilo XM/TradingView (quando usado com a barra superior XM). */
+    @Volatile var modoCabecalhoCompactoXm: Boolean = false
+
+    /** Callback disparado a cada tick ao vivo para atualizar Bid/Ask na boleta XM. */
+    var onPrecoAoVivoListener: ((precoAtual: Double, variacaoPct: Double) -> Unit)? = null
     private val aoVivoSempreRect = RectF()
     // Último preço recebido por streaming (tick a tick), se houver.
     @Volatile private var ultimoPrecoVivo: Double = 0.0
@@ -161,7 +168,7 @@ class MiniChartView(
     // ---------------- Para gestos de rolagem vertical sobre o gráfico ----------------
 private fun sp(v: Float) = v * d * 0.96f
 
-    private val headerH get() = dp(62f)
+    private val headerH get() = if (modoCabecalhoCompactoXm) dp(24f) else dp(62f)
     private val timeAxisH get() = dp(18f)
     private val axisW get() = dp(58f)
     private val padLeft get() = dp(8f)
@@ -320,9 +327,10 @@ private fun sp(v: Float) = v * d * 0.96f
     private val fmtHora = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val fmtDataHoraIntra = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
 
-    // Gestos 2 dedos: pan livre + zoom independente X (tempo/lados) e Y (preço/cima-baixo)
+    // Gestos 2 dedos: pan livre + zoom contínuo X (tempo) e Y (preço), focal ancorado
     private var lastPinchSpanX = 0f
     private var lastPinchSpanY = 0f
+    private var lastPinchSpanDiag = 0f
     private var lastPinchMidX = 0f
     private var lastPinchMidY = 0f
 
@@ -330,36 +338,67 @@ private fun sp(v: Float) = v * d * 0.96f
         if (ev.pointerCount < 2) return
         val dx = abs(ev.getX(0) - ev.getX(1))
         val dy = abs(ev.getY(0) - ev.getY(1))
-        lastPinchSpanX = dx.coerceAtLeast(dp(10f))
-        lastPinchSpanY = dy.coerceAtLeast(dp(10f))
+        lastPinchSpanDiag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(dp(24f))
+        lastPinchSpanX = dx.coerceAtLeast(dp(18f))
+        lastPinchSpanY = dy.coerceAtLeast(dp(18f))
         lastPinchMidX = (ev.getX(0) + ev.getX(1)) / 2f
         lastPinchMidY = (ev.getY(0) + ev.getY(1)) / 2f
+        visibleCountFloat = visibleCount.toFloat()
     }
 
     private fun aplicarPinch(ev: MotionEvent) {
         if (ev.pointerCount < 2) return
-        val spanX = abs(ev.getX(0) - ev.getX(1)).coerceAtLeast(dp(10f))
-        val spanY = abs(ev.getY(0) - ev.getY(1)).coerceAtLeast(dp(10f))
+        if (lastPinchSpanDiag <= 0f) { atualizarPinchRefs(ev); return }
+        val dx = abs(ev.getX(0) - ev.getX(1))
+        val dy = abs(ev.getY(0) - ev.getY(1))
+        val diag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(dp(24f))
+        val spanX = dx.coerceAtLeast(dp(18f))
+        val spanY = dy.coerceAtLeast(dp(18f))
         val midX = (ev.getX(0) + ev.getX(1)) / 2f
         val midY = (ev.getY(0) + ev.getY(1)) / 2f
-        val fx = (spanX / lastPinchSpanX).coerceIn(0.7f, 1.4f)
-        val fy = (spanY / lastPinchSpanY).coerceIn(0.7f, 1.4f)
 
-        // Zoom horizontal (lados): abrir/fechar dedos na horizontal -> mais/menos candles
-        if (abs(spanX - lastPinchSpanX) > dp(1f)) {
-            val novo = (visibleCount / fx).roundToInt().coerceIn(12, max(12, closes.size.coerceAtMost(220)))
-            if (novo != visibleCount) { visibleCount = novo; clampOffset() }
+        // Gesto predominantemente horizontal, vertical ou diagonal uniforme (pinch natural).
+        val razaoGestual = dx / dy.coerceAtLeast(1f)
+        val fatorDiag = (diag / lastPinchSpanDiag).coerceIn(0.75f, 1.35f)
+        val fx = when {
+            razaoGestual > 2.2f -> (spanX / lastPinchSpanX).coerceIn(0.75f, 1.35f)
+            razaoGestual < 0.45f -> 1f
+            else -> fatorDiag
         }
-        // Zoom vertical (cima/baixo): abrir/fechar dedos na vertical -> escala de preço
-        if (abs(spanY - lastPinchSpanY) > dp(1f)) {
+        val fy = when {
+            razaoGestual < 0.45f -> (spanY / lastPinchSpanY).coerceIn(0.75f, 1.35f)
+            razaoGestual > 2.2f -> 1f
+            else -> 1f + (fatorDiag - 1f) * 0.55f
+        }
+
+        // 1. Zoom horizontal contínuo (Float) ancorado no ponto médio X entre os dedos:
+        //    o candle sob midX fica parado na tela durante o zoom (sem saltos de 1 vela).
+        val maxCandlesVis = max(12, closes.size.coerceAtMost(240)).toFloat()
+        val antesVis = visibleCountFloat
+        visibleCountFloat = (visibleCountFloat / fx).coerceIn(10f, maxCandlesVis)
+        val novoInt = visibleCountFloat.roundToInt().coerceIn(12, maxCandlesVis.toInt())
+        if (novoInt != visibleCount) {
+            val chartW = (width - padLeft - axisW).toFloat()
+            val fracMidX = if (chartW > 1f) ((midX - padLeft) / chartW).coerceIn(0f, 1f) else 0.5f
+            offsetXCandles += (antesVis - visibleCountFloat) * (1f - fracMidX)
+            visibleCount = novoInt
+            clampOffset()
+        }
+
+        // 2. Zoom vertical contínuo na escala de preço.
+        if (abs(fy - 1f) > 0.002f) {
             zoomVertical = (zoomVertical * fy).coerceIn(0.2f, 25f)
             precoAuto = false
         }
-        // Pan com 2 dedos pelo ponto médio
+
+        // 3. Pan suave com 2 dedos pelo ponto médio.
         val mdx = midX - lastPinchMidX
         val mdy = midY - lastPinchMidY
-        if (abs(mdx) > 0f) { aplicarPanPixels(mdx); usuarioNavegandoPassado = true }
-        if (abs(mdy) > 0f) {
+        if (abs(mdx) > 0.2f) {
+            aplicarPanPixels(mdx)
+            usuarioNavegandoPassado = true
+        }
+        if (abs(mdy) > 0.2f) {
             val precoH = precoAltura()
             if (precoH > 0f) {
                 offsetYPreco += (mdy / precoH) * (1f / zoomVertical)
@@ -367,10 +406,14 @@ private fun sp(v: Float) = v * d * 0.96f
                 precoAuto = false
             }
         }
-        lastPinchSpanX = spanX; lastPinchSpanY = spanY
-        lastPinchMidX = midX; lastPinchMidY = midY
+
+        lastPinchSpanX = spanX
+        lastPinchSpanY = spanY
+        lastPinchSpanDiag = diag
+        lastPinchMidX = midX
+        lastPinchMidY = midY
         arrastou = true
-        invalidate()
+        postInvalidateOnAnimation()
     }
 
     init {
@@ -378,6 +421,57 @@ private fun sp(v: Float) = v * d * 0.96f
         restaurarCallbackGrafico()
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
         setOnTouchListener { _, event ->
+            // Prioridade máxima para pinch/zoom de 2 dedos: estudos/divisórias nunca travam o gesto.
+            if (event.pointerCount >= 2 || isPinching) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        removeCallbacks(longPressRunnable)
+                        pararFling()
+                        isPinching = true
+                        gestoDefinido = true
+                        arrastou = true
+                        arrastandoCrosshair = false
+                        longPressAtivo = false
+                        atualizarPinchRefs(event)
+                        return@setOnTouchListener true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        if (event.pointerCount >= 2) aplicarPinch(event)
+                        return@setOnTouchListener true
+                    }
+                    MotionEvent.ACTION_POINTER_UP -> {
+                        val remaining = event.pointerCount - 1
+                        if (remaining <= 1) {
+                            val idx = if (event.actionIndex == 0) 1 else 0
+                            if (idx < event.pointerCount) {
+                                lastPanX = event.getX(idx)
+                                lastPanY = event.getY(idx)
+                                downX = lastPanX
+                                downY = lastPanY
+                            }
+                            isPinching = false
+                            panRestante = 0f
+                            velocityTracker?.clear() // sem fling falso ao soltar o 2º dedo
+                        } else {
+                            atualizarPinchRefs(event)
+                        }
+                        return@setOnTouchListener true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        emGestoToque = false
+                        isPinching = false
+                        arrastou = false
+                        panRestante = 0f
+                        velocityTracker?.recycle()
+                        velocityTracker = null
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+
             // Divisórias internas arrastáveis (Velas ↔ Indicadores, VOL ↔ RSI ↔ MACD)
             run {
                 // A divisoria principal e desenhada no fim das velas (precoBottom)
@@ -599,6 +693,157 @@ private fun sp(v: Float) = v * d * 0.96f
     private val lateralHeatYs = FloatArray(16)
     private var lateralHeatCount = 0
 
+    private class BinPerfilReal(
+        val precoLow: Double,
+        val precoHigh: Double,
+        val total: Double,
+        val compra: Double,
+        val venda: Double
+    )
+    private var perfilRealCache: List<BinPerfilReal> = emptyList()
+    private var perfilRealDensMax: Double = 0.0
+    private var perfilRealPocIdx: Int = -1
+    private var perfilRealChave: String = ""
+    private var perfilRealUltimaAtualizacaoMs: Long = 0L
+
+    /** Marcas/peso de liquidações só aparecem com o item LIQUIDACOES ativo E a flag do Radar ligada. */
+    private fun liquidacoesExibicaoAtiva(): Boolean {
+        val wsOk = runCatching {
+            com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.LISTA_INDICADORES
+                .firstOrNull { it.id == "LIQUIDACOES" }?.ativo
+        }.getOrNull() ?: true
+        val radarOk = runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico
+        }.getOrDefault(true)
+        return wsOk && radarOk
+    }
+
+    /** Reconstrói (somente quando os dados mudam) o perfil ancorado em níveis reais de preço. */
+    private fun reconstruirPerfilRealSeNecessario() {
+        val liqAtiva = liquidacoesExibicaoAtiva()
+        if (closes.isEmpty() || highs.isEmpty() || lows.isEmpty()) {
+            perfilRealCache = emptyList()
+            perfilRealDensMax = 0.0
+            perfilRealPocIdx = -1
+            return
+        }
+
+        val volSum = if (volumes.isEmpty()) 0.0 else volumes.sumOf { if (it.isFinite()) it else 0.0 }
+        val hiMax = highs.maxOrNull() ?: 0.0
+        val loMin = lows.minOrNull() ?: 0.0
+        val chaveDados = "${symbol}_${closes.size}_${closes.lastOrNull()}_${hiMax}_${loMin}_${volSum}_${closes.lastIndex}_liq:$liqAtiva"
+
+        val agora = System.currentTimeMillis()
+        if (chaveDados == perfilRealChave && perfilRealCache.isNotEmpty()) return
+        // Atualiza liquidações/clusters/DOM reais ao menos a cada 700ms mesmo sem novo candle.
+        if (chaveDados == perfilRealChave && (agora - perfilRealUltimaAtualizacaoMs) < 700L && perfilRealCache.isNotEmpty()) return
+        perfilRealChave = chaveDados
+        perfilRealUltimaAtualizacaoMs = agora
+
+        val globalMin = loMin
+        val globalMax = hiMax
+        val globalRange = globalMax - globalMin
+        if (globalRange <= 0.0 || !globalRange.isFinite()) return
+
+        val numBins = 96
+        val binStep = globalRange / numBins
+        val somaTotal = DoubleArray(numBins)
+        val somaCompra = DoubleArray(numBins)
+        val somaVenda = DoubleArray(numBins)
+
+        // 1. Volume-at-price real sobre TODAS as velas carregadas (não só as visíveis).
+        for (i in closes.indices) {
+            val lo = lows.getOrNull(i) ?: closes[i]
+            val hi = highs.getOrNull(i) ?: closes[i]
+            val precoRef = closes[i].coerceAtLeast(1.0)
+            val volVela = volumes.getOrNull(i) ?: 0.0
+            val peso = when {
+                volVela > 0.0 && volVela.isFinite() -> volVela * precoRef
+                hi > lo -> (hi - lo) * precoRef
+                else -> precoRef
+            }
+            if (peso <= 0.0 || !peso.isFinite()) continue
+            val bLo = (((lo - globalMin) / binStep).toInt()).coerceIn(0, numBins - 1)
+            val bHi = (((hi - globalMin) / binStep).toInt()).coerceIn(0, numBins - 1)
+            val qtd = (bHi - bLo + 1).coerceAtLeast(1)
+            val compra = closes[i] >= (opens.getOrNull(i) ?: closes[i])
+            val fatia = peso / qtd
+            for (b in bLo..bHi) {
+                somaTotal[b] += fatia
+                if (compra) somaCompra[b] += fatia else somaVenda[b] += fatia
+            }
+        }
+
+        // 2. Liquidações reais + clusters + DOM ancorados no preço exato.
+        fun adicionarNivelFixo(preco: Double, valorUsd: Double, peso: Double, compra: Boolean) {
+            if (preco !in globalMin..globalMax || valorUsd <= 0.0 || !valorUsd.isFinite()) return
+            val b = (((preco - globalMin) / binStep).toInt()).coerceIn(0, numBins - 1)
+            val v = valorUsd * peso
+            somaTotal[b] += v
+            if (compra) somaCompra[b] += v else somaVenda[b] += v
+        }
+        val baseAtivo = symbol.replace("-", "").replace("/", "").uppercase(Locale.US)
+            .removeSuffix("USDT").removeSuffix("USD")
+        if (liqAtiva) {
+            runCatching {
+                val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
+                val filtradas = liqs.filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
+                for (item in (if (filtradas.isNotEmpty()) filtradas else liqs)) {
+                    adicionarNivelFixo(item.preco, item.valorUsd, 8.0, compra = !item.isLongLiq)
+                }
+            }
+        }
+        runCatching {
+            for (c in com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterClustersSnapshot()) {
+                adicionarNivelFixo(c.preco, c.valorUsd, 5.0, compra = c.isShortLiq)
+            }
+        }
+        runCatching {
+            for (n in com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot()) {
+                adicionarNivelFixo(n.preco, n.qtdBid * n.preco, 2.5, compra = true)
+                adicionarNivelFixo(n.preco, n.qtdAsk * n.preco, 2.5, compra = false)
+            }
+        }
+
+        fun suavizar(v: DoubleArray): DoubleArray {
+            val out = DoubleArray(numBins)
+            for (b in 0 until numBins) {
+                var s = 0.0
+                var w = 0.0
+                for (k in -1..1) {
+                    val j = b + k
+                    if (j in 0 until numBins) {
+                        val pp = if (k == 0) 2.0 else 1.0
+                        s += v[j] * pp
+                        w += pp
+                    }
+                }
+                out[b] = if (w > 0.0) s / w else 0.0
+            }
+            return out
+        }
+        val totS = suavizar(somaTotal)
+        val compS = suavizar(somaCompra)
+        val vendS = suavizar(somaVenda)
+
+        var maxD = 0.0
+        var poc = -1
+        val lista = ArrayList<BinPerfilReal>(numBins)
+        for (b in 0 until numBins) {
+            val pLow = globalMin + b * binStep
+            val pHigh = pLow + binStep
+            if (totS[b] > maxD) {
+                maxD = totS[b]
+                poc = b
+            }
+            lista.add(BinPerfilReal(pLow, pHigh, totS[b], compS[b], vendS[b]))
+        }
+        perfilRealCache = lista
+        perfilRealDensMax = maxD
+        perfilRealPocIdx = poc
+    }
+
+    /** Calor das zonas reais de acumulação/distribuição dentro da barra lateral direita. */
     private fun desenharCalorNaBarraLateral(
         canvas: Canvas,
         axisLeft: Float,
@@ -614,88 +859,12 @@ private fun sp(v: Float) = v * d * 0.96f
         if (range <= 0.0 || precoBottom <= topo || axisRight <= axisLeft + dp(4f)) return
         val precoH = precoBottom - topo
 
-        val bins = 56
-        val somaTotal = DoubleArray(bins)
-        val somaCompra = DoubleArray(bins)
-        val somaVenda = DoubleArray(bins)
+        reconstruirPerfilRealSeNecessario()
+        val bins = perfilRealCache
+        val densMax = perfilRealDensMax
+        if (bins.isEmpty() || densMax <= 0.0) return
 
-        // 1. Volume-at-price real das velas, separado por lado (compra/venda).
-        // Peso SEMPRE > 0: volume real -> amplitude x preco -> densidade de fechamentos.
-        // Isso corrige a barra preta quando o feed vem com volume zerado (Forex/Yahoo).
-        val inicioVis = lastInicio.coerceIn(0, (closes.size - 1).coerceAtLeast(0))
-        val fimVis = lastFimDados.coerceIn(inicioVis + 1, closes.size)
-        for (i in inicioVis until minOf(fimVis, closes.size)) {
-            val lo = lows.getOrNull(i) ?: closes[i]
-            val hi = highs.getOrNull(i) ?: closes[i]
-            val precoRef = closes[i].coerceAtLeast(1.0)
-            val volVela = volumes.getOrNull(i) ?: 0.0
-            val peso = when {
-                volVela > 0.0 && volVela.isFinite() -> volVela * precoRef
-                hi > lo -> (hi - lo) * precoRef
-                else -> precoRef
-            }
-            if (peso <= 0.0 || !peso.isFinite()) continue
-            val bLo = (((lo - minVal) / range) * bins).toInt().coerceIn(0, bins - 1)
-            val bHi = (((hi - minVal) / range) * bins).toInt().coerceIn(0, bins - 1)
-            val qtd = (bHi - bLo + 1).coerceAtLeast(1)
-            val compra = closes[i] >= (opens.getOrNull(i) ?: closes[i])
-            for (b in bLo..bHi) {
-                if (compra) somaCompra[b] += peso / qtd else somaVenda[b] += peso / qtd
-                somaTotal[b] += peso / qtd
-            }
-        }
-
-        // 2. Liquidez real no nivel exato, com o lado correto do evento.
-        fun adicionarNivel(preco: Double, valorUsd: Double, peso: Double, compra: Boolean) {
-            if (preco !in minVal..maxVal || valorUsd <= 0.0 || !valorUsd.isFinite()) return
-            val b = (((preco - minVal) / range) * bins).toInt().coerceIn(0, bins - 1)
-            val v = valorUsd * peso
-            somaTotal[b] += v
-            if (compra) somaCompra[b] += v else somaVenda[b] += v
-        }
-        val baseAtivo = symbol.replace("-", "").replace("/", "").uppercase(Locale.US)
-            .removeSuffix("USDT").removeSuffix("USD")
-        runCatching {
-            val liqs = com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.obterUltimasLiquidacoes()
-            val filtradas = liqs.filter { baseAtivo.isEmpty() || it.simbolo.startsWith(baseAtivo, ignoreCase = true) }
-            for (item in (if (filtradas.isNotEmpty()) filtradas else liqs)) {
-                adicionarNivel(item.preco, item.valorUsd, 8.0, compra = !item.isLongLiq)
-            }
-        }
-        runCatching {
-            for (c in com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterClustersSnapshot()) {
-                adicionarNivel(c.preco, c.valorUsd, 5.0, compra = c.isShortLiq)
-            }
-        }
-        runCatching {
-            for (n in com.seuprojeto.copilot.automation.engine.InstitutionalOrderflowTerminalEngine.obterDomSnapshot()) {
-                adicionarNivel(n.preco, n.qtdBid * n.preco, 2.5, compra = true)
-                adicionarNivel(n.preco, n.qtdAsk * n.preco, 2.5, compra = false)
-            }
-        }
-
-        fun suavizar(v: DoubleArray): DoubleArray {
-            val out = DoubleArray(bins)
-            for (b in 0 until bins) {
-                var s = 0.0
-                var w = 0.0
-                for (k in -1..1) {
-                    val j = b + k
-                    if (j in 0 until bins) {
-                        val pp = if (k == 0) 2.0 else 1.0
-                        s += v[j] * pp
-                        w += pp
-                    }
-                }
-                out[b] = if (w > 0.0) s / w else 0.0
-            }
-            return out
-        }
-        val total = suavizar(somaTotal)
-        val compra = suavizar(somaCompra)
-        val venda = suavizar(somaVenda)
-        val densMax = total.maxOrNull() ?: 0.0
-        if (densMax <= 0.0) return
+        fun yPreco(v: Double): Float = (topo + ((maxVal - v) / range) * precoH).toFloat()
 
         fun corPerfil(t: Float): Int {
             val x = t.coerceIn(0f, 1f)
@@ -708,89 +877,128 @@ private fun sp(v: Float) = v * d * 0.96f
             }
         }
 
-        // 3. Gradiente translucido ocupando toda a barra.
-        val alturaBin = precoH / bins
-        fun yDoBin(b: Int): Float = topo + (bins - 1 - b + 0.5f) * alturaBin
-        for (b in 0 until bins) {
-            val bruto = total[b] / densMax
-            val t = max(Math.pow(bruto, 0.50).toFloat(), 0.13f)
-            val cor = corPerfil(t)
-            val alfa = (55 + 115f * t).toInt().coerceIn(45, 185)
-            lateralHeatBgPaint.color = Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
-            val yTop = topo + (bins - 1 - b) * alturaBin
-            rectTmp.set(axisLeft, yTop, axisRight, yTop + alturaBin + 0.6f)
-            canvas.drawRect(rectTmp, lateralHeatBgPaint)
-        }
-
-        // 3b. Ribbon de pressao: esquerda vermelha (venda), direita verde (compra).
         val ribbonW = dp(3f)
-        for (b in 0 until bins) {
-            val tot = total[b]
-            if (tot <= 0.0) continue
-            val yTop = topo + (bins - 1 - b) * alturaBin
-            val yBot = yTop + alturaBin + 0.6f
-            val shareV = (venda[b] / tot).toFloat().coerceIn(0f, 1f)
-            val shareC = (compra[b] / tot).toFloat().coerceIn(0f, 1f)
-            val intBase = (tot / densMax).toFloat().coerceIn(0f, 1f)
-            if (shareV > 0.08f) {
-                lateralHeatBgPaint.color = Color.argb((60 + 150 * shareV * intBase).toInt().coerceIn(30, 210), 239, 68, 68)
-                rectTmp.set(axisLeft, yTop, axisLeft + ribbonW, yBot)
-                canvas.drawRect(rectTmp, lateralHeatBgPaint)
-            }
-            if (shareC > 0.08f) {
-                lateralHeatBgPaint.color = Color.argb((60 + 150 * shareC * intBase).toInt().coerceIn(30, 210), 34, 197, 94)
-                rectTmp.set(axisRight - ribbonW, yTop, axisRight, yBot)
-                canvas.drawRect(rectTmp, lateralHeatBgPaint)
-            }
-        }
-
-        // 3c. Zonas de acumulacao reais (55% do pico) + POC dourado.
         val limiarZona = densMax * 0.55
-        var b = 0
-        while (b < bins) {
-            if (total[b] < limiarZona) { b++; continue }
-            val inicioZona = b
-            var picoBin = b
-            while (b < bins && total[b] >= limiarZona) {
-                if (total[b] > total[picoBin]) picoBin = b
-                b++
-            }
-            val fimZona = b - 1
-            val yAlto = topo + (bins - 1 - fimZona) * alturaBin
-            val yBaixo = topo + (bins - 1 - inicioZona + 1) * alturaBin
-            lateralHeatBgPaint.color = Color.argb(26, 250, 204, 21)
-            rectTmp.set(axisLeft, yAlto, axisRight, yBaixo)
+
+        canvas.save()
+
+        // 1. Bins ancorados na faixa real de preço [precoLow..precoHigh] (não mudam no pan/zoom).
+        val totalArr = DoubleArray(bins.size) { bins[it].total }
+        for (i in bins.indices) {
+            val bin = bins[i]
+            if (bin.precoHigh < minVal || bin.precoLow > maxVal) continue
+            val yTop = yPreco(bin.precoHigh).coerceIn(topo, precoBottom)
+            val yBot = yPreco(bin.precoLow).coerceIn(topo, precoBottom)
+            if (yBot <= yTop) continue
+
+            val bruto = bin.total / densMax
+            val t = max(Math.pow(bruto, 0.50).toFloat(), 0.14f)
+            val cor = corPerfil(t)
+            val alfa = (65 + 120f * t).toInt().coerceIn(55, 195)
+            lateralHeatBgPaint.color = Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
+            rectTmp.set(axisLeft, yTop, axisRight, yBot + 0.6f)
             canvas.drawRect(rectTmp, lateralHeatBgPaint)
-            lateralHeatBorderPaint.color = Color.argb(120, 250, 204, 21)
-            lateralHeatBorderPaint.strokeWidth = dp(1f)
-            canvas.drawLine(axisLeft, yAlto, axisRight, yAlto, lateralHeatBorderPaint)
-            canvas.drawLine(axisLeft, yBaixo, axisRight, yBaixo, lateralHeatBorderPaint)
-            val yPoc = yDoBin(picoBin)
-            lateralHeatBorderPaint.color = Color.argb(210, 251, 191, 36)
-            lateralHeatBorderPaint.strokeWidth = dp(1.4f)
-            canvas.drawLine(axisLeft, yPoc, axisRight, yPoc, lateralHeatBorderPaint)
+
+            // Ribbons direcionais ancorados no preço.
+            if (bin.total > 0.0) {
+                val shareV = (bin.venda / bin.total).toFloat().coerceIn(0f, 1f)
+                val shareC = (bin.compra / bin.total).toFloat().coerceIn(0f, 1f)
+                val intBase = (bin.total / densMax).toFloat().coerceIn(0f, 1f)
+                if (shareV > 0.08f) {
+                    lateralHeatBgPaint.color = Color.argb((65 + 145 * shareV * intBase).toInt().coerceIn(35, 210), 239, 68, 68)
+                    rectTmp.set(axisLeft, yTop, axisLeft + ribbonW, yBot + 0.6f)
+                    canvas.drawRect(rectTmp, lateralHeatBgPaint)
+                }
+                if (shareC > 0.08f) {
+                    lateralHeatBgPaint.color = Color.argb((65 + 145 * shareC * intBase).toInt().coerceIn(35, 210), 34, 197, 94)
+                    rectTmp.set(axisRight - ribbonW, yTop, axisRight, yBot + 0.6f)
+                    canvas.drawRect(rectTmp, lateralHeatBgPaint)
+                }
+            }
+
+            // Zona de acumulação real > 55% do pico.
+            if (bin.total >= limiarZona) {
+                lateralHeatBgPaint.color = Color.argb(26, 250, 204, 21)
+                rectTmp.set(axisLeft, yTop, axisRight, yBot)
+                canvas.drawRect(rectTmp, lateralHeatBgPaint)
+            }
+
+            // Linha do POC real.
+            if (i == perfilRealPocIdx) {
+                val yPoc = (yTop + yBot) * 0.5f
+                lateralHeatBorderPaint.color = Color.argb(225, 251, 191, 36)
+                lateralHeatBorderPaint.strokeWidth = dp(1.5f)
+                canvas.drawLine(axisLeft, yPoc, axisRight, yPoc, lateralHeatBorderPaint)
+            }
         }
 
-        // 4. Valores reais nitidos por cima do calor (picos + POC).
-        val peaks = ArrayList<Int>()
-        for (i in 1 until bins - 1) {
-            if (total[i] > total[i - 1] && total[i] >= total[i + 1] && total[i] > densMax * 0.12) peaks.add(i)
+        // 2. Continua o calor com gradiente + ribbons ate o rodape (ao lado de VOL/RSI/MACD),
+        //    usando a media dos bins inferiores visiveis para manter a continuidade viva.
+        if (barraBottom > precoBottom + dp(1f)) {
+            val subBins = 12
+            val subH = (barraBottom - precoBottom) / subBins
+            val visiveisBaixo = bins.filter { it.precoHigh >= minVal }.take(6)
+            val amostra = if (visiveisBaixo.isNotEmpty()) visiveisBaixo else bins.take(6)
+            var somaInf = 0.0
+            var somaCompInf = 0.0
+            var somaVendInf = 0.0
+            for (bb in amostra) {
+                somaInf += bb.total
+                somaCompInf += bb.compra
+                somaVendInf += bb.venda
+            }
+            val mediaInf = if (amostra.isNotEmpty()) somaInf / amostra.size else 0.0
+            val tBase = max(Math.pow((mediaInf / densMax).coerceIn(0.0, 1.0), 0.45).toFloat(), 0.24f)
+            val totInf = (somaCompInf + somaVendInf).coerceAtLeast(0.0001)
+            val shareVInf = (somaVendInf / totInf).toFloat().coerceIn(0f, 1f)
+            val shareCInf = (somaCompInf / totInf).toFloat().coerceIn(0f, 1f)
+            for (sb in 0 until subBins) {
+                val frac = sb.toFloat() / subBins
+                val tStep = (tBase * (1f - frac * 0.35f)).coerceIn(0.18f, 1f)
+                val corStep = corPerfil(tStep)
+                val alfaStep = (85 + 115f * tStep).toInt().coerceIn(75, 200)
+                lateralHeatBgPaint.color = Color.argb(alfaStep, Color.red(corStep), Color.green(corStep), Color.blue(corStep))
+                val yT = precoBottom + sb * subH
+                val yB = yT + subH + 0.6f
+                rectTmp.set(axisLeft, yT, axisRight, yB)
+                canvas.drawRect(rectTmp, lateralHeatBgPaint)
+                if (shareVInf > 0.08f) {
+                    lateralHeatBgPaint.color = Color.argb((75 + 135 * shareVInf * tStep).toInt().coerceIn(45, 210), 239, 68, 68)
+                    rectTmp.set(axisLeft, yT, axisLeft + ribbonW, yB)
+                    canvas.drawRect(rectTmp, lateralHeatBgPaint)
+                }
+                if (shareCInf > 0.08f) {
+                    lateralHeatBgPaint.color = Color.argb((75 + 135 * shareCInf * tStep).toInt().coerceIn(45, 210), 34, 197, 94)
+                    rectTmp.set(axisRight - ribbonW, yT, axisRight, yB)
+                    canvas.drawRect(rectTmp, lateralHeatBgPaint)
+                }
+            }
         }
-        if (peaks.isEmpty()) peaks.add(total.indices.maxByOrNull { total[it] } ?: 0)
-        val pocBin = total.indices.maxByOrNull { total[it] } ?: 0
+
+        // 3. Rótulos dos picos reais (ancorados no preço exato) + POC.
+        val peaks = ArrayList<Int>()
+        for (i in 1 until bins.size - 1) {
+            if (totalArr[i] > totalArr[i - 1] && totalArr[i] >= totalArr[i + 1] && totalArr[i] > densMax * 0.14) {
+                peaks.add(i)
+            }
+        }
+        if (perfilRealPocIdx in bins.indices && !peaks.contains(perfilRealPocIdx)) peaks.add(perfilRealPocIdx)
+        if (peaks.isEmpty()) peaks.add(totalArr.indices.maxByOrNull { totalArr[it] } ?: 0)
+        val pocBin = perfilRealPocIdx
 
         lateralHeatTxtPaint.textSize = sp(6.3f)
         lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
         val passoTexto = dp(10.5f)
         var ultimoY = Float.NEGATIVE_INFINITY
-
-        for (bi in peaks.sortedByDescending { total[it] }.take(10)) {
-            val y = yDoBin(bi)
+        for (bi in peaks.sortedByDescending { totalArr[it] }.take(12)) {
+            val bin = bins[bi]
+            val pMid = (bin.precoLow + bin.precoHigh) * 0.5
+            if (pMid !in minVal..maxVal) continue
+            val y = yPreco(pMid)
             if (y < topo + dp(5f) || y > precoBottom - dp(5f)) continue
             if (abs(y - ultimoY) < passoTexto) continue
-
-            val valor = total[bi]
+            val valor = bin.total
             val t = Math.pow((valor / densMax).coerceIn(0.0, 1.0), 0.50).toFloat()
             val corTxt = when {
                 bi == pocBin -> Color.parseColor("#FBBF24")
@@ -808,7 +1016,6 @@ private fun sp(v: Float) = v * d * 0.96f
             lateralHeatTxtPaint.color = corTxt
             val base = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
             canvas.drawText(txt, axisLeft + dp(2.5f), base, lateralHeatTxtPaint)
-
             if (lateralHeatCount < lateralHeatYs.size) {
                 lateralHeatYs[lateralHeatCount] = y
                 lateralHeatCount++
@@ -816,41 +1023,32 @@ private fun sp(v: Float) = v * d * 0.96f
             ultimoY = y
         }
 
-        // 5. High / Low do range visivel.
+        // 4. High / Low reais da sessão.
         if (highs.isNotEmpty() && lows.isNotEmpty()) {
-            val i0 = lastInicio.coerceIn(0, (highs.size - 1).coerceAtLeast(0))
-            val i1 = lastFimDados.coerceIn(i0 + 1, highs.size)
-            val highVis = highs.subList(i0, i1).maxOrNull() ?: maxVal
-            val lowVis = lows.subList(i0, i1).minOrNull() ?: minVal
+            val highSessao = highs.maxOrNull() ?: maxVal
+            val lowSessao = lows.minOrNull() ?: minVal
             lateralHeatTxtPaint.textSize = sp(5.8f)
             fun rotuloFaixa(preco: Double, rotulo: String, cor: Int) {
                 if (preco !in minVal..maxVal) return
-                val y = (topo + ((maxVal - preco) / range) * precoH).toFloat()
+                val y = yPreco(preco)
                 if (y < topo + dp(5f) || y > precoBottom - dp(5f)) return
                 lateralHeatTxtPaint.color = cor
                 val txt = "$rotulo ${fmtPrice(preco)}"
                 var larg = lateralHeatTxtPaint.measureText(txt)
                 val maxLarg = (axisRight - axisLeft) - dp(4f)
                 if (larg > maxLarg && maxLarg > 0f) {
-                    lateralHeatTxtPaint.textSize = (lateralHeatTxtPaint.textSize * (maxLarg / larg))
-                        .coerceAtLeast(sp(4.0f))
+                    lateralHeatTxtPaint.textSize = (lateralHeatTxtPaint.textSize * (maxLarg / larg)).coerceAtLeast(sp(4.0f))
                     larg = lateralHeatTxtPaint.measureText(txt)
                 }
                 val base = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
                 canvas.drawText(txt, axisRight - dp(2f) - larg, base, lateralHeatTxtPaint)
             }
-            rotuloFaixa(highVis, "High", Color.parseColor("#38BDF8"))
-            rotuloFaixa(lowVis, "Low", Color.parseColor("#F87171"))
+            rotuloFaixa(highSessao, "High", Color.parseColor("#38BDF8"))
+            rotuloFaixa(lowSessao, "Low", Color.parseColor("#F87171"))
         }
 
-        // 6. Continua o calor ate o rodape da barra (sem bloco preto ao lado dos indicadores).
-        if (barraBottom > precoBottom) {
-            val tBase = max(Math.pow((total[0] / densMax).coerceIn(0.0, 1.0), 0.50).toFloat(), 0.13f)
-            val corBase = corPerfil(tBase)
-            lateralHeatBgPaint.color = Color.argb(80, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
-            canvas.drawRect(axisLeft, precoBottom, axisRight, barraBottom, lateralHeatBgPaint)
-        }
         lateralHeatTxtPaint.clearShadowLayer()
+        canvas.restore()
     }
 
     /** Interpolação linear entre duas cores ARGB (usada no gradiente do perfil de calor). */
@@ -929,6 +1127,7 @@ private fun sp(v: Float) = v * d * 0.96f
         intraday = times.size >= 2 && (times.last() - times[times.size - 2]) in 1..(12L * 60 * 60 * 1000)
         mostrarCrosshair = false
         visibleCount = visibleCount.coerceIn(12, max(12, closes.size))
+        visibleCountFloat = visibleCount.toFloat()
         clampOffset()
         invalidate()
     }
@@ -943,7 +1142,33 @@ private fun sp(v: Float) = v * d * 0.96f
         symbol = limpo
         opens = emptyList(); highs = emptyList(); lows = emptyList()
         closes = emptyList(); volumes = emptyList(); times = emptyList()
+        // Limpa o cache térmico ancorado: nunca exibe picos do ativo anterior.
+        perfilRealChave = ""
+        perfilRealCache = emptyList()
+        perfilRealDensMax = 0.0
+        perfilRealPocIdx = -1
         offsetXCandles = -8f
+        resetEscalaPreco()
+        invalidate()
+    }
+
+    /** Ajusta o zoom da janela pelo seletor rápido inferior estilo XM (1H, 1D, 1W, 1M, 3M, 1Y, MAX). */
+    fun aplicarPeriodoRapidoXm(codigo: String) {
+        val total = closes.size.coerceAtLeast(12)
+        val alvo = when (codigo.uppercase(Locale.US)) {
+            "1H" -> 20
+            "1D" -> 48
+            "1W" -> 80
+            "1M" -> 110
+            "3M" -> 140
+            "1Y", "MAX" -> total
+            else -> 60
+        }.coerceIn(12, total)
+        visibleCount = alvo
+        visibleCountFloat = alvo.toFloat()
+        offsetXCandles = -8f
+        usuarioNavegandoPassado = false
+        precoAuto = true
         resetEscalaPreco()
         invalidate()
     }
@@ -952,6 +1177,10 @@ private fun sp(v: Float) = v * d * 0.96f
     fun atualizarPrecoAoVivo(preco: Double) {
         if (closes.isEmpty() || preco <= 0.0) return
         ultimoPrecoVivo = preco
+        // Notifica boleta XM (VENDER/COMPRAR) a cada tick, sem recarregar a tela.
+        val refAbertura = opens.firstOrNull() ?: preco
+        val varSessao = if (refAbertura > 0.0) ((preco - refAbertura) / refAbertura) * 100.0 else 0.0
+        runCatching { onPrecoAoVivoListener?.invoke(preco, varSessao) }
         val nowMs = System.currentTimeMillis()
         val last = closes.lastIndex
         val intervalMs = when {
@@ -1185,7 +1414,20 @@ private fun sp(v: Float) = v * d * 0.96f
         return out
     }
 
-        override fun onDraw(canvas: Canvas) {
+        /** Não expande por conta própria; respeita EXACTLY/AT_MOST do pai (altura fixa no Terminal). */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+        val hFinal = if (hMode == MeasureSpec.EXACTLY || hMode == MeasureSpec.AT_MOST) {
+            hSize
+        } else {
+            dp(300f).toInt()
+        }
+        setMeasuredDimension(w, hFinal)
+    }
+
+    override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
@@ -1311,7 +1553,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Calor com valores reais dentro da barra lateral (igual à Live BTC);
         // no modo limpo MT5/XM (tela cheia) fica desligado pelo toggle 🔥.
-        if (mostrarCalorLateral) desenharCalorNaBarraLateral(canvas, right, w, topo, precoBottom, minVal, maxVal, baseTotal)
+        if (mostrarCalorLateral) desenharCalorNaBarraLateral(canvas, right, w, topo, precoBottom, minVal, maxVal, baseTotal - timeAxisH)
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
         // Grid horizontal + eixo de preço à direita.
@@ -1679,11 +1921,14 @@ private fun sp(v: Float) = v * d * 0.96f
         // A unica camada termica e a barra lateral direita (desenharCalorNaBarraLateral).
 
         // Liquidações ao vivo (Radar Binance Futures) desenhadas no preço exato.
+        // Respeita o toggle LIQUIDACOES (modal/chips) e a flag exibirMarcasNoGrafico do Radar.
         try {
-            if (!modoTelaCheiaLimpa) com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
-                .desenharMarcasLiquidacaoNoGrafico(
-                    canvas, symbol, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
-                )
+            if (!modoTelaCheiaLimpa && liquidacoesExibicaoAtiva()) {
+                com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
+                    .desenharMarcasLiquidacaoNoGrafico(
+                        canvas, symbol, lastMinVal, lastMaxVal, padLeft, topo, right, precoBottom
+                    )
+            }
         } catch (_: Exception) {}
 
         // Terminal institucional: heatmap DOM/liquidez + sinais estruturais + supply/demand.
@@ -1783,6 +2028,31 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val foco = if (idxFocoCross >= 0) idxFocoCross else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
+        if (modoCabecalhoCompactoXm) {
+            // Linha única compacta estilo XM Global / TradingView:
+            // "BTCUSD · 5m   Abr 47,125.65  Máx 47,148.35  Mín 47,054.85  Fch 47,072.65 (-0.11%)"
+            val penultC = if (foco > 0) closes[foco - 1] else closes[foco]
+            val varPctC = if (penultC > 0) (closes[foco] - penultC) / penultC * 100.0 else 0.0
+            val tituloLinha = buildString {
+                append(symbol)
+                if (rotuloTf.isNotBlank()) append(" · ").append(rotuloTf)
+                append("   Abr ").append(fmtPrice(opens[foco]))
+                append("  Máx ").append(fmtPrice(highs[foco]))
+                append("  Mín ").append(fmtPrice(lows[foco]))
+                append("  Fch ").append(fmtPrice(closes[foco]))
+                append(String.format(Locale.US, " (%+.2f%%)", varPctC))
+            }
+            val tamOrigOhlc = ohlcPaint.textSize
+            ohlcPaint.textSize = sp(8.5f)
+            val largMax = (right - padLeft).coerceAtLeast(dp(40f))
+            val largTxt = ohlcPaint.measureText(tituloLinha)
+            if (largTxt > largMax && largTxt > 0f) {
+                ohlcPaint.textSize = (ohlcPaint.textSize * (largMax / largTxt)).coerceAtLeast(sp(5f))
+            }
+            ohlcPaint.color = if (corAlta) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
+            canvas.drawText(tituloLinha, padLeft, dp(16f), ohlcPaint)
+            ohlcPaint.textSize = tamOrigOhlc
+        } else {
         // Título no padrão do dashboard de referência ("BTC/USD 1 HOUR TIME FRAME");
         // em largura curta volta ao formato compacto para não colidir com a fonte à direita.
         val simboloRef = run {
@@ -1852,8 +2122,11 @@ private fun sp(v: Float) = v * d * 0.96f
         // OHLC do candle em foco (monoespaçado, sem colisão com o eixo)
         val ohlc = "O ${fmtPrice(opens[foco])}  H ${fmtPrice(highs[foco])}  L ${fmtPrice(lows[foco])}  C ${fmtPrice(closes[foco])}"
         canvas.drawText(ohlc, padLeft, dp(55f), ohlcPaint)
+        } // fim else cabeçalho completo (3 linhas)
 
         // ---------------- Legenda EMA (toque liga/desliga) ----------------
+        // No modo compacto XM a linha única substitui legenda/chips para não colidir.
+        if (!modoCabecalhoCompactoXm) {
         // Amostra de cor + rótulo de cada média, medida na ordem para nunca sobrepor o texto.
         val marcaW = dp(7f)
         val gapMarca = dp(4f)
@@ -1931,6 +2204,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 textSize = sp(8f)
             }
         )
+        } // fim legenda EMA + chips (modo completo)
 
         // ---------------- Indicador do modo de desenho ativo ----------------
         val modoDesenhoAtivo = try {

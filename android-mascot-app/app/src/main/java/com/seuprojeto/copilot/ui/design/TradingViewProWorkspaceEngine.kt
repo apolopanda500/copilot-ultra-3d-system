@@ -50,7 +50,8 @@ object TradingViewProWorkspaceEngine {
         IndicadorTvItem("VWAP", "VWAP Ponderada", "Institucional", "Preço médio ponderado da sessão", false),
         IndicadorTvItem("RSI_14", "RSI (14)", "Oscilador", "Sub-painel com zonas 70/30", false),
         IndicadorTvItem("MACD", "MACD (12,26,9)", "Oscilador", "Histograma e linhas de momentum", false),
-        IndicadorTvItem("VOL", "Volume por Candle", "Volume", "Barras verticais de volume na base", true)
+        IndicadorTvItem("VOL", "Volume por Candle", "Volume", "Barras verticais de volume na base", true),
+        IndicadorTvItem("LIQUIDACOES", "Liquidações ao vivo (Radar)", "Fluxo", "Marcas de liquidação no preço exato + peso no calor lateral", true)
     )
 
     val WATCHLIST_CATEGORIAS = mapOf(
@@ -64,6 +65,7 @@ object TradingViewProWorkspaceEngine {
     fun limparIndicadoresTv() {
         LISTA_INDICADORES.forEach { it.ativo = false }
         ChartProAnalyticsOverlay.mostrarEma9e21 = false
+        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
     }
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
@@ -124,6 +126,8 @@ object TradingViewProWorkspaceEngine {
                     setStroke(1, if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#2A2E39"))
                 }
                 ChartProAnalyticsOverlay.mostrarEma9e21 = isIndicadorAtivo("EMA_9") || isIndicadorAtivo("EMA_21")
+                com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico =
+                    LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo ?: true
                 onRedesenharGrafico()
             }
             lista.addView(row)

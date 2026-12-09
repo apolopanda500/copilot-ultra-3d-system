@@ -172,23 +172,20 @@ object ResizablePaneAndSubIndicatorEngine {
         isLight: Boolean
     ) {
         if (faixasSub.isEmpty()) return
-        val cx = (left + right) * 0.5f
         faixasSub.forEachIndexed { idx, (_, yTopo, _) ->
             val id = if (idx == 0) "MAIN_SUB" else "SUB_${idx - 1}"
             val ativo = divisorArrastandoId == id
-            paintDivisor.color = when {
-                ativo -> Color.parseColor("#00E676")
-                isLight -> Color.parseColor("#94A3B8")
-                else -> Color.parseColor("#254E7A")
+            if (ativo) {
+                // Guia verde só enquanto arrasta a divisória.
+                paintDivisor.color = Color.parseColor("#00E676")
+                paintDivisor.strokeWidth = 2.5f
+                canvas.drawLine(left, yTopo, right, yTopo, paintDivisor)
+            } else {
+                // Linha ultrafina quase invisível em repouso, sem pílula — zero poluição visual.
+                paintDivisor.color = if (isLight) Color.argb(45, 100, 116, 139) else Color.argb(45, 148, 163, 184)
+                paintDivisor.strokeWidth = 1f
+                canvas.drawLine(left, yTopo, right, yTopo, paintDivisor)
             }
-            paintDivisor.strokeWidth = if (ativo) 3.5f else 2f
-            canvas.drawLine(left, yTopo, right, yTopo, paintDivisor)
-            paintPilula.color = when {
-                ativo -> Color.parseColor("#00E676")
-                isLight -> Color.parseColor("#0284C7")
-                else -> Color.parseColor("#00E5FF")
-            }
-            canvas.drawRoundRect(RectF(cx - 34f, yTopo - 4f, cx + 34f, yTopo + 4f), 4f, 4f, paintPilula)
         }
     }
 
@@ -525,17 +522,22 @@ object ResizablePaneAndSubIndicatorEngine {
             gravity = Gravity.CENTER
             isClickable = true
             isFocusable = true
-            setPadding(0, dp(context, 8), 0, dp(context, 8))
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(0, dp(context, 4), 0, dp(context, 4))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28))
-            contentDescription = "Alça para redimensionar o gráfico"
+            contentDescription = "Área invisível para redimensionar o gráfico"
             tag = handleTag
         }
 
         val pillGrip = View(context).apply {
             isClickable = false
             isFocusable = false
-            background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(Color.parseColor("#00E5FF")) }
-            layoutParams = LinearLayout.LayoutParams(dp(context, 96), dp(context, 10))
+            alpha = 0f // invisível em repouso; brilho sutil só durante o arraste
+            background = GradientDrawable().apply {
+                cornerRadius = dp(context, 6).toFloat()
+                setColor(Color.parseColor("#38BDF8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(context, 96), dp(context, 6))
         }
         // Um único filho visual e um único listener por alça.
         handleContainer.addView(pillGrip)
@@ -563,7 +565,7 @@ object ResizablePaneAndSubIndicatorEngine {
                     travarPais(v, true)
                     startRawY = event.rawY
                     startHeightPx = targetView.height.coerceAtLeast(dp(context, minDp))
-                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#38BDF8"))
+                    pillGrip.animate().alpha(0.65f).setDuration(90L).start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -575,7 +577,7 @@ object ResizablePaneAndSubIndicatorEngine {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    (pillGrip.background as? GradientDrawable)?.setColor(Color.parseColor("#00E5FF"))
+                    pillGrip.animate().alpha(0f).setDuration(150L).start()
                     val finalDp = (targetView.height / context.resources.displayMetrics.density).toInt()
                     salvarAlturaDp(context, chaveLayout, finalDp, minDp, maxDp)
                     travarPais(v, false)
@@ -586,17 +588,37 @@ object ResizablePaneAndSubIndicatorEngine {
         }
         handleContainer.setOnTouchListener(toque)
 
-        // Reaproveito/recarrego: remove alças antigas com a mesma chave antes de reinflar.
-        val parent = targetView.parent
-        if (parent is android.view.ViewGroup) {
-            val duplicadas = buildList {
-                for (i in 0 until parent.childCount) {
-                    val child = parent.getChildAt(i)
-                    if (child !== handleContainer && child.tag == handleTag) add(child)
+        // Limpa qualquer alça duplicada com a mesma chave em TODA a árvore: agora (se o
+        // targetView já tiver pai) e no momento em que esta alça for anexada à janela.
+        // Cobre rebuilds que recriam o card pai (irmãs em outro container) — nunca quadruplica.
+        fun limparAlcasDuplicadasNaArvore(raiz: View?) {
+            if (raiz == null) return
+            val duplicadas = ArrayList<View>()
+            fun percorrer(v: View) {
+                if (v !== handleContainer && v.tag == handleTag) duplicadas.add(v)
+                if (v is android.view.ViewGroup) {
+                    for (i in 0 until v.childCount) percorrer(v.getChildAt(i))
                 }
             }
-            duplicadas.forEach { parent.removeView(it) }
+            percorrer(raiz)
+            duplicadas.forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         }
+        fun raizDaArvore(v: View): View {
+            var r: View = v
+            while (true) {
+                val p = r.parent
+                if (p is View) r = p else break
+            }
+            return r
+        }
+
+        limparAlcasDuplicadasNaArvore(raizDaArvore(targetView))
+        handleContainer.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                limparAlcasDuplicadasNaArvore(v.rootView)
+            }
+            override fun onViewDetachedFromWindow(v: View) {}
+        })
         return handleContainer
     }
 

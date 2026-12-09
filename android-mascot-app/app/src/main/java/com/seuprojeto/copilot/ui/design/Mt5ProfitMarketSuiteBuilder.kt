@@ -416,7 +416,10 @@ object Mt5ProfitMarketSuiteBuilder {
                         when {
                             chave.startsWith("SC:") -> ChartRealScriptEngine.removerScriptPorId(context, chave.removePrefix("SC:"))
                             chave.startsWith("DR:") -> ChartInteractiveDrawingToolsEngine.removerEstudo(simbNow, chave.removePrefix("DR:").toIntOrNull() ?: -1)
-                            else -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == chave }?.ativo = false
+                            else -> {
+                                TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == chave }?.ativo = false
+                                if (chave == "LIQUIDACOES") com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
+                            }
                         }
                         chartView.postInvalidate()
                         atualizarPainelCamadas()
@@ -588,11 +591,14 @@ object Mt5ProfitMarketSuiteBuilder {
             val ferramentas = listOf(
                 "Mira" to FerramentaEstudoGrafico.MIRA_OHLC,
                 "Tendencia" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
+                "Raio" to FerramentaEstudoGrafico.RAIO_TENDENCIA,
                 "Linha" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
                 "Caixa" to FerramentaEstudoGrafico.RETANGULO_ZONA,
                 "Fibo" to FerramentaEstudoGrafico.FIBONACCI,
                 "Canal" to FerramentaEstudoGrafico.CANAL_PARALELO,
-                "Régua" to FerramentaEstudoGrafico.REGUA
+                "Régua" to FerramentaEstudoGrafico.REGUA,
+                "Compra" to FerramentaEstudoGrafico.POSICAO_LONG,
+                "Venda" to FerramentaEstudoGrafico.POSICAO_SHORT
             )
             for ((lbl, f) in ferramentas) {
                 val b = mkBtn(lbl, f)
@@ -960,6 +966,7 @@ object Mt5ProfitMarketSuiteBuilder {
             "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
             "MACD 12,26,9: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
             "Volume: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
+            "Liquidações ao vivo (Radar): ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES")) "ATIVO" else "OFF"}",
             "Volume Profile / POC: ${if (ProTradingChartAddons2026.mostrarVolumeProfile) "ATIVO" else "OFF"}",
             "Tipo Gráfico ($formatoAtual / Alternar)",
             "Resetar Visualização do Gráfico",
@@ -983,19 +990,25 @@ object Mt5ProfitMarketSuiteBuilder {
                     6 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "RSI_14" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")
                     7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
                     8 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
-                    9 -> ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
-                    10 -> {
+                    9 -> {
+                        val v = !TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES")
+                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo = v
+                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = v
+                    }
+                    10 -> ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
+                    11 -> {
                         val fmts = listOf("Candles", "Heikin", "Área", "Barras")
                         formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
                         onTrocarFormato(formatoAtual)
                     }
-                    11 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
-                    12 -> {
-                        listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","RSI_14","MACD","VOL").forEach { id ->
+                    12 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
+                    13 -> {
+                        listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","RSI_14","MACD","VOL","LIQUIDACOES").forEach { id ->
                             TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo = false
                         }
                         ChartProAnalyticsOverlay.mostrarEma9e21 = false
                         ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
+                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
                         IndicatorScriptEngine.limparTodosScripts(context)
                     }
                 }
@@ -2113,7 +2126,34 @@ object Mt5ProfitMarketSuiteBuilder {
             override fun onViewDetachedFromWindow(v: android.view.View) { card.removeCallbacks(refresher) }
         })
 
-        return card
+        // Tamanho externo 100% rígido: conteúdo/ticks nunca empurram o resto da página.
+        // Conteúdo interno rola quando excede a altura, mantendo acesso a todas as seções.
+        val alturaFixaTerminalPx = dp(context, 560)
+        val scrollFixa = android.widget.ScrollView(appCtx).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        scrollFixa.addView(
+            card,
+            android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val terminalContainer = LinearLayout(appCtx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                alturaFixaTerminalPx
+            ).apply { setMargins(0, dp(context, 6), 0, dp(context, 6)) }
+            minimumHeight = alturaFixaTerminalPx
+        }
+        terminalContainer.addView(scrollFixa)
+        return terminalContainer
     }
 
     private fun celulaTab(
