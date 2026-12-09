@@ -62,10 +62,21 @@ object TradingViewProWorkspaceEngine {
 
     fun isIndicadorAtivo(id: String): Boolean = LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo == true
 
+    /** Fonte única do toggle de liquidações: item da lista E flag do Radar sempre juntos. */
+    fun setLiquidacoesAtivo(ativo: Boolean): Boolean {
+        LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo = ativo
+        runCatching {
+            com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = ativo
+        }
+        return ativo
+    }
+
+    fun toggleLiquidacoes(): Boolean = setLiquidacoesAtivo(!isIndicadorAtivo("LIQUIDACOES"))
+
     fun limparIndicadoresTv() {
         LISTA_INDICADORES.forEach { it.ativo = false }
         ChartProAnalyticsOverlay.mostrarEma9e21 = false
-        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
+        setLiquidacoesAtivo(false)
     }
 
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
@@ -117,7 +128,7 @@ object TradingViewProWorkspaceEngine {
             val status = TextView(context).apply { text = if (ind.ativo) "ATIVO" else "OFF"; textSize = 10.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#787B86")) }
             row.addView(col); row.addView(status)
             row.setOnClickListener {
-                ind.ativo = !ind.ativo
+                if (ind.id == "LIQUIDACOES") setLiquidacoesAtivo(!ind.ativo) else ind.ativo = !ind.ativo
                 status.text = if (ind.ativo) "ATIVO" else "OFF"
                 status.setTextColor(if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#787B86"))
                 row.background = GradientDrawable().apply {
@@ -126,8 +137,6 @@ object TradingViewProWorkspaceEngine {
                     setStroke(1, if (ind.ativo) Color.parseColor("#2962FF") else Color.parseColor("#2A2E39"))
                 }
                 ChartProAnalyticsOverlay.mostrarEma9e21 = isIndicadorAtivo("EMA_9") || isIndicadorAtivo("EMA_21")
-                com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico =
-                    LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo ?: true
                 onRedesenharGrafico()
             }
             lista.addView(row)

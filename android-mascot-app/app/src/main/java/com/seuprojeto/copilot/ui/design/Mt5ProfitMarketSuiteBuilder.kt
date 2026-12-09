@@ -461,7 +461,7 @@ object Mt5ProfitMarketSuiteBuilder {
                             chave.startsWith("DR:") -> ChartInteractiveDrawingToolsEngine.removerEstudo(simbNow, chave.removePrefix("DR:").toIntOrNull() ?: -1)
                             else -> {
                                 TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == chave }?.ativo = false
-                                if (chave == "LIQUIDACOES") com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
+                                if (chave == "LIQUIDACOES") TradingViewProWorkspaceEngine.setLiquidacoesAtivo(false)
                             }
                         }
                         if (chave == "LIQUIDACOES") chartView.invalidarCacheCalorLateral() else chartView.postInvalidate()
@@ -1010,8 +1010,6 @@ object Mt5ProfitMarketSuiteBuilder {
             "RSI 14: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14")) "ATIVO" else "OFF"}",
             "MACD 12,26,9: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")) "ATIVO" else "OFF"}",
             "Volume: ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")) "ATIVO" else "OFF"}",
-            "Liquidações ao vivo (Radar): ${if (TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES")) "ATIVO" else "OFF"}",
-            "Volume Profile / POC: ${if (ProTradingChartAddons2026.mostrarVolumeProfile) "ATIVO" else "OFF"}",
             "Tipo Gráfico ($formatoAtual / Alternar)",
             "Resetar Visualização do Gráfico",
             "Limpar Indicadores e Scripts"
@@ -1035,25 +1033,18 @@ object Mt5ProfitMarketSuiteBuilder {
                     7 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "MACD" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
                     8 -> TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "VOL" }?.ativo = !TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
                     9 -> {
-                        val v = !TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES")
-                        TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "LIQUIDACOES" }?.ativo = v
-                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = v
-                        chartView.invalidarCacheCalorLateral()
-                    }
-                    10 -> ProTradingChartAddons2026.mostrarVolumeProfile = !ProTradingChartAddons2026.mostrarVolumeProfile
-                    11 -> {
                         val fmts = listOf("Candles", "Heikin", "Área", "Barras")
                         formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]
                         onTrocarFormato(formatoAtual)
                     }
-                    12 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
-                    13 -> {
+                    10 -> runCatching { runCatching { chartView.resetarParaTempoRealTradingView() }; runCatching { chartView.invalidate() } }
+                    11 -> {
                         listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","RSI_14","MACD","VOL","LIQUIDACOES").forEach { id ->
                             TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == id }?.ativo = false
                         }
                         ChartProAnalyticsOverlay.mostrarEma9e21 = false
                         ChartProAnalyticsOverlay.mostrarFibonacciAuto = false
-                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false
+                        TradingViewProWorkspaceEngine.setLiquidacoesAtivo(false)
                         chartView.invalidarCacheCalorLateral()
                         IndicatorScriptEngine.limparTodosScripts(context)
                     }

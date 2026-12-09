@@ -60,19 +60,29 @@ object XmGlobalChartWorkspaceBuilder {
             )
         }
 
-        // 1. Barra superior única e compacta (estilo XM Global)
-        val topBarScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
+        // 1. Barra superior única ocupando 100% da largura: controles roláveis à esquerda,
+        //    🤖 Copilot + ⛶ Minimizar fixos na extrema direita (zero vão vazio ao lado).
+        val topBarContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(corFundoBarra)
+            setPadding(dp(context, 8), 0, dp(context, 8), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(context, 38)
+                dp(context, 36)
+            )
+        }
+        val topBarScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                1f
             )
         }
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(context, 8), 0, dp(context, 8), 0)
         }
 
         fun divisorVertical(): View = View(context).apply {
@@ -85,11 +95,12 @@ object XmGlobalChartWorkspaceBuilder {
         fun botaoToolbar(texto: String, destaque: Boolean = false, onClick: (View) -> Unit): TextView =
             TextView(context).apply {
                 text = texto
-                textSize = 11.5f
+                textSize = 11f
                 typeface = Typeface.create("sans-serif", if (destaque) Typeface.BOLD else 0)
                 setTextColor(if (destaque) Color.WHITE else corTexto)
                 gravity = Gravity.CENTER
-                setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                maxLines = 1
+                setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4))
                 if (destaque) background = bgCard(corAtivo, corAtivo, 5, context)
                 setOnClickListener { onClick(it) }
             }
@@ -129,13 +140,9 @@ object XmGlobalChartWorkspaceBuilder {
         topBar.addView(botaoToolbar("ƒx Indicadores") { onAbrirIndicadores() })
         topBar.addView(divisorVertical())
 
-        var btnCalor: TextView? = null
-
         // Botão Display ▾ (estilo MEXC Futures: Posições, TP/SL, Countdown, Calor, Liquidações)
         topBar.addView(botaoToolbar("👁 Display ▾") { anchor ->
-            mostrarPopoverDisplayMexc(context, anchor, chartView) {
-                btnCalor?.background = if (chartView.mostrarCalorLateral) bgCard(corAtivo, corAtivo, 5, context) else null
-            }
+            mostrarPopoverDisplayMexc(context, anchor, chartView)
         })
         topBar.addView(divisorVertical())
 
@@ -151,20 +158,17 @@ object XmGlobalChartWorkspaceBuilder {
         })
         topBar.addView(divisorVertical())
 
-        btnCalor = botaoToolbar("🔥 Calor", destaque = chartView.mostrarCalorLateral) {
-            chartView.mostrarCalorLateral = !chartView.mostrarCalorLateral
-            btnCalor?.background = if (chartView.mostrarCalorLateral) bgCard(corAtivo, corAtivo, 5, context) else null
-            chartView.invalidarCacheCalorLateral()
-        }
-        topBar.addView(btnCalor)
-        topBar.addView(divisorVertical())
-
-        topBar.addView(botaoToolbar("🤖 Copilot") { onAbrirCopilot() })
-        topBar.addView(divisorVertical())
-
-        topBar.addView(botaoToolbar("⛶") { onAlternarTelaCheia() })
         topBarScroll.addView(topBar)
-        root.addView(topBarScroll)
+        topBarContainer.addView(topBarScroll)
+
+        // Bloco direito fixo (fora do scroll): sempre visível, encostado na borda direita.
+        topBarContainer.addView(divisorVertical())
+        topBarContainer.addView(botaoToolbar("🤖 Copilot") { onAbrirCopilot() })
+        topBarContainer.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(context, 4), 1)
+        })
+        topBarContainer.addView(botaoToolbar("⛶ Minimizar", destaque = true) { onAlternarTelaCheia() })
+        root.addView(topBarContainer)
         root.addView(View(context).apply {
             setBackgroundColor(corBorda)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
@@ -293,15 +297,27 @@ object XmGlobalChartWorkspaceBuilder {
             atualizarSelecaoDock(btn)
         })
 
-        dockLista.addView(itemDock("╱", "Linhas") { btn ->
+        dockLista.addView(itemDock("💬", "Callout de Texto") { btn ->
+            ChartInteractiveDrawingToolsEngine.selecionarFerramenta(FerramentaEstudoGrafico.TEXTO_CALLOUT)
+            atualizarSelecaoDock(btn)
+        })
+
+        dockLista.addView(itemDock("╱", "Linhas & Vetores") { btn ->
             mostrarPopoverCategoria(
                 context = context,
                 anchor = btn,
-                titulo = "LINHAS",
+                titulo = "LINHAS & VETORES",
                 opcoes = listOf(
                     "╱  Linha de Tendência" to FerramentaEstudoGrafico.LINHA_TENDENCIA,
                     "↗  Raio Estendido" to FerramentaEstudoGrafico.RAIO_TENDENCIA,
-                    "—  Linha Horizontal" to FerramentaEstudoGrafico.LINHA_HORIZONTAL
+                    "⇔  Linha Estendida" to FerramentaEstudoGrafico.LINHA_ESTENDIDA,
+                    "ℹ  Linha de Informação" to FerramentaEstudoGrafico.LINHA_INFO,
+                    "∠  Ângulo de Tendência" to FerramentaEstudoGrafico.ANGULO_TENDENCIA,
+                    "—  Linha Horizontal" to FerramentaEstudoGrafico.LINHA_HORIZONTAL,
+                    "→  Raio Horizontal" to FerramentaEstudoGrafico.RAIO_HORIZONTAL,
+                    "|  Linha Vertical" to FerramentaEstudoGrafico.LINHA_VERTICAL,
+                    "✛  Cruz de Posição" to FerramentaEstudoGrafico.CRUZ_POSICAO,
+                    "➤  Seta de Direção" to FerramentaEstudoGrafico.SETA_DIRECAO
                 )
             ) { tipo ->
                 ChartInteractiveDrawingToolsEngine.selecionarFerramenta(tipo)
@@ -309,19 +325,52 @@ object XmGlobalChartWorkspaceBuilder {
             }
         })
 
-        dockLista.addView(itemDock("☰", "Retração Fibonacci") { btn ->
-            ChartInteractiveDrawingToolsEngine.selecionarFerramenta(FerramentaEstudoGrafico.FIBONACCI)
-            atualizarSelecaoDock(btn)
-        })
-
-        dockLista.addView(itemDock("▭", "Formas e Zonas") { btn ->
+        dockLista.addView(itemDock("☰", "Fibonacci & Volume") { btn ->
             mostrarPopoverCategoria(
                 context = context,
                 anchor = btn,
-                titulo = "FORMAS E ZONAS",
+                titulo = "FIBONACCI & VOLUME",
                 opcoes = listOf(
+                    "☰  Retração Fibonacci" to FerramentaEstudoGrafico.FIBONACCI,
+                    "↗  Extensão Fibonacci 3P" to FerramentaEstudoGrafico.FIB_EXTENSAO,
+                    "◢  Leque de Fibonacci" to FerramentaEstudoGrafico.FIB_FAN,
+                    "∠  Leque de Gann" to FerramentaEstudoGrafico.GANN_FAN,
+                    "∿  VWAP Ancorado" to FerramentaEstudoGrafico.VWAP_ANCORADO
+                )
+            ) { tipo ->
+                ChartInteractiveDrawingToolsEngine.selecionarFerramenta(tipo)
+                atualizarSelecaoDock(btn)
+            }
+        })
+
+        dockLista.addView(itemDock("▭", "Smart Money & Canais") { btn ->
+            mostrarPopoverCategoria(
+                context = context,
+                anchor = btn,
+                titulo = "SMART MONEY & CANAIS",
+                opcoes = listOf(
+                    "▭  Order Block / FVG 50%" to FerramentaEstudoGrafico.SMC_ORDER_BLOCK,
                     "▭  Zona Oferta/Demanda" to FerramentaEstudoGrafico.RETANGULO_ZONA,
-                    "▭  Canal Paralelo" to FerramentaEstudoGrafico.CANAL_PARALELO
+                    "▦  Faixa de Preço e Tempo" to FerramentaEstudoGrafico.FAIXA_PRECO_TEMPO,
+                    "▥  Canal Paralelo" to FerramentaEstudoGrafico.CANAL_PARALELO,
+                    "≣  Canal de Regressão" to FerramentaEstudoGrafico.CANAL_REGRESSAO,
+                    "Ψ  Garfo de Andrews" to FerramentaEstudoGrafico.PITCHFORK_ANDREWS,
+                    "Ψ  Garfo de Schiff" to FerramentaEstudoGrafico.PITCHFORK_SCHIFF
+                )
+            ) { tipo ->
+                ChartInteractiveDrawingToolsEngine.selecionarFerramenta(tipo)
+                atualizarSelecaoDock(btn)
+            }
+        })
+
+        dockLista.addView(itemDock("∿", "Ondas & Harmônicos") { btn ->
+            mostrarPopoverCategoria(
+                context = context,
+                anchor = btn,
+                titulo = "ONDAS & HARMÔNICOS",
+                opcoes = listOf(
+                    "∿  Ondas de Elliott (0-5)" to FerramentaEstudoGrafico.ONDAS_ELLIOTT,
+                    "◇  Padrão Harmônico XABCD" to FerramentaEstudoGrafico.PADRAO_XABCD
                 )
             ) { tipo ->
                 ChartInteractiveDrawingToolsEngine.selecionarFerramenta(tipo)
@@ -526,17 +575,9 @@ object XmGlobalChartWorkspaceBuilder {
             ),
             ItemDisplay(
                 "Liquidações no Gráfico",
-                {
-                    runCatching {
-                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico
-                    }.getOrDefault(true)
-                },
+                { TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES") },
                 { ativo ->
-                    runCatching {
-                        com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = ativo
-                        TradingViewProWorkspaceEngine.LISTA_INDICADORES
-                            .firstOrNull { it.id == "LIQUIDACOES" }?.ativo = ativo
-                    }
+                    TradingViewProWorkspaceEngine.setLiquidacoesAtivo(ativo)
                     chartView.invalidarCacheCalorLateral()
                 }
             )

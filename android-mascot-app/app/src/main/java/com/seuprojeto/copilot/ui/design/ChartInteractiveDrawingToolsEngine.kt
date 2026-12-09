@@ -12,13 +12,37 @@ import kotlin.math.roundToInt
 enum class FerramentaEstudoGrafico(val id: String, val nome: String, val exigeDoisPontos: Boolean) {
     NAVEGAR("NAV", "Mover", false),
     MIRA_OHLC("CROSSHAIR", "Mira", false),
+    // 1. Linhas de Tendência & Vetores
     LINHA_TENDENCIA("TREND", "Tendencia", true),
     RAIO_TENDENCIA("RAY", "Raio", true),
+    LINHA_ESTENDIDA("EXTLINE", "Estendida", true),
+    LINHA_INFO("INFO", "Info", true),
+    ANGULO_TENDENCIA("ANGLE", "Ângulo", true),
     LINHA_HORIZONTAL("HLINE", "Linha", false),
-    RETANGULO_ZONA("RECT", "Caixa", true),
-    FIBONACCI("FIBO", "Fibo", true),
-    CANAL_PARALELO("CHANNEL", "Canal", true),
+    RAIO_HORIZONTAL("HRAY", "Raio H", false),
+    LINHA_VERTICAL("VLINE", "Vertical", false),
+    CRUZ_POSICAO("CROSSPOS", "Cruz", false),
+    SETA_DIRECAO("ARROW", "Seta", true),
     REGUA("RULER", "Régua", true),
+    // 2. Canais & Garfos
+    CANAL_PARALELO("CHANNEL", "Canal", true),
+    CANAL_REGRESSAO("REGCHAN", "Regressão", true),
+    PITCHFORK_ANDREWS("PFORK_A", "Pitchfork", true),
+    PITCHFORK_SCHIFF("PFORK_S", "Schiff", true),
+    // 3. Fibonacci & Gann
+    FIBONACCI("FIBO", "Fibo", true),
+    FIB_EXTENSAO("FIBEXT", "Ext. Fib", true),
+    FIB_FAN("FIBFAN", "Leque Fib", true),
+    GANN_FAN("GANN", "Gann", true),
+    // 4. Smart Money & Formas
+    SMC_ORDER_BLOCK("SMC_OB", "Order Block", true),
+    RETANGULO_ZONA("RECT", "Caixa", true),
+    FAIXA_PRECO_TEMPO("PRBOX", "Faixa P·T", true),
+    VWAP_ANCORADO("AVWAP", "AVWAP", false),
+    // 5. Ondas, Harmônicos, Posições & Texto
+    ONDAS_ELLIOTT("ELLIOTT", "Elliott", true),
+    PADRAO_XABCD("XABCD", "XABCD", true),
+    TEXTO_CALLOUT("CALLOUT", "Texto", false),
     POSICAO_LONG("LONG", "Compra", false),
     POSICAO_SHORT("SHORT", "Venda", false)
 }
@@ -32,7 +56,10 @@ data class EstudoDesenhado(
     var preco2: Double,
     var preco3: Double = 0.0, // Stop Loss nas posicoes Long/Short (preco2 = Take Profit; preco1 = Entrada)
     var corHex: String = "#00E5FF",
-    var espessura: Float = 2.8f
+    var espessura: Float = 2.8f,
+    var idx3: Int = idx2, // 3º ponto (Pitchfork/Fib Extensão/Elliott/XABCD)
+    val pontosExtras: MutableList<Pair<Int, Double>> = mutableListOf(), // Elliott (4,5) e XABCD (C,D)
+    var textoNota: String = ""
 )
 
 private enum class HandleEstudo { NENHUM, P1, P2, P3, CORPO }
@@ -149,8 +176,11 @@ object ChartInteractiveDrawingToolsEngine {
             id = "EST_${System.nanoTime()}",
             idx1 = atual.idx1 + 2,
             idx2 = atual.idx2 + 2,
+            idx3 = atual.idx3 + 2,
             preco1 = atual.preco1 - delta,
-            preco2 = atual.preco2 - delta
+            preco2 = atual.preco2 - delta,
+            preco3 = if (atual.preco3 != 0.0) atual.preco3 - delta else 0.0,
+            pontosExtras = atual.pontosExtras.map { (it.first + 2) to (it.second - delta) }.toMutableList()
         )
         lista.add(clone)
         selecionadoSimbolo = chave
@@ -330,6 +360,16 @@ object ChartInteractiveDrawingToolsEngine {
                     val y3 = precoParaY(e.preco3, minPreco, maxPreco, top, chartH)
                     if (hitHandle(x, y, x1, y3)) return i to HandleEstudo.P3
                 }
+                if (e.tipo == FerramentaEstudoGrafico.PITCHFORK_ANDREWS ||
+                    e.tipo == FerramentaEstudoGrafico.PITCHFORK_SCHIFF ||
+                    e.tipo == FerramentaEstudoGrafico.FIB_EXTENSAO ||
+                    e.tipo == FerramentaEstudoGrafico.ONDAS_ELLIOTT ||
+                    e.tipo == FerramentaEstudoGrafico.PADRAO_XABCD
+                ) {
+                    val x3 = idxParaX(e.idx3, startIdx, visCount, left, chartW)
+                    val y3 = precoParaY(e.preco3, minPreco, maxPreco, top, chartH)
+                    if (hitHandle(x, y, x3, y3)) return i to HandleEstudo.P3
+                }
             }
         }
         // 2º: Corpo da linha/caixa apenas se tocou bem em cima (16px) — nunca rouba o pan do gráfico!
@@ -358,11 +398,38 @@ object ChartInteractiveDrawingToolsEngine {
                     if (x in l..r && y in t..b) return i to HandleEstudo.CORPO
                 }
                 FerramentaEstudoGrafico.RETANGULO_ZONA,
+                FerramentaEstudoGrafico.SMC_ORDER_BLOCK,
+                FerramentaEstudoGrafico.FAIXA_PRECO_TEMPO,
                 FerramentaEstudoGrafico.REGUA -> {
                     val l = min(x1, x2); val r = max(x1, x2); val t = min(y1, y2); val b = max(y1, y2)
                     val naBorda = (x in (l - 14f)..(r + 14f) && (abs(y - t) <= 14f || abs(y - b) <= 14f)) ||
                         (y in (t - 14f)..(b + 14f) && (abs(x - l) <= 14f || abs(x - r) <= 14f))
                     if (naBorda) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.RAIO_HORIZONTAL -> {
+                    if (abs(y - y1) <= 16f) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.LINHA_VERTICAL -> {
+                    if (abs(x - x1) <= 16f) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.CRUZ_POSICAO -> {
+                    if (abs(x - x1) <= 16f || abs(y - y1) <= 16f) return i to HandleEstudo.CORPO
+                }
+                FerramentaEstudoGrafico.LINHA_ESTENDIDA,
+                FerramentaEstudoGrafico.LINHA_INFO,
+                FerramentaEstudoGrafico.ANGULO_TENDENCIA,
+                FerramentaEstudoGrafico.SETA_DIRECAO,
+                FerramentaEstudoGrafico.CANAL_REGRESSAO,
+                FerramentaEstudoGrafico.PITCHFORK_ANDREWS,
+                FerramentaEstudoGrafico.PITCHFORK_SCHIFF,
+                FerramentaEstudoGrafico.FIB_EXTENSAO,
+                FerramentaEstudoGrafico.FIB_FAN,
+                FerramentaEstudoGrafico.GANN_FAN,
+                FerramentaEstudoGrafico.ONDAS_ELLIOTT,
+                FerramentaEstudoGrafico.PADRAO_XABCD,
+                FerramentaEstudoGrafico.VWAP_ANCORADO,
+                FerramentaEstudoGrafico.TEXTO_CALLOUT -> {
+                    if (distSegmento(x, y, x1, y1, x2, y2) <= 16f) return i to HandleEstudo.CORPO
                 }
                 else -> {}
             }
@@ -440,11 +507,21 @@ object ChartInteractiveDrawingToolsEngine {
                 when (handleAtivo) {
                     HandleEstudo.P1 -> { est.idx1 = idxLivre; est.preco1 = precoLivre }
                     HandleEstudo.P2 -> { est.idx2 = idxLivre; est.preco2 = precoLivre }
-                    HandleEstudo.P3 -> { est.preco3 = precoLivre }
+                    HandleEstudo.P3 -> {
+                        if (est.tipo == FerramentaEstudoGrafico.POSICAO_LONG || est.tipo == FerramentaEstudoGrafico.POSICAO_SHORT) {
+                            est.preco3 = precoLivre
+                        } else {
+                            est.idx3 = idxLivre; est.preco3 = precoLivre
+                        }
+                    }
                     HandleEstudo.CORPO -> {
-                        est.idx1 += dIdx; est.idx2 += dIdx
+                        est.idx1 += dIdx; est.idx2 += dIdx; est.idx3 += dIdx
                         est.preco1 += dPreco; est.preco2 += dPreco
                         if (est.preco3 != 0.0) est.preco3 += dPreco
+                        for (k in est.pontosExtras.indices) {
+                            val pt = est.pontosExtras[k]
+                            est.pontosExtras[k] = (pt.first + dIdx) to (pt.second + dPreco)
+                        }
                     }
                     HandleEstudo.NENHUM -> {}
                 }
@@ -531,14 +608,34 @@ object ChartInteractiveDrawingToolsEngine {
                             )
                         }
                         else -> {
-                            lista.add(EstudoDesenhado(tipo = FerramentaEstudoGrafico.LINHA_HORIZONTAL, idx1 = idxLivre, preco1 = precoLivre, idx2 = idxLivre, preco2 = precoLivre, corHex = corDesenhoAtual))
+                            // 1 ponto: Horizontal/Raio H/Vertical/Cruz/AVWAP/Callout (tipo = ferramenta ativa)
+                            lista.add(EstudoDesenhado(tipo = ferramentaAtiva, idx1 = idxLivre, preco1 = precoLivre, idx2 = idxLivre, preco2 = precoLivre, corHex = corDesenhoAtual))
                         }
                     }
                     selecionadoSimbolo = chave; selecionadoIndex = lista.lastIndex
                     ferramentaAtiva = FerramentaEstudoGrafico.NAVEGAR
                     onEstadoMudou()
                 } else {
-                    rascunhoAtual = EstudoDesenhado(tipo = ferramentaAtiva, idx1 = idxLivre, preco1 = precoLivre, idx2 = idxLivre, preco2 = precoLivre, corHex = corDesenhoAtual)
+                    val rasc = EstudoDesenhado(tipo = ferramentaAtiva, idx1 = idxLivre, preco1 = precoLivre, idx2 = idxLivre, preco2 = precoLivre, corHex = corDesenhoAtual)
+                    val rangeCriacao = (maxPreco - minPreco).coerceAtLeast(0.0000001)
+                    when (ferramentaAtiva) {
+                        FerramentaEstudoGrafico.PITCHFORK_ANDREWS,
+                        FerramentaEstudoGrafico.PITCHFORK_SCHIFF,
+                        FerramentaEstudoGrafico.FIB_EXTENSAO -> {
+                            rasc.preco3 = precoLivre + rangeCriacao * 0.08
+                            rasc.idx3 = idxLivre
+                        }
+                        FerramentaEstudoGrafico.ONDAS_ELLIOTT,
+                        FerramentaEstudoGrafico.PADRAO_XABCD -> {
+                            val step = maxOf(2, (endIdx - startIdx).coerceAtLeast(1) / 14)
+                            rasc.idx2 = idxLivre + step; rasc.preco2 = precoLivre + rangeCriacao * 0.12
+                            rasc.idx3 = idxLivre + step * 2; rasc.preco3 = precoLivre + rangeCriacao * 0.04
+                            rasc.pontosExtras.add((idxLivre + step * 3) to (precoLivre + rangeCriacao * 0.18))
+                            rasc.pontosExtras.add((idxLivre + step * 4) to (precoLivre + rangeCriacao * 0.09))
+                        }
+                        else -> {}
+                    }
+                    rascunhoAtual = rasc
                     onEstadoMudou()
                 }
                 return true
@@ -576,7 +673,8 @@ object ChartInteractiveDrawingToolsEngine {
         left: Float,
         top: Float,
         right: Float,
-        bottom: Float
+        bottom: Float,
+        volumes: List<Double> = emptyList()
     ) {
         if (maxPreco <= minPreco || endIdx <= startIdx) return
         val chartW = right - left

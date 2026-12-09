@@ -179,7 +179,7 @@ class MiniChartView(
     // ---------------- Para gestos de rolagem vertical sobre o gráfico ----------------
 private fun sp(v: Float) = v * d * 0.96f
 
-    private val headerH get() = if (modoCabecalhoCompactoXm) dp(24f) else dp(62f)
+    private val headerH get() = if (modoCabecalhoCompactoXm) dp(4f) else dp(62f)
     private val timeAxisH get() = dp(18f)
     private val axisW get() = dp(58f)
     private val padLeft get() = dp(8f)
@@ -427,6 +427,9 @@ private fun sp(v: Float) = v * d * 0.96f
     ).apply { isQuickScaleEnabled = false }
 
     init {
+        // Sem camada de hardware: em Dialog redimensionado (tela cheia) o buffer de camada
+        // pode ser descartado durante o gesto e o gráfico piscar/sumir até soltar o dedo.
+        setLayerType(android.view.View.LAYER_TYPE_NONE, null)
         instanciaVisivel = java.lang.ref.WeakReference(this)
         restaurarCallbackGrafico()
         // Gestos: 1 dedo pan/crosshair, 2 dedos pan+zoom X/Y, duplo toque reseta/crosshair.
@@ -1545,8 +1548,16 @@ private fun sp(v: Float) = v * d * 0.96f
     }
 
     private fun clampOffset() {
-        val maxPassado = (closes.size - visibleCountFloat).coerceAtLeast(0f)
-        val maxFuturo = -(visibleCountFloat * 0.70f)
+        val n = closes.size
+        if (offsetXCandles == -8f) return // sentinela "Ao Vivo" (margem futura fixa) nunca é clampada
+        if (n <= 0) {
+            offsetXCandles = 0f
+            return
+        }
+        if (!offsetXCandles.isFinite()) offsetXCandles = 0f
+        val vis = visibleCountFloat.coerceIn(10f, max(12, n.coerceAtMost(500)).toFloat())
+        val maxPassado = (n - vis).coerceAtLeast(0f)
+        val maxFuturo = -(vis * 0.45f)
         offsetXCandles = offsetXCandles.coerceIn(maxFuturo, maxPassado)
     }
 
@@ -1691,13 +1702,17 @@ private fun sp(v: Float) = v * d * 0.96f
         resetEscalaPreco()
     }
 
-    /** Janela com margem extra de 1 vela nas pontas para permitir corte sub-pixel contínuo. */
+    /** Janela com margem extra de 1 vela nas pontas para permitir corte sub-pixel contínuo.
+     *  Nunca retorna janela degenerada (inicio >= fim): durante pan/pinch o clamp roda aqui
+     *  antes de qualquer leitura, então nada some no meio do gesto. */
     private fun janela(): Pair<Int, Int> {
         val n = closes.size
-        val visInt = kotlin.math.ceil(visibleCountFloat.toDouble()).toInt().coerceAtLeast(2)
+        if (n <= 0) return 0 to 0
+        clampOffset()
+        val visInt = kotlin.math.ceil(visibleCountFloat.toDouble()).toInt().coerceIn(2, max(2, n))
         val fimDesejado = kotlin.math.ceil((n - offsetXCandles).toDouble()).toInt() + 1
-        val fim = fimDesejado.coerceAtLeast(2)
-        val inicio = (fim - visInt - 2).coerceAtLeast(0)
+        val fim = fimDesejado.coerceIn(2, max(2, n))
+        val inicio = (fim - visInt - 2).coerceIn(0, (fim - 2).coerceAtLeast(0))
         return inicio to fim
     }
 
@@ -1852,8 +1867,15 @@ private fun sp(v: Float) = v * d * 0.96f
         val centro = visMid + offsetYPreco * (autoMaxFit - autoMinFit)
         val (maxAjustado, minAjustado) = com.seuprojeto.copilot.ui.design.ProTradingChartAddons2026
             .aplicarZoomVertical(centro + rangeBase / 2.0, centro - rangeBase / 2.0)
-        val maxVal = maxAjustado
-        val minVal = minAjustado
+        var maxVal = maxAjustado
+        var minVal = minAjustado
+        // Guarda: escala inválida/invertida durante pan/zoom vertical volta ao auto-fit (nunca some).
+        if (!minVal.isFinite() || !maxVal.isFinite() || maxVal <= minVal) {
+            minVal = autoMinFit
+            maxVal = autoMaxFit
+            zoomVertical = 1f
+            offsetYPreco = 0f
+        }
         val range = max(0.0000001, maxVal - minVal)
 
         lastMaxVal = maxVal; lastMinVal = minVal; lastTopo = topo; lastPrecoH = precoH
@@ -2307,7 +2329,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 left = leftEng,
                 top = topo,
                 right = rightEng,
-                bottom = precoBottom
+                bottom = precoBottom,
+                volumes = volumes
             )
         } catch (_: Exception) {}
 
@@ -2440,8 +2463,8 @@ private fun sp(v: Float) = v * d * 0.96f
         val foco = if (idxFocoCross >= 0) idxFocoCross else fimDados - 1
         val corAlta = closes[foco] >= opens[foco]
         if (modoCabecalhoCompactoXm) {
-            // Linha única compacta estilo XM Global / TradingView:
-            // "BTCUSD · 5m   Abr 47,125.65  Máx 47,148.35  Mín 47,054.85  Fch 47,072.65 (-0.11%)"
+            // Cabeçalho interno suprimido na tela cheia XM (headerH=4dp): a barra superior única
+            // do workspace já mostra símbolo/TF/controles — nada de faixa duplicada sobre as velas.
             val penultC = if (foco > 0) closes[foco - 1] else closes[foco]
             val varPctC = if (penultC > 0) (closes[foco] - penultC) / penultC * 100.0 else 0.0
             val tituloLinha = buildString {
@@ -2461,7 +2484,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 ohlcPaint.textSize = (ohlcPaint.textSize * (largMax / largTxt)).coerceAtLeast(sp(5f))
             }
             ohlcPaint.color = if (corAlta) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
-            canvas.drawText(tituloLinha, padLeft, dp(16f), ohlcPaint)
+            if (headerH > dp(10f)) canvas.drawText(tituloLinha, padLeft, dp(16f), ohlcPaint)
             ohlcPaint.textSize = tamOrigOhlc
         } else {
         // Título no padrão do dashboard de referência ("BTC/USD 1 HOUR TIME FRAME");
