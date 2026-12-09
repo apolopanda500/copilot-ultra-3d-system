@@ -813,7 +813,41 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         val ativos = (ativosBase + ativosCustom).distinctBy { it.simbolo.trim().uppercase() }
-        val chartView = MiniChartView(this, simboloFoco)
+        val chartView = MiniChartView(this, simboloFoco).apply {
+            // Scroll infinito para o passado: ao encostar ~50 velas da borda esquerda,
+            // baixa até 1.000 candles anteriores em segundo plano (cache até 6.000).
+            onCarregarMaisHistoricoListener = { primeiroTsMs ->
+                val simAtual = com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder
+                    .obterAtivoFocado(this@MainActivity, simboloFoco)
+                    .ifBlank { simboloFoco }
+                val tfCarregar = MarketData.timeframeIdCanonico(
+                    prefs.getString("tf_ativo", tfAtual) ?: tfAtual
+                )
+                val yahooOvr = customAtivos.firstOrNull { it.first.equals(simAtual, true) }?.third
+                val geracaoSolicitada = mercadoGeracao
+
+                Thread {
+                    val loteAntigo = runCatching {
+                        MarketData.fetchCandlesAnteriores(simAtual, tfCarregar, primeiroTsMs, yahooOvr)
+                    }.getOrNull()
+                    runOnUiThread {
+                        if (geracaoSolicitada == mercadoGeracao && !isFinishing && !isDestroyed) {
+                            if (loteAntigo != null && loteAntigo.valido && loteAntigo.times.isNotEmpty()) {
+                                anexarCandlesPassadosNoInicio(
+                                    loteAntigo.open, loteAntigo.high, loteAntigo.low,
+                                    loteAntigo.close, loteAntigo.volume, loteAntigo.times
+                                )
+                            } else {
+                                anexarCandlesPassadosNoInicio(
+                                    emptyList(), emptyList(), emptyList(),
+                                    emptyList(), emptyList(), emptyList()
+                                )
+                            }
+                        }
+                    }
+                }.start()
+            }
+        }
         val mercado = com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.construirPaginaMercadoMt5Profit(
             context = this,
             scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),

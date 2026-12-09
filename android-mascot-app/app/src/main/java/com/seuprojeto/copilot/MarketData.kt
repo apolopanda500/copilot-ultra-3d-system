@@ -271,18 +271,18 @@ object MarketData {
     )
 
     val TIMEFRAMES: List<Timeframe> = listOf(
-        Timeframe("1m", "1m", "1m", "1d", "1m"),
-        Timeframe("3m", "3m", "1m", "5d", "1m", 3),    // 3x1m = 3m (estilo live 1H: 1m/3m)
-        Timeframe("5m", "5m", "5m", "5d", "5m"),
-        Timeframe("10m", "10m", "5m", "5d", "5m", 2),    // 2x5m = 10m
-        Timeframe("15m", "15m", "15m", "1mo", "15m"),
-        Timeframe("30m", "30m", "30m", "1mo", "30m"),
-        Timeframe("1h", "1H", "60m", "3mo", "1h"),
-        Timeframe("2h", "2H", "60m", "3mo", "2h", 2),     // 2x1H = 2H
-        Timeframe("4h", "4H", "60m", "6mo", "4h", 4),
-        Timeframe("12h", "12H", "60m", "1y", "12h", 12),  // 12x1H = 12H
-        Timeframe("1d", "1D", "1d", "1y", "1d"),
-        Timeframe("1w", "1S", "1wk", "5y", "1w"),
+        Timeframe("1m", "1m", "1m", "5d", "1m"),
+        Timeframe("3m", "3m", "1m", "7d", "1m", 3),    // 3x1m = 3m (estilo live 1H: 1m/3m)
+        Timeframe("5m", "5m", "5m", "1mo", "5m"),
+        Timeframe("10m", "10m", "5m", "1mo", "5m", 2),    // 2x5m = 10m
+        Timeframe("15m", "15m", "15m", "60d", "15m"),
+        Timeframe("30m", "30m", "30m", "60d", "30m"),
+        Timeframe("1h", "1H", "60m", "2y", "1h"),
+        Timeframe("2h", "2H", "60m", "2y", "2h", 2),     // 2x1H = 2H
+        Timeframe("4h", "4H", "60m", "2y", "4h", 4),
+        Timeframe("12h", "12H", "60m", "2y", "12h", 12),  // 12x1H = 12H
+        Timeframe("1d", "1D", "1d", "10y", "1d"),
+        Timeframe("1w", "1S", "1wk", "max", "1w"),
         Timeframe("1mo", "1M", "1mo", "max", "1M")        // Mensal
     )
 
@@ -472,9 +472,7 @@ object MarketData {
     /** Cripto: klines reais da Binance (OHLCV) em qualquer timeframe, com failover para o espelho oficial. */
     private fun binanceCandles(displaySymbol: String, tf: Timeframe): Candles {
         val pair = BINANCE[displaySymbol] ?: return vazioCandles
-        val limite = when (tf.id) {
-            "1m", "5m", "15m", "1h", "4h" -> 300; else -> 200
-        }
+        val limite = 1000
         fun tentar(base: String): Candles? {
             return try {
                 val url = "$base/api/v3/klines?symbol=$pair&interval=${tf.binanceInterval}&limit=$limite"
@@ -502,6 +500,115 @@ object MarketData {
             if (r != null && r.valido) return r
         }
         return vazioCandles
+    }
+
+    /**
+     * Busca candles históricos ANTERIORES a [antesDeEpochMs] (epoch ms, mesmo instante de
+     * `Candles.times`) para o carregamento infinito ao arrastar o gráfico para a esquerda.
+     * Binance: lote de até 1.000 via `endTime`. Yahoo: janela via `period1`/`period2`.
+     * Retorna null quando não há lote anterior (início da série) ou falha de rede.
+     */
+    fun fetchCandlesAnteriores(
+        simbolo: String,
+        timeframeId: String,
+        antesDeEpochMs: Long,
+        yahooSymbolOverride: String? = null
+    ): Candles? {
+        if (antesDeEpochMs <= 0L) return null
+        val tf = timeframe(timeframeId)
+        val simUp = simbolo.trim().uppercase(java.util.Locale.US)
+
+        // 1. Cripto via Binance (klines com endTime; até 1.000/lote, com failover de base).
+        val parBinance = BINANCE[simUp]
+            ?: simUp.removeSuffix("USD").takeIf { it.length >= 2 && simUp.endsWith("USD") }?.plus("USDT")
+        if (parBinance != null) {
+            for (base in BINANCE_BASES) {
+                val lote = try {
+                    val url = "$base/api/v3/klines?symbol=$parBinance&interval=${tf.binanceInterval}&limit=1000&endTime=${antesDeEpochMs - 1L}"
+                    client.newCall(Request.Builder().url(url).get().build()).execute().use { res ->
+                        if (!res.isSuccessful) null else {
+                            val arr = org.json.JSONArray(res.body?.string().orEmpty())
+                            val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+                            val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+                            val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+                            for (i in 0 until arr.length()) {
+                                val k = arr.optJSONArray(i) ?: continue
+                                if (k.length() < 6) continue
+                                val ts = k.optLong(0, 0L)
+                                if (ts <= 0L || ts >= antesDeEpochMs) continue
+                                val oo = k.optDouble(1, Double.NaN); val hh = k.optDouble(2, Double.NaN)
+                                val ll = k.optDouble(3, Double.NaN); val cc = k.optDouble(4, Double.NaN)
+                                if (oo.isNaN() || hh.isNaN() || ll.isNaN() || cc.isNaN()) continue
+                                o += oo; h += hh; l += ll; c += cc
+                                v += k.optDouble(5, 0.0); t += ts
+                            }
+                            val limpo = Candles(o, h, l, c, v, t, "Binance Histórico", tf.id)
+                            if (limpo.valido) {
+                                if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
+                            } else null
+                        }
+                    }
+                } catch (_: Exception) { null }
+                if (lote != null && lote.valido) return lote
+            }
+        }
+
+        // 2. Forex / Índices / Commodities via Yahoo Finance com period1/period2.
+        val yahooSymbol = yahooSymbolOverride?.takeIf { it.isNotBlank() }
+            ?: UNIVERSO.values.flatten().firstOrNull { it.first == simUp }?.second
+            ?: return null
+        val janelaSegundos = when (tf.id) {
+            "1m" -> 6L * 86400L
+            "5m" -> 45L * 86400L
+            "15m", "30m" -> 55L * 86400L
+            "1h", "2h", "4h", "12h" -> 650L * 86400L
+            "1d" -> 3650L * 86400L
+            else -> 7300L * 86400L
+        }
+        val period2 = antesDeEpochMs / 1000L - 1L
+        val period1 = (period2 - janelaSegundos).coerceAtLeast(946684800L) // >= 2000-01-01 UTC
+        val simboloEnc = java.net.URLEncoder.encode(yahooSymbol, "UTF-8")
+        for (host in listOf("query1", "query2")) {
+            val lote = try {
+                val url = "https://$host.finance.yahoo.com/v8/finance/chart/$simboloEnc?interval=${tf.yahooInterval}&period1=$period1&period2=$period2"
+                client.newCall(
+                    Request.Builder().url(url).get()
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+                        .build()
+                ).execute().use { res ->
+                    if (!res.isSuccessful) null else {
+                        val json = com.seuprojeto.copilot.data.memory.SafeReadingGuard.parseJsonSeguro(res.body?.string()) ?: return@use null
+                        val result = json.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0) ?: return@use null
+                        val quote = result.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0) ?: return@use null
+                        val aOpen = quote.optJSONArray("open"); val aHigh = quote.optJSONArray("high")
+                        val aLow = quote.optJSONArray("low"); val aClose = quote.optJSONArray("close")
+                        val aVol = quote.optJSONArray("volume")
+                        val aTime = result.optJSONArray("timestamp")
+                        if (aOpen == null || aHigh == null || aLow == null || aClose == null || aTime == null) return@use null
+                        val o = mutableListOf<Double>(); val h = mutableListOf<Double>()
+                        val l = mutableListOf<Double>(); val c = mutableListOf<Double>()
+                        val v = mutableListOf<Double>(); val t = mutableListOf<Long>()
+                        val n = minOf(aOpen.length(), aHigh.length(), aLow.length(), aClose.length(), aTime.length())
+                        for (i in 0 until n) {
+                            val tsMs = aTime.optLong(i, 0L) * 1000L
+                            if (tsMs <= 0L || tsMs >= antesDeEpochMs) continue
+                            val oo = aOpen.optDouble(i, Double.NaN); val hh = aHigh.optDouble(i, Double.NaN)
+                            val ll = aLow.optDouble(i, Double.NaN); val cc = aClose.optDouble(i, Double.NaN)
+                            if (oo.isNaN() || hh.isNaN() || ll.isNaN() || cc.isNaN()) continue
+                            o += oo; h += hh; l += ll; c += cc
+                            v += aVol?.optDouble(i, 0.0)?.takeIf { !it.isNaN() && it > 0 } ?: 0.0
+                            t += tsMs
+                        }
+                        val limpo = Candles(o, h, l, c, v, t, "Yahoo Histórico", tf.id)
+                        if (limpo.valido) {
+                            if (tf.fatorAgregacao > 1) agregar(limpo, tf.fatorAgregacao, tf.id) else limpo
+                        } else null
+                    }
+                }
+            } catch (_: Exception) { null }
+            if (lote != null && lote.valido) return lote
+        }
+        return null
     }
 
     /**

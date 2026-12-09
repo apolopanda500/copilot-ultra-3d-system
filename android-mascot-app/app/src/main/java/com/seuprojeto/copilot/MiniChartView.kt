@@ -117,6 +117,11 @@ class MiniChartView(
     /** Callbacks de gestão visual de ordens no gráfico (arraste de TP/SL e fechamento). */
     var onAlterarTpSlListener: ((ordemId: String, novoTp: Double?, novoSl: Double?) -> Unit)? = null
     var onFecharPosicaoListener: ((ordemId: String) -> Unit)? = null
+
+    /** Disparado quando o usuário arrasta até perto da borda esquerda do histórico carregado. */
+    var onCarregarMaisHistoricoListener: ((primeiroTimestampMs: Long) -> Unit)? = null
+    @Volatile private var carregandoMaisHistorico = false
+    @Volatile private var ultimoTimestampSolicitado = 0L
     private val aoVivoSempreRect = RectF()
     // Último preço recebido por streaming (tick a tick), se houver.
     @Volatile private var ultimoPrecoVivo: Double = 0.0
@@ -376,7 +381,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
                 // Zoom horizontal contínuo ancorado no foco (mesmo limite Float/Int: sem zona morta).
                 val minVis = 12f
-                val maxVis = max(12, closes.size.coerceAtMost(240)).toFloat()
+                val maxVis = max(12, closes.size.coerceAtMost(500)).toFloat()
                 val antesVis = visibleCountFloat
                 visibleCountFloat = (visibleCountFloat / fx).coerceIn(minVis, maxVis)
                 val novoInt = visibleCountFloat.roundToInt().coerceIn(minVis.toInt(), maxVis.toInt())
@@ -855,6 +860,10 @@ private fun sp(v: Float) = v * d * 0.96f
         val densMax = perfilRealDensMax
         if (bins.isEmpty() || densMax <= 0.0) return
 
+        val isLight = runCatching {
+            com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight
+        }.getOrDefault(false)
+
         fun yPreco(v: Double): Float = (topo + ((maxVal - v) / range) * precoH).toFloat()
 
         fun corPerfil(t: Float): Int {
@@ -862,10 +871,15 @@ private fun sp(v: Float) = v * d * 0.96f
             return when {
                 x < 0.28f -> misturarCor(Color.parseColor("#6D28D9"), Color.parseColor("#A855F7"), x / 0.28f)
                 x < 0.50f -> misturarCor(Color.parseColor("#A855F7"), Color.parseColor("#0284C7"), (x - 0.28f) / 0.22f)
-                x < 0.68f -> misturarCor(Color.parseColor("#0284C7"), Color.parseColor("#10B981"), (x - 0.50f) / 0.18f)
-                x < 0.85f -> misturarCor(Color.parseColor("#10B981"), Color.parseColor("#FACC15"), (x - 0.68f) / 0.17f)
-                else -> misturarCor(Color.parseColor("#FACC15"), Color.parseColor("#EF4444"), (x - 0.85f) / 0.15f)
+                x < 0.68f -> misturarCor(Color.parseColor("#0284C7"), Color.parseColor("#089981"), (x - 0.50f) / 0.18f)
+                x < 0.85f -> misturarCor(Color.parseColor("#089981"), Color.parseColor("#EAB308"), (x - 0.68f) / 0.17f)
+                else -> misturarCor(Color.parseColor("#EAB308"), Color.parseColor("#F23645"), (x - 0.85f) / 0.15f)
             }
+        }
+
+        fun aplicarSombraSeEscuro() {
+            if (isLight) lateralHeatTxtPaint.clearShadowLayer()
+            else lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
         }
 
         val ribbonW = dp(2.8f)
@@ -878,18 +892,19 @@ private fun sp(v: Float) = v * d * 0.96f
         // 0. CAMADA BASE 100% DE PONTA A PONTA (topo -> barraBottom):
         //    Elimina 100% do preto em qualquer nível distante ou zoom out extremo, mantendo transparência suave.
         val corBase = corPerfil(0.16f)
-        lateralHeatBgPaint.color = Color.argb(46, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
+        lateralHeatBgPaint.color = Color.argb(if (isLight) 24 else 46, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
         rectTmp.set(axisLeft, topo, axisRight, barraBottom)
         canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
         // Ribbons sutis contínuos nas bordas esquerda (vermelho) e direita (verde) em toda a barra.
         // Com Liquidações desligadas, somem na hora — fica só o perfil térmico de volume.
         if (liqVisivel) {
-            lateralHeatBgPaint.color = Color.argb(38, 239, 68, 68)
+            val alfaRibbonBase = if (isLight) 28 else 38
+            lateralHeatBgPaint.color = Color.argb(alfaRibbonBase, 242, 54, 69)
             rectTmp.set(axisLeft, topo, axisLeft + ribbonW, barraBottom)
             canvas.drawRect(rectTmp, lateralHeatBgPaint)
 
-            lateralHeatBgPaint.color = Color.argb(38, 34, 197, 94)
+            lateralHeatBgPaint.color = Color.argb(alfaRibbonBase, 8, 153, 129)
             rectTmp.set(axisRight - ribbonW, topo, axisRight, barraBottom)
             canvas.drawRect(rectTmp, lateralHeatBgPaint)
         }
@@ -905,8 +920,8 @@ private fun sp(v: Float) = v * d * 0.96f
             val corTop = corPerfil(tTop)
             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                 0f, topo, 0f, yGlobalMax,
-                Color.argb(44, Color.red(corBase), Color.green(corBase), Color.blue(corBase)),
-                Color.argb(85, Color.red(corTop), Color.green(corTop), Color.blue(corTop)),
+                Color.argb(if (isLight) 22 else 44, Color.red(corBase), Color.green(corBase), Color.blue(corBase)),
+                Color.argb(if (isLight) 48 else 85, Color.red(corTop), Color.green(corTop), Color.blue(corTop)),
                 android.graphics.Shader.TileMode.CLAMP
             )
             rectTmp.set(axisLeft, topo, axisRight, yGlobalMax)
@@ -920,8 +935,8 @@ private fun sp(v: Float) = v * d * 0.96f
             val corBot = corPerfil(tBot)
             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                 0f, yGlobalMin, 0f, precoBottom,
-                Color.argb(85, Color.red(corBot), Color.green(corBot), Color.blue(corBot)),
-                Color.argb(48, Color.red(corBase), Color.green(corBase), Color.blue(corBase)),
+                Color.argb(if (isLight) 48 else 85, Color.red(corBot), Color.green(corBot), Color.blue(corBot)),
+                Color.argb(if (isLight) 24 else 48, Color.red(corBase), Color.green(corBase), Color.blue(corBase)),
                 android.graphics.Shader.TileMode.CLAMP
             )
             rectTmp.set(axisLeft, yGlobalMin, axisRight, precoBottom)
@@ -941,7 +956,7 @@ private fun sp(v: Float) = v * d * 0.96f
             val bruto = bin.total / densMax
             val t = max(Math.pow(bruto, 0.50).toFloat(), 0.16f)
             val cor = corPerfil(t)
-            val alfa = (48 + 96f * t).toInt().coerceIn(45, 145)
+            val alfa = if (isLight) (28 + 64f * t).toInt().coerceIn(26, 95) else (48 + 96f * t).toInt().coerceIn(45, 145)
             lateralHeatBgPaint.color = Color.argb(alfa, Color.red(cor), Color.green(cor), Color.blue(cor))
             rectTmp.set(axisLeft, yTop, axisRight, yBot + 0.6f)
             canvas.drawRect(rectTmp, lateralHeatBgPaint)
@@ -952,12 +967,12 @@ private fun sp(v: Float) = v * d * 0.96f
                 val shareC = (bin.compra / bin.total).toFloat().coerceIn(0f, 1f)
                 val intBase = (bin.total / densMax).toFloat().coerceIn(0f, 1f)
                 if (shareV > 0.08f) {
-                    lateralHeatBgPaint.color = Color.argb((55 + 115 * shareV * intBase).toInt().coerceIn(35, 175), 239, 68, 68)
+                    lateralHeatBgPaint.color = Color.argb((45 + 110 * shareV * intBase).toInt().coerceIn(30, 165), 242, 54, 69)
                     rectTmp.set(axisLeft, yTop, axisLeft + ribbonW, yBot + 0.6f)
                     canvas.drawRect(rectTmp, lateralHeatBgPaint)
                 }
                 if (shareC > 0.08f) {
-                    lateralHeatBgPaint.color = Color.argb((55 + 115 * shareC * intBase).toInt().coerceIn(35, 175), 34, 197, 94)
+                    lateralHeatBgPaint.color = Color.argb((45 + 110 * shareC * intBase).toInt().coerceIn(30, 165), 8, 153, 129)
                     rectTmp.set(axisRight - ribbonW, yTop, axisRight, yBot + 0.6f)
                     canvas.drawRect(rectTmp, lateralHeatBgPaint)
                 }
@@ -965,7 +980,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
             // Zona de acumulação real > 55% do pico (sutil e translúcida)
             if (bin.total >= limiarZona) {
-                lateralHeatBgPaint.color = Color.argb(20, 250, 204, 21)
+                lateralHeatBgPaint.color = Color.argb(if (isLight) 14 else 20, 234, 179, 8)
                 rectTmp.set(axisLeft, yTop, axisRight, yBot)
                 canvas.drawRect(rectTmp, lateralHeatBgPaint)
             }
@@ -973,7 +988,7 @@ private fun sp(v: Float) = v * d * 0.96f
             // Linha do POC real
             if (i == perfilRealPocIdx) {
                 val yPoc = (yTop + yBot) * 0.5f
-                lateralHeatBorderPaint.color = Color.argb(200, 251, 191, 36)
+                lateralHeatBorderPaint.color = if (isLight) Color.parseColor("#B45309") else Color.argb(200, 251, 191, 36)
                 lateralHeatBorderPaint.strokeWidth = dp(1.4f)
                 canvas.drawLine(axisLeft, yPoc, axisRight, yPoc, lateralHeatBorderPaint)
             }
@@ -1001,8 +1016,9 @@ private fun sp(v: Float) = v * d * 0.96f
             }
 
             if (faixasReais.isEmpty()) {
+                // Sem sub-indicadores: degradê contínuo até o rodapé total (sem buraco no canto).
                 val corBaseInf = corPerfil(0.18f)
-                lateralHeatBgPaint.color = Color.argb(52, Color.red(corBaseInf), Color.green(corBaseInf), Color.blue(corBaseInf))
+                lateralHeatBgPaint.color = Color.argb(if (isLight) 26 else 52, Color.red(corBaseInf), Color.green(corBaseInf), Color.blue(corBaseInf))
                 rectTmp.set(axisLeft, precoBottom, axisRight, barraBottom)
                 canvas.drawRect(rectTmp, lateralHeatBgPaint)
             } else {
@@ -1013,7 +1029,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 fun desenharTextoAjustado(txt: String, x: Float, y: Float, cor: Int, spBase: Float) {
                     lateralHeatTxtPaint.textSize = sp(spBase)
                     lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
+                    aplicarSombraSeEscuro()
                     lateralHeatTxtPaint.color = cor
                     val larg = lateralHeatTxtPaint.measureText(txt)
                     if (larg > maxLargTexto && larg > 0f) {
@@ -1029,7 +1045,7 @@ private fun sp(v: Float) = v * d * 0.96f
                     val faixaH = sBot - sTop
                     if (faixaH < dp(6f)) continue
 
-                    lateralHeatBorderPaint.color = Color.argb(130, 148, 163, 184)
+                    lateralHeatBorderPaint.color = if (isLight) Color.parseColor("#CBD5E1") else Color.argb(130, 148, 163, 184)
                     lateralHeatBorderPaint.strokeWidth = dp(0.9f)
                     canvas.drawLine(axisLeft, sTop, axisRight, sTop, lateralHeatBorderPaint)
 
@@ -1046,11 +1062,11 @@ private fun sp(v: Float) = v * d * 0.96f
                             val mult = (volAtual / mediaM).coerceIn(0.1, 9.9)
                             val tVol = (mult / 2.5).toFloat().coerceIn(0.22f, 1f)
 
-                            val corVol = if (ultAlta) Color.parseColor("#10B981") else Color.parseColor("#EF4444")
+                            val corVol = if (ultAlta) Color.parseColor("#089981") else Color.parseColor("#F23645")
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 axisLeft, sTop, axisRight, sBot,
-                                Color.argb((55 + 80 * tVol).toInt(), Color.red(corVol), Color.green(corVol), Color.blue(corVol)),
-                                Color.argb((28 + 45 * tVol).toInt(), 30, 41, 59),
+                                Color.argb(if (isLight) 30 else (55 + 80 * tVol).toInt(), Color.red(corVol), Color.green(corVol), Color.blue(corVol)),
+                                Color.argb(if (isLight) 16 else (28 + 45 * tVol).toInt(), 30, 41, 59),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
@@ -1072,11 +1088,16 @@ private fun sp(v: Float) = v * d * 0.96f
                                 "VOL ${fmtVolume(mediaM)}"
                             }
                             val multFmt = String.format(Locale.US, "VOL %.1fx", mult)
-                            val corTxtVol = if (ultAlta) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+                            val corTxtVol = if (isLight) {
+                                if (ultAlta) Color.parseColor("#065F46") else Color.parseColor("#991B1B")
+                            } else {
+                                if (ultAlta) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+                            }
+                            val corSubVol = if (isLight) Color.parseColor("#92400E") else Color.parseColor("#FDE047")
 
                             if (cabeDuasLinhas) {
                                 desenharTextoAjustado(volRealFmt, axisLeft + dp(3.5f), cy - dp(1.5f), corTxtVol, 6.4f)
-                                desenharTextoAjustado(multFmt, axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#FDE047"), 5.5f)
+                                desenharTextoAjustado(multFmt, axisLeft + dp(3.5f), cy + dp(7.5f), corSubVol, 5.5f)
                             } else {
                                 desenharTextoAjustado("$volRealFmt · ${String.format(Locale.US, "%.1fx", mult)}", axisLeft + dp(3.5f), cy + dp(2.5f), corTxtVol, 5.8f)
                             }
@@ -1085,15 +1106,15 @@ private fun sp(v: Float) = v * d * 0.96f
                         "RSI", "RSI_14" -> {
                             val rsiVal = calcularRsiAtualRapido(closes, 14)
                             val (corRsi, tagZona) = when {
-                                rsiVal >= 70.0 -> Color.parseColor("#EF4444") to "SOBRECOMPRA"
-                                rsiVal <= 30.0 -> Color.parseColor("#10B981") to "SOBREVENDA"
+                                rsiVal >= 70.0 -> Color.parseColor("#F23645") to "SOBRECOMPRA"
+                                rsiVal <= 30.0 -> Color.parseColor("#089981") to "SOBREVENDA"
                                 rsiVal >= 50.0 -> Color.parseColor("#0284C7") to "COMPRA"
-                                else -> Color.parseColor("#8B5CF6") to "VENDA"
+                                else -> Color.parseColor("#7C3AED") to "VENDA"
                             }
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 0f, sTop, 0f, sBot,
-                                Color.argb(90, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
-                                Color.argb(40, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
+                                Color.argb(if (isLight) 42 else 90, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
+                                Color.argb(if (isLight) 18 else 40, Color.red(corRsi), Color.green(corRsi), Color.blue(corRsi)),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
@@ -1101,16 +1122,18 @@ private fun sp(v: Float) = v * d * 0.96f
                             lateralHeatBgPaint.shader = null
 
                             val yNivelRsi = sTop + (((100.0 - rsiVal.coerceIn(0.0, 100.0)) / 100.0) * faixaH).toFloat()
-                            lateralHeatBorderPaint.color = Color.WHITE
+                            lateralHeatBorderPaint.color = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
                             lateralHeatBorderPaint.strokeWidth = dp(1.2f)
                             canvas.drawLine(axisLeft, yNivelRsi, axisRight, yNivelRsi, lateralHeatBorderPaint)
 
                             val rsiTxt = String.format(Locale.US, "RSI %.1f", rsiVal)
+                            val corRsiTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+                            val corRsiTag = if (isLight) Color.parseColor("#1E3A8A") else Color.parseColor("#FDE047")
                             if (cabeDuasLinhas) {
-                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy - dp(1.5f), Color.WHITE, 6.5f)
-                                desenharTextoAjustado(tagZona, axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#FDE047"), 5.2f)
+                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy - dp(1.5f), corRsiTxt, 6.5f)
+                                desenharTextoAjustado(tagZona, axisLeft + dp(3.5f), cy + dp(7.5f), corRsiTag, 5.2f)
                             } else {
-                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy + dp(2.5f), Color.WHITE, 6.0f)
+                                desenharTextoAjustado(rsiTxt, axisLeft + dp(3.5f), cy + dp(2.5f), corRsiTxt, 6.0f)
                             }
                         }
 
@@ -1118,12 +1141,12 @@ private fun sp(v: Float) = v * d * 0.96f
                             val (macdV, sigV) = calcularMacdAtualRapido(closes)
                             val histV = macdV - sigV
                             val pos = histV >= 0.0
-                            val corMacd = if (pos) Color.parseColor("#10B981") else Color.parseColor("#EF4444")
+                            val corMacd = if (pos) Color.parseColor("#089981") else Color.parseColor("#F23645")
 
                             lateralHeatBgPaint.shader = android.graphics.LinearGradient(
                                 0f, sTop, 0f, sBot,
-                                Color.argb(85, Color.red(corMacd), Color.green(corMacd), Color.blue(corMacd)),
-                                Color.argb(35, 15, 23, 42),
+                                Color.argb(if (isLight) 40 else 85, Color.red(corMacd), Color.green(corMacd), Color.blue(corMacd)),
+                                Color.argb(if (isLight) 16 else 35, 15, 23, 42),
                                 android.graphics.Shader.TileMode.CLAMP
                             )
                             rectTmp.set(axisLeft, sTop, axisRight, sBot)
@@ -1131,10 +1154,15 @@ private fun sp(v: Float) = v * d * 0.96f
                             lateralHeatBgPaint.shader = null
 
                             val histFmt = if (abs(histV) >= 10.0) String.format(Locale.US, "%+.1f", histV) else String.format(Locale.US, "%+.3f", histV)
-                            val corTxtMacd = if (pos) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+                            val corTxtMacd = if (isLight) {
+                                if (pos) Color.parseColor("#065F46") else Color.parseColor("#991B1B")
+                            } else {
+                                if (pos) Color.parseColor("#6EE7B7") else Color.parseColor("#FCA5A5")
+                            }
+                            val corSubMacd = if (isLight) Color.parseColor("#1E40AF") else Color.parseColor("#93C5FD")
                             if (cabeDuasLinhas) {
                                 desenharTextoAjustado("H $histFmt", axisLeft + dp(3.5f), cy - dp(1.5f), corTxtMacd, 6.2f)
-                                desenharTextoAjustado("MACD", axisLeft + dp(3.5f), cy + dp(7.5f), Color.parseColor("#93C5FD"), 5.4f)
+                                desenharTextoAjustado("MACD", axisLeft + dp(3.5f), cy + dp(7.5f), corSubMacd, 5.4f)
                             } else {
                                 desenharTextoAjustado("M $histFmt", axisLeft + dp(3.5f), cy + dp(2.5f), corTxtMacd, 5.8f)
                             }
@@ -1157,7 +1185,7 @@ private fun sp(v: Float) = v * d * 0.96f
 
         lateralHeatTxtPaint.textSize = sp(6.3f)
         lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        lateralHeatTxtPaint.setShadowLayer(dp(2.5f), 0f, 0f, Color.BLACK)
+        aplicarSombraSeEscuro()
         val passoTexto = dp(10.5f)
         var ultimoY = Float.NEGATIVE_INFINITY
         for (bi in peaks.sortedByDescending { totalArr[it] }.take(12)) {
@@ -1169,11 +1197,20 @@ private fun sp(v: Float) = v * d * 0.96f
             if (abs(y - ultimoY) < passoTexto) continue
             val valor = bin.total
             val t = Math.pow((valor / densMax).coerceIn(0.0, 1.0), 0.50).toFloat()
-            val corTxt = when {
-                bi == pocBin -> Color.parseColor("#FBBF24")
-                t >= 0.72f -> Color.parseColor("#FDE047")
-                t >= 0.42f -> Color.parseColor("#4ADE80")
-                else -> Color.parseColor("#E9D5FF")
+            val corTxt = if (isLight) {
+                when {
+                    bi == pocBin -> Color.parseColor("#92400E")
+                    t >= 0.72f -> Color.parseColor("#B45309")
+                    t >= 0.42f -> Color.parseColor("#065F46")
+                    else -> Color.parseColor("#1E293B")
+                }
+            } else {
+                when {
+                    bi == pocBin -> Color.parseColor("#FBBF24")
+                    t >= 0.72f -> Color.parseColor("#FDE047")
+                    t >= 0.42f -> Color.parseColor("#4ADE80")
+                    else -> Color.parseColor("#E9D5FF")
+                }
             }
             var txt = when {
                 valor >= 1_000_000_000.0 -> String.format(Locale.US, "$%.1fB", valor / 1_000_000_000.0)
@@ -1212,8 +1249,8 @@ private fun sp(v: Float) = v * d * 0.96f
                 val base = y - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) / 2f
                 canvas.drawText(txt, axisRight - dp(2f) - larg, base, lateralHeatTxtPaint)
             }
-            rotuloFaixa(highSessao, "High", Color.parseColor("#38BDF8"))
-            rotuloFaixa(lowSessao, "Low", Color.parseColor("#F87171"))
+            rotuloFaixa(highSessao, "High", if (isLight) Color.parseColor("#0369A1") else Color.parseColor("#38BDF8"))
+            rotuloFaixa(lowSessao, "Low", if (isLight) Color.parseColor("#B91C1C") else Color.parseColor("#F87171"))
         }
 
         lateralHeatTxtPaint.clearShadowLayer()
@@ -1322,7 +1359,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 }
             }
         }
-        val corte = max(0, n - 160)
+        val corte = max(0, n - 6000)
         atualizarDadosSemPrenderCamera(
             openF.subList(corte, n),
             highF.subList(corte, n),
@@ -1463,14 +1500,35 @@ private fun sp(v: Float) = v * d * 0.96f
     ) {
         val tinhaCandles = closes.size
         val n = minOf(open.size, high.size, low.size, close.size)
-        val corte = max(0, n - 160)
-        opens = open.subList(corte, n)
-        highs = high.subList(corte, n)
-        lows = low.subList(corte, n)
-        closes = close.subList(corte, n)
+        val temTimesNovos = (candlesTimes?.size ?: 0) >= n && n > 0
+        // Preserva o histórico já anexado à esquerda (paginação) que a série nova ainda não contém:
+        // sem isso, o sync de 6s descartaria todos os lotes antigos já carregados.
+        val headKeep = if (temTimesNovos && times.isNotEmpty() && closes.isNotEmpty()) {
+            val primeiroNovo = candlesTimes!!.firstOrNull { it > 0L } ?: 0L
+            if (primeiroNovo > 0L) {
+                val idxHead = times.indexOfFirst { it >= primeiroNovo }
+                if (idxHead < 0) times.size else idxHead
+            } else 0
+        } else 0
+        val corte = max(0, n - 6000)
+        val nNovo = n - corte
+        val headIni = minOf(max(0, headKeep + nNovo - 6000), headKeep)
+        opens = opens.subList(headIni, headKeep) + open.subList(corte, n)
+        highs = highs.subList(headIni, headKeep) + high.subList(corte, n)
+        lows = lows.subList(headIni, headKeep) + low.subList(corte, n)
+        closes = closes.subList(headIni, headKeep) + close.subList(corte, n)
         try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses = closes } catch (_: Exception) {}
-        volumes = if (volume.size >= n) volume.subList(corte, n) else emptyList()
-        times = if ((candlesTimes?.size ?: 0) >= n) (candlesTimes?.subList(corte, n) ?: emptyList()) else emptyList()
+        volumes = if (volume.size >= n) {
+            val headVol = if (volumes.size >= tinhaCandles && tinhaCandles > 0) {
+                volumes.subList(headIni, headKeep)
+            } else {
+                List(headKeep - headIni) { 0.0 }
+            }
+            headVol + volume.subList(corte, n)
+        } else emptyList()
+        times = if (temTimesNovos) {
+            times.subList(headIni, headKeep) + candlesTimes!!.subList(corte, n)
+        } else emptyList()
         fonte = fonteNome.orEmpty()
         rotuloTf = timeframeRotulo.orEmpty()
         // Duas últimas velas muito próximas ⇒ gráfico intradiário (eixo mostra hora)
@@ -1492,6 +1550,74 @@ private fun sp(v: Float) = v * d * 0.96f
         offsetXCandles = offsetXCandles.coerceIn(maxFuturo, maxPassado)
     }
 
+    /** Dispara o carregamento do lote anterior ao encostar perto da borda esquerda (uma vez por timestamp). */
+    private fun dispararCarregamentoHistoricoSeNecessario() {
+        val listener = onCarregarMaisHistoricoListener ?: return
+        val (inicioAtual, _) = janela()
+        val primeiroTs = times.firstOrNull() ?: 0L
+        if (inicioAtual <= 50 && primeiroTs > 0L && !carregandoMaisHistorico &&
+            primeiroTs != ultimoTimestampSolicitado && closes.size < 6000
+        ) {
+            carregandoMaisHistorico = true
+            ultimoTimestampSolicitado = primeiroTs
+            listener.invoke(primeiroTs)
+        }
+    }
+
+    /**
+     * Anexa candles antigos (epoch ms, como `times`) à esquerda preservando a câmera:
+     * o offset é medido a partir da direita, então antepor não desloca o que está sendo visto.
+     * Chamadas com lista vazia apenas liberam a trava de carregamento.
+     */
+    fun anexarCandlesPassadosNoInicio(
+        antOpen: List<Double>,
+        antHigh: List<Double>,
+        antLow: List<Double>,
+        antClose: List<Double>,
+        antVol: List<Double>,
+        antTimes: List<Long>
+    ) {
+        carregandoMaisHistorico = false
+        if (antClose.isEmpty() || closes.isEmpty()) return
+        val primeiroAtual = times.firstOrNull() ?: return
+        val nAnt = minOf(antOpen.size, antHigh.size, antLow.size, antClose.size)
+
+        val addOpen = ArrayList<Double>(); val addHigh = ArrayList<Double>()
+        val addLow = ArrayList<Double>(); val addClose = ArrayList<Double>()
+        val addVol = ArrayList<Double>(); val addTimes = ArrayList<Long>()
+        val indicesOrdenados = (0 until nAnt).filter { i ->
+            val ts = antTimes.getOrElse(i) { 0L }
+            ts > 0L && ts < primeiroAtual
+        }.sortedBy { antTimes.getOrElse(it) { 0L } }
+        for (i in indicesOrdenados) {
+            val ts = antTimes[i]
+            addOpen += antOpen[i]; addHigh += antHigh[i]; addLow += antLow[i]
+            addClose += antClose[i]
+            addVol += antVol.getOrElse(i) { 0.0 }
+            addTimes += ts
+        }
+        if (addClose.isEmpty()) return
+
+        val volAlinhado = volumes.size >= closes.size && closes.isNotEmpty()
+        val totalNovo = addClose.size + closes.size
+        val dropHead = max(0, totalNovo - 6000)
+        val de = minOf(dropHead, addClose.size)
+        val inseridos = addClose.size - de
+        opens = addOpen.subList(de, addClose.size) + opens
+        highs = addHigh.subList(de, addClose.size) + highs
+        lows = addLow.subList(de, addClose.size) + lows
+        closes = addClose.subList(de, addClose.size) + closes
+        volumes = if (volAlinhado) {
+            addVol.subList(de, addClose.size) + volumes
+        } else emptyList()
+        times = addTimes.subList(de, addClose.size) + times
+        try { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.ultimosCloses = closes } catch (_: Exception) {}
+        // Os índices antigos deslocam +inseridos; sem compensar o offset a câmera pula de candle.
+        offsetXCandles += inseridos.toFloat()
+        clampOffset()
+        invalidarCacheCalorLateral()
+    }
+
     /** Pan sub-pixel 100% contínuo: 1px de dedo = 1px exato no gráfico (igual TradingView / MT5). */
     private fun aplicarPanPixels(dxPixels: Float) {
         val slot = slotWidth()
@@ -1500,6 +1626,7 @@ private fun sp(v: Float) = v * d * 0.96f
         offsetXCandles += (dxPixels / slot)
         usuarioNavegandoPassado = true
         clampOffset()
+        dispararCarregamentoHistoricoSeNecessario()
         postInvalidateOnAnimation()
     }
 
@@ -1520,19 +1647,32 @@ private fun sp(v: Float) = v * d * 0.96f
         if (!flingScroller.isFinished) flingScroller.forceFinished(true)
     }
 
+    /** Algum sub-indicador (VOL com dados, RSI ou MACD) realmente desenhado abaixo das velas? */
+    private fun temAlgumSubIndicadorAtivo(): Boolean {
+        val volOn = runCatching {
+            com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL")
+        }.getOrDefault(true) && volumes.isNotEmpty() && volumes.any { it > 0.0 }
+        val rsiOn = runCatching {
+            com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14") ||
+                com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI")
+        }.getOrDefault(false)
+        val macdOn = runCatching {
+            com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD")
+        }.getOrDefault(false)
+        return volOn || rsiOn || macdOn
+    }
+
     /** Altura útil da área de preço (sem cabeçalho, eixo de tempo e sub-indicadores). */
     private fun precoAltura(): Float {
         val h = height.toFloat()
         if (h <= 0f) return 0f
         val topo = headerH
-        val volAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("VOL") }.getOrDefault(true)
-        val rsiAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14") }.getOrDefault(false)
-        val macdAtivo = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)
-        val temVolume = volAtivo && volumes.isNotEmpty() && volumes.any { it > 0 }
-        val temSubPaineis = temVolume || rsiAtivo || macdAtivo
+        val utilH = (h - topo - timeAxisH).coerceAtLeast(dp(60f))
+        // Sem sub-indicadores: velas ocupam 100% da área útil até o eixo de datas (zero faixa vazia).
+        if (!temAlgumSubIndicadorAtivo()) return utilH
         val ratioSub = com.seuprojeto.copilot.ui.design.ResizablePaneAndSubIndicatorEngine.obterProporcaoSubIndicadores(context)
-        val volH = if (temSubPaineis) (h - topo - timeAxisH) * ratioSub else 0f
-        val precoBottom = h - timeAxisH - (if (temSubPaineis) volH + dp(4f) else 0f)
+        val volH = (h - topo - timeAxisH) * ratioSub
+        val precoBottom = h - timeAxisH - (volH + dp(4f))
         return max(dp(40f), precoBottom - topo)
     }
 
@@ -1639,26 +1779,24 @@ private fun sp(v: Float) = v * d * 0.96f
 
         val tema = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.temaAtual }.getOrNull()
         val isLightTheme = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
-        val corFundo = tema?.corFundo ?: if (isLightTheme) Color.WHITE else Color.parseColor("#0B1220")
-        val corGrade = tema?.corGrade ?: if (isLightTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#2A2E39")
-        val corEixo = tema?.corEixo ?: if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#070D17")
+        val corFundo = if (isLightTheme) Color.parseColor("#FFFFFF") else Color.parseColor("#0B1220")
+        val corGrade = if (isLightTheme) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B")
+        val corEixo = if (isLightTheme) Color.parseColor("#F8FAFC") else Color.parseColor("#070D17")
         // Contraste do cabeçalho/OHLC/eixo de tempo: escuro no tema claro, claro no tema escuro.
         textPaint.color = if (isLightTheme) Color.parseColor("#0F172A") else Color.parseColor("#F8FAFC")
-        ohlcPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#E2E8F0")
+        ohlcPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
         timePaint.color = if (isLightTheme) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
         smallPaint.color = if (isLightTheme) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")
         footerPaint.color = if (isLightTheme) Color.parseColor("#64748B") else Color.parseColor("#64748B")
-        gridPaint.color = corGrade
-        gridVerticalPaint.color = Color.argb(180, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
+        gridPaint.color = if (isLightTheme) Color.parseColor("#EEF2F6") else Color.argb(38, 148, 163, 184)
+        gridVerticalPaint.color = gridPaint.color
         separadorPaint.color = corGrade
-        bgPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(corFundo, corEixo, Color.argb(255, (Color.red(corEixo)*0.8f).toInt(), (Color.green(corEixo)*0.8f).toInt(), (Color.blue(corEixo)*0.8f).toInt())),
-            floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        bgPaint.shader = null
+        bgPaint.color = corFundo
         rectTmp.set(0f, 0f, w, h)
         canvas.drawRoundRect(rectTmp, dp(10f), dp(10f), bgPaint)
-        bgPaint.shader = null
         // Borda/grade externa do gráfico (visível em volta de toda a área).
-        bordaFramePaint.color = Color.argb(210, Color.red(corGrade), Color.green(corGrade), Color.blue(corGrade))
+        bordaFramePaint.color = corGrade
         rectTmp.set(dp(1f), dp(1f), w - dp(1f), h - dp(1f))
         canvas.drawRoundRect(rectTmp, dp(10f), dp(10f), bordaFramePaint)
 
@@ -1733,30 +1871,33 @@ private fun sp(v: Float) = v * d * 0.96f
         val corpoW = max(dp(3.5f), slot * 0.78f).coerceAtMost(dp(28f))
 
         // ---------------- Coluna de preço (fundo) + chip AUTO ----------------
-        val isLightAxis = runCatching { com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight }.getOrDefault(false)
+        val isLightAxis = isLightTheme
         if (isLightAxis) {
-            altaPaint.color = Color.parseColor("#15803D")
-            baixaPaint.color = Color.parseColor("#B91C1C")
-            pavioAlta.color = Color.parseColor("#15803D")
-            pavioBaixa.color = Color.parseColor("#B91C1C")
-            pavioAlta.strokeWidth = 2.6f
-            pavioBaixa.strokeWidth = 2.6f
-            // Âmbar escuro para manter contraste no fundo claro.
-            volMediaPaint.color = Color.parseColor("#B45309")
-            ema9Paint.color = Color.parseColor("#B45309")
+            // Paleta oficial TradingView / XM Global Light
+            altaPaint.color = Color.parseColor("#089981")
+            baixaPaint.color = Color.parseColor("#F23645")
+            pavioAlta.color = Color.parseColor("#089981")
+            pavioBaixa.color = Color.parseColor("#F23645")
+            pavioAlta.strokeWidth = max(1.4f, d * 1.1f)
+            pavioBaixa.strokeWidth = max(1.4f, d * 1.1f)
+            volMediaPaint.color = Color.parseColor("#D97706")
+            ema9Paint.color = Color.parseColor("#0284C7")
+            ema21Paint.color = Color.parseColor("#7C3AED")
         } else {
-            altaPaint.color = Color.parseColor("#00E676")
-            baixaPaint.color = Color.parseColor("#FF1744")
-            pavioAlta.color = Color.parseColor("#69F0AE")
-            pavioBaixa.color = Color.parseColor("#FF5252")
+            // Paleta oficial TradingView / XM Global Dark
+            altaPaint.color = Color.parseColor("#089981")
+            baixaPaint.color = Color.parseColor("#F23645")
+            pavioAlta.color = Color.parseColor("#26A69A")
+            pavioBaixa.color = Color.parseColor("#EF5350")
             pavioAlta.strokeWidth = max(1.4f, d * 1.15f)
             pavioBaixa.strokeWidth = max(1.4f, d * 1.15f)
             volMediaPaint.color = Color.parseColor("#F59E0B")
-            ema9Paint.color = Color.parseColor("#F59E0B")
+            ema9Paint.color = Color.parseColor("#38BDF8")
+            ema21Paint.color = Color.parseColor("#A78BFA")
         }
-        axisBgPaint.color = if (isLightAxis) Color.parseColor("#F1F5F9") else Color.parseColor("#0B1220")
+        axisBgPaint.color = corEixo
         canvas.drawRect(right, topo, w, baseTotal, axisBgPaint)
-        bordaEixoPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#182234")
+        bordaEixoPaint.color = corGrade
         bordaEixoPaint.strokeWidth = dp(1f)
         canvas.drawLine(right, topo, right, baseTotal, bordaEixoPaint)
 
@@ -1772,6 +1913,7 @@ private fun sp(v: Float) = v * d * 0.96f
                 context, subsAtivosLateral, precoBottom, baseTotal - timeAxisH
             )
         } else emptyList()
+        val fundoTotalView = height.toFloat()
         if (mostrarCalorLateral) desenharCalorNaBarraLateral(
             canvas = canvas,
             axisLeft = right,
@@ -1780,9 +1922,27 @@ private fun sp(v: Float) = v * d * 0.96f
             precoBottom = precoBottom,
             minVal = minVal,
             maxVal = maxVal,
-            barraBottom = baseTotal - timeAxisH,
+            barraBottom = fundoTotalView,
             faixasSub = faixasSubLateral
         )
+
+        // Canto inferior direito (faixa do eixo de tempo): divisória + selo TF · BRT estilo TradingView.
+        val timeAxisTop = baseTotal - timeAxisH
+        if (fundoTotalView > timeAxisTop + dp(4f)) {
+            lateralHeatBorderPaint.color = if (isLightAxis) Color.parseColor("#CBD5E1") else Color.parseColor("#24324A")
+            lateralHeatBorderPaint.strokeWidth = dp(0.9f)
+            canvas.drawLine(right, timeAxisTop, w, timeAxisTop, lateralHeatBorderPaint)
+
+            lateralHeatTxtPaint.textSize = sp(6.2f)
+            lateralHeatTxtPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            lateralHeatTxtPaint.clearShadowLayer()
+            lateralHeatTxtPaint.color = if (isLightAxis) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
+            val tagCanto = "${rotuloTimeframeAtual().ifBlank { "1D" }} · BRT"
+            val largTag = lateralHeatTxtPaint.measureText(tagCanto)
+            val xTag = right + ((w - right - largTag) * 0.5f).coerceAtLeast(dp(2f))
+            val yTag = (timeAxisTop + fundoTotalView) * 0.5f - (lateralHeatTxtPaint.descent() + lateralHeatTxtPaint.ascent()) * 0.5f
+            canvas.drawText(tagCanto, xTag, yTag, lateralHeatTxtPaint)
+        }
 
         // ---------------- Grid horizontal + eixo de preço à direita ----------------
         // Grid horizontal + eixo de preço à direita.
@@ -1801,7 +1961,8 @@ private fun sp(v: Float) = v * d * 0.96f
         tickPaint.strokeWidth = dp(1f)
         axisPaint.color = if (isLightAxis) Color.parseColor("#5B6B82") else Color.parseColor("#8FA3BF")
         axisPaint.textSize = sp(9.5f)
-        gridPaint.color = Color.argb(26, 148, 163, 184)
+        gridPaint.color = if (isLightAxis) Color.parseColor("#EEF2F6") else Color.argb(38, 148, 163, 184)
+        gridVerticalPaint.color = gridPaint.color
         run {
             // Quantidade de divisões se adapta à altura útil e ao zoom atual:
             // quanto mais afastado o zoom, menos rótulos e com valores "redondos".
