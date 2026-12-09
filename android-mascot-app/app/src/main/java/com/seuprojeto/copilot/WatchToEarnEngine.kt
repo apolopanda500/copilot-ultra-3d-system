@@ -183,7 +183,7 @@ object WatchToEarnEngine {
         android.util.Log.d("TAREFAS_LOOP", "claim=${claim?.let { it.text ?: it.contentDescription }}")
         if (claim != null) {
             val clicou = clickNode(claim)
-            safeRecycle(claim)
+            safeRecycle(claim, root)
             if (clicou) {
                 registrarRecompensa()
                 lastActionMs = agora
@@ -196,7 +196,7 @@ object WatchToEarnEngine {
         android.util.Log.d("TAREFAS_LOOP", "tarefa=${tarefa?.let { it.text ?: it.contentDescription }}")
         if (tarefa != null) {
             val clicou = clickNode(tarefa)
-            safeRecycle(tarefa)
+            safeRecycle(tarefa, root)
             if (clicou) {
                 registrarAcao()
                 lastActionMs = agora
@@ -209,8 +209,10 @@ object WatchToEarnEngine {
     }
 
     // ---------- helpers de varredura ----------
-    private fun safeRecycle(node: AccessibilityNodeInfo?) {
-        try { node?.recycle() } catch (_: Exception) {}
+    private fun safeRecycle(node: AccessibilityNodeInfo?, root: AccessibilityNodeInfo? = null) {
+        if (node == null || node === root) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) return
+        try { node.recycle() } catch (_: Exception) {}
     }
 
     private fun findFirst(root: AccessibilityNodeInfo, predicate: (String) -> Boolean): AccessibilityNodeInfo? {

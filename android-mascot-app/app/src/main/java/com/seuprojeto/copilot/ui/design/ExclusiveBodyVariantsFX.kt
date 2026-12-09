@@ -33,6 +33,9 @@ import kotlin.math.sin
 object ExclusiveBodyVariantsFX {
 
     private val paintFx = Paint(Paint.ANTI_ALIAS_FLAG)
+    // Paths reutilizados por frame (desenho imediato sequencial, sem retenção entre usos).
+    private val pathFx1 = Path()
+    private val pathFx2 = Path()
 
     // Cache de shader Zero-GC: LinearGradient só é recriado quando raio ou cor
     // mudam; sem isto, cada frame (60–144 Hz) aloca shader novo.
@@ -269,7 +272,7 @@ object ExclusiveBodyVariantsFX {
             canvas.rotate(batimento)
 
             // Asa Superior (fingers alongados)
-            val asaSup = Path().apply {
+            val asaSup = pathFx1.apply { reset()
                 moveTo(raio * 0.25f, -raio * 0.1f)
                 cubicTo(raio * 1.2f, -raio * 1.4f, raio * 2.2f, -raio * 0.8f, raio * 1.95f, raio * 0.15f)
                 quadTo(raio * 1.1f, raio * 0.25f, raio * 0.25f, raio * 0.1f)
@@ -279,7 +282,7 @@ object ExclusiveBodyVariantsFX {
 
             // Asa Inferior (maior e mais destacada para Fada)
             val escalaInf = if (isFada) 1.0f else 0.72f
-            val asaInf = Path().apply {
+            val asaInf = pathFx1.apply { reset()
                 moveTo(raio * 0.25f, raio * 0.1f)
                 quadTo(raio * 1.5f * escalaInf, raio * 0.4f, raio * 1.35f * escalaInf, raio * 1.05f * escalaInf)
                 quadTo(raio * 0.7f, raio * 0.85f, raio * 0.25f, raio * 0.25f)
@@ -305,7 +308,7 @@ object ExclusiveBodyVariantsFX {
             canvas.scale(lado, 1f)
             canvas.rotate(batimento)
 
-            val asaDragao = Path().apply {
+            val asaDragao = pathFx1.apply { reset()
                 moveTo(raio * 0.3f, -raio * 0.1f)
                 lineTo(raio * 1.5f, -raio * 1.15f)   // ponta pontiaguda
                 lineTo(raio * 2.1f, -raio * 0.35f)
@@ -321,13 +324,13 @@ object ExclusiveBodyVariantsFX {
         // Cauda articulada com ponta em seta (bezier composta)
         val balancoCauda = sin(fase * 2.2f) * raio * 0.55f
         paintStroke.strokeWidth = 12f
-        val cauda = Path().apply {
+        val cauda = pathFx1.apply { reset()
             moveTo(0f, raio * 0.85f)
             quadTo(balancoCauda, raio * 1.55f, balancoCauda * 1.4f, raio * 1.25f)
         }
         canvas.drawPath(cauda, paintStroke)
         // Ponta em seta
-        val pontaCauda = Path().apply {
+        val pontaCauda = pathFx1.apply { reset()
             moveTo(balancoCauda * 1.4f, raio * 1.25f)
             lineTo(balancoCauda * 1.4f - 0.18f * raio, raio * 1.05f)
             lineTo(balancoCauda * 1.4f + 0.18f * raio, raio * 1.05f)
@@ -346,7 +349,7 @@ object ExclusiveBodyVariantsFX {
         val onda1 = sin(fase * 3.0f) * raio * 0.5f
         val onda2 = cos(fase * 3.0f) * raio * 0.6f
 
-        val cauda = Path().apply {
+        val cauda = pathFx1.apply { reset()
             moveTo(0f, raio * 0.85f)
             cubicTo(
                 onda1, raio * 1.45f,
@@ -375,7 +378,7 @@ object ExclusiveBodyVariantsFX {
             val jatoBase = jatoTop + (raio * 0.55f * pulsoChama)
 
             // Chama cônica invertida (jato para baixo)
-            val chama = Path().apply {
+            val chama = pathFx1.apply { reset()
                 moveTo(jatoX - 11f, jatoTop)
                 lineTo(jatoX + 11f, jatoTop)
                 lineTo(jatoX, jatoBase)
@@ -384,7 +387,7 @@ object ExclusiveBodyVariantsFX {
             canvas.drawPath(chama, paintFx)
             // Núcleo branco-quente
             paintFx.color = Color.argb(230, 255, 255, 255)
-            val chamaCore = Path().apply {
+            val chamaCore = pathFx1.apply { reset()
                 moveTo(jatoX - 5.5f, jatoTop)
                 lineTo(jatoX + 5.5f, jatoTop)
                 lineTo(jatoX, jatoBase - raio * 0.18f)
@@ -411,7 +414,7 @@ object ExclusiveBodyVariantsFX {
         for (rot in listOf(0f, 60f)) {
             canvas.save()
             canvas.rotate(rot)
-            val tri = Path().apply {
+            val tri = pathFx1.apply { reset()
                 moveTo(0f, -r)
                 lineTo(r * 0.866f, r * 0.5f)
                 lineTo(-r * 0.866f, r * 0.5f)
@@ -439,7 +442,7 @@ object ExclusiveBodyVariantsFX {
         val vento = sin(fase * 3.5f) * 18f
         paintFx.color = comAlfa(corCapa, 190)
 
-        val capa = Path().apply {
+        val capa = pathFx1.apply { reset()
             moveTo(-raio * 0.55f, raio * 0.1f)
             lineTo(raio * 0.55f, raio * 0.1f)
             quadTo(raio * 1.15f + vento, raio * 1.1f, raio * 0.95f + vento * 1.3f, raio * 1.45f)

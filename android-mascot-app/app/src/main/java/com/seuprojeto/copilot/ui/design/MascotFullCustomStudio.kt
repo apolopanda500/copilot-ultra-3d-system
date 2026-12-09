@@ -75,6 +75,7 @@ object MascotFullCustomStudio {
                     nomes.mapIndexed { idx, nome ->
                         OpcaoReal(nome, CopilotSettings.tipoIndex == idx) {
                             CopilotSettings.tipoIndex = idx
+                            com.seuprojeto.copilot.MascotCorpo.entries.getOrNull(idx)?.let { CopilotSettings.corpoId = it.id }
                             sp.edit().putInt("tipo_index", idx).putBoolean("corpo_completo_ativo", false).apply()
                         }
                     }

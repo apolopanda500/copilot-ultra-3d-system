@@ -34,6 +34,7 @@ class SocialCommunityCard(
 ) : LinearLayout(context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var jobFeed: kotlinx.coroutines.Job? = null
     private val txtObjetivoNivel: TextView
     private val txtMeuPerfil: TextView
     private val txtListaPilotos: TextView
@@ -188,7 +189,8 @@ class SocialCommunityCard(
 
         txtMeuPerfil.text = "Você: $meuApelido"
 
-        scope.launch {
+        jobFeed?.cancel()
+        jobFeed = scope.launch {
             val feed = SocialMultiverseBridge.sincronizarFeedSocial(context, urlHubNuvem)
             withContext(Dispatchers.Main) {
                 if (feed == null) {

@@ -176,6 +176,10 @@ object SlashCommandPaletteOverlay {
         })
 
         edtInput.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) dismiss() }
+        edtInput.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) { dismiss() }
+        })
 
         return anchor
     }

@@ -35,7 +35,8 @@ object MestreUnificadoToggleCard {
     private fun dp(context: Context, v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
 
     fun aplicarModoCompletoUnificado(context: Context, ativarTudo: Boolean) {
-        val sp = context.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val sp = appCtx.getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
         sp.edit()
             .putBoolean("modo_mestre_unificado_ativo", ativarTudo)
             .putBoolean("acoes_automaticas_tela", ativarTudo)
@@ -45,9 +46,9 @@ object MestreUnificadoToggleCard {
             .apply()
 
         if (ativarTudo) {
-            if (Settings.canDrawOverlays(context)) {
+            if (Settings.canDrawOverlays(appCtx)) {
                 try {
-                    context.startService(Intent(context, MascotOverlayService::class.java))
+                    androidx.core.content.ContextCompat.startForegroundService(appCtx, Intent(appCtx, MascotOverlayService::class.java))
                 } catch (_: Exception) {}
             }
             RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context)

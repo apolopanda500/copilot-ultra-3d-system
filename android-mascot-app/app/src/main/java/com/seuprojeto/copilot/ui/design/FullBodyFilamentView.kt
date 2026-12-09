@@ -36,6 +36,18 @@ import kotlin.math.sin
 
 class FullBodyFilamentView(context: Context) : SurfaceView(context) {
 
+    init {
+        holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                choreographer.postFrameCallback(frameCallback)
+            }
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                choreographer.removeFrameCallback(frameCallback)
+            }
+        })
+    }
+
     companion object {
         init {
             Utils.init()
@@ -80,13 +92,17 @@ class FullBodyFilamentView(context: Context) : SurfaceView(context) {
 
             bodyController.atualizarCorpoCompleto(deltaTime, emMovimento, estaFalando)
             // 2. Renderiza o próximo quadro no modelo Filament
-            runCatching { modelViewer.render(frameTimeNanos) }
+            if (::modelViewer.isInitialized) {
+                runCatching { modelViewer.render(frameTimeNanos) }
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         choreographer.removeFrameCallback(frameCallback)
-        runCatching { modelViewer.destroyModel() }
+        if (::modelViewer.isInitialized) {
+            runCatching { modelViewer.destroyModel() }
+        }
         super.onDetachedFromWindow()
     }
 

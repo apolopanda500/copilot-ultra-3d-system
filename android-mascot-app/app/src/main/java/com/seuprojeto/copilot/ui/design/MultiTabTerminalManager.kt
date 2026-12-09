@@ -97,6 +97,7 @@ class MultiTabTerminalManager(
         if (idx >= 0) {
             abas[idx].jobAtivo?.cancel()
             abas.removeAt(idx)
+            runCatching { MultiSessionWorkloadMonitor.concluirSessao(idx, "Aba fechada") }
             if (abaAtivaId == id) abaAtivaId = abas.last().id
             renderizarBarraAbas()
             onAbaSelecionada(obterAbaAtiva())

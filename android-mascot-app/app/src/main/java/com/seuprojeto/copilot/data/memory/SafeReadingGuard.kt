@@ -87,7 +87,7 @@ object SafeReadingGuard {
                 try {
                     extrairTextosRecursivo(filho, destino, profundidade + 1)
                 } finally {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                         @Suppress("DEPRECATION")
                         runCatching { filho.recycle() }
                     }

@@ -41,6 +41,7 @@ object ClineStyleTerminalBackgroundAndBlocks {
                 style = Paint.Style.STROKE
                 strokeWidth = 2f * densidade
             }
+            private val clipPathTmp = Path()
 
             override fun draw(canvas: Canvas) {
                 val rect = RectF(bounds)
@@ -61,7 +62,7 @@ object ClineStyleTerminalBackgroundAndBlocks {
                 paintBorda.color = if (tema.isLight) tema.borderCard() else Color.parseColor("#1E3254")
 
                 val saveCount = canvas.save()
-                val clipPath = Path().apply { addRoundRect(rect, raioCanto, raioCanto, Path.Direction.CW) }
+                val clipPath = clipPathTmp.apply { reset(); addRoundRect(rect, raioCanto, raioCanto, Path.Direction.CW) }
                 canvas.clipPath(clipPath)
 
                 // 1. Fundo base escuro

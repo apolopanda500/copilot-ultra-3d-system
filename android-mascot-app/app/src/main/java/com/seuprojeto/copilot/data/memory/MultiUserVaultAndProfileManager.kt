@@ -46,11 +46,11 @@ object MultiUserVaultAndProfileManager {
         }
         val material = "$VAULT_SALT|$id|$segredo"
         return MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { String.format(java.util.Locale.US, "%02x", it) }
     }
 
     private fun sha256Curto(texto: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(texto.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }.take(12).uppercase()
+        return bytes.joinToString("") { String.format(java.util.Locale.US, "%02x", it) }.take(12).uppercase()
     }
 }

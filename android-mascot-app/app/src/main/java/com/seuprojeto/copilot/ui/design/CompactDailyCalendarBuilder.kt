@@ -230,6 +230,12 @@ object CompactDailyCalendarBuilder {
                 .show()
         }
 
+        // Re-sincroniza ao voltar para a aba: notas/missões de outras abas aparecem na hora.
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { renderizarDia() }
+            override fun onViewDetachedFromWindow(v: View) {}
+        })
+
         renderizarDia()
         return root
     }

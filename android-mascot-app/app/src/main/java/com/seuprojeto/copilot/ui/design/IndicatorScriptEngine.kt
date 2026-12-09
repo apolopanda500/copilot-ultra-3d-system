@@ -156,6 +156,15 @@ object IndicatorScriptEngine {
         }
     }
 
+    // Paint/Path reutilizados no onDraw (desenho imediato, sem retenção entre scripts).
+    private val paintScriptReuse = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paintBgReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 15, 23, 42); style = Paint.Style.FILL }
+    private val paintGuideReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(80, 148, 163, 184); strokeWidth = 1f }
+    private val paintSigReuse = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pathScriptReuse1 = Path()
+    private val pathScriptReuse2 = Path()
+    private val pathScriptReuse3 = Path()
+
     fun desenharScriptsNoCanvas(
         canvas: Canvas, candles: List<CandleOhlcPonto>, larguraCandles: Float, alturaGrafico: Float,
         minPreco: Float, maxPreco: Float, passoX: Float, offsetX: Float,
@@ -166,9 +175,9 @@ object IndicatorScriptEngine {
         fun precoParaY(p: Float): Float = alturaGrafico - ((p - minPreco) / range) * alturaGrafico
         for (sc in scriptsAtivos) {
             if (pularUnificados && sc.tipoLinha in setOf("EMA", "SMA", "BB", "LINHA_FIXA")) continue
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val paint = paintScriptReuse.apply {
                 color = try { Color.parseColor(sc.corHex) } catch (_: Exception) { Color.CYAN }
-                style = Paint.Style.STROKE; strokeWidth = 2.2f
+                style = Paint.Style.STROKE; strokeWidth = 2.2f; pathEffect = null
             }
             when (sc.tipoLinha) {
                 "LINHA_FIXA" -> {
@@ -177,7 +186,7 @@ object IndicatorScriptEngine {
                 }
                 "EMA" -> desenharEma(canvas, candles, sc.periodo, paint, passoX, offsetX, larguraCandles, ::precoParaY)
                 "SMA" -> {
-                    val path = Path(); var started = false
+                    val path = pathScriptReuse1.apply { reset() }; var started = false
                     for (i in candles.indices) { val ini = (i - sc.periodo + 1).coerceAtLeast(0); val media = candles.subList(ini, i + 1).map { it.close }.average().toFloat(); val x = offsetX + i * passoX; val y = precoParaY(media)
                         if (x in -20f..(larguraCandles + 20f)) { if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y) } }
                     if (started) canvas.drawPath(path, paint)
@@ -187,7 +196,7 @@ object IndicatorScriptEngine {
                 "RSI" -> desenharRSI(canvas, candles, sc.periodo, paint, passoX, offsetX, larguraCandles, alturaGrafico)
                 "MACD" -> desenharMACD(canvas, candles, paint, passoX, offsetX, larguraCandles, alturaGrafico)
                 "DONCHIAN" -> {
-                    val pathSup = Path(); val pathInf = Path(); var started = false
+                    val pathSup = pathScriptReuse1.apply { reset() }; val pathInf = pathScriptReuse2.apply { reset() }; var started = false
                     for (i in candles.indices) { val ini = (i - sc.periodo + 1).coerceAtLeast(0); val slice = candles.subList(ini, i + 1); val sup = slice.maxOf { it.high }; val inf = slice.minOf { it.low }; val x = offsetX + i * passoX
                         if (x in -20f..(larguraCandles + 20f)) { if (!started) { pathSup.moveTo(x, precoParaY(sup)); pathInf.moveTo(x, precoParaY(inf)); started = true } else { pathSup.lineTo(x, precoParaY(sup)); pathInf.lineTo(x, precoParaY(inf)) } } }
                     if (started) { canvas.drawPath(pathSup, paint); canvas.drawPath(pathInf, paint) }
@@ -197,7 +206,7 @@ object IndicatorScriptEngine {
     }
 
     private fun desenharEma(canvas: Canvas, candles: List<CandleOhlcPonto>, periodo: Int, paint: Paint, passoX: Float, offsetX: Float, limiteX: Float, precoParaY: (Float) -> Float) {
-        val k = 2f / (periodo + 1f); var ema = candles.first().close; val path = Path(); var started = false
+        val k = 2f / (periodo + 1f); var ema = candles.first().close; val path = pathScriptReuse1.apply { reset() }; var started = false
         candles.forEachIndexed { idx, c -> ema = c.close * k + ema * (1f - k); val x = offsetX + idx * passoX; val y = precoParaY(ema)
             if (x in -20f..(limiteX + 20f)) { if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y) } }
         if (started) canvas.drawPath(path, paint)
@@ -205,7 +214,7 @@ object IndicatorScriptEngine {
 
     private fun desenharBB(canvas: Canvas, candles: List<CandleOhlcPonto>, p: Int, paint: Paint, passoX: Float, offsetX: Float, limiteX: Float, precoParaY: (Float) -> Float) {
         if (candles.size < p) return
-        val up = Path(); val lo = Path(); val mid = Path(); var started = false
+        val up = pathScriptReuse1.apply { reset() }; val lo = pathScriptReuse2.apply { reset() }; val mid = pathScriptReuse3.apply { reset() }; var started = false
         for (i in p - 1 until candles.size) {
             var soma=0f; for (j in i-p+1..i) soma+=candles[j].close; val m=soma/p
             var v=0f; for (j in i-p+1..i){ val d=candles[j].close-m; v+=d*d }; val sd=kotlin.math.sqrt(v/p)
@@ -217,7 +226,7 @@ object IndicatorScriptEngine {
     }
 
     private fun desenharVWAP(canvas: Canvas, candles: List<CandleOhlcPonto>, paint: Paint, passoX: Float, offsetX: Float, limiteX: Float, precoParaY: (Float) -> Float) {
-        val path=Path(); var started=false; var cumPV=0f; var cumV=0f
+        val path=pathScriptReuse1.apply { reset() }; var started=false; var cumPV=0f; var cumV=0f
         candles.forEachIndexed { i,c -> val tp=(c.high+c.low+c.close)/3f; val vol=if(c.volume>0f)c.volume else 1f; cumPV+=tp*vol; cumV+=vol; val vwap=if(cumV>0f)cumPV/cumV else tp; val x=offsetX+i*passoX; val y=precoParaY(vwap)
             if(x in -20f..limiteX+20f){ if(!started){path.moveTo(x,y);started=true}else path.lineTo(x,y)} }
         if(started) canvas.drawPath(path,paint)
@@ -226,10 +235,10 @@ object IndicatorScriptEngine {
     private fun desenharRSI(canvas: Canvas, candles: List<CandleOhlcPonto>, periodo: Int, paint: Paint, passoX: Float, offsetX: Float, limiteX: Float, altura: Float) {
         if(candles.size < periodo+2) return
         val top=altura*0.82f; val bottom=altura-4f; val h=bottom-top; if(h<16f) return
-        val bg=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb(70,15,23,42);style=Paint.Style.FILL}
+        val bg=paintBgReuse
         canvas.drawRect(8f,top,limiteX-8f,bottom,bg)
         var gain=0f; var loss=0f; for(i in 1..periodo){ val ch=candles[i].close-candles[i-1].close; if(ch>=0) gain+=ch else loss+= -ch }
-        var avgG=gain/periodo; var avgL=loss/periodo; val path=Path(); var started=false
+        var avgG=gain/periodo; var avgL=loss/periodo; val path=pathScriptReuse1.apply { reset() }; var started=false
         for(i in periodo+1 until candles.size){ val ch=candles[i].close-candles[i-1].close; val g=if(ch>0)ch else 0f; val l=if(ch<0)-ch else 0f; avgG=(avgG*(periodo-1)+g)/periodo; avgL=(avgL*(periodo-1)+l)/periodo; val rs=if(avgL==0f)100f else avgG/avgL; val rsi=100f-(100f/(1f+rs)); val x=offsetX+i*passoX; val y=bottom-(rsi.coerceIn(0f,100f)/100f)*h; if(x in -20f..limiteX+20f){ if(!started){path.moveTo(x,y);started=true}else path.lineTo(x,y)} }
         if(started) canvas.drawPath(path,paint)
     }
@@ -241,9 +250,9 @@ object IndicatorScriptEngine {
         val e12=emaS(12); val e26=emaS(26); val macd=FloatArray(candles.size){i->e12[i]-e26[i]}; val sig=FloatArray(candles.size); val k9=2f/10f; var es=macd[0]; for(i in macd.indices){ es=macd[i]*k9+es*(1f-k9); sig[i]=es }
         var maxAbs=0.0001f; for(i in 26 until candles.size){ maxAbs=maxOf(maxAbs,kotlin.math.abs(macd[i]),kotlin.math.abs(sig[i]),kotlin.math.abs(macd[i]-sig[i])) }
         fun y(v:Float)=top+h/2f-(v/maxAbs)*(h/2f*0.9f)
-        val y0=y(0f); val p0=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=Color.argb(80,148,163,184);strokeWidth=1f}; canvas.drawLine(8f,y0,limiteX-8f,y0,p0)
-        val pm=Path(); val ps=Path(); var sm=false; var ss=false
-        val pSig=Paint(paint).apply{color=Color.parseColor("#F97316")}
+        val y0=y(0f); val p0=paintGuideReuse; canvas.drawLine(8f,y0,limiteX-8f,y0,p0)
+        val pm=pathScriptReuse1.apply { reset() }; val ps=pathScriptReuse2.apply { reset() }; var sm=false; var ss=false
+        val pSig=paintSigReuse.apply { set(paint); color=Color.parseColor("#F97316") }
         for(i in 26 until candles.size){ val x=offsetX+i*passoX; if(x !in -20f..limiteX+20f) continue; val ym=y(macd[i]); val ys=y(sig[i]); if(!sm){pm.moveTo(x,ym);sm=true}else pm.lineTo(x,ym); if(!ss){ps.moveTo(x,ys);ss=true}else ps.lineTo(x,ys) }
         if(sm) canvas.drawPath(pm,paint); if(ss) canvas.drawPath(ps,pSig)
     }

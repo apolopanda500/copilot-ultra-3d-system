@@ -75,7 +75,7 @@ object StandardTabScrollWrapper {
     ): FrameLayout {
         val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         val frame = FrameLayout(context).apply {
-            setBackgroundColor(tema.bgRoot())
+            setBackgroundColor(if (corFundo == Color.TRANSPARENT) tema.bgRoot() else corFundo)
         }
         if (viewFundoFixa != null) {
             frame.addView(viewFundoFixa, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

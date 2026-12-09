@@ -55,7 +55,7 @@ object Hologram3DHudProjector {
                         )
                     } else {
                         val quote = runCatching {
-                            com.seuprojeto.copilot.MarketData.fetchQuotes(false, context)[ativo]
+                            com.seuprojeto.copilot.MarketData.obterQuotesCached(context)[ativo]
                         }.getOrNull()
                         listOf(
                             "Ativo: $ativo · " + (quote?.let {

@@ -114,6 +114,12 @@ object MasterProgressionSystem {
     fun obterXpAtual(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_XP, 0).coerceAtLeast(0)
 
+    /** XP total vitalício (nunca subtraído nos level-ups) para HUDs de nível/global. */
+    fun obterXpTotalVida(context: Context): Int {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return maxOf(sp.getInt(KEY_XP_ACUMULADO, 0), sp.getInt(KEY_XP, 0)).coerceAtLeast(0)
+    }
+
     fun obterPatenteAtual(context: Context): PatenteNivel =
         NIVEIS_25.firstOrNull { it.nivel == obterNivel(context) } ?: NIVEIS_25.last()
 

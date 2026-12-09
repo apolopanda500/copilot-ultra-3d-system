@@ -41,7 +41,14 @@ object ChartRealScriptEngine {
     private val pathUpper = Path()
     private val pathLower = Path()
 
+    @Volatile private var cacheScripts: List<ScriptPlotAtivo>? = null
+
+    private fun invalidarCache() {
+        cacheScripts = null
+    }
+
     fun listarScriptsAtivos(context: Context): List<ScriptPlotAtivo> {
+        cacheScripts?.let { return it }
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SCRIPTS, "[]") ?: "[]"
         val out = mutableListOf<ScriptPlotAtivo>()
@@ -61,6 +68,7 @@ object ChartRealScriptEngine {
                 )
             }
         } catch (_: Exception) {}
+        cacheScripts = out
         return out
     }
 
@@ -74,6 +82,7 @@ object ChartRealScriptEngine {
             if (o.optString("id") != scriptId) novo.put(o)
         }
         sp.edit().putString(KEY_SCRIPTS, novo.toString()).apply()
+        invalidarCache()
     }
 
     /** Edita período/nível e/ou cor de um script ativo individualmente (botão Config). */
@@ -100,11 +109,13 @@ object ChartRealScriptEngine {
             if (!novaCorHex.isNullOrBlank()) o.put("corHex", novaCorHex)
         }
         sp.edit().putString(KEY_SCRIPTS, arr.toString()).apply()
+        invalidarCache()
     }
 
     fun limparTodosScripts(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_SCRIPTS, "[]").apply()
+        invalidarCache()
     }
 
     /**
@@ -209,6 +220,7 @@ object ChartRealScriptEngine {
         }
 
         sp.edit().putString(KEY_SCRIPTS, arr.toString()).apply()
+        invalidarCache()
         return "✅ Script plotado no gráfico: ${adicionados.joinToString(", ")}"
     }
 

@@ -24,17 +24,28 @@ object Engine3DLightingAndDepth {
     private val rectTmp = RectF()
     private val cameraTmp = Camera()
     private val matrixTmp = Matrix()
+    private var cachedSombraShader: RadialGradient? = null
+    private var lastSombraCx = Float.NaN
+    private var lastSombraBaseY = Float.NaN
+    private var lastSombraRxKey = Int.MIN_VALUE
 
     fun desenharSombraFlutuacao3D(canvas: Canvas, cx: Float, baseY: Float, raio: Float, faseFlutuacao: Float) {
         val escalaSombra = 1f - (sin(faseFlutuacao) * 0.14f)
         val rx = (raio * 0.85f * escalaSombra).coerceAtLeast(1f)
         val ry = (raio * 0.20f * escalaSombra).coerceAtLeast(1f)
-        paintSombra.shader = RadialGradient(
-            cx, baseY, rx,
-            intArrayOf(Color.argb(130, 0, 229, 255), Color.argb(55, 0, 140, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        val rxKey = (rx * 2f).toInt()
+        if (cachedSombraShader == null || cx != lastSombraCx || baseY != lastSombraBaseY || rxKey != lastSombraRxKey) {
+            lastSombraCx = cx
+            lastSombraBaseY = baseY
+            lastSombraRxKey = rxKey
+            cachedSombraShader = RadialGradient(
+                cx, baseY, rx,
+                intArrayOf(Color.argb(130, 0, 229, 255), Color.argb(55, 0, 140, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        paintSombra.shader = cachedSombraShader
         rectTmp.set(cx - rx, baseY - ry, cx + rx, baseY + ry)
         canvas.drawOval(rectTmp, paintSombra)
         paintSombra.shader = null

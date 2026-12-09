@@ -52,13 +52,17 @@ object MascotArmorAndGearRenderer {
             if (v !in valid) { e.putString(key, "NONE"); changed = true }
         }
         norm("gear_cabeca_id", "VISOR", setOf("VISOR", "COROA", "ANTENAS", "HALO", "HORNS", "REI_ARCANO", "NONE"))
-        norm("gear_mao_esq_id", "ESCUDO_HOLO", setOf("ESCUDO_HOLO", "ORBE", "TABLET", "NONE"))
-        norm("gear_costas_id", "ASAS", setOf("ASAS", "JETPACK", "CAPE", "NONE"))
+        norm("gear_mao_esq_id", "ESCUDO_HOLO", setOf("ESCUDO_HOLO", "ORBE_DADOS", "PULSE_GAUNTLET", "NANO_DRONE", "ORBE", "TABLET", "NONE"))
+        norm("gear_costas_id", "ASAS", setOf("ASAS", "JETPACK", "CAPA", "CAPE", "FENIX", "DRONE", "MANTO_ESTELAR", "NONE"))
         norm("gear_mao_dir_id", "ESPADA_PLASMA", setOf("ESPADA_PLASMA", "CETRO_IA", "NONE"))
         if (changed) e.apply()
     }
 
     private val paintArmadura = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val paintNeonReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val paintPreenchReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pathEscudoReuse = Path()
+    private val rectReuse = RectF()
     private val paintBordaMetal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.4f
@@ -443,13 +447,13 @@ object MascotArmorAndGearRenderer {
         if (maoEsquerdaId == "NONE" || maoEsquerdaId.isBlank()) return
         val corEnergia = Color.parseColor(obterRoupaAtiva(context).corEnergia)
         val maoEsqX = cx - raioCorpo * 0.82f; val maoEsqY = cyCorpo + raioCorpo * 0.14f
-        val paintNeon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = corEnergia; style = Paint.Style.STROKE; strokeWidth = 2.8f; strokeCap = Paint.Cap.ROUND }
-        val paintPreench = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia)); style = Paint.Style.FILL }
+        val paintNeon = paintNeonReuse.apply { color = corEnergia; style = Paint.Style.STROKE; strokeWidth = 2.8f; strokeCap = Paint.Cap.ROUND }
+        val paintPreench = paintPreenchReuse.apply { color = Color.argb(90, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia)); style = Paint.Style.FILL }
         // M\u00e3o direita (armas): desenhada pelo MascotWeaponsAndMovesFX para n\u00e3o duplicar.
         when (maoEsquerdaId) {
             "ESCUDO_HOLO" -> {
                 val rEscudo = raioCorpo * 0.38f
-                val escudo = Path()
+                val escudo = pathEscudoReuse.apply { reset() }
                 for (i in 0 until 6) {
                     val ang = Math.toRadians(i * 60.0 - 30.0)
                     val sx = maoEsqX + (kotlin.math.cos(ang) * rEscudo).toFloat()
@@ -468,7 +472,7 @@ object MascotArmorAndGearRenderer {
                 canvas.drawLine(maoEsqX, maoEsqY - 10f, maoEsqX, maoEsqY + 2f, paintNeon)
             }
             "PULSE_GAUNTLET" -> {
-                val g = RectF(maoEsqX - raioCorpo*0.18f, maoEsqY - raioCorpo*0.10f, maoEsqX + raioCorpo*0.18f, maoEsqY + raioCorpo*0.22f)
+                val g = rectReuse.apply { set(maoEsqX - raioCorpo*0.18f, maoEsqY - raioCorpo*0.10f, maoEsqX + raioCorpo*0.18f, maoEsqY + raioCorpo*0.22f) }
                 paintPreench.color = Color.argb(70, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia))
                 canvas.drawRoundRect(g, 6f, 6f, paintPreench)
                 canvas.drawRoundRect(g, 6f, 6f, paintNeon)
@@ -479,8 +483,9 @@ object MascotArmorAndGearRenderer {
                 val bob = sin(tempoSeg * 4f) * 3f
                 val dx = maoEsqX; val dy = maoEsqY - raioCorpo * 0.28f + bob
                 paintPreench.color = Color.argb(100, 30, 41, 59)
-                canvas.drawRoundRect(RectF(dx-8f, dy-5f, dx+8f, dy+5f), 3f, 3f, paintPreench)
-                paintNeon.strokeWidth = 1.6f; canvas.drawRoundRect(RectF(dx-8f, dy-5f, dx+8f, dy+5f), 3f, 3f, paintNeon)
+                rectReuse.set(dx-8f, dy-5f, dx+8f, dy+5f)
+                canvas.drawRoundRect(rectReuse, 3f, 3f, paintPreench)
+                paintNeon.strokeWidth = 1.6f; canvas.drawRoundRect(rectReuse, 3f, 3f, paintNeon)
                 paintPreench.color = Color.argb(220, Color.red(corEnergia), Color.green(corEnergia), Color.blue(corEnergia))
                 canvas.drawCircle(dx, dy, 2.2f, paintPreench)
             }

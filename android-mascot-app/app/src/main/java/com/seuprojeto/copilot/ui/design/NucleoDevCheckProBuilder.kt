@@ -178,7 +178,11 @@ object NucleoDevCheckProBuilder {
                     context.startActivity(intent)
                 } else {
                     val ativoAgora = MascotOverlayService.instance != null
-                    if (ativoAgora) {
+                    val novoEstado = !ativoAgora
+                    // Persiste junto com o AutoRevive: sem isso o onResume relançava o mascote desligado.
+                    prefsMascote.edit().putBoolean("mascote_overlay_habilitado", novoEstado).apply()
+                    runCatching { com.seuprojeto.copilot.AutoRevive.marcarDesejado(context, novoEstado) }
+                    if (!novoEstado) {
                         context.stopService(Intent(context, MascotOverlayService::class.java))
                         text = "Mascote Flutuante: OFF (toque para ligar)"
                         setTextColor(AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())

@@ -69,6 +69,13 @@ object LevelEvolution3DVisualSystem {
         )
     }
 
+    // Paint/Path/Rect reutilizados por frame (desenho imediato sequencial, sem retenção).
+    private val paintGlowReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val paintStrokeReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val paintFillReuse = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val pathReuse = Path()
+    private val rectReuse = RectF()
+
     /** Desenha os anéis com cometas orbitando (usado atrás e na frente do corpo). */
     private fun desenharAneis(
         canvas: Canvas,
@@ -81,7 +88,7 @@ object LevelEvolution3DVisualSystem {
         est: EstagioVisualNivel,
         frente: Boolean
     ) {
-        val paintCometa = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val paintCometa = paintGlowReuse.apply { style = Paint.Style.FILL; shader = null }
         for (i in 0 until est.qtdAneisOrbitais) {
             val rot = if (i == 0) -22f else if (i == 1) 24f else (i - 1) * 18f
             val rx = raioBase * (1.35f + i * 0.14f)
@@ -114,12 +121,14 @@ object LevelEvolution3DVisualSystem {
 
     /** Raios elétricos que estalam ao redor do corpo (estágios altos). */
     private fun desenharRaios(canvas: Canvas, cx: Float, cy: Float, raioBase: Float, tempoSeg: Float, cor: Int) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val p = paintStrokeReuse.apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.6f
+            shader = null
+            clearShadowLayer()
             color = Color.argb(170, Color.red(cor), Color.green(cor), Color.blue(cor))
         }
-        val path = Path()
+        val path = pathReuse.apply { reset() }
         for (k in 0 until 4) {
             val ang = Math.toRadians(k * 90.0 + tempoSeg * 40.0)
             val x0 = cx + (raioBase * 1.15f * cos(ang)).toFloat()
@@ -142,7 +151,8 @@ object LevelEvolution3DVisualSystem {
 
         // Brilho de fundo que cresce com o nível.
         val raioGlow = raioBase * (1.7f + est.estagio * 0.08f)
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val glow = paintGlowReuse.apply {
+            style = Paint.Style.FILL
             shader = RadialGradient(
                 cx, cy, raioGlow.coerceAtLeast(1f),
                 intArrayOf(
@@ -158,7 +168,7 @@ object LevelEvolution3DVisualSystem {
         if (est.temAuraHexagonal) {
             val pulso = 1f + sin(tempoSeg * 2.8f) * 0.05f
             val rHex = raioBase * 1.48f * pulso
-            val hex = Path()
+            val hex = pathReuse.apply { reset() }
             for (i in 0 until 6) {
                 val ang = Math.toRadians(i * 60.0 + tempoSeg * 18.0)
                 val hx = cx + cos(ang).toFloat() * rHex
@@ -166,7 +176,7 @@ object LevelEvolution3DVisualSystem {
                 if (i == 0) hex.moveTo(hx, hy) else hex.lineTo(hx, hy)
             }
             hex.close()
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val fill = paintFillReuse.apply {
                 style = Paint.Style.FILL
                 shader = RadialGradient(
                     cx, cy, rHex.coerceAtLeast(1f),
@@ -175,9 +185,11 @@ object LevelEvolution3DVisualSystem {
                     Shader.TileMode.CLAMP
                 )
             }
-            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val stroke = paintStrokeReuse.apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 1.6f
+                shader = null
+                clearShadowLayer()
                 color = Color.argb(95, Color.red(cor1), Color.green(cor1), Color.blue(cor1))
             }
             canvas.drawPath(hex, fill)
@@ -199,9 +211,10 @@ object LevelEvolution3DVisualSystem {
         desenharAneis(canvas, cx, cyCorpo, raioBase, tempoSeg, cor1, cor2, est, frente = false)
 
         if (est.temHaloSuperior) {
-            val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val halo = paintStrokeReuse.apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 2.8f
+                shader = null
                 color = cor2
                 setShadowLayer(10f, 0f, 0f, cor2)
             }
@@ -211,12 +224,13 @@ object LevelEvolution3DVisualSystem {
                 val flutuarY = cyCabeca - raioBase * (0.92f + h * 0.12f) + sin(tempoSeg * 4f + h) * 3f
                 val largura = raioBase * (0.42f - h * 0.08f)
                 halo.strokeWidth = 2.8f - h * 0.6f
-                canvas.drawOval(RectF(cx - largura, flutuarY - 6f, cx + largura, flutuarY + 6f), halo)
+                rectReuse.set(cx - largura, flutuarY - 6f, cx + largura, flutuarY + 6f)
+                canvas.drawOval(rectReuse, halo)
             }
         }
 
         if (est.temParticulasAscendentes) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor2 }
+            val p = paintFillReuse.apply { color = cor2; shader = null; clearShadowLayer() }
             val qtd = 6 + est.estagio * 2
             for (i in 0 until qtd) {
                 val ciclo = (tempoSeg * 0.9f + i * 0.17f) % 1f
@@ -230,7 +244,7 @@ object LevelEvolution3DVisualSystem {
 
         // Coroa estelar orbitando a cabeça (estágios altos).
         if (est.temCoroaEstelar) {
-            val pEstrela = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cor1 }
+            val pEstrela = paintFillReuse.apply { color = cor1; shader = null; clearShadowLayer() }
             val qtd = 8
             for (i in 0 until qtd) {
                 val ang = Math.toRadians(i * (360.0 / qtd) + tempoSeg * 55.0)

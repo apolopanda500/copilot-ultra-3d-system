@@ -30,7 +30,12 @@ class ActivityCenterCard(context: Context) : LinearLayout(context) {
     private val listaContainer: LinearLayout
     private val filtrosRow: LinearLayout
 
-    private val aoAtualizar: () -> Unit = { post { renderizarEventos() } }
+    private val renderPendente = Runnable { renderizarEventos() }
+    // Debounce de 150ms: rajadas de eventos não reconstruem as linhas várias vezes por frame.
+    private val aoAtualizar: () -> Unit = {
+        removeCallbacks(renderPendente)
+        postDelayed(renderPendente, 150L)
+    }
 
     init {
         orientation = VERTICAL

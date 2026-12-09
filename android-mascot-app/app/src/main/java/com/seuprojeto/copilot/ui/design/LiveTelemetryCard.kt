@@ -84,7 +84,7 @@ class LiveTelemetryCard(context: Context) : LinearLayout(context) {
         val vsyncInfo = DisplayRefreshRateAndVsyncEngine.resumoTelemetria()
 
         txtStatusHardware.text =
-            "🔋 Bateria: $nivelBat%  |  🌡️ Temp: ${"%.1f".format(tempCelsius)}°C\n🎞️ $vsyncInfo"
+            "🔋 Bateria: $nivelBat%  |  🌡️ Temp: ${String.format(java.util.Locale.US, "%.1f", tempCelsius)}°C\n🎞️ $vsyncInfo"
 
         val redeLabel = if (online) "🌐 Online (Tempo Real)" else "📴 Offline (Autônomo)"
         val llmLabel = if (modeloOfflinePresente) "✅ LLM Local (.bin/.task)" else "⚡ Roteador Dinâmico Ativo"

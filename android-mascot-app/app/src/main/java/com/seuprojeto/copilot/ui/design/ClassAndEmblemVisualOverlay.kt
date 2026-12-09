@@ -35,11 +35,16 @@ object ClassAndEmblemVisualOverlay {
         try { CopilotSettings.init(context); CopilotSettings.classe = id } catch (_: Exception) {}
     }
 
+    @Volatile private var cacheEmblemaOverride: String? = null
+    @Volatile private var cacheEmblemaCarregado = false
+
     fun definirEmblemaVisual(context: Context, iconeEmblema: String, corHexEmblema: String? = null) {
         val prefs = context.getSharedPreferences("copilot_emblem_override", Context.MODE_PRIVATE).edit()
             .putString("icone", iconeEmblema)
         if (!corHexEmblema.isNullOrBlank()) prefs.putString("cor", corHexEmblema)
         prefs.apply()
+        cacheEmblemaOverride = iconeEmblema.ifBlank { null }
+        cacheEmblemaCarregado = true
     }
 
     /** Desenha apenas o glifo da classe no peito — sem anel, sem partículas, sem medalhão. */
@@ -62,9 +67,14 @@ object ClassAndEmblemVisualOverlay {
         paintEmblema.alpha = 255
     }
 
-    private fun emblemaOverride(context: Context): String? =
-        try {
+    private fun emblemaOverride(context: Context): String? {
+        if (cacheEmblemaCarregado) return cacheEmblemaOverride
+        val lido = try {
             context.getSharedPreferences("copilot_emblem_override", Context.MODE_PRIVATE)
                 .getString("icone", null)?.ifBlank { null }
         } catch (_: Exception) { null }
+        cacheEmblemaOverride = lido
+        cacheEmblemaCarregado = true
+        return lido
+    }
 }

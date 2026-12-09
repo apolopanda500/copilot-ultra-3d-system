@@ -79,7 +79,7 @@ object ProceduralGlbGenerator {
         // --- 1. Header glTF (JSON minificado) ---
         val jsonHeader = """
             {
-                "asset": "glastf2.0",
+                "asset": { "version": "2.0", "generator": "CopilotUltra3D" },
                 "scene": 0,
                 "scenes": [
                     {"nodes": [0]}
@@ -155,14 +155,6 @@ object ProceduralGlbGenerator {
         jsonBytes.copyInto(bufferSaida, off); off += jsonBytes.size
         posBytes.copyInto(bufferSaida, off)
         return bufferSaida
-    }
-
-    /** Converte um short em 2 bytes (little-endian). */
-    private fun shortToByteArray(short: Int): ByteArray {
-        return ByteArray(2).apply {
-            this[0] = short.toByte()
-            this[1] = (short shr 8).toByte()
-        }
     }
 
     /** Converte um int em 4 bytes (little-endian). */

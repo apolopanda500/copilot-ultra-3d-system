@@ -34,6 +34,13 @@ object OutfitAndArmorRenderer {
         strokeCap = Paint.Cap.ROUND
     }
 
+    // Geometria reutilizada por frame (desenho imediato sequencial, sem retenção entre painéis).
+    private val pathTraje1 = Path()
+    private val pathTraje2 = Path()
+    private val rectTraje = RectF()
+    private val rectTrajeBounds = RectF()
+    private val rectTrajeTmp = RectF()
+
     /** Mapeia o id de roupa salvo no app para o look renderizado. */
     private fun mapear(roupaId: String): TrajeMascote = when (roupaId.trim().lowercase()) {
         "", "aventureiro", "piloto" -> if (roupaId == "piloto") TrajeMascote.TRAJE_ESPACIAL else TrajeMascote.JAQUETA_NEON
@@ -104,7 +111,7 @@ object OutfitAndArmorRenderer {
         fun clearFill() { paintTecido.shader = null; paintTecido.style = Paint.Style.FILL }
         fun stroke(c: Int, w: Float) { paintBorda.shader = null; paintBorda.style = Paint.Style.STROKE; paintBorda.color = c; paintBorda.strokeWidth = w }
         fun drawPanel(path: Path, top: Int, bottom: Int, rim: Int) {
-            val b = RectF(); path.computeBounds(b, true)
+            val b = rectTrajeBounds; path.computeBounds(b, true)
             fillGrad(b, top, bottom); paintTecido.style = Paint.Style.FILL
             canvas.drawPath(path, paintTecido); clearFill()
             stroke(shade(rim, 0.35f), 1.6f); canvas.drawPath(path, paintBorda)
@@ -119,14 +126,15 @@ object OutfitAndArmorRenderer {
             paintDetalhe.shader = LinearGradient(rf.left, rf.top, rf.left, rf.centerY(),
                 Color.argb(90, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
             paintDetalhe.style = Paint.Style.FILL
-            canvas.drawRoundRect(RectF(rf.left+2, rf.top+2, rf.right-2, rf.centerY()), rad, rad, paintDetalhe)
+            rectTrajeTmp.set(rf.left+2, rf.top+2, rf.right-2, rf.centerY())
+            canvas.drawRoundRect(rectTrajeTmp, rad, rad, paintDetalhe)
             paintDetalhe.shader = null
         }
 
         when (traje) {
             TrajeMascote.PADRAO_NUCLEO -> {
                 // Traje base limpo com detalhes 3D (não vazio)
-                val corpo = RectF(-ombro * 0.95f, topT, ombro * 0.95f, botT)
+                val corpo = rectTraje.apply { set(-ombro * 0.95f, topT, ombro * 0.95f, botT) }
                 drawRRect(corpo, 20f, shade(corPaletaSecundaria, 0.15f), shade(corPaletaSecundaria, -0.35f), corPaletaPrimaria)
                 highlight(corpo, 20f)
                 stroke(corPaletaPrimaria, 3f)
@@ -138,25 +146,25 @@ object OutfitAndArmorRenderer {
 
             TrajeMascote.TERNO_TRADER -> {
                 val base = cor("#0B1220"); val lapela = cor("#1E293B")
-                val corpo = RectF(-ombro, topT, ombro, botT)
+                val corpo = rectTraje.apply { set(-ombro, topT, ombro, botT) }
                 drawRRect(corpo, 18f, shade(base, 0.18f), shade(base, -0.25f), cor("#334155"))
                 highlight(corpo, 18f)
                 // lapelas
-                val lE = Path().apply { moveTo(-ombro*0.05f, topT); lineTo(-ombro*0.55f, topT); lineTo(-ombro*0.18f, topT+raio*0.45f); close() }
-                val lD = Path().apply { moveTo(ombro*0.05f, topT); lineTo(ombro*0.55f, topT); lineTo(ombro*0.18f, topT+raio*0.45f); close() }
+                val lE = pathTraje1.apply { reset(); moveTo(-ombro*0.05f, topT); lineTo(-ombro*0.55f, topT); lineTo(-ombro*0.18f, topT+raio*0.45f); close() }
+                val lD = pathTraje2.apply { reset(); moveTo(ombro*0.05f, topT); lineTo(ombro*0.55f, topT); lineTo(ombro*0.18f, topT+raio*0.45f); close() }
                 drawPanel(lE, shade(lapela,0.2f), shade(lapela,-0.2f), cor("#475569"))
                 drawPanel(lD, shade(lapela,0.2f), shade(lapela,-0.2f), cor("#475569"))
                 // camisa + gravata
                 paintDetalhe.style = Paint.Style.FILL; paintDetalhe.color = cor("#F8FAFC")
-                val camisa = Path().apply { moveTo(-raio*0.18f, topT); lineTo(raio*0.18f, topT); lineTo(0f, topT+raio*0.38f); close() }
+                val camisa = pathTraje1.apply { reset(); moveTo(-raio*0.18f, topT); lineTo(raio*0.18f, topT); lineTo(0f, topT+raio*0.38f); close() }
                 canvas.drawPath(camisa, paintDetalhe)
-                val grav = Path().apply { moveTo(-4f,topT+4f); lineTo(4f,topT+4f); lineTo(7f,botT-raio*0.18f); lineTo(0f,botT-raio*0.08f); lineTo(-7f,botT-raio*0.18f); close() }
+                val grav = pathTraje1.apply { reset(); moveTo(-4f,topT+4f); lineTo(4f,topT+4f); lineTo(7f,botT-raio*0.18f); lineTo(0f,botT-raio*0.08f); lineTo(-7f,botT-raio*0.18f); close() }
                 drawPanel(grav, cor("#FDE047"), cor("#CA8A04"), cor("#FEF08A"))
             }
 
             TrajeMascote.ARMADURA_MECHA -> {
                 val metal = cor("#475569"); val escuro = cor("#1E293B")
-                val peit = Path().apply {
+                val peit = pathTraje1.apply { reset()
                     moveTo(-ombro*1.12f, topT); lineTo(ombro*1.12f, topT)
                     lineTo(ombro*0.78f, botT); lineTo(0f, botT+raio*0.06f); lineTo(-ombro*0.78f, botT); close()
                 }
@@ -164,7 +172,7 @@ object OutfitAndArmorRenderer {
                 // ombreiras 3D (dentro da zona segura, sem cobrir rosto)
                 for (lado in listOf(-1f, 1f)) {
                     val ox = lado * ombro * 0.98f
-                    val omb = RectF(ox - raio*0.26f, topT+raio*0.02f, ox + raio*0.26f, topT+raio*0.24f)
+                    val omb = rectTraje.apply { set(ox - raio*0.26f, topT+raio*0.02f, ox + raio*0.26f, topT+raio*0.24f) }
                     drawRRect(omb, 10f, shade(metal,0.3f), shade(escuro,0f), corPaletaPrimaria)
                     highlight(omb, 10f)
                 }
@@ -176,12 +184,12 @@ object OutfitAndArmorRenderer {
             }
 
             TrajeMascote.MANTO_ARCANO -> {
-                val tun = Path().apply {
+                val tun = pathTraje1.apply { reset()
                     moveTo(-ombro*0.9f, topT); lineTo(ombro*0.9f, topT)
                     lineTo(ombro*1.2f, botT+raio*0.1f); lineTo(-ombro*1.2f, botT+raio*0.1f); close()
                 }
                 drawPanel(tun, shade(corPaletaSecundaria,0.2f), shade(corPaletaSecundaria,-0.45f), cor("#C084FC"))
-                highlight(RectF(-ombro*0.9f, topT, ombro*0.9f, topT+raio*0.4f), 12f)
+                highlight(rectTraje.apply { set(-ombro*0.9f, topT, ombro*0.9f, topT+raio*0.4f) }, 12f)
                 // runa central
                 stroke(cor("#FDE68A"), 3.2f); canvas.drawLine(0f, topT+6f, 0f, botT, paintBorda)
                 stroke(cor("#FDE68A"), 2.2f); canvas.drawCircle(0f, topT+raio*0.36f, raio*0.11f, paintBorda)
@@ -190,7 +198,7 @@ object OutfitAndArmorRenderer {
             }
 
             TrajeMascote.KIMONO_CYBER -> {
-                val corpo = RectF(-ombro, topT, ombro, botT)
+                val corpo = rectTraje.apply { set(-ombro, topT, ombro, botT) }
                 drawRRect(corpo, 16f, cor("#1F2937"), cor("#030712"), corPaletaPrimaria)
                 highlight(corpo, 16f)
                 // faixa diagonal (V)
@@ -205,11 +213,11 @@ object OutfitAndArmorRenderer {
             }
 
             TrajeMascote.TRAJE_ESPACIAL -> {
-                val corpo = RectF(-ombro*1.05f, topT, ombro*1.05f, botT)
+                val corpo = rectTraje.apply { set(-ombro*1.05f, topT, ombro*1.05f, botT) }
                 drawRRect(corpo, 24f, cor("#F8FAFC"), cor("#94A3B8"), cor("#64748B"))
                 highlight(corpo, 24f)
                 // placa central
-                val placa = RectF(-raio*0.3f, topT+raio*0.1f, raio*0.3f, botT-raio*0.12f)
+                val placa = rectTraje.apply { set(-raio*0.3f, topT+raio*0.1f, raio*0.3f, botT-raio*0.12f) }
                 drawRRect(placa, 10f, cor("#334155"), cor("#0F172A"), cor("#38BDF8"))
                 // luzes de status
                 for ((i,c) in listOf(cor("#FF5252"), cor("#FFD600"), cor("#00E676")).withIndex()) {
@@ -221,7 +229,7 @@ object OutfitAndArmorRenderer {
             }
 
             TrajeMascote.JAQUETA_NEON -> {
-                val corpo = RectF(-ombro*1.06f, topT, ombro*1.06f, botT)
+                val corpo = rectTraje.apply { set(-ombro*1.06f, topT, ombro*1.06f, botT) }
                 drawRRect(corpo, 18f, cor("#27272A"), cor("#09090B"), corPaletaPrimaria)
                 highlight(corpo, 18f)
                 // gola
@@ -233,18 +241,19 @@ object OutfitAndArmorRenderer {
                 canvas.drawLine(raio*0.22f, topT+8f, raio*0.22f, botT-6f, paintBorda)
                 // bolso emissivo
                 paintDetalhe.style = Paint.Style.FILL; paintDetalhe.color = Color.argb(90, Color.red(corPaletaPrimaria), Color.green(corPaletaPrimaria), Color.blue(corPaletaPrimaria))
-                canvas.drawRoundRect(RectF(ombro*0.25f, topT+raio*0.35f, ombro*0.75f, topT+raio*0.55f), 6f,6f, paintDetalhe)
+                rectTrajeTmp.set(ombro*0.25f, topT+raio*0.35f, ombro*0.75f, topT+raio*0.55f)
+                canvas.drawRoundRect(rectTrajeTmp, 6f,6f, paintDetalhe)
             }
 
             TrajeMascote.ARMADURA_SOBERANA -> {
-                val corpo = RectF(-ombro*1.12f, topT, ombro*1.12f, botT)
+                val corpo = rectTraje.apply { set(-ombro*1.12f, topT, ombro*1.12f, botT) }
                 drawRRect(corpo, 20f, cor("#1F2937"), cor("#020617"), cor("#F59E0B"))
                 highlight(corpo, 20f)
                 stroke(cor("#FCD34D"), 3.5f)
                 canvas.drawRoundRect(corpo, 20f, 20f, paintBorda)
                 // brasão diamante
                 val midY = (topT+botT)/2f
-                val brasao = Path().apply { moveTo(0f,midY-16f); lineTo(16f,midY); lineTo(0f,midY+16f); lineTo(-16f,midY); close() }
+                val brasao = pathTraje1.apply { reset(); moveTo(0f,midY-16f); lineTo(16f,midY); lineTo(0f,midY+16f); lineTo(-16f,midY); close() }
                 drawPanel(brasao, cor("#FDE68A"), cor("#D97706"), cor("#FEF9C3"))
                 // linhas de poder
                 stroke(Color.argb(140, 252, 211, 77), 1.8f)

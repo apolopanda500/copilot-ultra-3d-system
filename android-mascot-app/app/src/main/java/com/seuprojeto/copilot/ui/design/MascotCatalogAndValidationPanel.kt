@@ -275,6 +275,10 @@ object MascotCatalogAndValidationPanel {
         val tick = object : Runnable {
             override fun run() {
                 if (!root.isAttachedToWindow) return
+                if (!root.isShown) {
+                    handler.postDelayed(this, 3000L)
+                    return
+                }
                 txtChecklist.text = checklistTexto(context)
                 txtFeedback.text = prefs.getString("feedback", "") ?: ""
                 pintarGeneros()

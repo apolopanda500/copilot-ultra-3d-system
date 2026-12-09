@@ -181,7 +181,7 @@ object UniversalAndroidAppPilot {
     }
 
     private fun reciclar(node: AccessibilityNodeInfo?) {
-        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             @Suppress("DEPRECATION")
             runCatching { node.recycle() }
         }

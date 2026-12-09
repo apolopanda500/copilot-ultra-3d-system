@@ -40,6 +40,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import okhttp3.Callback
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -773,7 +774,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildTabMercadoSave(): android.view.View {
         val scroll = StableScrollView(this).apply { setBackgroundColor(CopilotDesignSystem.COLOR_BG) }
         val geracao = ++mercadoGeracao
-        val quotes = runCatching { MarketData.fetchQuotes(false, this) }.getOrElse { emptyMap() }
+        val quotes = runCatching { MarketData.obterQuotesCached(this) }.getOrElse { emptyMap() }
         val prefs = getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val customAtivos = carregarAtivosCustomMercado(prefs)
         val customSimbolos = customAtivos.map { it.first.uppercase() }.toSet()
@@ -851,6 +852,32 @@ class MainActivity : AppCompatActivity() {
             timeframeAtivo = tfAtual
         )
         scroll.removeAllViews(); scroll.addView(mercado)
+
+        // Cotações frescas em segundo plano (a abertura usou só o cache instantâneo).
+        Thread {
+            runCatching {
+                val freshQuotes = MarketData.fetchQuotes(false, this@MainActivity)
+                if (freshQuotes.isNotEmpty()) {
+                    val freshAtivos = MarketData.UNIVERSO.entries.flatMap { (grupo, lista) ->
+                        lista.map { (nome, _) ->
+                            val q = freshQuotes[nome]
+                            com.seuprojeto.copilot.ui.design.AtivoGridLinha(
+                                simbolo = nome,
+                                categoria = grupo,
+                                precoFormatado = q?.let { fmtPreco(it.preco) } ?: "--",
+                                variacaoPct = q?.let { "%.2f%%".format(it.variacaoPct) } ?: "--",
+                                momentumSinal = if ((q?.variacaoPct ?: 0.0) >= 0.0) "Momentum" else "Pressao"
+                            )
+                        }
+                    }
+                    runOnUiThread {
+                        if (geracao == mercadoGeracao && !isFinishing && !isDestroyed) {
+                            com.seuprojeto.copilot.ui.design.Mt5ProfitMarketSuiteBuilder.atualizarValoresAoVivoSemScroll(this@MainActivity, freshAtivos)
+                        }
+                    }
+                }
+            }
+        }.start()
 
         // Velas e pivôs reais do ativo/timeframe em foco — carregamento fora da UI thread.
         Thread {
@@ -1250,18 +1277,16 @@ class MainActivity : AppCompatActivity() {
             }
             if (c.contains("&&")) {
                 appendTerminalLog("$ " + c)
-                Thread {
-                    val res = kotlinx.coroutines.runBlocking {
-                        com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.executarPipelineComCronometro(this@MainActivity, c) { one ->
-                            var r = ""
-                            agent.processarEntradaUnificada(one) { badge, titulo, detalhe ->
-                                r += "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}\n"
-                            }
-                            r.ifBlank { "Concluído." }
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    val res = com.seuprojeto.copilot.ui.design.TerminalSuperPowerAddon.executarPipelineComCronometro(this@MainActivity, c) { one ->
+                        var r = ""
+                        agent.processarEntradaUnificada(one) { badge, titulo, detalhe ->
+                            r += "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}\n"
                         }
+                        r.ifBlank { "Concluído." }
                     }
                     runOnUiThread { appendTerminalLog(res); refreshOut() }
-                }.start()
+                }
                 return
             }
             if (cLow.contains("novo terminal") || cLow.contains("nova aba terminal") || cLow.contains("abrir novo terminal") || cLow == "nova aba") {
@@ -1352,11 +1377,11 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { badgeAnexoView?.visibility = android.view.View.GONE; badgeAnexoView?.text = "" }
                 appendTerminalLog("$ " + c + " [📎 ${anexoPendente.nomeArquivo}]")
                 appendTerminalLog("[IMG] Gerando nova versão aprimorada...")
-                Thread {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     val prompt = "Improve and regenerate as high quality 3D render: ${c}. Reference attached image: ${anexoPendente.arquivoLocal.absolutePath}"
-                    val res = kotlinx.coroutines.runBlocking { com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(this@MainActivity, prompt) }
+                    val res = com.seuprojeto.copilot.automation.engine.CopilotCanvasAndDeployEngine.gerarImagemRealVerificada(this@MainActivity, prompt)
                     runOnUiThread { appendTerminalLog(res); refreshOut() }
-                }.start()
+                }
                 return
             }
             val cmdParaAgente = if (anexoPendente != null) {
@@ -1380,7 +1405,7 @@ class MainActivity : AppCompatActivity() {
             try { com.seuprojeto.copilot.MissionEngine.registrar(this@MainActivity, "cmds", 1) } catch (_: Exception) {}
             setMode("OUTPUT"); refreshOut()
             tabMgr.marcarStatusOcupada(abaExecId, true)
-            Thread {
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 val respostaAcumulada = StringBuilder()
                 var idExecucaoTrabalho = 0L
                 try {
@@ -1390,16 +1415,14 @@ class MainActivity : AppCompatActivity() {
                         "Processando requisição...",
                         cmdParaAgente
                     )
-                    val retornoAgente = kotlinx.coroutines.runBlocking {
-                        agent.processarEntradaUnificada(cmdParaAgente, sessaoIdx = tabMgr.obterIndiceSessaoAtiva()) { badge, titulo, detalhe ->
-                            val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
-                            respostaAcumulada.appendLine(line)
-                            runOnUiThread {
-                                tabMgr.adicionarLinhaNaAba(abaExecId, line)
-                                registrarEstadoTerminal()
-                                if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true) }
-                                terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
-                            }
+                    val retornoAgente = agent.processarEntradaUnificada(cmdParaAgente, sessaoIdx = tabMgr.obterIndiceSessaoAtiva()) { badge, titulo, detalhe ->
+                        val line = "[$badge] $titulo${if (detalhe.isNotBlank()) ": $detalhe" else ""}"
+                        respostaAcumulada.appendLine(line)
+                        runOnUiThread {
+                            tabMgr.adicionarLinhaNaAba(abaExecId, line)
+                            registrarEstadoTerminal()
+                            if (tabMgr.abaAtivaId == abaExecId) { refreshOut(); com.seuprojeto.copilot.ui.design.TerminalPower10Engine.rolarParaFinal(outScroll, out, forcar = true) }
+                            terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
                         }
                     }
                     // Anexa o resumo de Poder/XP/CP gerado por tarefas reais.
@@ -1458,7 +1481,7 @@ class MainActivity : AppCompatActivity() {
                     terminalHeaderHandles?.atualizarDadosReais?.invoke(tabMgr.abaAtivaId, terminalLogText().length, ultimoSalvoTerminal)
                     registrarEstadoTerminal()
                 }
-            }.start()
+            }
         }
 
         // Ponte real usada pelo mascote: mesmo motor do botao Run.

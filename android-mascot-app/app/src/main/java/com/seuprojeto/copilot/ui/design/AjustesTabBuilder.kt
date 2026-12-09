@@ -114,6 +114,14 @@ class AjustesTabBuilder(
             true, true
         ) {
             CopilotSettings.permiteAcoesAutomaticas = !CopilotSettings.permiteAcoesAutomaticas
+            runCatching {
+                com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                    com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
+                    "Ações automáticas na tela: ${if (CopilotSettings.permiteAcoesAutomaticas) "LIGADAS" else "DESLIGADAS"}",
+                    "Alterado pelo usuário em Ajustes > Segurança e Toques."
+                )
+                com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context)
+            }
             onAjustesChanged()
         })
         body.addView(CopilotDesignSystem.createButton(
@@ -124,6 +132,14 @@ class AjustesTabBuilder(
         ) {
             CopilotSettings.mascoteInterceptaToques = !CopilotSettings.mascoteInterceptaToques
             try { MascotOverlayService.instance?.aplicarPoliticaToques() } catch (_: Exception) {}
+            runCatching {
+                com.seuprojeto.copilot.data.memory.CentralEventHub.registrar(
+                    com.seuprojeto.copilot.data.memory.CategoriaEvento.SISTEMA,
+                    "Mascote intercepta toques: ${if (CopilotSettings.mascoteInterceptaToques) "LIGADO" else "DESLIGADO"}",
+                    "Alterado pelo usuário em Ajustes > Segurança e Toques."
+                )
+                com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.atualizarNotificacaoAgora(context)
+            }
             onAjustesChanged()
         })
         return collapsible("SEGURANÇA E TOQUES", true, body)

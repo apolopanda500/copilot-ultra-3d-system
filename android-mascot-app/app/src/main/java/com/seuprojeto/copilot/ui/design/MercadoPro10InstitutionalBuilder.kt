@@ -535,17 +535,18 @@ object MercadoPro10InstitutionalBuilder {
     }
 
     private fun metricBox(context: Context, k: String, v: String, pct: String, cor: String, peso: Float): LinearLayout {
+        val tema = AppGlobalThemeEngine.obterTemaAtual(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 6))
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 8).toFloat()
-                setColor(Color.parseColor("#0A101D"))
-                setStroke(1, Color.parseColor("#1E3254"))
+                setColor(tema.bgInput())
+                setStroke(1, tema.borderCard())
             }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, peso).apply { setMargins(2, 0, 2, 0) }
-            addView(TextView(context).apply { text = k; textSize = 9.5f; setTextColor(Color.parseColor("#94A3B8")) })
-            addView(TextView(context).apply { text = v; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(Color.WHITE) })
+            addView(TextView(context).apply { text = k; textSize = 9.5f; setTextColor(tema.textSecondary()) })
+            addView(TextView(context).apply { text = v; textSize = 11.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(tema.textPrimary()) })
             addView(TextView(context).apply { text = pct; textSize = 10.5f; typeface = Typeface.MONOSPACE; setTextColor(Color.parseColor(cor)) })
         }
     }
@@ -562,11 +563,12 @@ object MercadoPro10InstitutionalBuilder {
         }
 
     private fun card(context: Context, borda: String) = LinearLayout(context).apply {
+        val temaCard = AppGlobalThemeEngine.obterTemaAtual(context)
         orientation = LinearLayout.VERTICAL
         setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
         background = GradientDrawable().apply {
             cornerRadius = dp(context, 12).toFloat()
-            setColor(Color.parseColor("#0C1324"))
+            setColor(temaCard.bgCard())
             setStroke(dp(context, 2), Color.parseColor(borda))
         }
         layoutParams = LinearLayout.LayoutParams(

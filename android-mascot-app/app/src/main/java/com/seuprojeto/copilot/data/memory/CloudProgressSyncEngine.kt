@@ -93,23 +93,27 @@ object CloudProgressSyncEngine {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
-            val payloadHttp = JSONObject().apply {
-                put("user_id", hashSlot)
-                put("apelido", apelido)
-                put("encrypted_blob", blobCifrado)
-                put("timestamp", System.currentTimeMillis())
-            }
-            conn.outputStream.use { it.write(payloadHttp.toString().toByteArray(Charsets.UTF_8)) }
-
-            if (conn.responseCode in 200..299) {
-                context.getSharedPreferences(PREFS_CLOUD_META, Context.MODE_PRIVATE)
-                    .edit().putLong("ultimo_save_online_ms", System.currentTimeMillis()).apply()
-                if (!silencioso) {
-                    CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Progresso Salvo Online", "Nuvem sincronizada para $apelido ($userId).")
+            try {
+                val payloadHttp = JSONObject().apply {
+                    put("user_id", hashSlot)
+                    put("apelido", apelido)
+                    put("encrypted_blob", blobCifrado)
+                    put("timestamp", System.currentTimeMillis())
                 }
-                Result.success("☁️ Progresso de '$apelido' salvo online.")
-            } else {
-                Result.failure(Exception("Servidor respondeu HTTP ${conn.responseCode}"))
+                conn.outputStream.use { it.write(payloadHttp.toString().toByteArray(Charsets.UTF_8)) }
+
+                if (conn.responseCode in 200..299) {
+                    context.getSharedPreferences(PREFS_CLOUD_META, Context.MODE_PRIVATE)
+                        .edit().putLong("ultimo_save_online_ms", System.currentTimeMillis()).apply()
+                    if (!silencioso) {
+                        CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Progresso Salvo Online", "Nuvem sincronizada para $apelido ($userId).")
+                    }
+                    Result.success("☁️ Progresso de '$apelido' salvo online.")
+                } else {
+                    Result.failure(Exception("Servidor respondeu HTTP ${conn.responseCode}"))
+                }
+            } finally {
+                runCatching { conn.disconnect() }
             }
         } catch (e: Exception) {
             Result.failure(Exception("Erro ao sincronizar online: ${e.message}"))
@@ -134,59 +138,63 @@ object CloudProgressSyncEngine {
                 connectTimeout = 25_000
                 readTimeout = 25_000
             }
-            if (conn.responseCode !in 200..299) {
-                return@withContext Result.failure(Exception("Nenhum progresso online encontrado para este usuário."))
-            }
-            val respJson = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val blobCifrado = respJson.optString("encrypted_blob", "")
-            if (blobCifrado.isBlank()) return@withContext Result.failure(Exception("Backup online vazio."))
+            try {
+                if (conn.responseCode !in 200..299) {
+                    return@withContext Result.failure(Exception("Nenhum progresso online encontrado para este usuário."))
+                }
+                val respJson = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val blobCifrado = respJson.optString("encrypted_blob", "")
+                if (blobCifrado.isBlank()) return@withContext Result.failure(Exception("Backup online vazio."))
 
-            val jsonDecifrado = decifrarAes256Gcm(blobCifrado, chaveSecreta)
-            val envelope = JSONObject(jsonDecifrado)
-            val buckets = envelope.optJSONObject("buckets") ?: JSONObject()
+                val jsonDecifrado = decifrarAes256Gcm(blobCifrado, chaveSecreta)
+                val envelope = JSONObject(jsonDecifrado)
+                val buckets = envelope.optJSONObject("buckets") ?: JSONObject()
 
-            for (bucket in BUCKETS_PROGRESSO) {
-                val dados = buckets.optJSONObject(bucket) ?: continue
-                val editor = context.getSharedPreferences(bucket, Context.MODE_PRIVATE).edit()
-                val keys = dados.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val raw = dados.getString(k)
-                    val tipo = raw.substringBefore(":")
-                    val valor = raw.substringAfter(":")
-                    when (tipo) {
-                        "B" -> editor.putBoolean(k, valor.toBoolean())
-                        "I" -> valor.toIntOrNull()?.let { editor.putInt(k, it) }
-                        "L" -> valor.toLongOrNull()?.let { editor.putLong(k, it) }
-                        "F" -> valor.toFloatOrNull()?.let { editor.putFloat(k, it) }
-                        else -> editor.putString(k, valor)
+                for (bucket in BUCKETS_PROGRESSO) {
+                    val dados = buckets.optJSONObject(bucket) ?: continue
+                    val editor = context.getSharedPreferences(bucket, Context.MODE_PRIVATE).edit()
+                    val keys = dados.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val raw = dados.getString(k)
+                        val tipo = raw.substringBefore(":")
+                        val valor = raw.substringAfter(":")
+                        when (tipo) {
+                            "B" -> editor.putBoolean(k, valor.toBoolean())
+                            "I" -> valor.toIntOrNull()?.let { editor.putInt(k, it) }
+                            "L" -> valor.toLongOrNull()?.let { editor.putLong(k, it) }
+                            "F" -> valor.toFloatOrNull()?.let { editor.putFloat(k, it) }
+                            else -> editor.putString(k, valor)
+                        }
+                    }
+                    editor.commit()
+                }
+
+                val workspace = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
+                val rules = envelope.optString("copilot_rules", "")
+                if (rules.isNotBlank()) File(workspace, ".copilotrules").writeText(rules, Charsets.UTF_8)
+                val memMd = envelope.optString("copilot_md", "")
+                if (memMd.isNotBlank()) File(workspace, "COPILOT.md").writeText(memMd, Charsets.UTF_8)
+
+                val sessoes = envelope.optJSONArray("sessoes_salvas") ?: JSONArray()
+                if (sessoes.length() > 0) {
+                    val pastaSessoes = File(context.filesDir, "copilot_saved_sessions").apply { mkdirs() }
+                    for (i in 0 until sessoes.length()) {
+                        val item = sessoes.optJSONObject(i) ?: continue
+                        val nome = item.optString("nome").replace(Regex("[^a-zA-Z0-9_.-]"), "_")
+                        val conteudo = item.optString("conteudo")
+                        if (nome.isNotBlank() && conteudo.isNotBlank()) {
+                            File(pastaSessoes, nome).writeText(conteudo, Charsets.UTF_8)
+                        }
                     }
                 }
-                editor.commit()
+
+                val apelidoRestaurado = envelope.optString("apelido", userId)
+                CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Progresso Online Restaurado", "Perfil '$apelidoRestaurado' carregado.")
+                Result.success("✅ Progresso online de '$apelidoRestaurado' restaurado.")
+            } finally {
+                runCatching { conn.disconnect() }
             }
-
-            val workspace = File(context.filesDir, "copilot_workspace").apply { mkdirs() }
-            val rules = envelope.optString("copilot_rules", "")
-            if (rules.isNotBlank()) File(workspace, ".copilotrules").writeText(rules, Charsets.UTF_8)
-            val memMd = envelope.optString("copilot_md", "")
-            if (memMd.isNotBlank()) File(workspace, "COPILOT.md").writeText(memMd, Charsets.UTF_8)
-
-            val sessoes = envelope.optJSONArray("sessoes_salvas") ?: JSONArray()
-            if (sessoes.length() > 0) {
-                val pastaSessoes = File(context.filesDir, "copilot_saved_sessions").apply { mkdirs() }
-                for (i in 0 until sessoes.length()) {
-                    val item = sessoes.optJSONObject(i) ?: continue
-                    val nome = item.optString("nome").replace(Regex("[^a-zA-Z0-9_.-]"), "_")
-                    val conteudo = item.optString("conteudo")
-                    if (nome.isNotBlank() && conteudo.isNotBlank()) {
-                        File(pastaSessoes, nome).writeText(conteudo, Charsets.UTF_8)
-                    }
-                }
-            }
-
-            val apelidoRestaurado = envelope.optString("apelido", userId)
-            CentralEventHub.registrar(CategoriaEvento.SISTEMA, "Progresso Online Restaurado", "Perfil '$apelidoRestaurado' carregado.")
-            Result.success("✅ Progresso online de '$apelidoRestaurado' restaurado.")
         } catch (e: Exception) {
             Result.failure(Exception("Falha ao restaurar progresso online: ${e.message}"))
         }
@@ -222,7 +230,7 @@ object CloudProgressSyncEngine {
 
     private fun gerarSlotUnicoServidor(userId: String, chave: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest("$userId:$chave".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }.take(32)
+        return digest.joinToString("") { String.format(java.util.Locale.US, "%02x", it) }.take(32)
     }
 
     private fun cifrarAes256Gcm(texto: String, senha: String): String {

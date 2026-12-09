@@ -72,13 +72,13 @@ object ArenaInventoryTabBuilder {
         val classeAtual = sp.getString("classe_mascote_ativa", "Estrategista") ?: "Estrategista"
 
         val txtTituloStatus = TextView(context).apply {
-            text = "?? ARENA & INVENT?RIO"
+            text = "🏟️ ARENA & INVENTÁRIO"
             textSize = 13f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textPrimary())
         }
         val txtNivelXp = TextView(context).apply {
-            text = "N?vel $nivelReal ? $patenteReal ($xpReal XP)"
+            text = "Nível $nivelReal · $patenteReal ($xpReal XP)"
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setTextColor(if (tema.isLight) Color.parseColor("#0284C7") else Color.parseColor("#00E5FF"))
@@ -86,7 +86,7 @@ object ArenaInventoryTabBuilder {
         }
         val txtEquipado = TextView(context).apply {
             val idxCorpo = CopilotSettings.tipoIndex.coerceAtLeast(0).coerceIn(0, CORPOS_CANONICOS_12.lastIndex)
-            text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} ? $classeAtual"
+            text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} · $classeAtual"
             textSize = 11f
             setTextColor(tema.textSecondary())
         }
@@ -100,7 +100,7 @@ object ArenaInventoryTabBuilder {
 
         val cardInventario = criarCardArena(context, destaqueCiano = false)
         cardInventario.addView(TextView(context).apply {
-            text = "?? Invent?rio de Corpos (12 Modelos Can?nicos)"
+            text = "🎒 Inventário de Corpos (12 Modelos Canônicos)"
             textSize = 12.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textPrimary())
@@ -118,7 +118,7 @@ object ArenaInventoryTabBuilder {
                 )
             }
             val classeNow = sp.getString("classe_mascote_ativa", "Estrategista") ?: "Estrategista"
-            txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxAtivo]} ? $classeNow"
+            txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxAtivo]} · $classeNow"
         }
 
         for (linha in 0 until 3) {
@@ -157,7 +157,7 @@ object ArenaInventoryTabBuilder {
 
         val cardEstilo = criarCardArena(context, destaqueCiano = false)
         cardEstilo.addView(TextView(context).apply {
-            text = "?? Paletas de Energia, Classe & G?nero"
+            text = "🎨 Paletas de Energia, Classe & Gênero"
             textSize = 12.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(tema.textPrimary())
@@ -190,7 +190,7 @@ object ArenaInventoryTabBuilder {
                 val pIdx = r * 3 + c
                 val (nomePal, _) = PALETAS_CANONICAS[pIdx]
                 val btnPal = TextView(context).apply {
-                    text = "? $nomePal"
+                    text = "• $nomePal"
                     textSize = 10.5f
                     gravity = Gravity.CENTER
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -238,7 +238,7 @@ object ArenaInventoryTabBuilder {
                     previewAvatarView.invalidate()
                     onAtualizarOverlayFlutuante()
                     val idxCorpo = CopilotSettings.tipoIndex.coerceAtLeast(0).coerceIn(0, 11)
-                    txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} ? $cls"
+                    txtEquipado.text = "Equipado: ${CORPOS_CANONICOS_12[idxCorpo]} · $cls"
                 }
             }
             classButtons.add(btnCls)
@@ -248,8 +248,8 @@ object ArenaInventoryTabBuilder {
         cardEstilo.addView(rowClasses)
 
         val rowGenero = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnMasc = TextView(context).apply { text = "? Masculino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
-        val btnFem = TextView(context).apply { text = "? Feminino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
+        val btnMasc = TextView(context).apply { text = "♂ Masculino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
+        val btnFem = TextView(context).apply { text = "♀ Feminino"; textSize = 11f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context,8),dp(context,7),dp(context,8),dp(context,7)); layoutParams = LinearLayout.LayoutParams(0,-2,1f).apply { setMargins(2,0,2,0) } }
         fun atualizarGeneroUI(isFem: Boolean) {
             AppGlobalThemeEngine.estilizarBotaoPadrao(
                 context, btnMasc,
@@ -272,10 +272,10 @@ object ArenaInventoryTabBuilder {
         val cardCantos = criarCardArena(context, destaqueCiano = false)
         cardCantos.addView(TextView(context).apply { text = "📐 Posição Ancorada na Tela (4 Cantos)"; textSize = 12.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setTextColor(tema.textPrimary()); setPadding(0,0,0,dp(context,8)) })
         val cantosLista = listOf(
-            "? Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO,
-            "? Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO,
-            "? Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO,
-            "? Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO
+            "↖ Sup. Esq" to CantoTelaMascote.SUPERIOR_ESQUERDO,
+            "↗ Sup. Dir" to CantoTelaMascote.SUPERIOR_DIREITO,
+            "↙ Inf. Esq" to CantoTelaMascote.INFERIOR_ESQUERDO,
+            "↘ Inf. Dir" to CantoTelaMascote.INFERIOR_DIREITO
         )
         val cantoButtons = mutableListOf<Pair<CantoTelaMascote, TextView>>()
         fun atualizarCantosUI(cantoAtivo: CantoTelaMascote) {
@@ -335,9 +335,9 @@ object ArenaInventoryTabBuilder {
             refresh(sp.getString(key, def) ?: def)
             cardArsenal.addView(r)
         }
-        rowSel("Traje / Armadura", listOf("CYBER_ARMOR" to "Cyber Titan", "ARCANO_CLOAK" to "Manto Qu?ntico", "EXO_GOLD" to "Exo Solar", "STEALTH" to "Sombra Neon"), "gear_roupa_id", "CYBER_ARMOR")
-        rowSel("Cabe?a / Visor", listOf("VISOR" to "Visor Holo", "COROA" to "Coroa Energia", "ANTENAS" to "Antenas", "NONE" to "Sem Visor"), "gear_cabeca_id", "VISOR")
-        rowSel("Costas / Propuls?o", listOf("ASAS" to "Asas 3D", "JETPACK" to "Jetpack", "CAPA" to "Capa", "NONE" to "Limpo"), "gear_costas_id", "ASAS")
+        rowSel("Traje / Armadura", listOf("CYBER_ARMOR" to "Cyber Titan", "ARCANO_CLOAK" to "Manto Quântico", "EXO_GOLD" to "Exo Solar", "STEALTH" to "Sombra Neon"), "gear_roupa_id", "CYBER_ARMOR")
+        rowSel("Cabeça / Visor", listOf("VISOR" to "Visor Holo", "COROA" to "Coroa Energia", "ANTENAS" to "Antenas", "NONE" to "Sem Visor"), "gear_cabeca_id", "VISOR")
+        rowSel("Costas / Propulsão", listOf("ASAS" to "Asas 3D", "JETPACK" to "Jetpack", "CAPA" to "Capa", "NONE" to "Limpo"), "gear_costas_id", "ASAS")
         root.addView(cardArsenal)
 
         return root

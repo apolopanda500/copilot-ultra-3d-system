@@ -494,7 +494,12 @@ object ChartInteractiveDrawingToolsEngine {
 
         if (ferramentaAtiva == FerramentaEstudoGrafico.MIRA_OHLC) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { miraIdx = idxLivre; miraPreco = precoLivre; onEstadoMudou() }
+                MotionEvent.ACTION_DOWN -> {
+                    miraIdx = idxLivre; miraPreco = precoLivre
+                    miraAnchorIdx = idxLivre; miraAnchorPreco = precoLivre
+                    onEstadoMudou()
+                }
+                MotionEvent.ACTION_MOVE -> { miraIdx = idxLivre; miraPreco = precoLivre; onEstadoMudou() }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { onEstadoMudou() }
             }
             return true
@@ -817,6 +822,22 @@ object ChartInteractiveDrawingToolsEngine {
             canvas.drawRoundRect(rectTmp, 8f, 8f, paintFill)
             paintTexto.color = Color.parseColor("#00E5FF")
             canvas.drawText(info, left + 14f, top + 32f, paintTexto)
+
+            // Estágio 2 (MT5): medição entre a âncora do DOWN e a mira atual.
+            if (miraAnchorIdx in closes.indices && (miraAnchorIdx != idxSafe || miraPreco != miraAnchorPreco)) {
+                val ax = xOf(miraAnchorIdx).coerceIn(left, right)
+                val ay = yOf(miraAnchorPreco).coerceIn(top, bottom)
+                paintLinha.color = Color.argb(200, 0, 229, 255)
+                paintLinha.strokeWidth = 1.8f
+                paintLinha.pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
+                canvas.drawLine(ax, ay, mx, my, paintLinha)
+                paintLinha.pathEffect = null
+                val dPreco = closes[idxSafe] - closes[miraAnchorIdx]
+                val pctMed = if (closes[miraAnchorIdx] != 0.0) dPreco / closes[miraAnchorIdx] * 100.0 else 0.0
+                val velasMed = abs(idxSafe - miraAnchorIdx)
+                val txtMed = String.format(Locale.US, "Δ %+.2f%% · Δ %d velas", pctMed, velasMed)
+                desenharBadge(canvas, (ax + mx) * 0.5f, min(ay, my) - 10f, txtMed, Color.parseColor("#00E5FF"), top)
+            }
         }
 
         canvas.restore()

@@ -378,15 +378,25 @@ object RollerCoinArenaFullSuite {
     private fun criarCardRc(context: Context, corBordaHex: String): LinearLayout =
         object : LinearLayout(context) {
             private val pFx = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            private val gradMatrix = android.graphics.Matrix()
+            private var cachedShader: android.graphics.LinearGradient? = null
+            private var lastW = 0f
+            private var lastH = 0f
             private var faseFx = (Math.random() * 360).toFloat()
             private var lastFx = 0L
             override fun dispatchDraw(canvas: android.graphics.Canvas) {
                 val w = width.toFloat(); val h = height.toFloat()
                 if (w > 0f && h > 0f) {
+                    if (cachedShader == null || w != lastW || h != lastH) {
+                        lastW = w; lastH = h
+                        cachedShader = android.graphics.LinearGradient(0f, 0f, w, h,
+                            intArrayOf(android.graphics.Color.argb(24, 0, 229, 255), android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(20, 250, 204, 21)),
+                            floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                    }
                     val shift = (kotlin.math.sin(Math.toRadians(faseFx.toDouble())).toFloat() * w * 0.12f)
-                    pFx.shader = android.graphics.LinearGradient(0f, 0f, w, h,
-                        intArrayOf(android.graphics.Color.argb(24, 0, 229, 255), android.graphics.Color.TRANSPARENT, android.graphics.Color.argb(20, 250, 204, 21)),
-                        floatArrayOf(0f, 0.5f + shift / (w * 2f), 1f), android.graphics.Shader.TileMode.CLAMP)
+                    gradMatrix.setTranslate(shift, 0f)
+                    cachedShader?.setLocalMatrix(gradMatrix)
+                    pFx.shader = cachedShader
                     canvas.drawRoundRect(0f, 0f, w, h, dp(context,12).toFloat(), dp(context,12).toFloat(), pFx)
                     pFx.shader = null
                 }

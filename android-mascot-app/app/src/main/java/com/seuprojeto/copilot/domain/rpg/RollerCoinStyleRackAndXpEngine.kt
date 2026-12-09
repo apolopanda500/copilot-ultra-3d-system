@@ -224,7 +224,7 @@ object RollerCoinStyleRackAndXpEngine {
             xpCalculado to cpCalculado
         }
 
-        val xpAntes = MasterProgressionSystem.obterXpAtual(context)
+        val xpAntes = MasterProgressionSystem.obterXpTotalVida(context)
         val (nivelAntes, _, _) = calcularProgressoReal(xpAntes)
 
         // Distribuição "100% CP Rigs" zera o XP: não concede XP fantasma de 1.
@@ -232,7 +232,7 @@ object RollerCoinStyleRackAndXpEngine {
             MasterProgressionSystem.adicionarXp(context, xpFinal, nomeAcao)
         }
 
-        val xpDepois = MasterProgressionSystem.obterXpAtual(context)
+        val xpDepois = MasterProgressionSystem.obterXpTotalVida(context)
         val (nivelDepois, _, _) = calcularProgressoReal(xpDepois)
         val hud = obterEstadoHud(context)
 
@@ -308,7 +308,7 @@ object RollerCoinStyleRackAndXpEngine {
             }
         }
         val batPct = sp.getInt("bateria_pct", 100)
-        val xpTotal = MasterProgressionSystem.obterXpAtual(context)
+        val xpTotal = MasterProgressionSystem.obterXpTotalVida(context)
         val (nivel, xpNoNivel, metaNivel) = calcularProgressoReal(xpTotal)
         val pctNivel = if (metaNivel > 0) ((xpNoNivel * 100) / metaNivel).coerceIn(0, 100) else 0
         val streakDias = sp.getInt("streak_dias", 1)

@@ -18,6 +18,7 @@ class SmoothMascotMotionController(
     private var rodando = false
     private var frameAgendado = false
     private var ultimoCallbackMovimentoMs = 0L
+    private var jaAncoradoNoDock = false
 
     private var posAtualX = layoutParams.x.toFloat()
     private var posAtualY = layoutParams.y.toFloat()
@@ -26,7 +27,10 @@ class SmoothMascotMotionController(
     var arrastandoPeloUsuario = false
         set(valor) {
             field = valor
-            if (valor) agendarProximoFrame()
+            if (valor) {
+                jaAncoradoNoDock = false
+                agendarProximoFrame()
+            }
         }
     /** Fonte única no canto: quando DOCKED_SENTINEL, não anima sozinho; ancora. */
     var isDockedProvider: (() -> Boolean)? = null
@@ -81,10 +85,14 @@ class SmoothMascotMotionController(
                 callbackChegadaEspecifico = null
                 overlayView.translationX = 0f; overlayView.translationY = 0f
                 overlayView.rotation = 0f; overlayView.scaleX = 1f; overlayView.scaleY = 1f
-                try { onAnchorRequested?.invoke() } catch (_: Exception) {}
-                agendarProximoFrame()
+                if (!jaAncoradoNoDock) {
+                    jaAncoradoNoDock = true
+                    try { onAnchorRequested?.invoke() } catch (_: Exception) {}
+                }
+                // Não reagenda o Choreographer: 0 FPS em repouso no canto até novo movimento/arraste.
                 return
             }
+            jaAncoradoNoDock = false
 
             if (emMovimento) {
                 val decorrido = (SystemClock.elapsedRealtime() - inicioViagemMs).toFloat()
@@ -125,7 +133,7 @@ class SmoothMascotMotionController(
      */
     private fun agendarProximoFrame() {
         if (!rodando || frameAgendado) return
-        val precisaAnimar = emMovimento || arrastandoPeloUsuario || isDockedProvider?.invoke() == true
+        val precisaAnimar = emMovimento || arrastandoPeloUsuario
         if (!precisaAnimar) return
         frameAgendado = true
         choreographer.postFrameCallback(frameCallback)
@@ -170,6 +178,7 @@ class SmoothMascotMotionController(
     fun iniciar() {
         if (rodando) return
         rodando = true
+        jaAncoradoNoDock = false
         agendarProximoFrame()
     }
 

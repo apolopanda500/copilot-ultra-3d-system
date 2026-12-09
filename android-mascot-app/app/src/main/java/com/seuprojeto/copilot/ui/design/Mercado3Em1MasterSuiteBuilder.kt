@@ -463,7 +463,7 @@ object Mercado3Em1MasterSuiteBuilder {
                 4 -> setInd("VOL", !ativo("VOL"))
                 5 -> ChartProAnalyticsOverlay.mostrarFibonacciAuto = !ChartProAnalyticsOverlay.mostrarFibonacciAuto
                 6 -> { val fmts = listOf("Candles", "Heikin", "Área", "Barras"); formatoAtual = fmts[(fmts.indexOf(formatoAtual) + 1) % fmts.size]; onTrocarFormato(formatoAtual) }
-                7 -> { listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","VOL").forEach { setInd(it, false) }; ChartProAnalyticsOverlay.mostrarEma9e21 = false; ChartProAnalyticsOverlay.mostrarFibonacciAuto = false; runCatching { IndicatorScriptEngine.limparTodosScripts(context) } }
+                7 -> { listOf("EMA_9","EMA_21","EMA_200","BB_20","VWAP","VOL","LIQUIDACOES").forEach { setInd(it, false) }; ChartProAnalyticsOverlay.mostrarEma9e21 = false; ChartProAnalyticsOverlay.mostrarFibonacciAuto = false; com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine.exibirMarcasNoGrafico = false; runCatching { IndicatorScriptEngine.limparTodosScripts(context) } }
             }
             chartView.postInvalidate()
             onCamadasAtualizadas()
@@ -542,12 +542,6 @@ object Mercado3Em1MasterSuiteBuilder {
             }
         }
 
-        for (m in todasMoedasBase) {
-            val tv = TextView(context).apply { text = m; textSize = 9.5f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(dp(context, 6), dp(context, 3), dp(context, 6), dp(context, 3)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) } }
-            fun pintar() { val ativa = moedasSelecionadas.contains(m); tv.setTextColor(if (ativa) Color.parseColor("#04101C") else Color.parseColor("#94A3B8")); tv.background = GradientDrawable().apply { cornerRadius = dp(context, 6).toFloat(); setColor(if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#0A101D")); setStroke(1, if (ativa) Color.parseColor("#00E5FF") else Color.parseColor("#1E3254")) } }
-            pintar(); tv.setOnClickListener { if (moedasSelecionadas.contains(m)) moedasSelecionadas.remove(m) else moedasSelecionadas.add(m); pintar(); renderizar() }
-            rowMoedas.addView(tv)
-        }
         /** Recria os chips de moedas incluindo TODOS os países presentes no feed (dinâmico). */
         fun renderMoedas() {
             rowMoedas.removeAllViews()
@@ -560,6 +554,7 @@ object Mercado3Em1MasterSuiteBuilder {
                 rowMoedas.addView(tv)
             }
         }
+        renderMoedas()
         scrollMoedas.addView(rowMoedas); card.addView(scrollMoedas)
         btnHoje.setOnClickListener { apenasHojeCalendario = !apenasHojeCalendario; btnHoje.text = if (apenasHojeCalendario) "Hoje" else "Semana"; renderizar() }
         btnImp.setOnClickListener { impactoSelecionado = when (impactoSelecionado) { "TODOS" -> "ALTO"; "ALTO" -> "MEDIO"; else -> "TODOS" }; btnImp.text = "Imp: $impactoSelecionado"; renderizar() }

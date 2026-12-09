@@ -242,8 +242,7 @@ object WakeCommandDispatcher {
                 val cx = dm.widthPixels / 2f
                 val cy = dm.heightPixels * 0.3f
                 svc.performPhysicalTap(cx, cy)
-                Thread.sleep(90)
-                svc.performPhysicalTap(cx, cy)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ svc.performPhysicalTap(cx, cy) }, 90L)
                 voiceEngine.speak("Tela cheia.")
                 MascotOverlayService.instance?.showBubble("⛶ Tela cheia")
             } else {
@@ -614,7 +613,12 @@ object WakeCommandDispatcher {
         if ((cmd.contains("modo tarefas") || cmd.contains("ativar tarefas") || cmd.contains("iniciar tarefas") || cmd.contains("trabalhador de tarefas")) && !cmd.contains("status tarefas")) {
             ModosTrabalho.setModo(context, ModoTrabalho.TAREFAS)
             CopilotSettings.tarefasAuto = true
-            try { TarefasAutomaticas.iniciar(context) } catch (_: Exception) {}
+            if (runCatching { CopilotInteractionGuard.podeAgirNaTela(context) }.getOrDefault(false)) {
+                try { TarefasAutomaticas.iniciar(context) } catch (_: Exception) {}
+            } else {
+                voiceEngine.speak("Toques automáticos estão desligados. Libere em Ajustes para o modo tarefas agir na tela.")
+                MascotOverlayService.instance?.showBubble("⚠️ Libere toques automáticos em Ajustes")
+            }
             voiceEngine.speak("Modo tarefas ativado. Foco em tarefas e recompensas com segurança.")
             MascotOverlayService.instance?.showBubble("🎯 Modo: Tarefas")
             return
@@ -718,9 +722,14 @@ object WakeCommandDispatcher {
             ModosTrabalho.setModo(context, novoModo)
             if (novoModo == ModoTrabalho.TAREFAS) {
                 CopilotSettings.tarefasAuto = true
-                TarefasAutomaticas.iniciar(context)
-                voiceEngine.speak("Trabalhador de tarefas ativado. Executo tarefas apenas neste modo.")
-                MascotOverlayService.instance?.showBubble("✅ Modo: Tarefas")
+                if (runCatching { CopilotInteractionGuard.podeAgirNaTela(context) }.getOrDefault(false)) {
+                    TarefasAutomaticas.iniciar(context)
+                    voiceEngine.speak("Trabalhador de tarefas ativado. Executo tarefas apenas neste modo.")
+                    MascotOverlayService.instance?.showBubble("✅ Modo: Tarefas")
+                } else {
+                    voiceEngine.speak("Toques automáticos estão desligados. Libere em Ajustes para executar tarefas.")
+                    MascotOverlayService.instance?.showBubble("⚠️ Libere toques automáticos em Ajustes")
+                }
             } else {
                 CicloTrabalho.parar(context, "modo livre")
                 voiceEngine.speak("Modo livre ativado. Não vou tocar na tela sozinho.")

@@ -299,7 +299,13 @@ class ArenaLiveDimensionBackgroundView(context: Context) : View(context) {
         private const val KEY_BG = "arena_fundo_vivo_id"
         private val instancias = java.util.Collections.synchronizedList(mutableListOf<java.lang.ref.WeakReference<ArenaLiveDimensionBackgroundView>>())
 
-        private fun registrarInstancia(v: ArenaLiveDimensionBackgroundView) { instancias.add(java.lang.ref.WeakReference(v)) }
+        private fun registrarInstancia(v: ArenaLiveDimensionBackgroundView) {
+            synchronized(instancias) {
+                if (instancias.none { it.get() === v }) {
+                    instancias.add(java.lang.ref.WeakReference(v))
+                }
+            }
+        }
         private fun removerInstancia(v: ArenaLiveDimensionBackgroundView) { instancias.removeAll { it.get() == null || it.get() === v } }
         private fun notificarTema(tema: TemaFundoArena, origem: ArenaLiveDimensionBackgroundView) {
             val snapshot = synchronized(instancias) { instancias.mapNotNull { it.get() } }

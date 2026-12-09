@@ -32,10 +32,10 @@ object MultiSessionWorkloadMonitor {
 
     private val estados = ConcurrentHashMap<Int, StatusSessaoParalela>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val listeners = mutableListOf<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
 
     fun registrarListener(l: () -> Unit) {
-        if (!listeners.contains(l)) listeners.add(l)
+        listeners.add(l)
     }
 
     fun removerListener(l: () -> Unit) {

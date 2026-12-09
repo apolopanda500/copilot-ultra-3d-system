@@ -23,6 +23,7 @@ class RpgConstellationTreeView(
 ) : View(context) {
 
     private var fase = 0f
+    private var visivelAlca = true
     private val paintLinha = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val pathEscudoReuso = Path()
@@ -35,8 +36,14 @@ class RpgConstellationTreeView(
     init {
         DisplayRefreshRateAndVsyncEngine.otimizarViewParaGpu(this)
         DisplayRefreshRateAndVsyncEngine.vincularLoopVsync(this) { dt ->
-            fase = (fase + 55f * dt) % 3600f
+            if (visivelAlca) fase = (fase + 55f * dt) % 3600f
         }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        visivelAlca = visibility == VISIBLE
+        if (visivelAlca) invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {

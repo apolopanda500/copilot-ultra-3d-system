@@ -81,6 +81,14 @@ object MarketData {
     private const val CALENDARIO_TTL_MS = 10 * 60_000L
     private const val NOTICIAS_TTL_MS = 5 * 60_000L
 
+    // Regex do RSS pré-compilados (zero recompilação por notícia no parse).
+    private val RE_RSS_ITEM = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+    private val RE_RSS_TAGS = mapOf(
+        "title" to Regex("<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</title>", RegexOption.DOT_MATCHES_ALL),
+        "link" to Regex("<link>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</link>", RegexOption.DOT_MATCHES_ALL),
+        "pubDate" to Regex("<pubDate>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</pubDate>", RegexOption.DOT_MATCHES_ALL)
+    )
+
     fun limparCacheMercado() {
         synchronized(quotesCacheLock) { quotesCache = null }
         candlesCache.clear()
@@ -165,6 +173,13 @@ object MarketData {
     /** Busca cotação real avulsa (Yahoo). Usado para ativos personalizados adicionados pelo usuário. */
     fun fetchQuoteCustom(display: String, yahooSymbol: String): Quote? =
         yahooQuote(yahooSymbol)?.copy(nome = display)
+
+    /** Retorna instantaneamente o cache em memória ou snapshot offline (0ms, seguro na Main Thread). */
+    fun obterQuotesCached(context: android.content.Context? = null): Map<String, Quote> {
+        val cached = synchronized(quotesCacheLock) { quotesCache }
+        if (cached != null && cached.valor.isNotEmpty()) return cached.valor
+        return if (context != null) carregarQuotesCacheOffline(context) else emptyMap()
+    }
 
     /** Busca TODAS as cotações reais (FX/commodities/índices via Yahoo; cripto via Binance), em paralelo. */
     fun fetchQuotes(force: Boolean = false, context: android.content.Context? = null): Map<String, Quote> {
@@ -709,10 +724,9 @@ object MarketData {
                 if (!res.isSuccessful) return emptyList()
                 val xml = res.body?.string().orEmpty()
                 val itens = mutableListOf<Noticia>()
-                val itemRegex = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
-                for (m in itemRegex.findAll(xml)) {
+                for (m in RE_RSS_ITEM.findAll(xml)) {
                     fun tag(nome: String): String {
-                        val r = Regex("<$nome>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$nome>", RegexOption.DOT_MATCHES_ALL)
+                        val r = RE_RSS_TAGS[nome] ?: Regex("<$nome>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$nome>", RegexOption.DOT_MATCHES_ALL)
                         return r.find(m.value)?.groupValues?.get(1)?.trim()
                             ?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")
                             ?.replace("&quot;", "\"")?.replace("&#39;", "'") ?: ""
