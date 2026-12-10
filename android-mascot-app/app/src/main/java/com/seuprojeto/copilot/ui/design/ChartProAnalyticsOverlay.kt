@@ -54,7 +54,13 @@ object ChartProAnalyticsOverlay {
         toqueX: Float?,
         toqueY: Float?,
         isLight: Boolean = false,
-        incluirSubIndicadores: Boolean = true
+        incluirSubIndicadores: Boolean = true,
+        // Períodos reais vindos do modal MEXC (fonte única das configurações), com defaults seguros.
+        emaRapida: Int = 9,
+        emaMedia: Int = 21,
+        emaLonga: Int = 200,
+        bbPeriodo: Int = 20,
+        bbDesvio: Float = 2f
     ) {
         if (candles.size < 3 || maxPreco <= minPreco) return
         // Contraste adaptativo das linhas douradas no tema claro.
@@ -88,11 +94,11 @@ object ChartProAnalyticsOverlay {
         val rsiAtiva = runCatching { TradingViewProWorkspaceEngine.isIndicadorAtivo("RSI_14") }.getOrDefault(false)
         val macdAtiva = runCatching { TradingViewProWorkspaceEngine.isIndicadorAtivo("MACD") }.getOrDefault(false)
 
-        if (bbAtiva) desenharBollinger(canvas, candles, passoX, offsetX, larguraCandles, ::precoParaY)
+        if (bbAtiva) desenharBollinger(canvas, candles, passoX, offsetX, larguraCandles, ::precoParaY, bbPeriodo, bbDesvio)
         if (vwapAtiva) desenharVWAP(canvas, candles, passoX, offsetX, larguraCandles, ::precoParaY)
-        if (ema200Ativa) desenharLinhaEma(canvas, candles, 200, paintEma200, passoX, offsetX, larguraCandles, ::precoParaY)
-        if (ema9Ativa) desenharLinhaEma(canvas, candles, 9, paintEma9, passoX, offsetX, larguraCandles, ::precoParaY)
-        if (ema21Ativa) desenharLinhaEma(canvas, candles, 21, paintEma21, passoX, offsetX, larguraCandles, ::precoParaY)
+        if (ema200Ativa) desenharLinhaEma(canvas, candles, emaLonga.coerceAtLeast(2), paintEma200, passoX, offsetX, larguraCandles, ::precoParaY)
+        if (ema9Ativa) desenharLinhaEma(canvas, candles, emaRapida.coerceAtLeast(2), paintEma9, passoX, offsetX, larguraCandles, ::precoParaY)
+        if (ema21Ativa) desenharLinhaEma(canvas, candles, emaMedia.coerceAtLeast(2), paintEma21, passoX, offsetX, larguraCandles, ::precoParaY)
 
         if (mostrarFibonacciAuto) {
             val topo = candles.maxOf { it.high }
@@ -170,8 +176,18 @@ object ChartProAnalyticsOverlay {
         if (iniciou) canvas.drawPath(path, paint)
     }
 
-    private fun desenharBollinger(canvas: Canvas, candles: List<CandleOhlcPonto>, passoX: Float, offsetX: Float, limiteX: Float, precoParaY: (Float) -> Float) {
-        val p = 20
+    private fun desenharBollinger(
+        canvas: Canvas,
+        candles: List<CandleOhlcPonto>,
+        passoX: Float,
+        offsetX: Float,
+        limiteX: Float,
+        precoParaY: (Float) -> Float,
+        periodo: Int = 20,
+        desvio: Float = 2f
+    ) {
+        val p = periodo.coerceIn(2, 500)
+        val mult = desvio.coerceIn(0.1f, 10f)
         if (candles.size < p) return
         val upper = Path(); val lower = Path(); val mid = Path()
         val upPts = mutableListOf<Pair<Float, Float>>()
@@ -184,9 +200,9 @@ object ChartProAnalyticsOverlay {
             val media = soma / p
             var vari = 0f
             for (j in i - p + 1..i) { val d = candles[j].close - media; vari += d * d }
-            val desvio = sqrt(vari / p)
-            val u = media + 2f * desvio
-            val l = media - 2f * desvio
+            val desvioPadrao = sqrt(vari / p)
+            val u = media + mult * desvioPadrao
+            val l = media - mult * desvioPadrao
             val x = offsetX + i * passoX
             if (x < -20f || x > limiteX + 20f) continue
             val yu = precoParaY(u); val yl = precoParaY(l); val ym = precoParaY(media)

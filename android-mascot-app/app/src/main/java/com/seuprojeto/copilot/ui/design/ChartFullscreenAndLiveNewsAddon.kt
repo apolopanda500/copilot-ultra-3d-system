@@ -374,7 +374,7 @@ object ChartFullscreenAndLiveNewsAddon {
                 val ladoTxt = if (isCompra) "COMPRA" else "VENDA"
                 android.app.AlertDialog.Builder(context)
                     .setTitle("Confirmar ordem — $ladoTxt")
-                    .setMessage("$ladoTxt a mercado em $simboloAtual?\n\nA execução real exige conexão MT5 ativa. Nada será enviado agora.")
+                    .setMessage("$ladoTxt a mercado em $simboloAtual?\n\nA execução real exige conexão com a plataforma ativa. Nada será enviado agora.")
                     .setPositiveButton("Confirmar") { _, _ ->
                         android.widget.Toast.makeText(context, "Ordem simulada registrada (sem envio).", android.widget.Toast.LENGTH_SHORT).show()
                     }

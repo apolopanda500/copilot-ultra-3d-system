@@ -818,6 +818,103 @@ def mt5_pull(x_token: str = Header(None), simbolo: str = None):
     return ordem
 
 
+# ============================================================================
+# PONTE DE DESENHO NO GRAFICO DO MT5 (Android -> fila -> EA CopilotChartPainter)
+# ============================================================================
+class GraficoDesenhoPayload(BaseModel):
+    simbolo: str = ""
+    acao: str = "DESENHAR"
+    timeframe: str = ""
+    direcao: str = "NEUTRO"
+    nome: str = ""
+    entrada: Optional[float] = None
+    stop: Optional[float] = None
+    alvo1: Optional[float] = None
+    alvo2: Optional[float] = None
+    confianca: int = 0
+    rr1: Optional[float] = None
+    rr2: Optional[float] = None
+    racional: str = ""
+    origem: str = "ANDROID_MASCOTE_GRAFICO"
+    criado_em: Optional[int] = None
+
+
+_FILA_GRAFICO = _deque(maxlen=200)
+_LOCK_GRAFICO = _threading.Lock()
+
+
+@app.post("/grafico/desenhar")
+def grafico_desenhar(payload: GraficoDesenhoPayload, x_token: str = Header(None)):
+    """Recebe o cenario montado pelo mascote e enfileira para o EA do MT5 desenhar."""
+    _validar_token(x_token)
+    acao = (payload.acao or "DESENHAR").upper().strip()
+    simbolo = (payload.simbolo or "").upper().strip()
+    if not simbolo:
+        raise HTTPException(status_code=400, detail="simbolo obrigatorio")
+
+    item = {
+        "id": "G-" + str(uuid.uuid4())[:8],
+        "ts": time.time(),
+        "simbolo": simbolo,
+        "acao": acao,
+        "timeframe": payload.timeframe,
+        "direcao": (payload.direcao or "NEUTRO").upper().strip(),
+        "nome": payload.nome,
+        "entrada": payload.entrada,
+        "stop": payload.stop,
+        "alvo1": payload.alvo1,
+        "alvo2": payload.alvo2,
+        "confianca": payload.confianca,
+        "rr1": payload.rr1,
+        "rr2": payload.rr2,
+        "racional": payload.racional,
+        "origem": payload.origem,
+        "criado_em": payload.criado_em,
+    }
+
+    with _LOCK_GRAFICO:
+        if acao == "LIMPAR":
+            # Descarta desenhos pendentes do mesmo ativo; a limpeza vale como comando.
+            for pendente in [x for x in _FILA_GRAFICO if x.get("simbolo") == simbolo]:
+                try:
+                    _FILA_GRAFICO.remove(pendente)
+                except ValueError:
+                    pass
+        _FILA_GRAFICO.append(item)
+
+    return {"enfileirado": True, "acao": acao, "simbolo": simbolo, "id": item["id"]}
+
+
+@app.get("/grafico/pull")
+def grafico_pull(x_token: str = Header(None), simbolo: str = None):
+    """Consumido pelo EA do MT5: devolve o proximo desenho do simbolo do grafico."""
+    _validar_token(x_token)
+    alvo = str(simbolo or "").upper().strip()
+    with _LOCK_GRAFICO:
+        if not _FILA_GRAFICO:
+            return {"status": "IDLE"}
+        escolhido = None
+        for i, o in enumerate(_FILA_GRAFICO):
+            if not alvo or str(o.get("simbolo", "")).upper() == alvo:
+                escolhido = i
+                break
+        if escolhido is None:
+            return {"status": "IDLE", "para": alvo}
+        item = _FILA_GRAFICO[escolhido]
+        try:
+            _FILA_GRAFICO.remove(item)
+        except ValueError:
+            return {"status": "IDLE"}
+    return {"status": "OK", "grafico": item}
+
+
+@app.get("/grafico/fila")
+def grafico_fila(x_token: str = Header(None)):
+    _validar_token(x_token)
+    with _LOCK_GRAFICO:
+        return {"pendentes": list(_FILA_GRAFICO), "total": len(_FILA_GRAFICO)}
+
+
 @app.post("/emergency/kill")
 @app.get("/emergency/kill")
 def kill_switch(x_token: str = Header(None)):

@@ -1353,7 +1353,7 @@ class CopilotProAgentCore(private val context: Context) {
         val preco = q?.let { " · ${fmtNum(it.preco)} (${fmtPct(it.variacaoPct)})" } ?: ""
         val ultimo = try { CentralEventHub.listarPorFiltro(null, 1).firstOrNull() } catch (_: Exception) { null }
         val evento = ultimo?.let { " · último: ${it.titulo.take(44)}" } ?: ""
-        return "Sugestão: analise mercado · $ativo $tf$preco · MT5 ${statusMt5Compacto()}$evento"
+        return "Sugestão: analise mercado · $ativo $tf$preco · Plataforma ${statusMt5Compacto()}$evento"
     }
 
     private fun statusMt5Compacto(): String = try {

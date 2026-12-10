@@ -70,7 +70,7 @@ object MasterProgressionSystem {
         PatenteNivel(14, "Comandante de Esquadrão", 25600, "Consistência de alto nível.", "Bônus Social +15% XP"),
         PatenteNivel(15, "Guardião Criptográfico", 29650, "Uso disciplinado e seguro.", "Cofre SHA-512 Blindado"),
         PatenteNivel(16, "Arquiteto de Sistemas", 34000, "Domina fluxos reais do Copilot.", "Troca Dinâmica de Modo"),
-        PatenteNivel(17, "Oráculo de Mercado", 38650, "Análise de mercado recorrente.", "Alerta MT5 Prioritário"),
+        PatenteNivel(17, "Oráculo de Mercado", 38650, "Análise de mercado recorrente.", "Alerta de Mercado Prioritário"),
         PatenteNivel(18, "Soberano Neural", 43600, "Uso real de elite.", "Física Spring Máxima"),
         PatenteNivel(19, "Titã Cibernético", 48850, "Retenção e disciplina de longo prazo.", "Esfera de Bloch 3D"),
         PatenteNivel(20, "Grão-Mestre Ultra", 54400, "Mestre do uso diário.", "Asas / Propulsores Apex"),
@@ -95,7 +95,7 @@ object MasterProgressionSystem {
         HabilidadeSistema("SK_FOCO_XP", "Sinapse Acelerada (+10% XP)", 3, "Aumenta em 10% o ganho de XP em todas as ações reais."),
         HabilidadeSistema("SK_RADAR_PRO", "Varredura Profunda", 5, "Amplia a sensibilidade dos sinais no Mini-Radar."),
         HabilidadeSistema("SK_VOZ_ULTRA", "Modulação Neural", 7, "Libera ajustes finos de timbre e personas avançadas."),
-        HabilidadeSistema("SK_TRADER_EDGE", "Instinto de Mercado", 10, "Prioriza alertas do MetaTrader 5 com destaque visual."),
+        HabilidadeSistema("SK_TRADER_EDGE", "Instinto de Mercado", 10, "Prioriza alertas da plataforma de negociação com destaque visual."),
         HabilidadeSistema("SK_AURA_APEX", "Ressonância Ômega", 15, "Ativa efeitos visuais máximos e partículas orbitais.")
     )
 

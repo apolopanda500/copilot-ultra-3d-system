@@ -36,3 +36,6 @@ keystore.properties
 *.p12
 build_error.log
 
+
+# Compilados MQL5 (nunca versionar)
+*.ex5

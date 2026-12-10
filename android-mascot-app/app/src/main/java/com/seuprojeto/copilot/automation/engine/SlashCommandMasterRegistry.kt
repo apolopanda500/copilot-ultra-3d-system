@@ -282,7 +282,7 @@ object SlashCommandMasterRegistry {
                 appendLine("Preço: $precoStr ($varStr)")
                 appendLine("Tendência: $tendencia")
                 appendLine("Indicadores: EMA9/21/200 · RSI · ATR/volatilidade · spread (ver gráfico)")
-                appendLine("Scripts/EAs: XAU_AI_PRO / scripts do gráfico (ver MT5)")
+                appendLine("Scripts/EAs: XAU_AI_PRO / scripts do gráfico (ver aba Mercado)")
                 appendLine("Risco (sua estratégia): lote 0.01 | sem stop inicial | +1 segura | +2 trava $0.50 | TP $4")
                 appendLine("Sugestão: $direcao (confirmar no gráfico)")
                 appendLine()

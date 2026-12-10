@@ -58,7 +58,7 @@ object V7HyperModules {
             if (ok) {
                 CentralEventHub.registrar(
                     CategoriaEvento.MERCADO_MT5,
-                    if (ativo) "Escudo MT5 Ativado" else "Escudo MT5 Liberado",
+                    if (ativo) "Escudo de Mercado Ativado" else "Escudo de Mercado Liberado",
                     motivoEvento.take(80)
                 )
             }

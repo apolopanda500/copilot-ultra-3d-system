@@ -16,7 +16,7 @@ object PolyglotBigProjectEngine {
     val LINGUAGENS_SUPORTADAS = listOf(
         PerfilLinguagem("Kotlin / Android", listOf("kt", "kts"), "Kotlin idiomático, null-safety, coroutines Dispatchers.IO.", true),
         PerfilLinguagem("Python", listOf("py"), "Python 3.11+ type hints, exceções explícitas, PEP8.", false),
-        PerfilLinguagem("MQL5 / MetaTrader", listOf("mq5", "mqh"), "MQL5 #property strict, CTrade, gestão de risco.", true),
+        PerfilLinguagem("MQL5 / Plataforma", listOf("mq5", "mqh"), "MQL5 #property strict, CTrade, gestão de risco.", true),
         PerfilLinguagem("TypeScript / React / Node", listOf("ts", "tsx", "js", "jsx"), "TS moderno tipado, async/await, ESNext.", true),
         PerfilLinguagem("C / C++", listOf("c", "cpp", "h", "hpp"), "C++20 seguro, RAII, smart pointers.", true),
         PerfilLinguagem("Rust", listOf("rs"), "Rust seguro, ownership/borrowing, Result/Option.", true),

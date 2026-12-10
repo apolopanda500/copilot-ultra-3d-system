@@ -1572,7 +1572,7 @@ class MascotOverlayService : Service() {
                         val fila = org.json.JSONObject(body.ifEmpty { "{}" }).optInt("fila_mt5", -1)
                         val modo = CopilotCoreState.currentMode.name
                         Handler(Looper.getMainLooper()).post {
-                            audioEngine.speak(if (fila >= 0) "Hub online. Fila MT5: $fila ordens pendentes. Modo $modo." else "Hub respondeu algo estranho.")
+                            audioEngine.speak(if (fila >= 0) "Hub online. Fila de comandos: $fila pendentes. Modo $modo." else "Hub respondeu algo estranho.")
                         }
                     }
                 }
@@ -1933,14 +1933,14 @@ class MascotOverlayService : Service() {
                                     when {
                                         estadoMt5 in listOf("EXECUTED", "FILLED", "OK") -> {
                                             val info = "Ticket #$ticket".trim()
-                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "EXECUTADO NO MT5", info) }
-                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "EXECUTADO NO MT5 | $info") }
+                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "EXECUTADO NA PLATAFORMA", info) }
+                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "EXECUTADO NA PLATAFORMA | $info") }
                                             break
                                         }
                                         estadoMt5 in listOf("REJECTED", "ERROR", "BLOCKED") -> {
                                             val motivoPt = com.seuprojeto.copilot.automation.engine.AutoLanguageDetectorAndTranslator.traduzirAutomaticamenteParaPtBr(motivo.ifBlank { "Bloqueado pelo RiskCenter/Mercado fechado" })
-                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "RECUSADO NO MT5", motivoPt) }
-                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "RECUSADO NO MT5 | $motivoPt") }
+                                            runCatching { com.seuprojeto.copilot.data.memory.CentralEventHub.registrarStatusOrdemMt5(orderId, "RECUSADO NA PLATAFORMA", motivoPt) }
+                                            runCatching { com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(this@MascotOverlayService, "RECUSADO NA PLATAFORMA | $motivoPt") }
                                             break
                                         }
                                     }
@@ -2098,7 +2098,7 @@ class MascotOverlayService : Service() {
                     }
                     runCatching {
                         com.seuprojeto.copilot.automation.engine.UltimaOrdemRegistro.atualizarStatus(
-                            this@MascotOverlayService, "ENTREGUE AO EA (execucao no MT5)"
+                            this@MascotOverlayService, "ENTREGUE AO MOTOR (execucao na plataforma)"
                         )
                     }
                     return

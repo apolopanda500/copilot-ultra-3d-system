@@ -59,9 +59,25 @@ object MexcIndicatorsProModalBuilder {
                     )
                 }.toMutableList()
             }.getOrNull()
-            if (!parsed.isNullOrEmpty()) return parsed
+            if (!parsed.isNullOrEmpty()) return migrarConfiguracao(categoriaId, parsed)
         }
         return defaultsParaCategoria(categoriaId)
+    }
+
+    /** Migra chaves antigas do modal para as chaves reais do engine (evita toggles mortos). */
+    private fun migrarConfiguracao(categoriaId: String, linhas: MutableList<LinhaParametroIndicador>): MutableList<LinhaParametroIndicador> {
+        if (categoriaId != "EMA") return linhas
+        val mapa = mapOf("EMA1" to "EMA_9", "EMA2" to "EMA_21", "EMA4" to "EMA_200")
+        val chavesAntigas = linhas.any { it.chave == "EMA1" || it.chave == "EMA2" || it.chave == "EMA3" || it.chave == "EMA4" }
+        val porChave = linhas.associateBy { mapa[it.chave] ?: it.chave }
+        if (chavesAntigas || porChave.size != 3) {
+            return mutableListOf(
+                porChave["EMA_9"]?.copy(chave = "EMA_9", nome = "EMA 9") ?: LinhaParametroIndicador("EMA_9", "EMA 9", true, 9, 1.5f, "#FACC15"),
+                porChave["EMA_21"]?.copy(chave = "EMA_21", nome = "EMA 21") ?: LinhaParametroIndicador("EMA_21", "EMA 21", true, 21, 1.5f, "#A855F7"),
+                porChave["EMA_200"]?.copy(chave = "EMA_200", nome = "EMA 200") ?: LinhaParametroIndicador("EMA_200", "EMA 200", false, 200, 2.5f, "#EF4444")
+            )
+        }
+        return linhas
     }
 
     private fun defaultsParaCategoria(categoriaId: String): MutableList<LinhaParametroIndicador> = when (categoriaId) {
@@ -74,10 +90,9 @@ object MexcIndicatorsProModalBuilder {
             LinhaParametroIndicador("MA6", "MA6", false, 200, 2.5f, "#EF4444")
         )
         "EMA" -> mutableListOf(
-            LinhaParametroIndicador("EMA1", "EMA1", true, 9, 1.5f, "#FACC15"),
-            LinhaParametroIndicador("EMA2", "EMA2", true, 21, 1.5f, "#A855F7"),
-            LinhaParametroIndicador("EMA3", "EMA3", false, 50, 2.5f, "#00E5FF"),
-            LinhaParametroIndicador("EMA4", "EMA4", false, 200, 2.5f, "#EF4444")
+            LinhaParametroIndicador("EMA_9", "EMA 9", true, 9, 1.5f, "#FACC15"),
+            LinhaParametroIndicador("EMA_21", "EMA 21", true, 21, 1.5f, "#A855F7"),
+            LinhaParametroIndicador("EMA_200", "EMA 200", false, 200, 2.5f, "#EF4444")
         )
         "BOLL" -> mutableListOf(
             LinhaParametroIndicador("BOLL_P", "Período", false, 20, 1.5f, "#00E5FF"),
@@ -120,15 +135,42 @@ object MexcIndicatorsProModalBuilder {
         }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString("cfg_$categoriaId", arr.toString()).apply()
+        if (categoriaId == "EMA") cacheEmaPeriodos = null
+        if (categoriaId == "BOLL") cacheBollParam = null
+    }
+
+    // Caches curtos lidos a cada frame pelo MiniChartView/Overlay: evita SharedPreferences no onDraw.
+    @Volatile private var cacheEmaPeriodos: IntArray? = null
+    @Volatile private var cacheBollParam: Pair<Int, Float>? = null
+
+    /** [EMA rápida, EMA média, EMA longa] configuradas no modal (defaults 9/21/200). */
+    fun periodosEma(context: Context): IntArray {
+        cacheEmaPeriodos?.let { return it }
+        val linhas = obterLinhasConfiguradas(context, "EMA")
+        fun p(chave: String, def: Int) = linhas.firstOrNull { it.chave == chave }?.periodo?.coerceIn(1, 500) ?: def
+        val cfg = intArrayOf(p("EMA_9", 9), p("EMA_21", 21), p("EMA_200", 200))
+        cacheEmaPeriodos = cfg
+        return cfg
+    }
+
+    /** [período, desvio] das Bandas de Bollinger configuradas no modal (defaults 20 / 2). */
+    fun parametrosBoll(context: Context): Pair<Int, Float> {
+        cacheBollParam?.let { return it }
+        val linhas = obterLinhasConfiguradas(context, "BOLL")
+        val periodo = (linhas.firstOrNull { it.chave == "BOLL_P" }?.periodo ?: 20).coerceIn(2, 500)
+        val desvio = (linhas.firstOrNull { it.chave == "BOLL_D" }?.periodo ?: 2).coerceIn(1, 10).toFloat()
+        val cfg = periodo to desvio
+        cacheBollParam = cfg
+        return cfg
     }
 
     private fun sincronizarComEngines(context: Context, categoriaId: String, linhas: List<LinhaParametroIndicador>) {
         val algumAtivo = linhas.any { it.ativo }
         when (categoriaId) {
             "EMA" -> {
-                val ema9 = linhas.firstOrNull { it.chave == "EMA1" }?.ativo ?: false
-                val ema21 = linhas.firstOrNull { it.chave == "EMA2" }?.ativo ?: false
-                val ema200 = linhas.firstOrNull { it.chave == "EMA4" }?.ativo ?: false
+                val ema9 = linhas.firstOrNull { it.chave == "EMA_9" }?.ativo ?: false
+                val ema21 = linhas.firstOrNull { it.chave == "EMA_21" }?.ativo ?: false
+                val ema200 = linhas.firstOrNull { it.chave == "EMA_200" }?.ativo ?: false
                 TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_9" }?.ativo = ema9
                 TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_21" }?.ativo = ema21
                 TradingViewProWorkspaceEngine.LISTA_INDICADORES.firstOrNull { it.id == "EMA_200" }?.ativo = ema200
@@ -208,6 +250,14 @@ object MexcIndicatorsProModalBuilder {
         estadoEmEdicao["BOLL"]?.forEach { it.ativo = TradingViewProWorkspaceEngine.isIndicadorAtivo("BB_20") }
         estadoEmEdicao["VWAP"]?.forEach { it.ativo = TradingViewProWorkspaceEngine.isIndicadorAtivo("VWAP") }
         estadoEmEdicao["LIQUIDACOES"]?.forEach { it.ativo = TradingViewProWorkspaceEngine.isIndicadorAtivo("LIQUIDACOES") }
+        estadoEmEdicao["EMA"]?.forEach { linha ->
+            linha.ativo = when (linha.chave) {
+                "EMA_9" -> TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9")
+                "EMA_21" -> TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21")
+                "EMA_200" -> TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_200")
+                else -> linha.ativo
+            }
+        }
 
         var categoriaSelecionada = "EMA"
 
@@ -344,18 +394,40 @@ object MexcIndicatorsProModalBuilder {
                     val linhasCat = estadoEmEdicao[catId].orEmpty()
                     val catAtiva = linhasCat.any { it.ativo }
                     val selecionada = catId == categoriaSelecionada
-                    leftList.addView(TextView(context).apply {
-                        text = (if (catAtiva) "☑ " else "☐ ") + rotulo
+                    val linhaSidebar = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setBackgroundColor(if (selecionada) bgInput else Color.TRANSPARENT)
+                    }
+                    // Checkbox da lateral: liga/desliga a categoria direto, sem precisar entrar nos parâmetros.
+                    val chkSidebar = TextView(context).apply {
+                        text = if (catAtiva) "☑" else "☐"
+                        textSize = 12f
+                        gravity = Gravity.CENTER
+                        setTextColor(if (catAtiva) Color.WHITE else textoSec)
+                        setPadding(dp(context, 10), dp(context, 8), dp(context, 6), dp(context, 8))
+                        minWidth = dp(context, 30)
+                        setOnClickListener {
+                            val novo = !linhasCat.any { it.ativo }
+                            linhasCat.forEach { it.ativo = novo }
+                            renderizarTudo()
+                        }
+                    }
+                    val rotuloSidebar = TextView(context).apply {
+                        text = rotulo
                         textSize = 11f
                         typeface = if (selecionada) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                         setTextColor(if (selecionada) Color.WHITE else if (catAtiva) textoPri else textoSec)
-                        setBackgroundColor(if (selecionada) bgInput else Color.TRANSPARENT)
-                        setPadding(dp(context, 10), dp(context, 8), dp(context, 8), dp(context, 8))
+                        setPadding(0, dp(context, 8), dp(context, 8), dp(context, 8))
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         setOnClickListener {
                             categoriaSelecionada = catId
                             renderizarTudo()
                         }
-                    })
+                    }
+                    linhaSidebar.addView(chkSidebar)
+                    linhaSidebar.addView(rotuloSidebar)
+                    leftList.addView(linhaSidebar)
                 }
             }
             adicionarGrupoSidebar("Main Index", mainIndex)
@@ -365,6 +437,37 @@ object MexcIndicatorsProModalBuilder {
             txtDescCategoria.text = descricaoPara(categoriaSelecionada)
             linhasParametrosBox.removeAllViews()
             val linhasAtuais = estadoEmEdicao[categoriaSelecionada].orEmpty()
+
+            // Switch mestre: liga/desliga a categoria inteira com um toque (o que faltava para "ativar indicador").
+            val algumAtivoNaCategoria = linhasAtuais.any { it.ativo }
+            linhasParametrosBox.addView(TextView(context).apply {
+                text = if (algumAtivoNaCategoria) "☑ ATIVO — toque para desativar" else "☐ INATIVO — toque para ativar"
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (algumAtivoNaCategoria) Color.parseColor("#04101C") else textoPri)
+                background = bgBox(
+                    context,
+                    if (algumAtivoNaCategoria) Color.parseColor("#00E5FF") else bgInput,
+                    if (algumAtivoNaCategoria) Color.parseColor("#00E5FF") else borda,
+                    6
+                )
+                setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(context, 8)) }
+                setOnClickListener {
+                    val novo = !linhasAtuais.any { it.ativo }
+                    linhasAtuais.forEach { it.ativo = novo }
+                    renderizarTudo()
+                }
+            })
+
+            // Só mostra os controles que realmente alteram o desenho nesta categoria.
+            val categoriaTemPeriodo = categoriaSelecionada == "MA" || categoriaSelecionada == "EMA" || categoriaSelecionada == "BOLL"
+            val categoriaTemEstilo = categoriaSelecionada == "MA"
+
             for (linha in linhasAtuais) {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -376,87 +479,90 @@ object MexcIndicatorsProModalBuilder {
                     textSize = 11f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(if (linha.ativo) textoPri else textoSec)
-                    layoutParams = LinearLayout.LayoutParams(dp(context, 82), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    layoutParams = LinearLayout.LayoutParams(if (categoriaTemPeriodo) dp(context, 82) else LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     setOnClickListener {
                         linha.ativo = !linha.ativo
                         renderizarTudo()
                     }
                 }
-                val numBox = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = bgBox(context, bgInput, borda, 5)
-                    setPadding(dp(context, 8), dp(context, 3), dp(context, 4), dp(context, 3))
-                    layoutParams = LinearLayout.LayoutParams(0, dp(context, 30), 1f)
-                }
-                val txtVal = TextView(context).apply {
-                    text = linha.periodo.toString()
-                    textSize = 11f
-                    typeface = Typeface.MONOSPACE
-                    setTextColor(textoPri)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                val colSetas = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                }
-                val btnUp = TextView(context).apply {
-                    text = "▲"
-                    textSize = 7.5f
-                    setTextColor(textoSec)
-                    setPadding(dp(context, 4), 0, dp(context, 4), 0)
-                    setOnClickListener {
-                        linha.periodo = (linha.periodo + 1).coerceAtMost(500)
-                        renderizarTudo()
-                    }
-                }
-                val btnDown = TextView(context).apply {
-                    text = "▼"
-                    textSize = 7.5f
-                    setTextColor(textoSec)
-                    setPadding(dp(context, 4), 0, dp(context, 4), 0)
-                    setOnClickListener {
-                        linha.periodo = (linha.periodo - 1).coerceAtLeast(1)
-                        renderizarTudo()
-                    }
-                }
-                colSetas.addView(btnUp)
-                colSetas.addView(btnDown)
-                numBox.addView(txtVal)
-                numBox.addView(colSetas)
-
-                val btnEsp = TextView(context).apply {
-                    text = when {
-                        linha.espessura >= 3.5f -> "━━━"
-                        linha.espessura >= 2.2f -> "━━"
-                        else -> "──"
-                    }
-                    textSize = 10f
-                    gravity = Gravity.CENTER
-                    setTextColor(textoPri)
-                    background = bgBox(context, bgInput, borda, 5)
-                    layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 30)).apply {
-                        setMargins(dp(context, 6), 0, dp(context, 6), 0)
-                    }
-                    setOnClickListener {
-                        val idx = ESPESSURAS.indexOfFirst { kotlin.math.abs(it - linha.espessura) < 0.3f }
-                        linha.espessura = ESPESSURAS[(idx + 1) % ESPESSURAS.size]
-                        renderizarTudo()
-                    }
-                }
-                val btnCor = View(context).apply {
-                    background = bgBox(context, Color.parseColor(linha.corHex), Color.WHITE, 4)
-                    layoutParams = LinearLayout.LayoutParams(dp(context, 22), dp(context, 22))
-                    setOnClickListener {
-                        val idx = PALETA_CORES.indexOfFirst { it.equals(linha.corHex, true) }
-                        linha.corHex = PALETA_CORES[(idx + 1) % PALETA_CORES.size]
-                        renderizarTudo()
-                    }
-                }
                 row.addView(chkNome)
-                row.addView(numBox)
-                row.addView(btnEsp)
-                row.addView(btnCor)
+                if (categoriaTemPeriodo) {
+                    val numBox = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = bgBox(context, bgInput, borda, 5)
+                        setPadding(dp(context, 8), dp(context, 3), dp(context, 4), dp(context, 3))
+                        layoutParams = LinearLayout.LayoutParams(0, dp(context, 30), 1f)
+                    }
+                    val txtVal = TextView(context).apply {
+                        text = linha.periodo.toString()
+                        textSize = 11f
+                        typeface = Typeface.MONOSPACE
+                        setTextColor(textoPri)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    val colSetas = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                    }
+                    val btnUp = TextView(context).apply {
+                        text = "▲"
+                        textSize = 7.5f
+                        setTextColor(textoSec)
+                        setPadding(dp(context, 4), 0, dp(context, 4), 0)
+                        setOnClickListener {
+                            linha.periodo = (linha.periodo + 1).coerceAtMost(500)
+                            renderizarTudo()
+                        }
+                    }
+                    val btnDown = TextView(context).apply {
+                        text = "▼"
+                        textSize = 7.5f
+                        setTextColor(textoSec)
+                        setPadding(dp(context, 4), 0, dp(context, 4), 0)
+                        setOnClickListener {
+                            linha.periodo = (linha.periodo - 1).coerceAtLeast(1)
+                            renderizarTudo()
+                        }
+                    }
+                    colSetas.addView(btnUp)
+                    colSetas.addView(btnDown)
+                    numBox.addView(txtVal)
+                    numBox.addView(colSetas)
+                    row.addView(numBox)
+                }
+                if (categoriaTemEstilo) {
+                    val btnEsp = TextView(context).apply {
+                        text = when {
+                            linha.espessura >= 3.5f -> "━━━"
+                            linha.espessura >= 2.2f -> "━━"
+                            else -> "──"
+                        }
+                        textSize = 10f
+                        gravity = Gravity.CENTER
+                        setTextColor(textoPri)
+                        background = bgBox(context, bgInput, borda, 5)
+                        layoutParams = LinearLayout.LayoutParams(dp(context, 36), dp(context, 30)).apply {
+                            setMargins(dp(context, 6), 0, dp(context, 6), 0)
+                        }
+                        setOnClickListener {
+                            val idx = ESPESSURAS.indexOfFirst { kotlin.math.abs(it - linha.espessura) < 0.3f }
+                            linha.espessura = ESPESSURAS[(idx + 1) % ESPESSURAS.size]
+                            renderizarTudo()
+                        }
+                    }
+                    val btnCor = View(context).apply {
+                        background = bgBox(context, Color.parseColor(linha.corHex), Color.WHITE, 4)
+                        layoutParams = LinearLayout.LayoutParams(dp(context, 22), dp(context, 22))
+                        setOnClickListener {
+                            val idx = PALETA_CORES.indexOfFirst { it.equals(linha.corHex, true) }
+                            linha.corHex = PALETA_CORES[(idx + 1) % PALETA_CORES.size]
+                            renderizarTudo()
+                        }
+                    }
+                    row.addView(btnEsp)
+                    row.addView(btnCor)
+                }
                 linhasParametrosBox.addView(row)
             }
         }

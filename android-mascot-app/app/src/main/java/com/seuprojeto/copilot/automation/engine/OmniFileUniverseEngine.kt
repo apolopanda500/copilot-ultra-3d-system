@@ -16,7 +16,7 @@ import java.util.Locale
 
 enum class CategoriaArquivoUniverso(val rotulo: String) {
     SOCIAL_MIDIA_4K("Social & Mídia (HD/4K/Áudio)"),
-    MERCADO_MT5("Mercado & Trading (MQL5/MT5)"),
+    MERCADO_MT5("Mercado & Trading (MQL5)"),
     CODING_FERRAMENTAS("Código, Scripts & Ferramentas"),
     SISTEMAS_ANDROID_WIN("Sistemas & Pacotes (Android/Windows)"),
     DOCUMENTOS_EXEC("Documentos & Planilhas"),

@@ -34,7 +34,7 @@ data class MissaoTemporalReal(
 )
 
 enum class PlanoJornada(val id: String, val icone: String, val nome: String, val focoCurto: String) {
-    TRADER_ELITE("TRADER", "📈", "Mercado", "Análises, setups e alertas MT5"),
+    TRADER_ELITE("TRADER", "📈", "Mercado", "Análises, setups e alertas de mercado"),
     DEV_BUILDER("DEV", "💻", "Código", "Scripts, commits e projetos IDE"),
     PRODUTIVIDADE("FOCO", "⚡", "Rotina", "Tarefas, estudos e metas diárias"),
     EXPLORADOR_247("VIVO", "🌐", "Integral", "Evolução completa em todas áreas")

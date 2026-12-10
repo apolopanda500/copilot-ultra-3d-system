@@ -63,7 +63,7 @@ object VoiceCommandCatalog {
     val comandosPorLetra: Map<Char, List<VoiceCommand>> = buildMap {
         put('A', listOf(
             cmd('A', "Ajuda", "Abre a lista de comandos", listOf("ajuda", "help", "comandos de voz"), rota = "/help"),
-            cmd('A', "Analisar mercado", "Análise real do MT5 sem abrir ordem", listOf("analise mercado", "analisa mercado", "o que tem no mercado"), rota = "analise mercado"),
+            cmd('A', "Analisar mercado", "Análise real do mercado sem abrir ordem", listOf("analise mercado", "analisa mercado", "o que tem no mercado"), rota = "analise mercado"),
             cmd('A', "Abrir Terminal", "Vai para a aba Terminal", listOf("abre terminal", "abrir terminal"), rota = "abrir terminal"),
             cmd('A', "Abrir Núcleo", "Vai para a aba Núcleo", listOf("abre nucleo", "abrir nucleo"), rota = "abrir nucleo"),
             cmd('A', "Abrir Arena", "Vai para a aba Arena", listOf("abre arena", "abrir arena"), rota = "abrir arena"),

@@ -650,7 +650,7 @@ object WakeCommandDispatcher {
                     "análises reais. Só me diga: analisar, comprar, vender ou fechar."
                 )
             } else {
-                voiceEngine.speak("Não achei a corretora instalada. Instale o MetaTrader 5 e eu analiso o mercado com você.")
+                voiceEngine.speak("Não achei a corretora instalada. Instale o app da sua plataforma de negociação e eu analiso o mercado com você.")
             }
             MascotOverlayService.instance?.showBubble("📈 Vamos operar")
             return

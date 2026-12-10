@@ -33,6 +33,8 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.widget.OverScroller
+import com.seuprojeto.copilot.ui.design.CenarioSimulado
+import com.seuprojeto.copilot.ui.design.ChartMascotSimulationEngine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -687,6 +689,7 @@ private fun sp(v: Float) = v * d * 0.96f
         velocityTracker = null
         removeCallbacks(longPressRunnable)
         removeCallbacks(tickInvalidateRunnable)
+        removeCallbacks(loopSimulacao)
         tickInvalidatePend = false
         emGestoToque = false
         runCatching { com.seuprojeto.copilot.ui.design.ChartScriptAndDrawingEngine.onGraficoAtualizado = null }
@@ -731,6 +734,675 @@ private fun sp(v: Float) = v * d * 0.96f
         perfilRealChave = ""
         perfilRealUltimaAtualizacaoMs = 0L
         invalidate()
+    }
+
+    // ---------------- Mascote dentro do gráfico (setup + simulação) ----------------
+    @Volatile private var setupMascoteAtivo: SetupMascote? = null
+    @Volatile private var simulacaoMascoteAtiva = false
+    private var simulacaoInicioMs = 0L
+
+    /** Cenário probabilístico da última simulação (Monte Carlo sobre os retornos reais). */
+    @Volatile private var cenarioSimulacao: CenarioSimulado? = null
+
+    private val loopSimulacao = object : Runnable {
+        override fun run() {
+            if (!simulacaoMascoteAtiva) return
+            invalidate()
+            postOnAnimation(this)
+        }
+    }
+
+    // ---- Operação ao vivo (encenação visual, nenhuma ordem real) ----
+    @Volatile private var operacaoAoVivoAtiva = false
+    private var operacaoInicioMs = 0L
+    @Volatile private var faseOperacaoAtual: FaseOperacaoMascote? = null
+    /** Ritmo e variante sorteados a cada execução: a cena nunca é idêntica à anterior. */
+    private var operacaoDuracaoMs = 16000L
+    private var operacaoVariante = 0
+    private var operacaoFaseLimites: FloatArray = floatArrayOf(0.07f, 0.28f, 0.44f, 0.56f, 0.72f, 0.90f)
+
+    /** Callback disparado a cada mudança de fase para o mascote gesticular/falar. */
+    var onFaseOperacaoMascote: ((FaseOperacaoMascote) -> Unit)? = null
+
+    /** Deslocamento (dp) do topo reservado ao painel do mascote, para o HUD não ficar escondido. */
+    @Volatile private var hudInsetTopoDp = 0f
+
+    fun definirInsetTopoMascote(dp: Float) {
+        hudInsetTopoDp = dp.coerceIn(0f, 180f)
+        invalidate()
+    }
+
+    private val loopOperacao = object : Runnable {
+        override fun run() {
+            if (!operacaoAoVivoAtiva) return
+            val progresso = operacaoProgresso()
+            val fase = faseOperacaoPara(progresso)
+            if (fase != faseOperacaoAtual) {
+                faseOperacaoAtual = fase
+                runCatching { onFaseOperacaoMascote?.invoke(fase) }
+            }
+            invalidate()
+            if (progresso >= 1f) {
+                postDelayed({
+                    if (operacaoAoVivoAtiva && operacaoProgresso() >= 1f) {
+                        operacaoAoVivoAtiva = false
+                        invalidate()
+                    }
+                }, 1400L)
+                return
+            }
+            postOnAnimation(this)
+        }
+    }
+
+    fun simboloAtual(): String = symbol
+
+    /** Instantâneo imutável das séries para o motor de IA do mascote (null se faltam candles). */
+    fun obterSnapshotParaIA(): SeriesIA? {
+        val total = minOf(opens.size, highs.size, lows.size, closes.size)
+        if (total < 40) return null
+        // Usa a JANELA VISÍVEL do gráfico: o setup/stop/alvos precisam caber na tela
+        // e refletir exatamente as velas que o usuário está vendo.
+        var ini = 0
+        var fim = total
+        if (lastFimDados > 0) {
+            val fimVisivel = lastFimDados.coerceIn(2, total)
+            val iniVisivel = lastInicio.coerceIn(0, fimVisivel - 2)
+            if (fimVisivel - iniVisivel >= 40) {
+                ini = iniVisivel
+                fim = fimVisivel
+            }
+        }
+        val n = fim - ini
+        if (n < 40) return null
+        val vols = if (volumes.size >= fim) volumes.subList(ini, fim).toList() else List(n) { 0.0 }
+        return SeriesIA(
+            opens = opens.subList(ini, fim).toList(),
+            highs = highs.subList(ini, fim).toList(),
+            lows = lows.subList(ini, fim).toList(),
+            closes = closes.subList(ini, fim).toList(),
+            volumes = vols,
+            simbolo = symbol.uppercase(Locale.US)
+        )
+    }
+
+    /** Aplica o cenário do mascote: zonas de risco/retorno, entrada, stop e alvos. */
+    fun aplicarSetupMascote(setup: SetupMascote) {
+        setupMascoteAtivo = setup
+        simulacaoMascoteAtiva = false
+        cenarioSimulacao = null
+        pararOperacaoAoVivo()
+        removeCallbacks(loopSimulacao)
+        invalidate()
+    }
+
+    /**
+     * Gera um cenário NOVO a cada toque (semente aleatória) e anima os caminhos
+     * Monte Carlo sobre o gráfico. Nunca repete a mesma simulação.
+     */
+    fun iniciarSimulacaoMascote(): CenarioSimulado? {
+        val setup = setupMascoteAtivo ?: return null
+        pararOperacaoAoVivo()
+        val series = obterSnapshotParaIA()
+        cenarioSimulacao = series?.let {
+            runCatching { ChartMascotSimulationEngine.simular(it, setup) }.getOrNull()
+        }
+        simulacaoMascoteAtiva = true
+        simulacaoInicioMs = android.os.SystemClock.uptimeMillis()
+        removeCallbacks(loopSimulacao)
+        postOnAnimation(loopSimulacao)
+        invalidate()
+        return cenarioSimulacao
+    }
+
+    fun cenarioSimulado(): CenarioSimulado? = cenarioSimulacao
+
+    /**
+     * Encena uma operação ao vivo completa — abrir, segurar, mover stop até o
+     * breakeven, bater alvo 1, realizar parcial, buscar alvo 2 e encerrar.
+     * É execução VISUAL: nenhuma ordem é enviada por este método.
+     */
+    fun iniciarOperacaoAoVivo() {
+        val setup = setupMascoteAtivo ?: return
+        if (!setup.operavel) return
+        simulacaoMascoteAtiva = false
+        removeCallbacks(loopSimulacao)
+        operacaoAoVivoAtiva = true
+        operacaoInicioMs = android.os.SystemClock.uptimeMillis()
+        faseOperacaoAtual = null
+        // Sorteia ritmo, recuos e variante: cada operação é única.
+        val rnd = kotlin.random.Random(System.nanoTime())
+        operacaoDuracaoMs = 13500L + rnd.nextLong(6500L)
+        operacaoVariante = rnd.nextInt(1000)
+        val a = 0.05f + rnd.nextFloat() * 0.05f
+        val b = a + 0.16f + rnd.nextFloat() * 0.10f
+        val c = b + 0.10f + rnd.nextFloat() * 0.08f
+        val d = c + 0.08f + rnd.nextFloat() * 0.06f
+        val e = d + 0.12f + rnd.nextFloat() * 0.08f
+        val f = e + 0.12f + rnd.nextFloat() * 0.06f
+        operacaoFaseLimites = floatArrayOf(
+            a.coerceAtMost(0.12f),
+            b.coerceAtMost(0.42f),
+            c.coerceAtMost(0.58f),
+            d.coerceAtMost(0.70f),
+            e.coerceAtMost(0.84f),
+            f.coerceAtMost(0.95f)
+        )
+        removeCallbacks(loopOperacao)
+        postOnAnimation(loopOperacao)
+        invalidate()
+    }
+
+    fun pararOperacaoAoVivo() {
+        operacaoAoVivoAtiva = false
+        removeCallbacks(loopOperacao)
+        faseOperacaoAtual = null
+        invalidate()
+    }
+
+    fun operacaoAoVivoEmUso(): Boolean = operacaoAoVivoAtiva
+
+    private fun operacaoProgresso(): Float {
+        if (!operacaoAoVivoAtiva) return 0f
+        val decorrido = (android.os.SystemClock.uptimeMillis() - operacaoInicioMs).toFloat()
+        return (decorrido / operacaoDuracaoMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    /** Converte o progresso [0..1] na fase da encenação (limites sorteados por execução). */
+    private fun faseOperacaoPara(t: Float): FaseOperacaoMascote {
+        val lim = operacaoFaseLimites
+        return when {
+            t < lim[0] -> FaseOperacaoMascote.ABRINDO
+            t < lim[1] -> FaseOperacaoMascote.SEGURANDO
+            t < lim[2] -> FaseOperacaoMascote.MOVENDO_STOP
+            t < lim[3] -> FaseOperacaoMascote.ALVO1
+            t < lim[4] -> FaseOperacaoMascote.REALIZANDO
+            t < lim[5] -> FaseOperacaoMascote.ALVO2
+            else -> FaseOperacaoMascote.FECHADO
+        }
+    }
+
+    fun limparSetupMascote() {
+        setupMascoteAtivo = null
+        simulacaoMascoteAtiva = false
+        cenarioSimulacao = null
+        pararOperacaoAoVivo()
+        removeCallbacks(loopSimulacao)
+        invalidate()
+    }
+
+    fun setupMascoteEmUso(): SetupMascote? = setupMascoteAtivo
+
+    // Paints reutilizados (zero-GC no loop de simulação)
+    private val setupFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val setupStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val setupTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.RIGHT
+    }
+    private val setupTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val setupPathTmp = Path()
+    private val setupDashEffect = DashPathEffect(floatArrayOf(10f, 7f), 0f)
+
+    /**
+     * Desenha o cenário do mascote sobre o gráfico real: zonas de risco/retorno,
+     * entrada, stop, alvos e a projeção animada da simulação.
+     */
+    private fun desenharSetupMascote(
+        canvas: Canvas,
+        setup: SetupMascote,
+        precoParaY: (Double) -> Double,
+        xDoIndice: (Int) -> Float,
+        ultimoIdx: Int,
+        direita: Float,
+        topo: Float,
+        base: Float
+    ) {
+        if (ultimoIdx < 0) return
+        val larguraZona = (direita - padLeft).coerceAtLeast(dp(140f))
+        val xFim = (direita - dp(3f)).coerceAtLeast(padLeft + dp(70f))
+        val limiteEsq = padLeft + dp(10f)
+        val xIni = (xFim - larguraZona * 0.46f)
+            .coerceAtLeast(limiteEsq)
+            .coerceAtMost((xFim - dp(40f)).coerceAtLeast(limiteEsq))
+        val margem = dp(3f)
+        fun y(v: Double): Float = precoParaY(v).toFloat().coerceIn(topo + margem, base - margem)
+
+        val compra = setup.direcao == "COMPRA"
+        val venda = setup.direcao == "VENDA"
+        val yEntrada = y(setup.entrada)
+        val yStop = y(setup.stop)
+        val yAlvo1 = y(setup.alvo1)
+        val yAlvo2 = y(setup.alvo2)
+
+        // Zonas: vermelho translúcido = risco, verde translúcido = retorno.
+        // Durante a simulação as zonas ficam mais fracas para os caminhos da IA dominarem a leitura.
+        val aZona = if (simulacaoMascoteAtiva || operacaoAoVivoAtiva) 0.4f else 1f
+        setupFillPaint.color = Color.argb((46 * aZona).toInt(), 239, 68, 68)
+        canvas.drawRect(xIni, min(yEntrada, yStop), xFim, max(yEntrada, yStop), setupFillPaint)
+        setupFillPaint.color = Color.argb((40 * aZona).toInt(), 16, 185, 129)
+        canvas.drawRect(xIni, min(yEntrada, yAlvo1), xFim, max(yEntrada, yAlvo1), setupFillPaint)
+        setupFillPaint.color = Color.argb((22 * aZona).toInt(), 34, 197, 94)
+        canvas.drawRect(xIni, min(yAlvo1, yAlvo2), xFim, max(yAlvo1, yAlvo2), setupFillPaint)
+
+        val densidade = resources.displayMetrics.density
+
+        // Linhas de entrada / stop / alvos.
+        setupStrokePaint.pathEffect = null
+        setupStrokePaint.strokeWidth = 1.7f * densidade
+        setupStrokePaint.color = Color.parseColor("#E2E8F0")
+        canvas.drawLine(xIni, yEntrada, xFim, yEntrada, setupStrokePaint)
+
+        setupStrokePaint.pathEffect = setupDashEffect
+        setupStrokePaint.strokeWidth = 1.25f * densidade
+        if (!operacaoAoVivoAtiva) {
+            setupStrokePaint.color = Color.parseColor("#F87171")
+            canvas.drawLine(xIni, yStop, xFim, yStop, setupStrokePaint)
+        }
+        setupStrokePaint.color = Color.parseColor("#34D399")
+        canvas.drawLine(xIni, yAlvo1, xFim, yAlvo1, setupStrokePaint)
+        setupStrokePaint.color = Color.parseColor("#22C55E")
+        canvas.drawLine(xIni, yAlvo2, xFim, yAlvo2, setupStrokePaint)
+        setupStrokePaint.pathEffect = null
+
+        // Etiquetas de preço à direita (fundo escuro + cor do nível).
+        setupTextPaint.textSize = 8.2f * densidade
+        fun etiqueta(texto: String, y: Float, cor: Int) {
+            val largura = setupTextPaint.measureText(texto) + dp(8f)
+            val altura = 11f * densidade
+            setupTagPaint.color = Color.argb(215, 9, 17, 29)
+            val r = RectF(xFim - largura, y - altura / 2f, xFim, y + altura / 2f)
+            canvas.drawRoundRect(r, dp(2.5f), dp(2.5f), setupTagPaint)
+            setupTextPaint.color = cor
+            canvas.drawText(texto, xFim - dp(4f), y + setupTextPaint.textSize * 0.34f, setupTextPaint)
+        }
+        etiqueta("ENTRADA ${fmtPrice(setup.entrada)}", yEntrada, Color.parseColor("#F8FAFC"))
+        if (!operacaoAoVivoAtiva) etiqueta("STOP ${fmtPrice(setup.stop)}", yStop, Color.parseColor("#FCA5A5"))
+        etiqueta("TP1 ${fmtPrice(setup.alvo1)}", yAlvo1, Color.parseColor("#6EE7B7"))
+        etiqueta("TP2 ${fmtPrice(setup.alvo2)}", yAlvo2, Color.parseColor("#86EFAC"))
+
+        // Simulação probabilística (Monte Carlo) — caminhos novos a cada execução.
+        if (simulacaoMascoteAtiva) {
+            val cenario = cenarioSimulacao
+            if (cenario != null) {
+                desenharSimulacaoProbabilistica(canvas, setup, cenario, { v -> y(v) }, xIni, xFim, topo, base)
+            } else {
+                desenharProjecaoFallback(canvas, setup, { v -> y(v) }, xIni, xFim, topo, compra, venda)
+            }
+        }
+
+        // Operação ao vivo encenada (abrir, segurar, mover stop, realizar, encerrar).
+        if (operacaoAoVivoAtiva) {
+            desenharOperacaoAoVivo(canvas, setup, cenarioSimulacao, { v -> y(v) }, xIni, xFim, topo, base)
+        }
+    }
+
+    /** Projeção simples de reserva quando o motor probabilístico não conseguiu amostrar. */
+    private fun desenharProjecaoFallback(
+        canvas: Canvas,
+        setup: SetupMascote,
+        precoY: (Double) -> Float,
+        xIni: Float,
+        xFim: Float,
+        topo: Float,
+        compra: Boolean,
+        venda: Boolean
+    ) {
+        val densidade = resources.displayMetrics.density
+        val decorrido = (android.os.SystemClock.uptimeMillis() - simulacaoInicioMs).toFloat()
+        val t = ((decorrido % 5600f) / 4200f).coerceIn(0f, 1f)
+        val corProj = when {
+            compra -> Color.parseColor("#22D3EE")
+            venda -> Color.parseColor("#F472B6")
+            else -> Color.parseColor("#FBBF24")
+        }
+        val pontos = 26
+        setupPathTmp.reset()
+        var xAnt = xIni
+        var yAnt = precoY(setup.entrada).toFloat()
+        for (i in 0..pontos) {
+            val f = t * i / pontos
+            val preco = when {
+                f <= 0.55f -> setup.entrada + (setup.alvo1 - setup.entrada) * (f / 0.55f)
+                else -> setup.alvo1 + (setup.alvo2 - setup.alvo1) * ((f - 0.55f) / 0.45f)
+            }
+            val onda = Math.sin((f * 22f).toDouble()) * setup.risco * 0.06
+            val x = xIni + (xFim - xIni) * f
+            val yy = precoY(preco + onda).toFloat()
+            if (i == 0) setupPathTmp.moveTo(x, yy) else setupPathTmp.lineTo(x, yy)
+            xAnt = x; yAnt = yy
+        }
+        setupStrokePaint.pathEffect = null
+        setupStrokePaint.strokeWidth = 7f * densidade
+        setupStrokePaint.color = Color.argb(38, Color.red(corProj), Color.green(corProj), Color.blue(corProj))
+        canvas.drawPath(setupPathTmp, setupStrokePaint)
+        setupStrokePaint.strokeWidth = 1.7f * densidade
+        setupStrokePaint.color = corProj
+        canvas.drawPath(setupPathTmp, setupStrokePaint)
+        setupFillPaint.color = Color.argb(90, Color.red(corProj), Color.green(corProj), Color.blue(corProj))
+        canvas.drawCircle(xAnt, yAnt, dp(6f), setupFillPaint)
+        setupFillPaint.color = Color.WHITE
+        canvas.drawCircle(xAnt, yAnt, dp(2.4f), setupFillPaint)
+    }
+
+    /**
+     * Desenha dezenas de caminhos Monte Carlo gerados a partir dos retornos REAIS
+     * do ativo, com o caminho médio em destaque e as probabilidades do motor.
+     */
+    private fun desenharSimulacaoProbabilistica(
+        canvas: Canvas,
+        setup: SetupMascote,
+        cenario: CenarioSimulado,
+        precoY: (Double) -> Float,
+        xIni: Float,
+        xFim: Float,
+        topo: Float,
+        base: Float
+    ) {
+        val densidade = resources.displayMetrics.density
+        val passos = cenario.passos.coerceAtLeast(2)
+        val largura = (xFim - xIni).coerceAtLeast(1f)
+        fun clampY(v: Float): Float = v.coerceIn(topo + dp(5f), base - dp(5f))
+        fun xDe(s: Int): Float = xIni + largura * (s.toFloat() / (passos - 1))
+        fun yDe(p: Double): Float = clampY(precoY(p).toFloat())
+
+        val decorrido = (android.os.SystemClock.uptimeMillis() - simulacaoInicioMs).toFloat()
+        val ciclo = decorrido % 7200f
+        val tRevelar = (ciclo / 5200f).coerceIn(0.16f, 1f)
+
+        val compra = setup.direcao != "VENDA"
+        val corBase = Color.parseColor(if (compra) "#22D3EE" else "#F472B6")
+        val amostrasVisiveis = (cenario.caminhos.size * tRevelar).toInt().coerceAtLeast(2)
+
+        setupStrokePaint.pathEffect = null
+        setupStrokePaint.strokeCap = Paint.Cap.ROUND
+        val pontosDesenho = 18
+
+        // Caminhos individuais: translúcidos, verde quando terminam no lucro, rosa no prejuízo.
+        for (i in 0 until amostrasVisiveis) {
+            val caminho = cenario.caminhos.getOrNull(i) ?: continue
+            if (caminho.size < 2) continue
+            val final = caminho[caminho.lastIndex]
+            val ganho = if (setup.direcao == "VENDA") final < setup.entrada else final > setup.entrada
+            val cor = when {
+                !setup.operavel -> corBase
+                ganho -> Color.parseColor("#34D399")
+                else -> Color.parseColor("#FB7185")
+            }
+            setupStrokePaint.color = Color.argb(40, Color.red(cor), Color.green(cor), Color.blue(cor))
+            setupStrokePaint.strokeWidth = 1.05f * densidade
+            setupPathTmp.reset()
+            var primeiro = true
+            val ultimo = (((caminho.size - 1) * tRevelar).toInt()).coerceIn(1, caminho.lastIndex)
+            for (k in 0..pontosDesenho) {
+                val s = (ultimo * k / pontosDesenho).coerceIn(0, caminho.lastIndex)
+                val xx = xDe((passos - 1) * s / caminho.lastIndex.coerceAtLeast(1))
+                val yy = yDe(caminho[s])
+                if (primeiro) { setupPathTmp.moveTo(xx, yy); primeiro = false } else setupPathTmp.lineTo(xx, yy)
+            }
+            canvas.drawPath(setupPathTmp, setupStrokePaint)
+        }
+
+        // Caminho médio com brilho.
+        val medio = cenario.caminhoMedio
+        if (medio.size >= 2) {
+            setupPathTmp.reset()
+            var primeiro = true
+            for (k in 0..pontosDesenho) {
+                val s = ((medio.size - 1) * k / pontosDesenho).coerceIn(0, medio.lastIndex)
+                val xx = xDe((passos - 1) * s / medio.lastIndex.coerceAtLeast(1))
+                val yy = yDe(medio[s])
+                if (primeiro) { setupPathTmp.moveTo(xx, yy); primeiro = false } else setupPathTmp.lineTo(xx, yy)
+            }
+            setupStrokePaint.strokeWidth = 7f * densidade
+            setupStrokePaint.color = Color.argb(52, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
+            canvas.drawPath(setupPathTmp, setupStrokePaint)
+            setupStrokePaint.strokeWidth = 2.4f * densidade
+            setupStrokePaint.color = corBase
+            canvas.drawPath(setupPathTmp, setupStrokePaint)
+
+            // Cabeça luminosa acompanhando a revelação.
+            val idxCabeca = (((medio.size - 1) * tRevelar).toInt()).coerceIn(0, medio.lastIndex)
+            val xc = xDe((passos - 1) * idxCabeca / medio.lastIndex.coerceAtLeast(1))
+            val yc = yDe(medio[idxCabeca])
+            setupFillPaint.color = Color.argb(70, Color.red(corBase), Color.green(corBase), Color.blue(corBase))
+            canvas.drawCircle(xc, yc, dp(7.5f), setupFillPaint)
+            setupFillPaint.color = Color.WHITE
+            canvas.drawCircle(xc, yc, dp(2.8f), setupFillPaint)
+        }
+
+        // Selo com as probabilidades reais do motor.
+        setupTextPaint.textAlign = Paint.Align.LEFT
+        setupTextPaint.textSize = 8.0f * densidade
+        val selo = "IA MONTE CARLO ${cenario.amostras}x · TP1 ${cenario.probAlvo1}% · TP2 ${cenario.probAlvo2}% · STOP ${cenario.probStop}%"
+        val larguraSelo = (setupTextPaint.measureText(selo) + dp(12f)).coerceAtMost(largura + dp(4f))
+        val ySelo = topo + dp(12f) + dp(hudInsetTopoDp)
+        setupTagPaint.color = Color.argb(220, 7, 13, 24)
+        canvas.drawRoundRect(
+            RectF(xIni, ySelo - dp(8f), xIni + larguraSelo, ySelo + dp(8f)),
+            dp(4f), dp(4f), setupTagPaint
+        )
+        setupTextPaint.color = corBase
+        canvas.drawText(selo, xIni + dp(6f), ySelo + setupTextPaint.textSize * 0.34f, setupTextPaint)
+
+        // Provável desfecho com destaque.
+        setupTextPaint.textSize = 7.6f * densidade
+        val provavel = "Provável: ${cenario.caminhoProvavel} · σ ${String.format(Locale.US, "%.4f", cenario.volatilidadeBarra)}"
+        setupTextPaint.color = Color.parseColor("#FFD54F")
+        canvas.drawText(provavel, xIni + dp(6f), ySelo + dp(17f), setupTextPaint)
+        setupTextPaint.textAlign = Paint.Align.RIGHT
+    }
+
+    /**
+     * Encenação ao vivo: posição abrindo, stop subindo até o breakeven, alvo 1,
+     * realização parcial, alvo 2 e encerramento — com brilho, pulsos, partículas
+     * e barra de progresso. Tudo visual; nenhuma ordem real é enviada.
+     */
+    private fun desenharOperacaoAoVivo(
+        canvas: Canvas,
+        setup: SetupMascote,
+        cenario: CenarioSimulado?,
+        precoY: (Double) -> Float,
+        xIni: Float,
+        xFim: Float,
+        topo: Float,
+        base: Float
+    ) {
+        if (!setup.operavel) return
+        val densidade = resources.displayMetrics.density
+        val t = operacaoProgresso()
+        val fase = faseOperacaoPara(t)
+        val compra = setup.direcao == "COMPRA"
+        val dir = if (compra) 1.0 else -1.0
+        val risco = setup.risco.coerceAtLeast(1e-9)
+        val rr2 = setup.rr2.coerceIn(0.4, 20.0)
+        val largura = (xFim - xIni).coerceAtLeast(1f)
+        fun clampY(v: Float): Float = v.coerceIn(topo + dp(5f), base - dp(5f))
+        fun yDe(p: Double): Float = clampY(precoY(p).toFloat())
+
+        // Micro-variações sorteadas por execução (recuos, tremor, pulso).
+        val rnd = kotlin.random.Random(operacaoVariante.toLong())
+        val recuo1 = 0.04 + rnd.nextDouble() * 0.10
+        val recuo2 = 0.04 + rnd.nextDouble() * 0.09
+        val tremor = 0.02 + rnd.nextDouble() * 0.05
+        val faseLbl = when (fase) {
+            FaseOperacaoMascote.ABRINDO -> "ABRINDO POSIÇÃO"
+            FaseOperacaoMascote.SEGURANDO -> "SEGURANDO POSIÇÃO"
+            FaseOperacaoMascote.MOVENDO_STOP -> "STOP → BREAKEVEN"
+            FaseOperacaoMascote.ALVO1 -> "RUMO AO ALVO 1"
+            FaseOperacaoMascote.REALIZANDO -> "REALIZANDO PARCIAL"
+            FaseOperacaoMascote.ALVO2 -> "RUMO AO ALVO 2"
+            FaseOperacaoMascote.FECHADO -> "OPERAÇÃO ENCERRADA"
+        }
+
+        val lim = operacaoFaseLimites
+        fun pf(inicio: Float, fim: Float): Float =
+            ((t - inicio) / (fim - inicio).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+
+        // Preço encenado em múltiplos de R (com recuos e tremor para parecer vivo).
+        val fracao: Double = when (fase) {
+            FaseOperacaoMascote.ABRINDO -> 0.04 * pf(0f, lim[0])
+            FaseOperacaoMascote.SEGURANDO -> {
+                val p = pf(lim[0], lim[1])
+                -recuo1 * Math.sin(p * Math.PI) + 0.02 + 0.34 * p
+            }
+            FaseOperacaoMascote.MOVENDO_STOP -> 0.34 + 0.16 * pf(lim[1], lim[2])
+            FaseOperacaoMascote.ALVO1 -> 0.50 + (setup.rr1.coerceAtLeast(0.5) - 0.50) * pf(lim[2], lim[3])
+            FaseOperacaoMascote.REALIZANDO -> {
+                val p = pf(lim[3], lim[4])
+                setup.rr1.coerceAtLeast(0.5) + 0.06 - recuo2 * Math.sin(p * Math.PI) * 0.6
+            }
+            FaseOperacaoMascote.ALVO2 -> {
+                val p = pf(lim[4], lim[5])
+                (setup.rr1 + 0.06) + (rr2 - (setup.rr1 + 0.06)) * p
+            }
+            FaseOperacaoMascote.FECHADO -> rr2
+        }
+        val onda = Math.sin(t * 42.0 + operacaoVariante) * tremor
+        val precoAtual = setup.entrada + dir * (fracao + onda) * risco
+        val xAtual = xIni + largura * t.coerceIn(0.02f, 0.98f)
+        val yAtual = yDe(precoAtual)
+
+        // Stop vivo: sai do stop original e caminha até o breakeven quando o mascote move.
+        val fracStop: Double = when {
+            fase == FaseOperacaoMascote.ABRINDO || fase == FaseOperacaoMascote.SEGURANDO -> -1.0
+            fase == FaseOperacaoMascote.MOVENDO_STOP -> -1.0 + pf(lim[1], lim[2])
+            else -> 0.0
+        }
+        val precoStop = setup.entrada + dir * fracStop * risco
+        val yStop = yDe(precoStop)
+
+        val verde = Color.parseColor("#22C55E")
+        val vermelho = Color.parseColor("#EF4444")
+        val ouro = Color.parseColor("#F59E0B")
+        val azul = Color.parseColor("#22D3EE")
+        val corFase = when (fase) {
+            FaseOperacaoMascote.ALVO1, FaseOperacaoMascote.ALVO2, FaseOperacaoMascote.FECHADO -> verde
+            FaseOperacaoMascote.MOVENDO_STOP -> ouro
+            FaseOperacaoMascote.REALIZANDO -> azul
+            else -> if (compra) azul else Color.parseColor("#F472B6")
+        }
+
+        // Área de lucro/prejuízo entre a entrada e o preço atual.
+        val lucro = (precoAtual - setup.entrada) * dir
+        setupFillPaint.color = if (lucro >= 0)
+            Color.argb(34, Color.red(verde), Color.green(verde), Color.blue(verde))
+        else Color.argb(30, Color.red(vermelho), Color.green(vermelho), Color.blue(vermelho))
+        canvas.drawRect(xIni, min(yDe(setup.entrada), yAtual), xAtual, max(yDe(setup.entrada), yAtual), setupFillPaint)
+
+        // Stop com brilho (mais forte enquanto está sendo movido).
+        setupStrokePaint.pathEffect = setupDashEffect
+        setupStrokePaint.strokeWidth = (if (fase == FaseOperacaoMascote.MOVENDO_STOP) 3.4f else 1.6f) * densidade
+        setupStrokePaint.color = if (fase == FaseOperacaoMascote.MOVENDO_STOP) ouro else Color.parseColor("#F87171")
+        canvas.drawLine(xIni, yStop, xFim, yStop, setupStrokePaint)
+        setupStrokePaint.pathEffect = null
+
+        // Etiqueta viva do stop (SL fixo -> SL/BE após mover para o breakeven).
+        setupTextPaint.textAlign = Paint.Align.RIGHT
+        setupTextPaint.textSize = 7.8f * densidade
+        val tagStop = if (fracStop >= 0.0) "SL/BE ${fmtPrice(precoStop)}" else "SL ${fmtPrice(precoStop)}"
+        val larguraTagStop = setupTextPaint.measureText(tagStop) + dp(8f)
+        setupTagPaint.color = Color.argb(225, 9, 17, 29)
+        canvas.drawRoundRect(
+            RectF(xFim - larguraTagStop, yStop - dp(5.5f), xFim, yStop + dp(5.5f)),
+            dp(2.5f), dp(2.5f), setupTagPaint
+        )
+        setupTextPaint.color = if (fracStop >= 0.0) ouro else Color.parseColor("#FCA5A5")
+        canvas.drawText(tagStop, xFim - dp(4f), yStop + setupTextPaint.textSize * 0.34f, setupTextPaint)
+
+        // Linhas dos alvos piscam ao serem atingidas.
+        val pisca = (Math.sin(t * 70.0) * 0.5 + 0.5).toFloat()
+        setupStrokePaint.strokeWidth = 1.5f * densidade
+        setupStrokePaint.color = if (t >= lim[2]) Color.argb(190 + (65 * pisca).toInt(), 52, 211, 153)
+        else Color.argb(120, 52, 211, 153)
+        canvas.drawLine(xIni, yDe(setup.alvo1), xFim, yDe(setup.alvo1), setupStrokePaint)
+        setupStrokePaint.color = if (t >= lim[4]) Color.argb(190 + (65 * pisca).toInt(), 34, 197, 94)
+        else Color.argb(120, 34, 197, 94)
+        canvas.drawLine(xIni, yDe(setup.alvo2), xFim, yDe(setup.alvo2), setupStrokePaint)
+
+        // Rastro do preço até o marcador.
+        setupStrokePaint.strokeWidth = 2.2f * densidade
+        setupStrokePaint.color = Color.argb(120, Color.red(corFase), Color.green(corFase), Color.blue(corFase))
+        canvas.drawLine(xIni, yDe(setup.entrada), xAtual, yAtual, setupStrokePaint)
+
+        // Anéis pulsantes no marcador da posição.
+        for (k in 0 until 3) {
+            val faseAnel = ((t * 3.0 + k / 3.0) % 1.0).toFloat()
+            val raio = dp(4f + 18f * faseAnel)
+            setupStrokePaint.strokeWidth = 1.6f * densidade
+            setupStrokePaint.color = Color.argb(((1f - faseAnel) * 150).toInt(), Color.red(corFase), Color.green(corFase), Color.blue(corFase))
+            canvas.drawCircle(xAtual, yAtual, raio, setupStrokePaint)
+        }
+        setupFillPaint.color = Color.argb(60, Color.red(corFase), Color.green(corFase), Color.blue(corFase))
+        canvas.drawCircle(xAtual, yAtual, dp(8f), setupFillPaint)
+        setupFillPaint.color = corFase
+        canvas.drawCircle(xAtual, yAtual, dp(4.2f), setupFillPaint)
+        setupFillPaint.color = Color.WHITE
+        canvas.drawCircle(xAtual, yAtual, dp(1.6f), setupFillPaint)
+
+        // Partículas de impacto quando alvo 1 / alvo 2 são batidos e no encerramento.
+        fun explosao(cx: Float, cy: Float, intensidade: Float, cor: Int) {
+            if (intensidade <= 0f || intensidade >= 1f) return
+            setupFillPaint.color = Color.argb(((1f - intensidade) * 210).toInt(), Color.red(cor), Color.green(cor), Color.blue(cor))
+            val raioBase = dp(6f) + dp(28f) * intensidade
+            for (p in 0 until 14) {
+                val ang = (p * (360.0 / 14.0) + operacaoVariante) * Math.PI / 180.0
+                val raio = raioBase * (0.65f + 0.35f * ((p * 37) % 7) / 7f)
+                canvas.drawCircle(cx + (Math.cos(ang) * raio).toFloat(), cy + (Math.sin(ang) * raio).toFloat(), dp(1.8f), setupFillPaint)
+            }
+        }
+        explosao(xIni + largura * lim[3], yDe(setup.alvo1), (t - lim[2]) / 0.16f, verde)
+        explosao(xIni + largura * lim[5], yDe(setup.alvo2), (t - lim[4] - 0.10f) / 0.18f, verde)
+        explosao(xFim - dp(4f), yDe(setup.alvo2), (t - lim[5]) / 0.22f, ouro)
+
+        // Etiqueta flutuante com o R atual.
+        val rAtual = lucro / risco
+        setupTextPaint.textAlign = Paint.Align.LEFT
+        setupTextPaint.textSize = 8.6f * densidade
+        val txtR = (if (rAtual >= 0) "+" else "") + String.format(Locale.US, "%.2fR", rAtual)
+        val larguraR = setupTextPaint.measureText(txtR) + dp(10f)
+        val xEtiqueta = (xAtual - larguraR / 2f).coerceIn(xIni, xFim - larguraR)
+        val yEtiqueta = (yAtual - dp(20f)).coerceIn(topo + dp(8f), base - dp(20f))
+        setupTagPaint.color = Color.argb(225, 8, 13, 24)
+        canvas.drawRoundRect(RectF(xEtiqueta, yEtiqueta - dp(7f), xEtiqueta + larguraR, yEtiqueta + dp(7f)), dp(4f), dp(4f), setupTagPaint)
+        setupTextPaint.color = if (rAtual >= 0) verde else vermelho
+        canvas.drawText(txtR, xEtiqueta + dp(5f), yEtiqueta + setupTextPaint.textSize * 0.34f, setupTextPaint)
+
+        // HUD da fase + barra de progresso.
+        setupTextPaint.textSize = 8.4f * densidade
+        val hud = "● $faseLbl"
+        val larguraHud = setupTextPaint.measureText(hud) + dp(12f)
+        val xHud = xIni
+        val yHud = (topo + dp(24f) + dp(hudInsetTopoDp)).coerceAtMost(base - dp(14f))
+        setupTagPaint.color = Color.argb(228, 7, 13, 24)
+        canvas.drawRoundRect(RectF(xHud, yHud - dp(8f), xHud + larguraHud, yHud + dp(8f)), dp(4f), dp(4f), setupTagPaint)
+        setupTextPaint.color = corFase
+        canvas.drawText(hud, xHud + dp(6f), yHud + setupTextPaint.textSize * 0.34f, setupTextPaint)
+
+        val yBarra = yHud + dp(13f)
+        val larguraBarra = (largura - dp(20f)).coerceAtLeast(dp(40f))
+        setupFillPaint.color = Color.argb(120, 30, 41, 59)
+        canvas.drawRoundRect(RectF(xIni, yBarra, xIni + larguraBarra, yBarra + dp(3f)), dp(2f), dp(2f), setupFillPaint)
+        setupFillPaint.color = corFase
+        canvas.drawRoundRect(RectF(xIni, yBarra, xIni + larguraBarra * t, yBarra + dp(3f)), dp(2f), dp(2f), setupFillPaint)
+
+        // Marcações de alvo/stop batidos na barra.
+        setupTextPaint.textAlign = Paint.Align.RIGHT
+        setupTextPaint.textSize = 7.6f * densidade
+        if (fase == FaseOperacaoMascote.FECHADO) {
+            val fecho = "✓ ENCERRADA ${String.format(Locale.US, "%.2fR", rr2)}"
+            val lf = setupTextPaint.measureText(fecho) + dp(12f)
+            val yf = (yHud + dp(30f)).coerceAtMost(base - dp(10f))
+            setupTagPaint.color = Color.argb(232, 6, 30, 20)
+            canvas.drawRoundRect(RectF(xFim - lf, yf - dp(8f), xFim, yf + dp(8f)), dp(4f), dp(4f), setupTagPaint)
+            setupTextPaint.color = Color.parseColor("#6EE7B7")
+            canvas.drawText(fecho, xFim - dp(6f), yf + setupTextPaint.textSize * 0.34f, setupTextPaint)
+        } else if (cenario != null) {
+            val prob = "TP1 ${cenario.probAlvo1}% · TP2 ${cenario.probAlvo2}% · STOP ${cenario.probStop}%"
+            setupTextPaint.color = Color.parseColor("#94A3B8")
+            canvas.drawText(prob, xFim, base - dp(8f), setupTextPaint)
+        }
+        setupTextPaint.textAlign = Paint.Align.RIGHT
     }
 
     /** Reconstrói (somente quando os dados mudam) o perfil ancorado em níveis reais de preço. */
@@ -2370,6 +3042,8 @@ private fun sp(v: Float) = v * d * 0.96f
             // MAX/MIN da sessão: só na tela cheia Live (no embutido compacto colide com badges/EMA).
             com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarMaxMinSessao =
                 !modoTelaCheiaLimpa && height.toFloat() > dp(500f)
+            val periodosEmaCfg = com.seuprojeto.copilot.ui.design.MexcIndicatorsProModalBuilder.periodosEma(context)
+            val paramsBollCfg = com.seuprojeto.copilot.ui.design.MexcIndicatorsProModalBuilder.parametrosBoll(context)
             com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.desenharAnaliseAvancada(
                 canvas = canvas,
                 candles = pontosOverlay,
@@ -2382,7 +3056,12 @@ private fun sp(v: Float) = v * d * 0.96f
                 toqueX = toqueOverlayX,
                 toqueY = toqueOverlayY,
                 isLight = isLightAxis,
-                incluirSubIndicadores = false
+                incluirSubIndicadores = false,
+                emaRapida = periodosEmaCfg[0],
+                emaMedia = periodosEmaCfg[1],
+                emaLonga = periodosEmaCfg[2],
+                bbPeriodo = paramsBollCfg.first,
+                bbDesvio = paramsBollCfg.second
             )
             com.seuprojeto.copilot.ui.design.ChartProAnalyticsOverlay.mostrarMaxMinSessao = maxMinAntes
             com.seuprojeto.copilot.ui.design.IndicatorScriptEngine.desenharScriptsNoCanvas(
@@ -2412,6 +3091,22 @@ private fun sp(v: Float) = v * d * 0.96f
                 right = right,
                 bottom = precoBottom
             )
+
+            // Cenário do mascote por cima de tudo (somente desenho; nenhuma ordem).
+            setupMascoteAtivo?.let { setup ->
+                runCatching {
+                    desenharSetupMascote(
+                        canvas = canvas,
+                        setup = setup,
+                        precoParaY = { v -> yOf(v) },
+                        xDoIndice = { idx -> xOfIdx(idx) },
+                        ultimoIdx = (fimDados - 1).coerceAtLeast(0),
+                        direita = right,
+                        topo = topo,
+                        base = precoBottom
+                    )
+                }
+            }
         } catch (_: Exception) {}
 
         var idxFocoCross = -1
@@ -2739,14 +3434,15 @@ private fun sp(v: Float) = v * d * 0.96f
                     legendaArvoreRect.set(xArvore - dp(4f), yBaseArvore, xArvore + maxLargArvore, yLinha + dp(6f))
                 } else {
                     if (temEma) {
-                        val e9 = if (ema9On) emaCached(9).getOrElse(foco) { closes[foco] } else null
-                        val e21 = if (ema21On) emaCached(21).getOrElse(foco) { closes[foco] } else null
-                        val e200 = if (ema200On) emaCached(200).getOrElse(foco) { closes[foco] } else null
+                        val perEma = com.seuprojeto.copilot.ui.design.MexcIndicatorsProModalBuilder.periodosEma(context)
+                        val e9 = if (ema9On) emaCached(perEma[0]).getOrElse(foco) { closes[foco] } else null
+                        val e21 = if (ema21On) emaCached(perEma[1]).getOrElse(foco) { closes[foco] } else null
+                        val e200 = if (ema200On) emaCached(perEma[2]).getOrElse(foco) { closes[foco] } else null
                         val txtEma = buildString {
                             append("$seta EMA ")
-                            if (e9 != null) append("EMA9:${fmtPrice(e9)}  ")
-                            if (e21 != null) append("EMA21:${fmtPrice(e21)}  ")
-                            if (e200 != null) append("EMA200:${fmtPrice(e200)}")
+                            if (e9 != null) append("EMA${perEma[0]}:${fmtPrice(e9)}  ")
+                            if (e21 != null) append("EMA${perEma[1]}:${fmtPrice(e21)}  ")
+                            if (e200 != null) append("EMA${perEma[2]}:${fmtPrice(e200)}")
                         }.trim()
                         smallPaint.color = if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
                         canvas.drawText(txtEma, xArvore, yLinha, smallPaint)

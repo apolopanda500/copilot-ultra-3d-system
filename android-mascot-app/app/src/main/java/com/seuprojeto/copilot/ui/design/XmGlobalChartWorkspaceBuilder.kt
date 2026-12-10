@@ -184,10 +184,18 @@ object XmGlobalChartWorkspaceBuilder {
         }
         // removeView seguro: na tela cheia o mesmo chartView pode vir de outro container.
         (chartView.parent as? android.view.ViewGroup)?.removeView(chartView)
-        bodyContainer.addView(chartView, FrameLayout.LayoutParams(
+        val chartHostFs = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        chartHostFs.addView(chartView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        // Mascote dentro do gráfico também na Tela Cheia (arrastável, não bloqueia gestos).
+        val mascoteFs = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView)
+        mascoteFs.posicionarNoCanto(direita = true)
+        chartHostFs.addView(mascoteFs)
+        bodyContainer.addView(chartHostFs)
 
         val hudOrdens = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

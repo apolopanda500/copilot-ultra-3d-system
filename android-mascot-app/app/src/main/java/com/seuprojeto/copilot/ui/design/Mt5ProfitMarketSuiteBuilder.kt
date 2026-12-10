@@ -10,6 +10,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -916,22 +917,36 @@ object Mt5ProfitMarketSuiteBuilder {
             cardChart.addView(rowEdicao)
         }
 
-        chartView.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(context, 295)
-        ).apply {
-            // Margem de toque ao redor do gráfico: gestos na borda rolam a página
-            // em vez de serem capturados pelo pan/zoom do gráfico.
-            setMargins(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
+        // Host do gráfico: permite o mascote flutuar SOBRE o chart sem bloquear
+        // gestos fora do cartão dele (o overlay é wrap_content e não cliqueável).
+        val chartHost = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(context, 295)
+            ).apply {
+                // Margem de toque ao redor do gráfico: gestos na borda rolam a página
+                // em vez de serem capturados pelo pan/zoom do gráfico.
+                setMargins(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
+            }
         }
-        cardChart.addView(chartView)
+        chartView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        chartHost.addView(chartView)
+        val mascoteGrafico = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView)
+        // Na aba Mercado o cartão do gráfico é mais alto que a dobra: ancora no meio-direita
+        // para o mascote já aparecer sem rolar. Continua arrastável.
+        mascoteGrafico.posicionarNoCanto(direita = true, vertical = Gravity.TOP, deslocamentoYDp = 62f)
+        chartHost.addView(mascoteGrafico)
+        cardChart.addView(chartHost)
         // Controle UNICO de dimensoes: apenas a alca arrastavel.
         // A antiga row "Grafico +/- / Indicador +/-" duplicava controle e poluia a UI.
         cardChart.addView(
             ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
                 context = context,
                 chaveLayout = "mercado_chart_principal",
-                targetView = chartView,
+                targetView = chartHost,
                 padraoDp = 295,
                 minDp = 180,
                 maxDp = 620
@@ -1040,7 +1055,7 @@ object Mt5ProfitMarketSuiteBuilder {
         cardQuotes.addView(rowHeadQuotes)
 
         val edtBusca = EditText(context).apply {
-            hint = "Buscar símbolo no MetaTrader / Profit..."
+            hint = "Buscar símbolo no mercado..."
             textSize = 11f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#64748B"))

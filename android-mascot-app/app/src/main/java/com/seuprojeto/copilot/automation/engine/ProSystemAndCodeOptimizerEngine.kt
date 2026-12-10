@@ -136,7 +136,7 @@ object ProSystemAndCodeOptimizerEngine {
             "package.json" in nomes -> "Node.js / TypeScript / React"
             "requirements.txt" in nomes || "pyproject.toml" in nomes -> "Python 3"
             "cargo.toml" in nomes -> "Rust Cargo"
-            arquivos.any { it.extension.equals("mq5", true) } -> "MetaTrader 5 / MQL5"
+            arquivos.any { it.extension.equals("mq5", true) } -> "MQL5 / Plataforma"
             else -> "Projeto Multi-Linguagem"
         }
 

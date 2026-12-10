@@ -17,7 +17,7 @@ import java.util.TimeZone
  */
 object UltimaOrdemRegistro {
 
-    const val STATUS_ENVIADO = "enviado ao hub (sem confirmação do MT5)"
+    const val STATUS_ENVIADO = "enviado ao hub (sem confirmação da plataforma)"
     const val STATUS_FALHOU = "não enviado (serviço do mascote inativo)"
     const val STATUS_LOCAL = "não enviado (modo local ativo)"
     const val STATUS_REDE = "falha de rede (não chegou ao hub)"
@@ -71,7 +71,7 @@ object UltimaOrdemRegistro {
     fun statusDoHttp(codigo: Int): String = when {
         codigo == 401 || codigo == 403 -> "hub recusou ($codigo - exige token)"
         codigo == 5203 -> "hub sem mercado (5203)"
-        codigo in 200..299 -> "hub recebeu; aguardando confirmação do MT5"
+        codigo in 200..299 -> "hub recebeu; aguardando confirmação da plataforma"
         else -> "hub recusou (HTTP $codigo)"
     }
 
@@ -137,7 +137,7 @@ object UltimaOrdemRegistro {
             appendLine("• Status: ${o.status}")
             appendLine("• Payload: ${o.payload}")
             appendLine()
-            appendLine("⚠️ Isto registra o ENVIO, não a confirmação de execução do MT5.")
+            appendLine("⚠️ Isto registra o ENVIO, não a confirmação de execução da plataforma.")
             appendLine("   Posição, preço e P/L reais: MT5 → aba Negociação/Trade.")
             append("/ordem limpar  → apaga este registro")
         }
