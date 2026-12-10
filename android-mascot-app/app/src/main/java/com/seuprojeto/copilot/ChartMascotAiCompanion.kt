@@ -1,5 +1,8 @@
 package com.seuprojeto.copilot
 
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
@@ -7,9 +10,9 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.View.OnTouchListener
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
-import android.view.View.OnTouchListener
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,8 +23,9 @@ import kotlin.math.abs
  * Companheiro do gráfico: mascote vivo dentro da área do candle (aba Mercado e Tela Cheia).
  *
  * O overlay não interfere nos gestos do gráfico: só consome toque dentro do próprio
- * cartão (mascote/bolha/chips). Ele apenas MONTA o cenário e enfileira o desenho no
- * MT5 — nenhuma ordem é enviada por aqui.
+ * cartão (mascote/bolha/chips). Ele MONTA o cenário, anima simulação/operação e
+ * tenta aplicar o desenho na plataforma de negociação instalada — nenhuma ordem
+ * real é enviada por aqui.
  */
 class ChartMascotAiCompanion(
     context: Context,
@@ -34,7 +38,8 @@ class ChartMascotAiCompanion(
     private val linhaChips = LinearLayout(context)
     private val btnSetup = chip("⚡ Setup", "#00E5FF")
     private val btnSimular = chip("▶ Simular", "#A855F7")
-    private val btnMt5 = chip("MT5", "#F59E0B")
+    private val btnAoVivo = chip("● Ao vivo", "#22C55E")
+    private val btnCorretora = chip("🏦 Corretora", "#F59E0B")
     private val btnLimpar = chip("✕", "#64748B")
 
     /** Dica discreta que fica junto do mascote quando o painel está fechado. */
@@ -95,14 +100,26 @@ class ChartMascotAiCompanion(
             setLineSpacing(0f, 1.05f)
         }
         linhaChips.apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
             setPadding(0, dp(4f), 0, 0)
         }
-        linhaChips.addView(btnSetup)
-        linhaChips.addView(btnSimular)
-        linhaChips.addView(btnMt5)
-        linhaChips.addView(btnLimpar)
+        val linha1 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+        }
+        val linha2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, dp(3f), 0, 0)
+        }
+        linha1.addView(btnSetup)
+        linha1.addView(btnSimular)
+        linha1.addView(btnAoVivo)
+        linha2.addView(btnCorretora)
+        linha2.addView(btnLimpar)
+        linhaChips.addView(linha1)
+        linhaChips.addView(linha2)
         coluna.addView(bolha)
         coluna.addView(linhaChips)
 
@@ -119,8 +136,12 @@ class ChartMascotAiCompanion(
 
         btnSetup.setOnClickListener { montarSetup() }
         btnSimular.setOnClickListener { simular() }
-        btnMt5.setOnClickListener { aplicarNoMt5() }
+        btnAoVivo.setOnClickListener { iniciarAoVivo() }
+        btnCorretora.setOnClickListener { abrirCorretora() }
         btnLimpar.setOnClickListener { limpar() }
+
+        // O gráfico avisa cada fase da operação encenada; o mascote reage.
+        chart.onFaseOperacaoMascote = { fase -> aoMudarFase(fase) }
 
         // Arrasto pelo mascote/bolha; chips continuam clicáveis normalmente.
         instalarArrasto(avatar)
@@ -141,6 +162,8 @@ class ChartMascotAiCompanion(
         badgeDica.visibility = if (painelAberto) View.GONE else View.VISIBLE
         val lado = dp(if (painelAberto) 58f else 46f)
         avatar.layoutParams = LinearLayout.LayoutParams(lado, lado)
+        // Reserva espaço no topo do gráfico para o HUD de fases não ficar sob o painel.
+        chart.definirInsetTopoMascote(if (painelAberto) 122f else 0f)
         if (painelAberto) avatar.falar(700L)
     }
 
@@ -252,28 +275,141 @@ class ChartMascotAiCompanion(
         return setup
     }
 
+    /**
+     * Simulação probabilística real (Monte Carlo sobre os retornos reais): a cada
+     * toque um cenário novo é gerado — movimentos, caminhos e resultados nunca se
+     * repetem; nada é enviado ao mercado.
+     */
     fun simular() {
         val setup = setupAtual ?: montarSetup() ?: return
-        chart.iniciarSimulacaoMascote()
-        bolha.text = buildString {
-            append(if (setup.operavel) "Simulando ${setup.direcao} em ${setup.simbolo}." else "Simulando o cenário neutro.")
-            append(" R:R ${fmt(setup.rr1)} no alvo 1 e ${fmt(setup.rr2)} no alvo 2.")
-            append(" Nada é enviado ao mercado.")
+        garantirPainelAberto()
+        val cenario = chart.iniciarSimulacaoMascote()
+        bolha.text = if (cenario == null) {
+            "Ainda não tenho retornos suficientes para simular com rigor. Aguarde mais candles e toque de novo."
+        } else {
+            buildString {
+                if (setup.operavel) append("Simulação ${setup.direcao} ${setup.simbolo}: ")
+                else append("Simulação de cenário neutro: ")
+                append("${cenario.amostras} caminhos reais · ")
+                append("alvo1 ${cenario.probAlvo1}% · alvo2 ${cenario.probAlvo2}% · stop ${cenario.probStop}% · lateral ${cenario.probNeutro}%.")
+                append(" Nada é enviado ao mercado.")
+            }
         }
         avatar.humor = "animado"
         avatar.dispararMovimento(com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.SALTO_ACROBATICO)
     }
 
-    fun aplicarNoMt5() {
+    /**
+     * Encena uma operação ao vivo completa dentro do gráfico — abrir, segurar,
+     * mover stop até o breakeven, bater alvo 1, realizar parcial, buscar alvo 2 e
+     * encerrar. Ritmo, recuos, caminho e efeitos são sorteados a cada execução;
+     * nenhuma ordem real é enviada.
+     */
+    fun iniciarAoVivo() {
         val setup = setupAtual ?: montarSetup() ?: return
-        bolha.text = "Enviando o cenário para o EA CopilotChartPainter no MT5..."
+        if (!setup.operavel) {
+            garantirPainelAberto()
+            bolha.text = "Sem gatilho definido agora. Monte um setup com direção e alvo para eu encenar a operação."
+            return
+        }
+        garantirPainelAberto()
+        chart.iniciarOperacaoAoVivo()
+        bolha.text = "Operação ao vivo SIMULADA: abrindo ${setup.direcao} em ${setup.simbolo}..."
+        avatar.humor = "focado"
+        avatar.dispararMovimento(com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.POSE_HEROI)
+    }
+
+    /** Reação do mascote a cada fase da operação encenada no gráfico. */
+    private fun aoMudarFase(fase: FaseOperacaoMascote) {
+        garantirPainelAberto()
+        val setup = setupAtual
+        val mov = when (fase) {
+            FaseOperacaoMascote.ABRINDO -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.POSE_HEROI
+            FaseOperacaoMascote.SEGURANDO -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DASH_LATERAL
+            FaseOperacaoMascote.MOVENDO_STOP -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.PIRUETA_360
+            FaseOperacaoMascote.ALVO1 -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DASH_LATERAL
+            FaseOperacaoMascote.REALIZANDO -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DANCINHA_VITORIA
+            FaseOperacaoMascote.ALVO2 -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.SALTO_ACROBATICO
+            FaseOperacaoMascote.FECHADO -> com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.POSE_HEROI
+        }
+        avatar.dispararMovimento(mov)
+        avatar.humor = when (fase) {
+            FaseOperacaoMascote.ALVO1, FaseOperacaoMascote.ALVO2, FaseOperacaoMascote.FECHADO -> "feliz"
+            FaseOperacaoMascote.ABRINDO, FaseOperacaoMascote.MOVENDO_STOP -> "focado"
+            else -> "animado"
+        }
+        val alvo1 = setup?.let { fmt(it.alvo1) } ?: ""
+        val alvo2 = setup?.let { fmt(it.alvo2) } ?: ""
+        val entrada = setup?.let { fmt(it.entrada) } ?: ""
+        bolha.text = when (fase) {
+            FaseOperacaoMascote.ABRINDO -> "Abrindo a posição simulada em $entrada. Operação visual, sem ordem real."
+            FaseOperacaoMascote.SEGURANDO -> "Posição aberta e sob controle. Segurando o risco."
+            FaseOperacaoMascote.MOVENDO_STOP -> "Movi o stop para o breakeven: risco zerado."
+            FaseOperacaoMascote.ALVO1 -> "Rumo ao alvo 1 em $alvo1. Segurando a posição."
+            FaseOperacaoMascote.REALIZANDO -> "Alvo 1 batido em $alvo1! Realizando parcial para garantir o lucro."
+            FaseOperacaoMascote.ALVO2 -> "Rumo ao alvo 2 em $alvo2. Stop no breakeven, risco zerado."
+            FaseOperacaoMascote.FECHADO -> "Alvo 2 batido em $alvo2. Operação encerrada no verde — nada foi enviado ao mercado."
+        }
+    }
+
+    /**
+     * Botão neutro "Corretora": detecta os apps de negociação instalados no
+     * aparelho, copia/envia o cenário (tentativa de aplicar a simulação) e abre
+     * o app escolhido pelo usuário.
+     */
+    fun abrirCorretora() {
+        val setup = setupAtual ?: montarSetup() ?: return
+        garantirPainelAberto()
+        val lista = BrokerAppsDetector.detectar(context)
+
+        // 1) Copia o cenário para colar na plataforma e tenta enfileirar no hub.
+        copiarParaClipboard(resumoParaClipboard(setup))
         Mt5ChartBridgeClient.enviarSetup(context, setup) { ok, msg ->
-            bolha.text = if (ok) {
-                "$msg. Abra o gráfico de ${setup.simbolo} no MT5 com o EA anexado."
-            } else {
-                "Não consegui enviar: $msg"
+            if (!ok) bolha.text = "Cenário copiado para a área de transferência. $msg"
+        }
+
+        // 2) Abre a corretora instalada (ou oferece a escolha quando há várias).
+        if (lista.isEmpty()) {
+            bolha.text = "Cenário copiado. Não encontrei corretora instalada — instale o app da sua plataforma de negociação e eu abro em 1 toque."
+            avatar.humor = "neutro"
+            return
+        }
+        if (lista.size == 1) {
+            val corretora = lista.first()
+            val abriu = BrokerAppsDetector.abrir(context, corretora.pacote)
+            bolha.text = if (abriu) "Cenário copiado. Abrindo ${corretora.nome}..."
+            else "Cenário copiado. Não consegui abrir ${corretora.nome}."
+            avatar.humor = "animado"
+            avatar.dispararMovimento(com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.DASH_LATERAL)
+            return
+        }
+        AlertDialog.Builder(context)
+            .setTitle("Abrir corretora")
+            .setItems(lista.map { it.nome }.toTypedArray()) { _, indice ->
+                val corretora = lista[indice]
+                BrokerAppsDetector.abrir(context, corretora.pacote)
+                bolha.text = "Cenário copiado. Abrindo ${corretora.nome}..."
+                avatar.dispararMovimento(com.seuprojeto.copilot.ui.design.MascotWeaponsAndMovesFX.MovimentoDivertido.SALTO_ACROBATICO)
             }
-            avatar.humor = if (ok) "feliz" else "neutro"
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun resumoParaClipboard(s: SetupMascote): String = buildString {
+        append("CENÁRIO COPILOT — ${s.simbolo} ${s.timeframe}\n")
+        append("Direção: ${s.direcao}\n")
+        append("Entrada: ${fmt(s.entrada)}\n")
+        append("Stop: ${fmt(s.stop)}\n")
+        append("Alvo 1: ${fmt(s.alvo1)} (R:R ${fmt(s.rr1)})\n")
+        append("Alvo 2: ${fmt(s.alvo2)} (R:R ${fmt(s.rr2)})\n")
+        append("Confiança: ${s.confianca}%\n")
+        append(s.racional)
+    }
+
+    private fun copiarParaClipboard(texto: String) {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Cenário Copilot", texto))
         }
     }
 
@@ -281,7 +417,7 @@ class ChartMascotAiCompanion(
         setupAtual = null
         chart.limparSetupMascote()
         Mt5ChartBridgeClient.limparGrafico(context, runCatching { chart.simboloAtual() }.getOrDefault("XAUUSD")) { _, _ -> }
-        bolha.text = "Cenário limpo do gráfico e do MT5. Quando quiser, monto outro."
+        bolha.text = "Cenário limpo do gráfico e da plataforma. Quando quiser, monto outro."
     }
 
     private fun resumo(s: SetupMascote): String = buildString {
@@ -293,7 +429,7 @@ class ChartMascotAiCompanion(
         }
         append("Confiança ${s.confianca}%.")
         s.confluencias.take(2).forEach { append("$it. ") }
-        append("Toque em ▶ Simular ou MT5.")
+        append("Toque em ▶ Simular, ● Ao vivo ou 🏦 Corretora.")
     }
 
     private fun fmt(v: Double): String = String.format(java.util.Locale.US, "%.2f", v)
