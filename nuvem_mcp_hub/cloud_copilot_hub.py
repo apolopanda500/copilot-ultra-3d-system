@@ -11,6 +11,8 @@ PROPRIEDADE INTELECTUAL EXCLUSIVA - TODOS OS DIREITOS RESERVADOS
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 from typing import Optional
+import threading as _threading
+from collections import deque as _deque
 import os, uuid, time, base64, json, requests, subprocess, tempfile, traceback
 from datetime import datetime as _dt, timezone as _tz, timedelta as _td
 from google import genai
