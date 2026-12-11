@@ -39,6 +39,8 @@ object BrokerAppsDetector {
         "com.exness.trade",
         "com.xm.xmglobal",
         "com.xm.global",
+        "com.xm.webapp",
+        "com.xm.webapp.debug",
         "com.iqoption.app",
         "com.iqoption",
         "com.tradingview.tradingview",
