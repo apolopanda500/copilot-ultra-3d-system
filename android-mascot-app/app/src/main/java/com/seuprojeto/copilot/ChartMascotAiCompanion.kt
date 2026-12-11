@@ -157,6 +157,23 @@ class ChartMascotAiCompanion(
     private fun dicaInicial(): String =
         "Oi! Sou seu copiloto de gráfico. Toque em ⚡ Setup que eu leio EMA, RSI, volume e swing e monto o cenário."
 
+    /**
+     * Mostra/oculta o cartão flutuante do copiloto. Ele nasce OCULTO nos hosts
+     * (aba Mercado e Tela Cheia) e só aparece quando o usuário toca no botão
+     * "🤖 IA" — assim deixa de ficar fixo atrapalhando os candles.
+     */
+    fun alternarVisibilidade(): Boolean {
+        val mostrar = visibility != View.VISIBLE
+        visibility = if (mostrar) View.VISIBLE else View.GONE
+        if (mostrar) {
+            painelAberto = true
+            aplicarEstadoDoPainel()
+        }
+        return mostrar
+    }
+
+    fun estaVisivel(): Boolean = visibility == View.VISIBLE
+
     private fun aplicarEstadoDoPainel() {
         coluna.visibility = if (painelAberto) View.VISIBLE else View.GONE
         bolha.visibility = if (painelAberto) View.VISIBLE else View.GONE

@@ -193,8 +193,12 @@ object XmGlobalChartWorkspaceBuilder {
         ))
         // Mascote dentro do gráfico também na Tela Cheia (arrastável, não bloqueia gestos).
         val mascoteFs = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView)
+        mascoteFs.visibility = android.view.View.GONE
         mascoteFs.posicionarNoCanto(direita = true)
         chartHostFs.addView(mascoteFs)
+        // Botão dedicado no topo da Tela Cheia para abrir/ocultar o copiloto.
+        topBar.addView(divisorVertical())
+        topBar.addView(botaoToolbar("🤖 IA") { mascoteFs.alternarVisibilidade() })
         bodyContainer.addView(chartHostFs)
 
         val hudOrdens = LinearLayout(context).apply {

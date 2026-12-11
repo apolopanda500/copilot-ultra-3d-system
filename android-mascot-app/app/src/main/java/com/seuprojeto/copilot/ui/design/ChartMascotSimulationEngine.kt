@@ -51,7 +51,7 @@ object ChartMascotSimulationEngine {
         passos: Int = 48
     ): CenarioSimulado? {
         val closes = series.closes
-        if (closes.size < 60) return null
+        if (closes.size < 20) return null
 
         // 1) Retornos logarítmicos reais (bootstrap preserva a distribuição do ativo).
         val retornos = ArrayList<Double>(closes.size)
@@ -63,7 +63,7 @@ object ChartMascotSimulationEngine {
                 if (r.isFinite()) retornos.add(r)
             }
         }
-        if (retornos.size < 40) return null
+        if (retornos.size < 12) return null
         val recentes = retornos.takeLast(400)
         val sigma = desvioPadrao(recentes).coerceAtLeast(1e-6)
         val limite = sigma * 4.0

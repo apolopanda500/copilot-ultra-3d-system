@@ -740,6 +740,8 @@ private fun sp(v: Float) = v * d * 0.96f
     @Volatile private var setupMascoteAtivo: SetupMascote? = null
     @Volatile private var simulacaoMascoteAtiva = false
     private var simulacaoInicioMs = 0L
+    /** Início do ciclo atual; ao fim, o motor RE-AMOSTRA um cenário novo (IA viva). */
+    private var simulacaoCicloMs = 0L
 
     /** Cenário probabilístico da última simulação (Monte Carlo sobre os retornos reais). */
     @Volatile private var cenarioSimulacao: CenarioSimulado? = null
@@ -747,9 +749,26 @@ private fun sp(v: Float) = v * d * 0.96f
     private val loopSimulacao = object : Runnable {
         override fun run() {
             if (!simulacaoMascoteAtiva) return
+            val agora = android.os.SystemClock.uptimeMillis()
+            // Motor real contínuo: a cada ciclo o Monte Carlo roda de novo sobre os
+            // candles atuais, gerando caminhos e probabilidades inéditos.
+            if (agora - simulacaoCicloMs >= 6200L) {
+                regenerarCenarioSimulacao()
+            }
             invalidate()
             postOnAnimation(this)
         }
+    }
+
+    /** Re-executa o motor Monte Carlo com os candles reais do momento. */
+    private fun regenerarCenarioSimulacao() {
+        val setup = setupMascoteAtivo ?: return
+        val series = obterSnapshotParaIA() ?: return
+        cenarioSimulacao = runCatching {
+            ChartMascotSimulationEngine.simular(series, setup)
+        }.getOrNull()
+        simulacaoCicloMs = android.os.SystemClock.uptimeMillis()
+        simulacaoInicioMs = simulacaoCicloMs
     }
 
     // ---- Operação ao vivo (encenação visual, nenhuma ordem real) ----
@@ -800,7 +819,7 @@ private fun sp(v: Float) = v * d * 0.96f
     /** Instantâneo imutável das séries para o motor de IA do mascote (null se faltam candles). */
     fun obterSnapshotParaIA(): SeriesIA? {
         val total = minOf(opens.size, highs.size, lows.size, closes.size)
-        if (total < 40) return null
+        if (total < 30) return null
         // Usa a JANELA VISÍVEL do gráfico: o setup/stop/alvos precisam caber na tela
         // e refletir exatamente as velas que o usuário está vendo.
         var ini = 0
@@ -808,13 +827,13 @@ private fun sp(v: Float) = v * d * 0.96f
         if (lastFimDados > 0) {
             val fimVisivel = lastFimDados.coerceIn(2, total)
             val iniVisivel = lastInicio.coerceIn(0, fimVisivel - 2)
-            if (fimVisivel - iniVisivel >= 40) {
+            if (fimVisivel - iniVisivel >= 30) {
                 ini = iniVisivel
                 fim = fimVisivel
             }
         }
         val n = fim - ini
-        if (n < 40) return null
+        if (n < 30) return null
         val vols = if (volumes.size >= fim) volumes.subList(ini, fim).toList() else List(n) { 0.0 }
         return SeriesIA(
             opens = opens.subList(ini, fim).toList(),
@@ -849,6 +868,7 @@ private fun sp(v: Float) = v * d * 0.96f
         }
         simulacaoMascoteAtiva = true
         simulacaoInicioMs = android.os.SystemClock.uptimeMillis()
+        simulacaoCicloMs = simulacaoInicioMs
         removeCallbacks(loopSimulacao)
         postOnAnimation(loopSimulacao)
         invalidate()

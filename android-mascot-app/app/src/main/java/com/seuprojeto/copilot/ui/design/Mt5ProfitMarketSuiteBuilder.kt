@@ -919,10 +919,17 @@ object Mt5ProfitMarketSuiteBuilder {
         )
         chartHost.addView(chartView)
         val mascoteGrafico = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView)
+        // Nasce OCULTO: o usuário abre pelo botão "🤖 IA" do topo, sem ficar fixo sobre os candles.
+        mascoteGrafico.visibility = View.GONE
         // Na aba Mercado o cartão do gráfico é mais alto que a dobra: ancora no meio-direita
         // para o mascote já aparecer sem rolar. Continua arrastável.
         mascoteGrafico.posicionarNoCanto(direita = true, vertical = Gravity.TOP, deslocamentoYDp = 62f)
         chartHost.addView(mascoteGrafico)
+        // Botão único para exibir/ocultar o copiloto flutuante no gráfico.
+        rowTopTools.addView(pillAcao("🤖 IA", "#00E5FF") {
+            val mostrando = mascoteGrafico.alternarVisibilidade()
+            onFeedbackStatus(if (mostrando) "Copiloto do gráfico aberto. Toque em ⚡ Setup." else "Copiloto do gráfico oculto.")
+        })
         cardChart.addView(chartHost)
         // Controle UNICO de dimensoes: apenas a alca arrastavel.
         // A antiga row "Grafico +/- / Indicador +/-" duplicava controle e poluia a UI.
