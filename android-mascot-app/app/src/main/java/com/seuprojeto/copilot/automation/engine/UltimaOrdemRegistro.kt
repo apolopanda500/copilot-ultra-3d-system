@@ -12,7 +12,7 @@ import java.util.TimeZone
  * Registro LOCAL da última ordem enviada pelo Copilot (/operar).
  *
  * Existe apenas para responder "a ordem saiu?" enquanto o hub não devolve a
- * confirmação do MT5. Não guarda chave, saldo, ticket nem dado de conta — só o
+ * confirmação da plataforma. Não guarda chave, saldo, ticket nem dado de conta — só o
  * payload de envio, o horário e o status do disparo.
  */
 object UltimaOrdemRegistro {
@@ -138,7 +138,7 @@ object UltimaOrdemRegistro {
             appendLine("• Payload: ${o.payload}")
             appendLine()
             appendLine("⚠️ Isto registra o ENVIO, não a confirmação de execução da plataforma.")
-            appendLine("   Posição, preço e P/L reais: MT5 → aba Negociação/Trade.")
+            appendLine("   Posição, preço e P/L reais: plataforma → aba Negociação/Trade.")
             append("/ordem limpar  → apaga este registro")
         }
     }

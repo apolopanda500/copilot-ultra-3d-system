@@ -43,7 +43,7 @@ object VoiceCommandCatalog {
         'J' to listOf("João", "Julia", "Juliana"),
         'K' to listOf("kill", "Kotlin", "Kubernetes"),
         'L' to listOf("limpa", "liga", "logs", "leitura", "loja", "Letícia", "Lucas", "Linux"),
-        'M' to listOf("mascote", "mascote toca", "mercado", "modelo", "menu", "mídia", "Maria", "Marcos", "MQL5", "MT5"),
+        'M' to listOf("mascote", "mascote toca", "mercado", "modelo", "menu", "mídia", "Maria", "Marcos", "MQL5", "corretora"),
         'N' to listOf("novo", "nuvem", "nota", "não", "núcleo", "NVIDIA", "Nvidia", "Natália", "Neymar"),
         'O' to listOf("abre", "online", "oculta", "Offline", "Ok"),
         'P' to listOf("pausa", "para", "pressiona", "push", "pull", "Pedro", "Paula", "Python"),

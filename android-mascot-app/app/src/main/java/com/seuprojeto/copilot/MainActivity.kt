@@ -957,9 +957,9 @@ class MainActivity : AppCompatActivity() {
     /** Envia comando de texto livre para o Hub (/neural/executar). */
     private fun abrirMetaTrader() {
         try {
-            val intent = packageManager.getLaunchIntentForPackage("net.metaquotes.metatrader5")
-            if (intent != null) {
-                startActivity(intent)
+            val corretora = BrokerAppsDetector.detectar(this).firstOrNull()
+            if (corretora != null) {
+                BrokerAppsDetector.abrir(this, corretora.pacote)
             } else {
                 aviso("Plataforma de negociação não encontrada neste aparelho.")
             }

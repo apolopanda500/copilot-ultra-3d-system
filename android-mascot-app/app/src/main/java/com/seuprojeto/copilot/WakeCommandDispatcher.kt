@@ -913,6 +913,17 @@ object WakeCommandDispatcher {
     private fun resolverPacote(context: Context, name: String): String? {
         val query = normalizar(name)
 
+        // 0) Corretora / plataforma de negociação em geral: abre QUALQUER app
+        //    de trading instalado no aparelho, sem nome de marca fixo.
+        val pedidoCorretora = listOf(
+            "corretora", "bolsa", "trade", "trader", "trading", "forex",
+            "metatrader", "mt5", "mt 5", "metatrader 5", "mt 4", "mt4", "mercado financeiro"
+        ).any { query.contains(it) }
+        if (pedidoCorretora) {
+            val detectadas = BrokerAppsDetector.detectar(context)
+            if (detectadas.isNotEmpty()) return detectadas.first().pacote
+        }
+
         // 1) Aliases conhecidos (nome de voz -> pacote). Só usados se INSTALADOS.
         val aliases = mapOf(
             "youtube" to "com.google.android.youtube",
@@ -926,14 +937,6 @@ object WakeCommandDispatcher {
             "telegram" to "org.telegram.messenger",
             "chrome" to "com.android.chrome",
             "navegador" to "com.android.chrome",
-            "metatrader" to "net.metaquotes.metatrader5",
-            "mt5" to "net.metaquotes.metatrader5",
-            "mt 5" to "net.metaquotes.metatrader5",
-            "metatrader 5" to "net.metaquotes.metatrader5",
-            "corretora" to "net.metaquotes.metatrader5",
-            "bolsa" to "net.metaquotes.metatrader5",
-            "trade" to "net.metaquotes.metatrader5",
-            "trader" to "net.metaquotes.metatrader5",
             "spotify" to "com.spotify.music",
             "gmail" to "com.google.android.gm",
             "email" to "com.google.android.gm",
