@@ -2273,7 +2273,11 @@ class MascotOverlayService : Service() {
             wm.addView(novaView, params)
             rootContainerView = novaView
             val naArena = try { com.seuprojeto.copilot.MainActivity.estaNaAbaArena() } catch (_: Exception) { false }
-            novaView.visibility = if (naArena) android.view.View.GONE else android.view.View.VISIBLE
+            // Respeita o toggle "Mascote Flutuante": se o usuário desligou, NÃO desenha
+            // o robô sobre o app mesmo que o serviço tenha sido revivido por um alarme.
+            val prefHab = getSharedPreferences("copilot_prefs", Context.MODE_PRIVATE)
+                .getBoolean("mascote_overlay_habilitado", true)
+            novaView.visibility = if (naArena || !prefHab) android.view.View.GONE else android.view.View.VISIBLE
         } catch (_: Exception) {
             rootContainerView = null
             try { novaView.visibility = android.view.View.GONE } catch (_: Exception) {}
