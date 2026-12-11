@@ -190,11 +190,10 @@ object EconomicCalendarTtlCacheEngine {
         val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val chave = "dia_${diaOffset}_${diaBrasilia()}"
         val ts = sp.getLong("ts_$chave", 0L)
-        if (ts <= 0L) return "Cache TTL: vazio"
+        if (ts <= 0L) return "TTL: vazio"
         val minAtras = ((System.currentTimeMillis() - ts) / 60_000L).coerceAtLeast(0L)
-        val restanteMin = ((TTL_MS - (System.currentTimeMillis() - ts)) / 60_000L).coerceAtLeast(0L)
-        return if (minAtras < 1L) "Cache TTL: agora"
-        else "Cache TTL: ${minAtras}m atrás · renova em ${restanteMin}m"
+        // Rótulo curto e único para caber ao lado do botão ↻ sem truncar.
+        return if (minAtras < 1L) "TTL: agora" else "TTL: ${minAtras}m"
     }
 
     fun limparCache(context: Context) {

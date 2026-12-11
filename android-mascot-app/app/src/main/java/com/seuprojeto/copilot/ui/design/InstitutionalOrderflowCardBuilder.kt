@@ -236,8 +236,15 @@ object InstitutionalOrderflowCardBuilder {
             }
 
             val trades = InstitutionalOrderflowTerminalEngine.obterTradesSnapshot()
-            val compUsd = trades.filter { it.isCompra }.sumOf { it.valorUsd }
-            val vendUsd = trades.filter { !it.isCompra }.sumOf { it.valorUsd }
+            // Sem tape de trades: usa o volume real das liquidações prioritárias para
+            // não exibir ▲ Compras / ▼ Vendas zerados enquanto o radar tem fluxo.
+            val liqsFluxo = if (trades.isEmpty()) runCatching {
+                RealtimeLiquidationRadarEngine.obterLiquidacoesPriorizadas(simbolo, 20)
+            }.getOrDefault(emptyList()) else emptyList()
+            val compUsd = if (trades.isNotEmpty()) trades.filter { it.isCompra }.sumOf { it.valorUsd }
+            else liqsFluxo.filter { !it.isLongLiq }.sumOf { it.valorUsd }
+            val vendUsd = if (trades.isNotEmpty()) trades.filter { !it.isCompra }.sumOf { it.valorUsd }
+            else liqsFluxo.filter { it.isLongLiq }.sumOf { it.valorUsd }
             txtFluxoCompra.text = "▲ Compras: ${fmtUsd(compUsd)}"
             txtFluxoVenda.text = "▼ Vendas: ${fmtUsd(vendUsd)}"
 

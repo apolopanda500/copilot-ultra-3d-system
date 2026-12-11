@@ -348,7 +348,7 @@ object ArenaPs5QuantumHubBuilder {
         (previewAvatarView.parent as? android.view.ViewGroup)?.removeView(previewAvatarView)
         previewAvatarView.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(context, 215)
+            dp(context, 195)
         ).apply { setMargins(0, 0, 0, dp(context, 8)) }
         previewAvatarView.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -361,9 +361,9 @@ object ArenaPs5QuantumHubBuilder {
         cardEstudio.addView(
             ResizablePaneAndSubIndicatorEngine.criarAlcaArrastavelVertical(
                 context = context,
-                chaveLayout = "arena_espelho_3d",
+                chaveLayout = "arena_espelho_3d_v2",
                 targetView = previewAvatarView,
-                padraoDp = 215,
+                padraoDp = 195,
                 minDp = 150,
                 maxDp = 420
             ) { previewAvatarView.postInvalidate() }

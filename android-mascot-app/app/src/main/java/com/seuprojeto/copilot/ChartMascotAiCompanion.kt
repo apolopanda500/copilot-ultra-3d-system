@@ -33,6 +33,7 @@ class ChartMascotAiCompanion(
 ) : FrameLayout(context) {
 
     private val cartao = LinearLayout(context)
+    private val coluna = LinearLayout(context)
     private val avatar = MascotAvatarView(context)
     private val bolha = TextView(context)
     private val linhaChips = LinearLayout(context)
@@ -84,7 +85,7 @@ class ChartMascotAiCompanion(
             setPadding(dp(6f), dp(3f), dp(6f), dp(3f))
         }
 
-        val coluna = LinearLayout(context).apply {
+        coluna.apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4f), 0, dp(6f), 0)
@@ -157,6 +158,7 @@ class ChartMascotAiCompanion(
         "Oi! Sou seu copiloto de gráfico. Toque em ⚡ Setup que eu leio EMA, RSI, volume e swing e monto o cenário."
 
     private fun aplicarEstadoDoPainel() {
+        coluna.visibility = if (painelAberto) View.VISIBLE else View.GONE
         bolha.visibility = if (painelAberto) View.VISIBLE else View.GONE
         linhaChips.visibility = if (painelAberto) View.VISIBLE else View.GONE
         badgeDica.visibility = if (painelAberto) View.GONE else View.VISIBLE
