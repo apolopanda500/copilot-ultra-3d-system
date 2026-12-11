@@ -522,12 +522,9 @@ object Mt5ProfitMarketSuiteBuilder {
         // Barras reutilizadas/recarregadas começam vazias para não repetir controles.
         rowTopTools.removeAllViews()
         rowTopTools.addView(txtAtivoHead)
-        rowTopTools.addView(pillAcao("Ferramentas", "#00E676") {
-            abrirPainelDesenhoAvancado(context, chartView)
-        })
-        rowTopTools.addView(pillAcao("Indicadores", "#FACC15") {
-            abrirPainelFerramentasAnaliseAoVivo(context, chartView, onTrocarFormato)
-        })
+        // Ferramentas de desenho já vivem na barra unificada (Cursor/Linhas/Fibo/Ordem):
+        // não repetir um pill extra de "Ferramentas" acima do gráfico.
+        // Indicadores: apenas o chip "ƒx Indicadores" da barra unificada (sem duplicar botão).
         rowTopTools.addView(pillAcao("Script", "#38BDF8") {
             ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { msg ->
                 chartView.postInvalidate()
@@ -849,19 +846,7 @@ object Mt5ProfitMarketSuiteBuilder {
                     chartView.invalidate()
                 }
             }
-            val btnTelaCheia = mkChipBar("⛶").apply {
-                setOnClickListener {
-                    ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(
-                        context = context,
-                        chartView = chartView,
-                        simboloAtual = obterAtivoFocado(context),
-                        onTrocarTimeframe = onTrocarTimeframe,
-                        onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral() } },
-                        onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
-                        onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
-                    )
-                }
-            }
+            // Tela cheia: apenas o pill "⛶" do topo (sem duplicar botão).
             barRow.addView(btnCursor)
             barRow.addView(btnLinhas)
             barRow.addView(btnFiboSmc)
@@ -871,7 +856,6 @@ object Mt5ProfitMarketSuiteBuilder {
             barRow.addView(btnIma)
             barRow.addView(btnDesfazer)
             barRow.addView(btnLimpar)
-            barRow.addView(btnTelaCheia)
             scrollBarUnificada.addView(barRow)
             atualizarEstadosBarra()
             cardChart.addView(scrollBarUnificada)
@@ -974,13 +958,8 @@ object Mt5ProfitMarketSuiteBuilder {
         cardChart.addView(barPressao)
         root.addView(cardChart)
 
-        // Radar de liquidações ao vivo (Binance Futures forceOrder) logo abaixo do gráfico.
-        runCatching {
-            root.addView(
-                com.seuprojeto.copilot.automation.engine.RealtimeLiquidationRadarEngine
-                    .criarCardRadarLiquidacoesAoVivo(context)
-            )
-        }
+        // O radar de liquidações já é exibido dentro do Terminal Institucional abaixo
+        // (seção SHORT/LONG LIQ). Não adicionar o card solto para não duplicar as pílulas.
 
         // Terminal institucional (DOM + trades + liquidações + heatmap + macro), sem símbolo inventado.
         runCatching {
