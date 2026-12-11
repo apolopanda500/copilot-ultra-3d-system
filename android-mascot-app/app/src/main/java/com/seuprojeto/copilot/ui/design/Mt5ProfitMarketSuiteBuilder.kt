@@ -107,7 +107,11 @@ object Mt5ProfitMarketSuiteBuilder {
     fun obterAtivoFocado(context: Context, fallback: String = ""): String {
         val salvo = context.getSharedPreferences(PREFS_MERCADO, Context.MODE_PRIVATE)
             .getString(KEY_ATIVO_FOCADO, "")?.trim().orEmpty()
-        return if (salvo.isNotEmpty()) salvo else fallback
+        if (salvo.isNotEmpty()) return salvo
+        // MainActivity persiste o foco em outra chave: ler como respaldo (nunca divergir).
+        val legado = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+            .getString("foco_ativo", "")?.trim().orEmpty()
+        return if (legado.isNotEmpty()) legado else fallback
     }
 
     private val BASES_STREAM_BINANCE = setOf(
@@ -134,6 +138,11 @@ object Mt5ProfitMarketSuiteBuilder {
             context.getSharedPreferences(PREFS_MERCADO, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_ATIVO_FOCADO, limpo)
+                .apply()
+            // Espelha na chave da MainActivity para a tela cheia nunca ficar com símbolo velho.
+            context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("foco_ativo", limpo)
                 .apply()
         }
     }
@@ -341,7 +350,7 @@ object Mt5ProfitMarketSuiteBuilder {
         // Histórico infinito: perto da borda esquerda, busca o lote anterior (1.000 velas) em background.
         chartView.onCarregarMaisHistoricoListener = { primeiroTsMs ->
             val appCtx = context.applicationContext
-            val sim = obterAtivoFocado(appCtx).ifBlank { "BTCUSD" }
+            val sim = chartView.simboloAtual().ifBlank { obterAtivoFocado(appCtx) }.ifBlank { "BTCUSD" }
             val tf = tfIdCanonico(
                 appCtx.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
                     .getString("tf_ativo", "1h") ?: "1h"
@@ -547,11 +556,13 @@ object Mt5ProfitMarketSuiteBuilder {
             ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(
                 context = context,
                 chartView = chartView,
-                simboloAtual = obterAtivoFocado(context),
+                // O símbolo real do gráfico é a fonte da verdade (prefs podem estar atrasadas).
+                simboloAtual = chartView.simboloAtual().ifBlank { obterAtivoFocado(context) },
                 onTrocarTimeframe = onTrocarTimeframe,
                 onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral() } },
                 onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
-                onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() }
+                onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() },
+                onSelecionarSimbolo = { sim -> onSelecionarAtivo(sim) }
             )
         })
         cardChart.addView(rowTopTools)

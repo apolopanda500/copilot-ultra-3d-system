@@ -535,7 +535,7 @@ object ResizablePaneAndSubIndicatorEngine {
             isFocusable = true
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(0, dp(context, 4), 0, dp(context, 4))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 34))
             contentDescription = "Área invisível para redimensionar o gráfico"
             tag = handleTag
         }
@@ -543,7 +543,7 @@ object ResizablePaneAndSubIndicatorEngine {
         val pillGrip = View(context).apply {
             isClickable = false
             isFocusable = false
-            alpha = 0f // invisível em repouso; brilho sutil só durante o arraste
+            alpha = 0.35f // visível em repouso para a alça ser descobrível; brilho total no arraste
             background = GradientDrawable().apply {
                 cornerRadius = dp(context, 6).toFloat()
                 setColor(Color.parseColor("#38BDF8"))
@@ -570,26 +570,34 @@ object ResizablePaneAndSubIndicatorEngine {
 
         var startRawY = 0f
         var startHeightPx = 0
+        var alturaAtualPx = 0
         val toque = { v: View, event: android.view.MotionEvent ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     travarPais(v, true)
                     startRawY = event.rawY
-                    startHeightPx = targetView.height.coerceAtLeast(dp(context, minDp))
-                    pillGrip.animate().alpha(0.65f).setDuration(90L).start()
+                    val alturaBase = targetView.height.takeIf { it > 0 }
+                        ?: targetView.layoutParams?.height?.takeIf { it > 0 }
+                        ?: dp(context, minDp)
+                    startHeightPx = alturaBase.coerceAtLeast(dp(context, minDp))
+                    alturaAtualPx = startHeightPx
+                    pillGrip.animate().alpha(0.9f).setDuration(90L).start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    travarPais(v, true)
                     val deltaPx = (event.rawY - startRawY).toInt()
                     val novaAlturaPx = (startHeightPx + deltaPx).coerceIn(dp(context, minDp), dp(context, maxDp))
+                    alturaAtualPx = novaAlturaPx
                     targetView.layoutParams = targetView.layoutParams.apply { height = novaAlturaPx }
                     targetView.requestLayout(); targetView.postInvalidate()
                     onRedimensionado?.invoke((novaAlturaPx / context.resources.displayMetrics.density).toInt())
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    pillGrip.animate().alpha(0f).setDuration(150L).start()
-                    val finalDp = (targetView.height / context.resources.displayMetrics.density).toInt()
+                    pillGrip.animate().alpha(0.35f).setDuration(150L).start()
+                    val basePx = if (alturaAtualPx > 0) alturaAtualPx else targetView.height
+                    val finalDp = (basePx / context.resources.displayMetrics.density).toInt()
                     salvarAlturaDp(context, chaveLayout, finalDp, minDp, maxDp)
                     travarPais(v, false)
                     true

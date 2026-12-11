@@ -187,7 +187,8 @@ private fun sp(v: Float) = v * d * 0.96f
     private val headerH get() = if (modoCabecalhoCompactoXm) dp(4f) else dp(62f)
     private val timeAxisH get() = dp(18f)
     private val axisW get() = dp(58f)
-    private val padLeft get() = dp(8f)
+    // Na tela cheia XM o dock lateral (38dp) flutua sobre o gráfico: desloca o desenho.
+    private val padLeft get() = dp(8f) + if (modoCabecalhoCompactoXm) dp(38f) else 0f
 
     // ---------------- Paints ----------------
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2141,6 +2142,10 @@ private fun sp(v: Float) = v * d * 0.96f
         perfilRealDensMax = 0.0
         perfilRealPocIdx = -1
         offsetXCandles = -8f
+        // Câmera nova para o novo ativo: sem isso, offset/zoom do símbolo anterior
+        // degenera a janela (ex.: só 2 velas visíveis após trocar na tela cheia).
+        usuarioNavegandoPassado = false
+        visibleCountFloat = 65f
         resetEscalaPreco()
         invalidate()
     }
@@ -2169,6 +2174,13 @@ private fun sp(v: Float) = v * d * 0.96f
     /** Atualiza último candle em tempo real com preço atual (sem refetch). */
     fun atualizarPrecoAoVivo(preco: Double) {
         if (closes.isEmpty() || preco <= 0.0) return
+        // Guarda anti-corrupção: tick de outro ativo (ex.: mid BTC do DOM num gráfico EURUSD)
+        // jamais pode reescrever o último candle com preço de outra escala.
+        val refClose = closes.lastOrNull() ?: 0.0
+        if (refClose > 0.0) {
+            val razao = preco / refClose
+            if (razao > 3.0 || razao < 0.34) return
+        }
         ultimoPrecoVivo = preco
         // Notifica boleta XM (VENDER/COMPRAR) a cada tick, sem recarregar a tela.
         val refAbertura = opens.firstOrNull() ?: preco
@@ -2307,7 +2319,12 @@ private fun sp(v: Float) = v * d * 0.96f
             visibleCountFloat = visibleCountFloat.coerceIn(minVis, maxVis)
         }
 
-        if (offsetXCandles == -8f) return // sentinela "Ao Vivo" (margem futura fixa)
+        if (offsetXCandles == -8f) {
+            // Sentinela "Ao Vivo" (margem futura fixa). Com série curta (todos os dados
+            // cabem na janela), a margem empurraria as velas para fora pela esquerda.
+            if (n.toFloat() <= visibleCountFloat * 1.5f) offsetXCandles = 0f
+            return
+        }
         val vis = visibleCountFloat.coerceIn(minVis, maxVis)
         val minOff = -(vis * 0.45f)
         val maxOff = (n - vis).coerceAtLeast(0f)
@@ -2613,10 +2630,14 @@ private fun sp(v: Float) = v * d * 0.96f
         // Blindagem de estado: NaN/Infinity de pinch/pan rápido nunca chega aos cálculos abaixo.
         val nTotalSeg = closes.size
         val maxVisSeg = max(12, nTotalSeg.coerceAtMost(500)).toFloat()
-        if (!visibleCountFloat.isFinite() || visibleCountFloat < 6f) {
-            visibleCountFloat = min(65, nTotalSeg).toFloat().coerceAtLeast(6f)
-        } else {
-            visibleCountFloat = visibleCountFloat.coerceIn(6f, maxVisSeg)
+        // Sem dados (ex.: logo após trocar de símbolo), NÃO encolher o zoom: o clamp
+        // temporário para <=12 nunca mais voltava e deformava a janela da série nova.
+        if (nTotalSeg > 0) {
+            if (!visibleCountFloat.isFinite() || visibleCountFloat < 6f) {
+                visibleCountFloat = min(65, nTotalSeg).toFloat().coerceAtLeast(6f)
+            } else {
+                visibleCountFloat = visibleCountFloat.coerceIn(6f, maxVisSeg)
+            }
         }
         if (!zoomVertical.isFinite() || zoomVertical <= 0.05f) zoomVertical = 1f
         else zoomVertical = zoomVertical.coerceIn(0.15f, 12f)
@@ -2719,7 +2740,9 @@ private fun sp(v: Float) = v * d * 0.96f
         fun yOf(v: Double) = topo + ((maxVal - v) / range) * precoH
 
         val chartW = (right - padLeft).coerceAtLeast(1f)
-        val slot = chartW / visibleCountFloat.coerceAtLeast(2f)
+        // Slot pela janela real (fim-inicio): com série curta, visibleCountFloat clampa
+        // para baixo e desalinhava velas x volume; a janela é a fonte única do desenho.
+        val slot = chartW / (fim - inicio).coerceAtLeast(2).toFloat()
         val nTotal = closes.size
         // Posição X exata (sub-pixel) da borda direita dos dados na tela:
         val xBordaDados = right + (offsetXCandles * slot)

@@ -175,10 +175,17 @@ object ChartFullscreenAndLiveNewsAddon {
                 chartView.postInvalidate(); chartView.invalidate()
             }
         },
-        onSincronizarAoSair: () -> Unit = {}
+        onSincronizarAoSair: () -> Unit = {},
+        onSelecionarSimbolo: (String) -> Unit = {}
     ) {
         // Proteção contra dupla abertura (dois toques rápidos no ⛶).
         if (dialogTelaCheiaAtivo?.isShowing == true) return
+
+        // Ativo em foco na Tela Cheia: nunca vazio. Se o chamador não passou símbolo,
+        // herda o que já está desenhado no gráfico (evita topo sem nome e gráfico "morto").
+        var simboloFs = chartView.simboloAtual().trim().ifBlank { simboloAtual.trim().uppercase() }
+        var forcarCandlesAgora = false
+        val simboloAberturaFs = simboloFs
 
         val parentOriginal = chartView.parent as? ViewGroup ?: return
         val indexOriginal = parentOriginal.indexOfChild(chartView)
@@ -189,7 +196,7 @@ object ChartFullscreenAndLiveNewsAddon {
         val mascoteEstavaVisivel = MascotOverlayService.instance != null
         runCatching { MascotOverlayService.instance?.atualizarVisibilidadePorAba(false) }
 
-        chartView.atualizarSimbolo(simboloAtual)
+        chartView.atualizarSimbolo(simboloFs)
         // false: Liquidações/Sinais/Display funcionam livremente (cada camada tem toggle próprio).
         chartView.modoTelaCheiaLimpa = false
         parentOriginal.removeView(chartView)
@@ -317,15 +324,15 @@ object ChartFullscreenAndLiveNewsAddon {
         }
         quickRow.addView(pill("⚡ Setup", Color.parseColor("#04101C"), verdeMt5) {
             val c = chartView.obterCandlesAtuais() // Triple(highs, lows, closes)
-            val msg = ChartInteractiveDrawingToolsEngine.criarSetupAutomatico(simboloAtual, c.first, c.second, c.third)
+            val msg = ChartInteractiveDrawingToolsEngine.criarSetupAutomatico(simboloFs, c.first, c.second, c.third)
             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             chartView.postInvalidate(); chartView.invalidate()
         })
-        quickRow.addView(pill("Cor", cianoAtivo, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloAtual); chartView.postInvalidate() })
-        quickRow.addView(pill("Espessura", Color.WHITE, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloAtual); chartView.postInvalidate() })
-        quickRow.addView(pill("Preço", Color.parseColor("#FACC15"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloAtual) { chartView.postInvalidate() } })
-        quickRow.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloAtual, 0.0); chartView.postInvalidate() })
-        quickRow.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) { ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloAtual); chartView.postInvalidate() })
+        quickRow.addView(pill("Cor", cianoAtivo, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.ciclarCorSelecionado(simboloFs); chartView.postInvalidate() })
+        quickRow.addView(pill("Espessura", Color.WHITE, Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.alternarEspessuraEstudoSelecionado(simboloFs); chartView.postInvalidate() })
+        quickRow.addView(pill("Preço", Color.parseColor("#FACC15"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.abrirEditorPrecoExato(context, simboloFs) { chartView.postInvalidate() } })
+        quickRow.addView(pill("Duplicar", Color.parseColor("#38BDF8"), Color.parseColor("#111827")) { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(simboloFs, 0.0); chartView.postInvalidate() })
+        quickRow.addView(pill("Excluir", Color.WHITE, Color.parseColor("#DC2626")) { ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(simboloFs); chartView.postInvalidate() })
         val quickScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(quickRow)
@@ -366,7 +373,7 @@ object ChartFullscreenAndLiveNewsAddon {
         val workspaceXm = XmGlobalChartWorkspaceBuilder.criarWorkspaceXmGlobal(
             context = context,
             chartView = chartView,
-            simboloAtual = simboloAtual,
+            simboloAtual = simboloFs,
             timeframeAtual = rotuloAtualFs,
             onSelecionarTimeframe = { tf -> runCatching { onTrocarTimeframe(tf) } },
             onAbrirIndicadores = { onAbrirIndicadores() },
@@ -374,7 +381,7 @@ object ChartFullscreenAndLiveNewsAddon {
                 val ladoTxt = if (isCompra) "COMPRA" else "VENDA"
                 android.app.AlertDialog.Builder(context)
                     .setTitle("Confirmar ordem — $ladoTxt")
-                    .setMessage("$ladoTxt a mercado em $simboloAtual?\n\nA execução real exige conexão com a plataforma ativa. Nada será enviado agora.")
+                    .setMessage("$ladoTxt a mercado em $simboloFs?\n\nA execução real exige conexão com a plataforma ativa. Nada será enviado agora.")
                     .setPositiveButton("Confirmar") { _, _ ->
                         android.widget.Toast.makeText(context, "Ordem simulada registrada (sem envio).", android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -384,7 +391,13 @@ object ChartFullscreenAndLiveNewsAddon {
             onAbrirCopilot = {
                 copilotPanel.visibility = if (copilotPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             },
-            onAlternarTelaCheia = { dialog.dismiss() }
+            onAlternarTelaCheia = { dialog.dismiss() },
+            onTrocarSimbolo = { novo ->
+                simboloFs = novo.trim().uppercase()
+                chartView.atualizarSimbolo(simboloFs)
+                forcarCandlesAgora = true
+                chartView.postInvalidate(); chartView.invalidate()
+            }
         )
 
         chartView.elevation = 0f
@@ -406,26 +419,34 @@ object ChartFullscreenAndLiveNewsAddon {
                     context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
                         .getString("tf_ativo", "1h") ?: "1h"
                 )
-                val precisaCandles = (agora - ultimoRefreshCandlesMs) >= 6_000L
+                val precisaCandles = forcarCandlesAgora || (agora - ultimoRefreshCandlesMs) >= 6_000L
                 if (precisaCandles) ultimoRefreshCandlesMs = agora
+                forcarCandlesAgora = false
 
                 // Tick imediato do mid real do DOM (sem rede) quando o stream está ativo.
+                // Guarda de escala: mid de referência (BTC no DOM de forex) nunca entra no gráfico.
                 val mid = InstitutionalOrderflowTerminalEngine.precoMidDom
-                if (mid > 0.0) runCatching { chartView.atualizarPrecoAoVivo(mid) }
+                if (mid > 0.0) {
+                    val ultimoClose = chartView.obterCandlesAtuais().third.lastOrNull() ?: 0.0
+                    val razaoMid = if (ultimoClose > 0.0) mid / ultimoClose else 0.0
+                    if (ultimoClose <= 0.0 || razaoMid in 0.5..2.0) {
+                        runCatching { chartView.atualizarPrecoAoVivo(mid) }
+                    }
+                }
 
                 Thread {
                     val candles = if (precisaCandles) {
                         runCatching {
-                            MarketData.fetchCandles(simboloAtual, tfAtivo, force = true, context = context.applicationContext)
+                            MarketData.fetchCandles(simboloFs, tfAtivo, force = true, context = context.applicationContext)
                         }.getOrNull()?.takeIf { it.valido }
                             ?: runCatching {
-                                MarketData.fetchCandles(simboloAtual, tfAtivo, force = false, context = context.applicationContext)
+                                MarketData.fetchCandles(simboloFs, tfAtivo, force = false, context = context.applicationContext)
                             }.getOrNull()?.takeIf { it.valido }
                     } else null
                     val quote = if (candles == null && mid <= 0.0) {
                         val yahooSym = MarketData.UNIVERSO.values.flatten()
-                            .firstOrNull { it.first.equals(simboloAtual, true) }?.second ?: simboloAtual
-                        runCatching { MarketData.fetchQuoteCustom(simboloAtual, yahooSym) }.getOrNull()
+                            .firstOrNull { it.first.equals(simboloFs, true) }?.second ?: simboloFs
+                        runCatching { MarketData.fetchQuoteCustom(simboloFs, yahooSym) }.getOrNull()
                     } else null
 
                     chartView.post {
@@ -438,6 +459,10 @@ object ChartFullscreenAndLiveNewsAddon {
                                 candles.open, candles.high, candles.low, candles.close,
                                 candles.volume, candles.times, candles.fonte, rotulo
                             )
+                            // Notifica HUD/listeners com o fechamento atual (escala do símbolo vigente).
+                            candles.close.lastOrNull()?.let { ultimo ->
+                                runCatching { chartView.atualizarPrecoAoVivo(ultimo) }
+                            }
                         } else if (quote != null && quote.preco > 0.0) {
                             chartView.atualizarPrecoAoVivo(quote.preco)
                         }
@@ -503,6 +528,11 @@ object ChartFullscreenAndLiveNewsAddon {
             chartView.invalidarCacheCalorLateral()
             if (mascoteEstavaVisivel) {
                 runCatching { MascotOverlayService.instance?.atualizarVisibilidadePorAba(true) }
+            }
+            // Voltou com outro ativo: persiste o foco e avisa quem chamou (aba reconstrói com o novo símbolo).
+            if (simboloFs.isNotBlank() && !simboloFs.equals(simboloAberturaFs, ignoreCase = true)) {
+                runCatching { Mt5ProfitMarketSuiteBuilder.salvarAtivoFocado(context, simboloFs) }
+                runCatching { onSelecionarSimbolo(simboloFs) }
             }
             runCatching { onSincronizarAoSair() }
         }

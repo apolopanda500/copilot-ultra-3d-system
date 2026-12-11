@@ -41,6 +41,7 @@ object XmGlobalChartWorkspaceBuilder {
         onAbrirIndicadores: () -> Unit,
         onOrdemRapida: (isCompra: Boolean) -> Unit,
         onAbrirCopilot: () -> Unit = {},
+        onTrocarSimbolo: (String) -> Unit = {},
         onAlternarTelaCheia: () -> Unit
     ): LinearLayout {
         chartView.modoCabecalhoCompactoXm = true
@@ -105,12 +106,30 @@ object XmGlobalChartWorkspaceBuilder {
                 setOnClickListener { onClick(it) }
             }
 
+        var txtPrecoVender: TextView? = null
+        var txtPrecoComprar: TextView? = null
+
         val txtAtivo = TextView(context).apply {
-            text = simboloAtual
+            text = "$simboloAtual ▾"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             setPadding(dp(context, 4), 0, dp(context, 4), 0)
+        }
+        // Seletor de ativo dentro da tela cheia (troca carrega velas reais do novo símbolo).
+        txtAtivo.setOnClickListener {
+            val simbolos = com.seuprojeto.copilot.MarketData.UNIVERSO.values.flatten().map { it.first }.distinct()
+            android.app.AlertDialog.Builder(context)
+                .setTitle("Ativo")
+                .setItems(simbolos.toTypedArray()) { _, idx ->
+                    txtAtivo.text = "${simbolos[idx]} ▾"
+                    // HUD volta a "--" até o primeiro tick/candle do novo ativo (sem preço velho).
+                    txtPrecoVender?.text = "--"
+                    txtPrecoComprar?.text = "--"
+                    onTrocarSimbolo(simbolos[idx])
+                }
+                .setNegativeButton("Fechar", null)
+                .show()
         }
         topBar.addView(txtAtivo)
         topBar.addView(divisorVertical())
@@ -185,7 +204,11 @@ object XmGlobalChartWorkspaceBuilder {
         // removeView seguro: na tela cheia o mesmo chartView pode vir de outro container.
         (chartView.parent as? android.view.ViewGroup)?.removeView(chartView)
         val chartHostFs = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            // FrameLayout ignora peso: altura 0 colapsava o gráfico na tela cheia.
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
         chartHostFs.addView(chartView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -206,9 +229,6 @@ object XmGlobalChartWorkspaceBuilder {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 44), dp(context, 30), 0, 0) // respeita dock + cabeçalho compacto (24dp)
         }
-
-        var txtPrecoVender: TextView? = null
-        var txtPrecoComprar: TextView? = null
 
         fun criarCaixaOrdem(titulo: String, corBg: Int, isCompra: Boolean): LinearLayout =
             LinearLayout(context).apply {
