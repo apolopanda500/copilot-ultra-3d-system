@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -599,17 +600,44 @@ object Mt5ProfitMarketSuiteBuilder {
             orientation = LinearLayout.HORIZONTAL
         }
         val tfViews = mutableListOf<TextView>()
-        // Centraliza o chip do timeframe ativo. A aba Mercado nasce oculta (GONE),
-        // então width==0 até o primeiro layout real.
-        fun centralizarTfAtivo() {
+        // Centralização inicial ÚNICA (sem animação). O desenho antigo chamava
+        // centralizarTfAtivo() em todo pintarTfs() (post + postDelayed 350ms) e em
+        // todo layout: esse scroll automático disputava com o dedo e fazia o toque
+        // no 1D cair no chip vizinho quando o scroll deslocava antes do ACTION_UP.
+        var centralizarRunnable: Runnable? = null
+        scrollTfs.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                centralizarRunnable?.let { scrollTfs.removeCallbacks(it) }
+            }
+            false
+        }
+        fun centralizarTfInicialApenasUmaVez() {
             val alvo = tfViews.firstOrNull {
                 tfIdCanonico(it.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
             } ?: return
-            if (alvo.width <= 0 || scrollTfs.width <= 0) return
-            val maxScroll = (rowTfs.width - scrollTfs.width).coerceAtLeast(0)
-            val destino = (alvo.left + alvo.width / 2 - scrollTfs.width / 2).coerceIn(0, maxScroll)
-            scrollTfs.scrollTo(destino, 0)
+            centralizarRunnable?.let { scrollTfs.removeCallbacks(it) }
+            val r = Runnable {
+                if (!scrollTfs.isAttachedToWindow) return@Runnable
+                if (alvo.width <= 0 || scrollTfs.width <= 0) return@Runnable
+                val maxScroll = (rowTfs.width - scrollTfs.width).coerceAtLeast(0)
+                val alvoX = (alvo.left - (scrollTfs.width - alvo.width) / 2).coerceIn(0, maxScroll)
+                scrollTfs.scrollTo(alvoX, 0)
+            }
+            centralizarRunnable = r
+            scrollTfs.post(r)
         }
+        // A aba Mercado nasce oculta (GONE): width==0 até o 1º layout real. Listener
+        // de UMA vez centraliza nesse primeiro layout e se remove — nunca mais
+        // recentraliza durante toque/clique do usuário.
+        var listenerLayoutInicial: View.OnLayoutChangeListener? = null
+        listenerLayoutInicial = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (scrollTfs.width > 0) {
+                listenerLayoutInicial?.let { scrollTfs.removeOnLayoutChangeListener(it) }
+                listenerLayoutInicial = null
+                centralizarTfInicialApenasUmaVez()
+            }
+        }
+        scrollTfs.addOnLayoutChangeListener(listenerLayoutInicial!!)
         fun pintarTfs() {
             tfViews.forEach { tv ->
                 val sel = tfIdCanonico(tv.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
@@ -620,14 +648,8 @@ object Mt5ProfitMarketSuiteBuilder {
                     setStroke(1, if (sel) Color.parseColor("#38BDF8") else AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
             }
-            // O timeframe ativo (ex.: 1D) pode estar fora da área visível na rolagem
-            // horizontal; sem isto nenhum chip aparece selecionado e o usuário não
-            // entende em que período está.
-            scrollTfs.post { centralizarTfAtivo() }
-            scrollTfs.postDelayed({ centralizarTfAtivo() }, 350)
-        }
-        scrollTfs.addOnLayoutChangeListener { _, _, _, right, bottom, oldRight, oldBottom, _, _ ->
-            if (right - oldRight != 0 || bottom - oldBottom != 0) centralizarTfAtivo()
+            // Sem post/postDelayed de centralização aqui: o chip tocado já está
+            // visível; deslocar o scroll após o clique era a causa do pulo.
         }
         for (tfId in listOf("1m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "12h", "1d", "1w", "1mo")) {
             val lbl = tfLabel(tfId)
@@ -637,8 +659,9 @@ object Mt5ProfitMarketSuiteBuilder {
                 textSize = 10.5f
                 gravity = Gravity.CENTER
                 maxLines = 1
+                minWidth = dp(context, 42)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                setPadding(dp(context, 11), dp(context, 6), dp(context, 11), dp(context, 6))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -657,7 +680,7 @@ object Mt5ProfitMarketSuiteBuilder {
         scrollTfs.addView(rowTfs)
         cardChart.addView(scrollTfs)
         scrollTfs.scrollTo(0, 0)
-        scrollTfs.post { centralizarTfAtivo() }
+        centralizarTfInicialApenasUmaVez()
 
         // Barra unificada estilo XM/MEXC (compacta, sem fila gigante de 23 botões soltos)
         run {

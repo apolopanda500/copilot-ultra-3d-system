@@ -159,6 +159,7 @@ object XmGlobalChartWorkspaceBuilder {
         topBar.addView(botaoToolbar("ƒx Indicadores") {
             MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) {
                 chartView.invalidarCacheCalorLateral()
+                chartView.postInvalidate(); chartView.invalidate()
             }
         })
         topBar.addView(divisorVertical())
@@ -501,9 +502,9 @@ object XmGlobalChartWorkspaceBuilder {
             setPadding(0, dp(context, 6), 0, dp(context, 6))
         }
         val grupos = listOf(
-            "MINUTOS" to listOf("1m" to "1 minuto", "5m" to "5 minutos", "15m" to "15 minutos", "30m" to "30 minutos"),
-            "HORAS" to listOf("1H" to "1 hora", "4H" to "4 horas"),
-            "DIAS" to listOf("1D" to "1 dia", "1W" to "1 semana", "1M" to "1 mês")
+            "MINUTOS" to listOf("1m" to "1 minuto", "5m" to "5 minutos", "10m" to "10 minutos", "15m" to "15 minutos", "30m" to "30 minutos"),
+            "HORAS" to listOf("1H" to "1 hora", "2H" to "2 horas", "4H" to "4 horas", "12H" to "12 horas"),
+            "DIAS" to listOf("1D" to "1 dia", "1Sem" to "1 semana", "1Mês" to "1 mês")
         )
         var popup: PopupWindow? = null
         for ((tituloGrupo, itens) in grupos) {
@@ -611,6 +612,7 @@ object XmGlobalChartWorkspaceBuilder {
                 { ativo ->
                     chartView.mostrarCalorLateral = ativo
                     chartView.invalidarCacheCalorLateral()
+                    chartView.postInvalidate(); chartView.invalidate()
                 }
             ),
             ItemDisplay(
@@ -619,6 +621,7 @@ object XmGlobalChartWorkspaceBuilder {
                 { ativo ->
                     TradingViewProWorkspaceEngine.setLiquidacoesAtivo(ativo)
                     chartView.invalidarCacheCalorLateral()
+                    chartView.postInvalidate(); chartView.invalidate()
                 }
             )
         )

@@ -282,15 +282,15 @@ object MarketData {
         Timeframe("4h", "4H", "60m", "2y", "4h", 4),
         Timeframe("12h", "12H", "60m", "2y", "12h", 12),  // 12x1H = 12H
         Timeframe("1d", "1D", "1d", "10y", "1d"),
-        Timeframe("1w", "1S", "1wk", "max", "1w"),
-        Timeframe("1mo", "1M", "1mo", "max", "1M")        // Mensal
+        Timeframe("1w", "1Sem", "1wk", "max", "1w"),
+        Timeframe("1mo", "1Mês", "1mo", "max", "1M")        // Mensal
     )
 
     fun timeframe(id: String): Timeframe {
         val raw = id.trim()
         val low = raw.lowercase()
         val norm = when {
-            low == "1mo" || raw == "1M" || low == "mensal" || low == "monthly" -> "1mo"
+            low == "1mo" || raw == "1M" || low == "1mês" || low == "1mes" || low == "mensal" || low == "monthly" -> "1mo"
             low == "1s" || low == "1sem" || low == "1w" || low == "semanal" -> "1w"
             low == "12h" -> "12h"
             low == "4h" -> "4h"
