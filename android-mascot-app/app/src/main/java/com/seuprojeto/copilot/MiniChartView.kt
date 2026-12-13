@@ -1437,13 +1437,15 @@ private fun sp(v: Float) = v * d * 0.96f
         }
 
         val volSum = if (volumes.isEmpty()) 0.0 else volumes.sumOf { if (it.isFinite()) it else 0.0 }
-        val hiMax = highs.maxOrNull() ?: 0.0
-        val loMin = lows.minOrNull() ?: 0.0
+        val iniVisivel = lastInicio.coerceIn(0, (closes.size - 2).coerceAtLeast(0))
+        val fimVisivel = if (lastFimDados in (iniVisivel + 2)..closes.size) lastFimDados else closes.size
+        val hiMax = highs.subList(iniVisivel, fimVisivel).maxOrNull() ?: 0.0
+        val loMin = lows.subList(iniVisivel, fimVisivel).minOrNull() ?: 0.0
         val isLightTheme = runCatching {
             com.seuprojeto.copilot.ui.design.AppGlobalThemeEngine.obterTemaAtual(context).isLight
         }.getOrDefault(false)
         val chaveDados = "${symbol}_${closes.size}_${closes.lastOrNull()}_${hiMax}_${loMin}_${volSum}_${closes.lastIndex}_liq:$liqAtiva" +
-            "_visibleCount:$visibleCount _light:$isLightTheme"
+            "_visibleCount:$visibleCount _jan:$iniVisivel-$fimVisivel _light:$isLightTheme"
 
         val agora = System.currentTimeMillis()
         if (chaveDados == perfilRealChave && perfilRealCache.isNotEmpty()) return
@@ -1463,8 +1465,10 @@ private fun sp(v: Float) = v * d * 0.96f
         val somaCompra = DoubleArray(numBins)
         val somaVenda = DoubleArray(numBins)
 
-        // 1. Volume-at-price real sobre TODAS as velas carregadas (não só as visíveis).
-        for (i in closes.indices) {
+        // 1. Volume-at-price real APENAS sobre a janela visível: somar todas as velas
+        // carregadas projetava o volume de fora da tela nas bordas (bins 0/95 inchados)
+        // e deslocava o POC para uma faixa arbitrária.
+        for (i in iniVisivel until fimVisivel) {
             val lo = lows.getOrNull(i) ?: closes[i]
             val hi = highs.getOrNull(i) ?: closes[i]
             val precoRef = closes[i].coerceAtLeast(1.0)
@@ -2151,6 +2155,15 @@ private fun sp(v: Float) = v * d * 0.96f
         // degenera a janela (ex.: só 2 velas visíveis após trocar na tela cheia).
         usuarioNavegandoPassado = false
         visibleCountFloat = 65f
+        // Setup/simulação do mascote pertence ao ativo anterior: limpar evita overlay
+        // com preços fora de escala no novo ativo.
+        setupMascoteAtivo = null
+        simulacaoMascoteAtiva = false
+        cenarioSimulacao = null
+        operacaoAoVivoAtiva = false
+        faseOperacaoAtual = null
+        removeCallbacks(loopSimulacao)
+        removeCallbacks(loopOperacao)
         resetEscalaPreco()
         invalidate()
     }
@@ -2184,9 +2197,11 @@ private fun sp(v: Float) = v * d * 0.96f
         val refClose = closes.lastOrNull() ?: 0.0
         if (refClose > 0.0) {
             val razao = preco / refClose
-            // 1,5x já é absurdo para um único tick; 3,0x deixava passar troca de
-            // ativo (EURUSD 1,07 -> NZDUSD 0,59) e criava candle-pico no gráfico.
-            if (razao > 1.5 || razao < 0.67) return
+            // Guarda anti-corrupção: tick de outro ativo (ex.: mid BTC do DOM num
+            // gráfico EURUSD) jamais pode reescrever o último candle com preço de
+            // outra escala. Variação real de um único tick é sempre < 1%, então
+            // 0,9–1,1 rejeita troca de ativo sem descartar movimento legítimo.
+            if (razao > 1.1 || razao < 0.9) return
         }
         ultimoPrecoVivo = preco
         // Notifica boleta XM (VENDER/COMPRAR) a cada tick, sem recarregar a tela.
@@ -2703,8 +2718,22 @@ private fun sp(v: Float) = v * d * 0.96f
 
         // Auto-fit vertical: calcula min/max APENAS sobre as velas visíveis para que
         // o pan horizontal nunca faça os candles fugirem da tela.
-        val autoMin = lows.subList(inicioDados, fimDados).min()
-        val autoMax = highs.subList(inicioDados, fimDados).max()
+        // Percentil 3/97 em vez de mínimo/máximo absoluto: um único candle corrompido
+        // (wick de 70.000 num BTC de 47.900) esticava o eixo inteiro e esmagava as velas.
+        val lowsVisiveis = lows.subList(inicioDados, fimDados).sorted()
+        val highsVisiveis = highs.subList(inicioDados, fimDados).sorted()
+        fun percentil(ordenados: List<Double>, p: Double): Double =
+            ordenados[((ordenados.size - 1) * p).toInt().coerceIn(0, ordenados.size - 1)]
+        var autoMin = percentil(lowsVisiveis, 0.03)
+        var autoMax = percentil(highsVisiveis, 0.97)
+        // O candle em foco sempre entra na janela (nunca some atrás do recorte).
+        val fechoVisivel = closes[(fimDados - 1).coerceIn(inicioDados, fimDados - 1)]
+        autoMin = minOf(autoMin, fechoVisivel)
+        autoMax = maxOf(autoMax, fechoVisivel)
+        if (!autoMin.isFinite() || !autoMax.isFinite() || autoMax <= autoMin) {
+            autoMin = lows.subList(inicioDados, fimDados).min()
+            autoMax = highs.subList(inicioDados, fimDados).max()
+        }
         val autoRange = max(0.0000001, autoMax - autoMin)
         val visMid = (autoMax + autoMin) * 0.5
         val visHalf = (autoRange * 0.56) /
@@ -3469,6 +3498,18 @@ private fun sp(v: Float) = v * d * 0.96f
                 smallPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 var yLinha = yBaseArvore + dp(9f)
                 var maxLargArvore = dp(90f)
+                val larguraArvoreMax = (right - axisW - xArvore - dp(6f)).coerceAtLeast(dp(60f))
+                fun desenharLinhaArvore(txt: String, cor: Int) {
+                    smallPaint.color = cor
+                    val original = smallPaint.textSize
+                    val medida = smallPaint.measureText(txt)
+                    if (medida > larguraArvoreMax && medida > 0f) {
+                        smallPaint.textSize = (original * (larguraArvoreMax / medida)).coerceAtLeast(sp(5.4f))
+                    }
+                    canvas.drawText(txt, xArvore, yLinha, smallPaint)
+                    maxLargArvore = max(maxLargArvore, smallPaint.measureText(txt) + dp(12f))
+                    smallPaint.textSize = original
+                }
 
                 if (!legendaArvoreExpandida) {
                     val resumo = buildString {
@@ -3489,14 +3530,13 @@ private fun sp(v: Float) = v * d * 0.96f
                         val e21 = if (ema21On) emaCached(perEma[1]).getOrElse(foco) { closes[foco] } else null
                         val e200 = if (ema200On) emaCached(perEma[2]).getOrElse(foco) { closes[foco] } else null
                         val txtEma = buildString {
-                            append("$seta EMA ")
+                            append("$seta ")
                             if (e9 != null) append("EMA${perEma[0]}:${fmtPrice(e9)}  ")
                             if (e21 != null) append("EMA${perEma[1]}:${fmtPrice(e21)}  ")
                             if (e200 != null) append("EMA${perEma[2]}:${fmtPrice(e200)}")
                         }.trim()
                         smallPaint.color = if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#FACC15")
-                        canvas.drawText(txtEma, xArvore, yLinha, smallPaint)
-                        maxLargArvore = max(maxLargArvore, smallPaint.measureText(txtEma) + dp(12f))
+                        desenharLinhaArvore(txtEma, if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#FACC15"))
                         yLinha += dp(12f)
                     }
                     if (temVolume && volumes.isNotEmpty()) {
@@ -3507,10 +3547,8 @@ private fun sp(v: Float) = v * d * 0.96f
                             for (k in ini..foco) s += volumes.getOrElse(k) { 0.0 }
                             return s / (foco - ini + 1).coerceAtLeast(1)
                         }
-                        val txtVol = "$seta VOL:${fmtVolume(vFoco)}  MA(5):${fmtVolume(mediaVol(5))}  MA(10):${fmtVolume(mediaVol(10))}  MA(20):${fmtVolume(mediaVol(20))}"
-                        smallPaint.color = if (isLightAxis) Color.parseColor("#6D28D9") else Color.parseColor("#A855F7")
-                        canvas.drawText(txtVol, xArvore, yLinha, smallPaint)
-                        maxLargArvore = max(maxLargArvore, smallPaint.measureText(txtVol) + dp(12f))
+                        val txtVol = "$seta VOL:${fmtVolume(vFoco)}  MA20:${fmtVolume(mediaVol(20))}"
+                        desenharLinhaArvore(txtVol, if (isLightAxis) Color.parseColor("#6D28D9") else Color.parseColor("#A855F7"))
                         yLinha += dp(6f)
                     }
                     legendaArvoreRect.set(xArvore - dp(4f), yBaseArvore, xArvore + maxLargArvore, yLinha)
@@ -3523,37 +3561,11 @@ private fun sp(v: Float) = v * d * 0.96f
             }
         }
 
-        // ---------------- Legenda EMA (toque liga/desliga) ----------------
-        // No modo compacto XM a linha única substitui legenda/chips para não colidir.
+        // ---------------- Legenda EMA do topo direito removida ----------------
+        // Era duplicada: a árvore de indicadores (topo esquerdo) já mostra EMA9/EMA21
+        // com valores, e esta segunda legenda colidia com a etiqueta de preço vivo.
+        legendaEmaRect.setEmpty()
         if (!modoCabecalhoCompactoXm) {
-        // Amostra de cor + rótulo de cada média, medida na ordem para nunca sobrepor o texto.
-        val marcaW = dp(7f)
-        val gapMarca = dp(4f)
-        val gapEntre = dp(12f)
-        val label9 = "EMA9"
-        val label21 = "EMA21"
-        val w20 = smallPaint.measureText(label9)
-        val w100 = smallPaint.measureText(label21)
-        val totalLargura = marcaW + gapMarca + w20 + gapEntre + marcaW + gapMarca + w100
-        val legendaX = right - totalLargura - dp(8f)
-        legendaEmaRect.set(legendaX - dp(6f), topo + dp(1f), right, topo + dp(17f))
-
-        fun marcaEma(x: Float, cor: Int) {
-            tagBgPaint.color = cor
-            rectTmp.set(x, topo + dp(4f), x + marcaW, topo + dp(11f))
-            canvas.drawRoundRect(rectTmp, dp(2f), dp(2f), tagBgPaint)
-        }
-
-        val emaAtivaUi = runCatching { com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_9") || com.seuprojeto.copilot.ui.design.TradingViewProWorkspaceEngine.isIndicadorAtivo("EMA_21") }.getOrDefault(mostrarMedias)
-        smallPaint.color = if (emaAtivaUi) (if (isLightAxis) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")) else (if (isLightAxis) Color.parseColor("#64748B") else Color.parseColor("#475569"))
-        marcaEma(legendaX, if (emaAtivaUi) (if (isLightAxis) Color.parseColor("#B45309") else Color.parseColor("#F59E0B")) else Color.parseColor("#6B5A34"))
-        canvas.drawText(label9, legendaX + marcaW + gapMarca, topo + dp(12f), smallPaint)
-
-        val x21 = legendaX + marcaW + gapMarca + w20 + gapEntre
-        marcaEma(x21, if (emaAtivaUi) Color.parseColor("#A78BFA") else Color.parseColor("#5B5279"))
-        canvas.drawText(label21, x21 + marcaW + gapMarca, topo + dp(12f), smallPaint)
-
-        smallPaint.color = if (isLightAxis) Color.parseColor("#334155") else Color.parseColor("#9FB0C7")
 
         // ---------------- Chip AUTO da escala de preço (barra superior, longe do eixo) ----------------
         // Fica no cabeçalho à direita, antes da coluna de preço, para nunca

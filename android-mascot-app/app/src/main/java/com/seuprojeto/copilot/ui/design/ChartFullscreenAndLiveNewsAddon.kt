@@ -171,6 +171,7 @@ object ChartFullscreenAndLiveNewsAddon {
         onAbrirIndicadores: () -> Unit = {
             MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) {
                 chartView.invalidarCacheCalorLateral()
+                chartView.postInvalidate(); chartView.invalidate()
             }
         },
         onAbrirScripts: () -> Unit = {
@@ -279,11 +280,11 @@ object ChartFullscreenAndLiveNewsAddon {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             setBackgroundColor(bgBarra)
-            setPadding(dp(context, 6), dp(context, 4), dp(context, 6), dp(context, 4))
+            setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
             layoutParams = FrameLayout.LayoutParams(
-                dp(context, 250),
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.END
+                dp(context, 300),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.TOP
             ).apply { topMargin = dp(context, 48) }
             elevation = dp(context, 8).toFloat()
         }
@@ -292,7 +293,7 @@ object ChartFullscreenAndLiveNewsAddon {
             gravity = Gravity.CENTER_VERTICAL
         }
         val inputCmd = android.widget.EditText(context).apply {
-            hint = "Ex: ema(50) / hline(47800) / limpar"
+            hint = "ema(50) · hline(47800) · limpar"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#94A3B8"))
             textSize = 12f
@@ -318,6 +319,28 @@ object ChartFullscreenAndLiveNewsAddon {
         }
         cmdRow.addView(inputCmd)
         cmdRow.addView(btnAplicarCmd)
+        val copilotHead = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(context, 6))
+        }
+        copilotHead.addView(TextView(context).apply {
+            text = "Copilot IA"
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        copilotHead.addView(pill("✕", Color.WHITE, Color.parseColor("#DC2626")) {
+            copilotPanel.visibility = View.GONE
+        })
+        copilotPanel.addView(copilotHead)
+        copilotPanel.addView(TextView(context).apply {
+            text = "Digite um comando e toque Aplicar: ema(50), hline(47800) ou limpar."
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, dp(context, 6))
+        })
         copilotPanel.addView(cmdRow)
 
         val quickRow = LinearLayout(context).apply {
@@ -378,7 +401,18 @@ object ChartFullscreenAndLiveNewsAddon {
             chartView = chartView,
             simboloAtual = simboloFs,
             timeframeAtual = rotuloAtualFs,
-            onSelecionarTimeframe = { tf -> runCatching { onTrocarTimeframe(tf) } },
+            onSelecionarTimeframe = { tf ->
+                // Salva TF e força reload local. NÃO chama o callback externo aqui porque
+                // no Mercado ele reconstrói a aba inteira (cria outro chartView) e
+                // dessincroniza o fullscreen que está segurando este chartView.
+                runCatching {
+                    val tfId = MarketData.timeframeIdCanonico(tf)
+                    context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
+                        .edit().putString("tf_ativo", tfId).apply()
+                }
+                forcarCandlesAgora = true
+                chartView.postInvalidate(); chartView.invalidate()
+            },
             onAbrirIndicadores = { onAbrirIndicadores() },
             onOrdemRapida = { isCompra ->
                 val ladoTxt = if (isCompra) "COMPRA" else "VENDA"

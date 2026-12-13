@@ -40,7 +40,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val raw = tf.trim()
         val low = raw.lowercase()
         return when {
-            low == "1mo" || raw == "1M" || low == "mensal" -> "1mo"
+            low == "1mo" || raw == "1M" || low == "1mês" || low == "1mes" || low == "mensal" -> "1mo"
             low == "1s" || low == "1sem" || low == "1w" -> "1w"
             low == "12h" -> "12h"
             low == "4h" -> "4h"
@@ -58,7 +58,7 @@ object Mt5ProfitMarketSuiteBuilder {
     private fun tfLabel(tfId: String): String = when (tfIdCanonico(tfId)) {
         "1m" -> "1m"; "5m" -> "5m"; "10m" -> "10m"; "15m" -> "15m"; "30m" -> "30m"
         "1h" -> "1H"; "2h" -> "2H"; "4h" -> "4H"; "12h" -> "12H"
-        "1d" -> "1D"; "1w" -> "1S"; "1mo" -> "1M"
+        "1d" -> "1D"; "1w" -> "1Sem"; "1mo" -> "1Mês"
         else -> tfId
     }
     private var formatoAtual = "Candles"
@@ -466,14 +466,16 @@ object Mt5ProfitMarketSuiteBuilder {
                 })
                 return
             }
-            val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; isSaveEnabled = false }
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, 0, dp(context, 12), 0)
             }
             for ((chave, rotulo) in lista) {
+                // Rótulo curto: "EMA 9 (Média Rápida)" estourava o painel e cortava os chips vizinhos.
+                val rotuloCurto = rotulo.substringBefore(" (").trim().take(30)
                 val chip = TextView(context).apply {
-                    text = "$rotulo  ✕"
+                    text = "$rotuloCurto  ✕"
                     textSize = 9.5f
                     AppGlobalThemeEngine.estilizarBotaoPadrao(context, this, AppGlobalThemeEngine.EstiloBotaoApp.SECUNDARIO)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, dp(context, 4), 0) }
@@ -497,9 +499,15 @@ object Mt5ProfitMarketSuiteBuilder {
         }
         atualizarPainelCamadas()
         val rowTopTools = LinearLayout(context).apply {
+            // Vertical: título em largura cheia na 1ª linha, pills na 2ª. Na horizontal
+            // o título (símbolo · TF · relógio · fonte) era espremido em coluna estreita.
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(context, 6))
+        }
+        val rowPillsTop = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(context, 6))
+            setPadding(0, dp(context, 2), 0, 0)
         }
 
         val txtAtivoHead = TextView(context).apply {
@@ -509,7 +517,7 @@ object Mt5ProfitMarketSuiteBuilder {
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         refTituloAtivo = WeakReference(txtAtivoHead)
 
@@ -536,17 +544,17 @@ object Mt5ProfitMarketSuiteBuilder {
 
         // Barras reutilizadas/recarregadas começam vazias para não repetir controles.
         rowTopTools.removeAllViews()
+        rowPillsTop.removeAllViews()
         rowTopTools.addView(txtAtivoHead)
-        // Ferramentas de desenho já vivem na barra unificada (Cursor/Linhas/Fibo/Ordem):
-        // não repetir um pill extra de "Ferramentas" acima do gráfico.
-        // Indicadores: apenas o chip "ƒx Indicadores" da barra unificada (sem duplicar botão).
-        rowTopTools.addView(pillAcao("Script", "#38BDF8") {
+        rowTopTools.addView(rowPillsTop)
+        // Pills de ação na segunda linha; o título ocupa a largura cheia acima.
+        rowPillsTop.addView(pillAcao("Script", "#38BDF8") {
             ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { msg ->
                 chartView.postInvalidate()
                 onFeedbackStatus(msg)
             }
         })
-        rowTopTools.addView(pillAcao("Tema", "#CBD5E1") {
+        rowPillsTop.addView(pillAcao("Tema", "#CBD5E1") {
             val temas = TemaGraficoTv.values()
             val nomes = temas.map { it.nome }.toTypedArray()
             android.app.AlertDialog.Builder(context)
@@ -558,14 +566,20 @@ object Mt5ProfitMarketSuiteBuilder {
                 .setNegativeButton("Fechar", null)
                 .show()
         })
-        rowTopTools.addView(pillAcao("⛶", "#00E676") {
+        rowPillsTop.addView(pillAcao("Ferramentas", "#F59E0B") {
+            // Painel avançado (linhas/simulação/paper/limpar) era código morto: nenhum
+            // botão o abria. Fica na linha superior (sempre visível, sem depender de
+            // rolagem horizontal da barra unificada).
+            abrirPainelDesenhoAvancado(context, chartView)
+        })
+        rowPillsTop.addView(pillAcao("⛶", "#00E676") {
             ChartFullscreenAndLiveNewsAddon.abrirGraficoEmTelaCheia(
                 context = context,
                 chartView = chartView,
                 // O símbolo real do gráfico é a fonte da verdade (prefs podem estar atrasadas).
                 simboloAtual = chartView.simboloAtual().ifBlank { obterAtivoFocado(context) },
                 onTrocarTimeframe = onTrocarTimeframe,
-                onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral() } },
+                onAbrirIndicadores = { MexcIndicatorsProModalBuilder.abrirModalIndicadoresMexc(context) { chartView.invalidarCacheCalorLateral(); chartView.postInvalidate(); chartView.invalidate() } },
                 onAbrirScripts = { ChartRealScriptEngine.abrirEditorDiretoNoGrafico(context) { chartView.postInvalidate(); chartView.invalidate() } },
                 onSincronizarAoSair = { chartView.postInvalidate(); chartView.invalidate() },
                 onSelecionarSimbolo = { sim -> onSelecionarAtivo(sim) }
@@ -576,6 +590,9 @@ object Mt5ProfitMarketSuiteBuilder {
 
         val scrollTfs = android.widget.HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            // Sem isto o HorizontalScrollView restaura a posição salva (0/de outro
+            // timeframe) ao reanexar e o chip ativo nasce deslocado/cortado.
+            isSaveEnabled = false
             setPadding(0, 0, 0, dp(context, 6))
         }
         val rowTfs = LinearLayout(context).apply {
@@ -639,6 +656,8 @@ object Mt5ProfitMarketSuiteBuilder {
         pintarTfs()
         scrollTfs.addView(rowTfs)
         cardChart.addView(scrollTfs)
+        scrollTfs.scrollTo(0, 0)
+        scrollTfs.post { centralizarTfAtivo() }
 
         // Barra unificada estilo XM/MEXC (compacta, sem fila gigante de 23 botões soltos)
         run {
@@ -966,7 +985,7 @@ object Mt5ProfitMarketSuiteBuilder {
         mascoteGrafico.posicionarNoCanto(direita = true, vertical = Gravity.TOP, deslocamentoYDp = 62f)
         chartHost.addView(mascoteGrafico)
         // Botão único para exibir/ocultar o copiloto flutuante no gráfico.
-        rowTopTools.addView(pillAcao("🤖 IA", "#00E5FF") {
+        rowPillsTop.addView(pillAcao("🤖 IA", "#00E5FF") {
             val mostrando = mascoteGrafico.alternarVisibilidade()
             onFeedbackStatus(if (mostrando) "Copiloto do gráfico aberto. Toque em ⚡ Setup." else "Copiloto do gráfico oculto.")
         })
@@ -1370,6 +1389,20 @@ object Mt5ProfitMarketSuiteBuilder {
             chartView.postInvalidate()
             android.widget.Toast.makeText(context, "Toque na entrada e depois no alvo. Nenhuma ordem real é enviada.", android.widget.Toast.LENGTH_LONG).show()
         }
+        // Boleta Paper: SL/TP em pontos -> relação R/R. Era código morto (nunca chamada).
+        fun precoRefAtual(): String {
+            val p = chartView.obterCandlesAtuais().third.lastOrNull() ?: 0.0
+            return if (p >= 100.0) String.format(java.util.Locale.US, "%,.2f", p)
+            else String.format(java.util.Locale.US, "%.4f", p)
+        }
+        item("💵  Paper Trading Long (SL/TP em pontos)", "#00E676") {
+            val simb = chartView.simboloAtual().ifBlank { obterAtivoFocado(context) }
+            abrirSimuladorRiscoPaperTrading(context, simb, "COMPRA (Long)", precoRefAtual())
+        }
+        item("💵  Paper Trading Short (SL/TP em pontos)", "#FF5252") {
+            val simb = chartView.simboloAtual().ifBlank { obterAtivoFocado(context) }
+            abrirSimuladorRiscoPaperTrading(context, simb, "VENDA (Short)", precoRefAtual())
+        }
         item("✋  Voltar ao modo navegar (livre)", "#CBD5E1") {
             eng.pontoPendenteLinha = null; eng.pontoPendenteOrdem = null
             eng.modoDesenho = ModoDesenhoChart.NAVEGAR
@@ -1416,7 +1449,7 @@ object Mt5ProfitMarketSuiteBuilder {
         val edtStop = EditText(context).apply { hint = "Stop Loss (pontos/pips, ex: 150)" }
         val edtAlvo = EditText(context).apply { hint = "Take Profit (pontos/pips, ex: 300)" }
         box.addView(TextView(context).apply {
-            text = "Ativo: $simbolo · Preço Ref: $precoStr\\nSimulação educacional (nenhuma ordem real é enviada)."
+            text = "Ativo: $simbolo · Preço Ref: $precoStr\nSimulação educacional (nenhuma ordem real é enviada)."
             textSize = 11f
             setPadding(0, 0, 0, dp(context, 8))
         })
@@ -1431,7 +1464,7 @@ object Mt5ProfitMarketSuiteBuilder {
                 val rr = if (sl > 0) "%.2f".format(tp / sl) else "0.00"
                 AlertDialog.Builder(context)
                     .setTitle("Simulação $simbolo")
-                    .setMessage("Operação: $lado\\nStop: ${sl.toInt()} pts · Alvo: ${tp.toInt()} pts\\nRelação Risco/Retorno: 1 : $rr")
+                    .setMessage("Operação: $lado\nStop: ${sl.toInt()} pts · Alvo: ${tp.toInt()} pts\nRelação Risco/Retorno: 1 : $rr")
                     .setPositiveButton("OK", null)
                     .show()
             }

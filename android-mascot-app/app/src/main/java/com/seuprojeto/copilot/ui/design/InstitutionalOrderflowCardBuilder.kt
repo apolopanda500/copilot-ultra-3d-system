@@ -97,8 +97,8 @@ object InstitutionalOrderflowCardBuilder {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 22))
         }
-        val txtMid = celulaTexto(context, 1f, Gravity.START or Gravity.CENTER_VERTICAL, corDestaque, true, 10.5f)
-        val txtImb = celulaTexto(context, 1f, Gravity.END or Gravity.CENTER_VERTICAL, tema.textPrimary(), true, 10.5f)
+        val txtMid = celulaTexto(context, 0.75f, Gravity.START or Gravity.CENTER_VERTICAL, corDestaque, true, 10.5f)
+        val txtImb = celulaTexto(context, 1.25f, Gravity.END or Gravity.CENTER_VERTICAL, tema.textPrimary(), true, 10f)
         resumoRow.addView(txtMid)
         resumoRow.addView(txtImb)
         card.addView(resumoRow)
@@ -219,7 +219,7 @@ object InstitutionalOrderflowCardBuilder {
             val referenciaBtc = runCatching {
                 Mt5ProfitMarketSuiteBuilder.domEhReferenciaCripto(simbolo)
             }.getOrDefault(false)
-                        txtStatusStream.text = when {
+            txtStatusStream.text = when {
                 referenciaBtc -> "• REF BTC/USDT"
                 dom.isNotEmpty() -> "• $simbolo"
                 else -> "• CONECTANDO"
@@ -256,8 +256,8 @@ object InstitutionalOrderflowCardBuilder {
             else liqsFluxo.filter { !it.isLongLiq }.sumOf { it.valorUsd }
             val vendUsd = if (trades.isNotEmpty()) trades.filter { !it.isCompra }.sumOf { it.valorUsd }
             else liqsFluxo.filter { it.isLongLiq }.sumOf { it.valorUsd }
-            txtFluxoCompra.text = "▲ Compras: ${fmtUsd(compUsd)}"
-            txtFluxoVenda.text = "▼ Vendas: ${fmtUsd(vendUsd)}"
+            txtFluxoCompra.text = "▲ Compra ${fmtUsd(compUsd)}"
+            txtFluxoVenda.text = "▼ Venda ${fmtUsd(vendUsd)}"
 
             val liqs = runCatching {
                 RealtimeLiquidationRadarEngine.obterLiquidacoesPriorizadas(simbolo, 4)
