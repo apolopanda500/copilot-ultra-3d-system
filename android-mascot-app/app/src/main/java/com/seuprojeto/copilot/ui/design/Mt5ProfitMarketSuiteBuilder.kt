@@ -254,6 +254,9 @@ object Mt5ProfitMarketSuiteBuilder {
     }
 
     fun atualizarGraficoTempoReal(context: Context, force: Boolean = false) {
+        // Com a tela cheia aberta o gráfico pertence a ela; este loop recarregava o
+        // ativo antigo (prefs ainda não atualizadas) e misturava séries no mesmo view.
+        if (ChartFullscreenAndLiveNewsAddon.telaCheiaAtiva()) return
         val agora = System.currentTimeMillis()
         val prefs = context.getSharedPreferences("copilot_setup_prefs", Context.MODE_PRIVATE)
         val tf = com.seuprojeto.copilot.MarketData.timeframeIdCanonico(prefs.getString("tf_ativo", "1d") ?: "1d")
@@ -464,7 +467,10 @@ object Mt5ProfitMarketSuiteBuilder {
                 return
             }
             val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, dp(context, 12), 0)
+            }
             for ((chave, rotulo) in lista) {
                 val chip = TextView(context).apply {
                     text = "$rotulo  ✕"
@@ -576,6 +582,17 @@ object Mt5ProfitMarketSuiteBuilder {
             orientation = LinearLayout.HORIZONTAL
         }
         val tfViews = mutableListOf<TextView>()
+        // Centraliza o chip do timeframe ativo. A aba Mercado nasce oculta (GONE),
+        // então width==0 até o primeiro layout real.
+        fun centralizarTfAtivo() {
+            val alvo = tfViews.firstOrNull {
+                tfIdCanonico(it.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
+            } ?: return
+            if (alvo.width <= 0 || scrollTfs.width <= 0) return
+            val maxScroll = (rowTfs.width - scrollTfs.width).coerceAtLeast(0)
+            val destino = (alvo.left + alvo.width / 2 - scrollTfs.width / 2).coerceIn(0, maxScroll)
+            scrollTfs.scrollTo(destino, 0)
+        }
         fun pintarTfs() {
             tfViews.forEach { tv ->
                 val sel = tfIdCanonico(tv.tag as? String ?: "") == tfIdCanonico(timeframeAtual)
@@ -586,6 +603,14 @@ object Mt5ProfitMarketSuiteBuilder {
                     setStroke(1, if (sel) Color.parseColor("#38BDF8") else AppGlobalThemeEngine.obterTemaAtual(context).borderCard())
                 }
             }
+            // O timeframe ativo (ex.: 1D) pode estar fora da área visível na rolagem
+            // horizontal; sem isto nenhum chip aparece selecionado e o usuário não
+            // entende em que período está.
+            scrollTfs.post { centralizarTfAtivo() }
+            scrollTfs.postDelayed({ centralizarTfAtivo() }, 350)
+        }
+        scrollTfs.addOnLayoutChangeListener { _, _, _, right, bottom, oldRight, oldBottom, _, _ ->
+            if (right - oldRight != 0 || bottom - oldBottom != 0) centralizarTfAtivo()
         }
         for (tfId in listOf("1m", "5m", "10m", "15m", "30m", "1h", "2h", "4h", "12h", "1d", "1w", "1mo")) {
             val lbl = tfLabel(tfId)
@@ -624,11 +649,15 @@ object Mt5ProfitMarketSuiteBuilder {
             val barRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                // respiro no fim da rolagem: o último chip não nasce cortado na borda
+                setPadding(0, 0, dp(context, 12), 0)
             }
 
             fun mkChipBar(rotulo: String, destaque: Boolean = false): TextView = TextView(context).apply {
                 text = rotulo
-                textSize = 10f
+                // 9.5sp + 8dp de padding: os 6 chips da barra unificada cabem melhor na tela
+                // (antes "fx Indicadores" era cortado logo após o "fx").
+                textSize = 9.5f
                 maxLines = 1
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (destaque) Color.parseColor("#04101C") else AppGlobalThemeEngine.obterTemaAtual(context).textPrimary())
@@ -637,7 +666,7 @@ object Mt5ProfitMarketSuiteBuilder {
                     setColor(if (destaque) Color.parseColor("#00E5FF") else Color.parseColor("#111827"))
                     setStroke(1, if (destaque) Color.parseColor("#00E5FF") else Color.parseColor("#24324D"))
                 }
-                setPadding(dp(context, 9), dp(context, 5), dp(context, 9), dp(context, 5))
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

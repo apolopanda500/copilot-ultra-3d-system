@@ -81,7 +81,9 @@ object InstitutionalOrderflowCardBuilder {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 24))
         }
         val txtTitulo = celulaTexto(context, 1f, Gravity.START or Gravity.CENTER_VERTICAL, tema.textPrimary(), true, 11.5f).apply {
-            text = "🏛️ TERMINAL INSTITUCIONAL (DOM & FLUXO)"
+            // Título curto e fixo: "(DOM & FLUXO)" truncava no celular porque divide a
+            // linha com o status do stream. O detalhe de referência fica no status/Mid.
+            text = "🏛️ TERMINAL INSTITUCIONAL"
         }
         val txtStatusStream = celulaTexto(context, 0f, Gravity.END or Gravity.CENTER_VERTICAL, corCompra, true, 10f).apply {
             text = "● AO VIVO"
@@ -212,10 +214,19 @@ object InstitutionalOrderflowCardBuilder {
             val dom = InstitutionalOrderflowTerminalEngine.obterDomSnapshot()
             val mid = InstitutionalOrderflowTerminalEngine.precoMidDom
             val imb = InstitutionalOrderflowTerminalEngine.imbalancePctDom.coerceIn(5, 95)
-            txtStatusStream.text = if (dom.isNotEmpty()) "● $simbolo" else "◌ CONECTANDO"
+            // Em ativo não-cripto o book exibido é a referência BTC/USDT do stream:
+            // rotular como referência evita "EURUSD com preço de 47 mil" (dado enganoso).
+            val referenciaBtc = runCatching {
+                Mt5ProfitMarketSuiteBuilder.domEhReferenciaCripto(simbolo)
+            }.getOrDefault(false)
+                        txtStatusStream.text = when {
+                referenciaBtc -> "• REF BTC/USDT"
+                dom.isNotEmpty() -> "• $simbolo"
+                else -> "• CONECTANDO"
+            }
             txtStatusStream.setTextColor(if (dom.isNotEmpty()) corCompra else corOuro)
-            txtMid.text = "Mid: ${fmtPreco(mid)}"
-            txtImb.text = "Compra $imb% · Venda ${100 - imb}%"
+            txtMid.text = if (referenciaBtc) "BTC ref: ${fmtPreco(mid)}" else "Mid: ${fmtPreco(mid)}"
+            txtImb.text = "Compra $imb% • Venda ${100 - imb}%"
             (barraBid.layoutParams as LinearLayout.LayoutParams).weight = imb.toFloat()
             (barraAsk.layoutParams as LinearLayout.LayoutParams).weight = (100 - imb).toFloat()
             barraBid.requestLayout()

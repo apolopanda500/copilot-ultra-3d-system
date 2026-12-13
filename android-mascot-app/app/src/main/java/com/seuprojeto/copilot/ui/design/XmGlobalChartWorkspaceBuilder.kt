@@ -184,13 +184,23 @@ object XmGlobalChartWorkspaceBuilder {
         topBarScroll.addView(topBar)
         topBarContainer.addView(topBarScroll)
 
+        // Mascote in-chart (flutuante) — criado aqui para o botão fixo poder acioná-lo.
+        val mascoteFs = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView).apply {
+            visibility = android.view.View.GONE
+            posicionarNoCanto(direita = true)
+        }
+
         // Bloco direito fixo (fora do scroll): sempre visível, encostado na borda direita.
         topBarContainer.addView(divisorVertical())
+        topBarContainer.addView(botaoToolbar("🤖 IA") { mascoteFs.alternarVisibilidade() })
+        topBarContainer.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(context, 4), 1)
+        })
         topBarContainer.addView(botaoToolbar("🤖 Copilot") { onAbrirCopilot() })
         topBarContainer.addView(View(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(context, 4), 1)
         })
-        topBarContainer.addView(botaoToolbar("⛶ Minimizar", destaque = true) { onAlternarTelaCheia() })
+        topBarContainer.addView(botaoToolbar("⤢ Minimizar", destaque = true) { onAlternarTelaCheia() })
         root.addView(topBarContainer)
         root.addView(View(context).apply {
             setBackgroundColor(corBorda)
@@ -215,13 +225,7 @@ object XmGlobalChartWorkspaceBuilder {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
         // Mascote dentro do gráfico também na Tela Cheia (arrastável, não bloqueia gestos).
-        val mascoteFs = com.seuprojeto.copilot.ChartMascotAiCompanion(context, chartView)
-        mascoteFs.visibility = android.view.View.GONE
-        mascoteFs.posicionarNoCanto(direita = true)
         chartHostFs.addView(mascoteFs)
-        // Botão dedicado no topo da Tela Cheia para abrir/ocultar o copiloto.
-        topBar.addView(divisorVertical())
-        topBar.addView(botaoToolbar("🤖 IA") { mascoteFs.alternarVisibilidade() })
         bodyContainer.addView(chartHostFs)
 
         val hudOrdens = LinearLayout(context).apply {

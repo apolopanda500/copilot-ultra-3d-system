@@ -76,6 +76,13 @@ class OnboardingWizardActivity : AppCompatActivity() {
         scroll.addView(container)
         setContentView(scroll)
 
+        // Edge-to-edge: sem este inset o título ficava atrás da barra de status.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val topo = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            v.setPadding(0, topo, 0, 0)
+            insets
+        }
+
         renderHeader()
         renderStep(stepIndex)
     }

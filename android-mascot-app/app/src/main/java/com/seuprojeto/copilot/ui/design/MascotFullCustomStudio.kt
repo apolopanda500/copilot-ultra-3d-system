@@ -194,11 +194,14 @@ object MascotFullCustomStudio {
         for ((id, rotulo) in categorias) {
             val tv = TextView(context).apply {
                 text = rotulo
-                textSize = 9.5f
+                // 6 categorias em uma linha: 8.5sp garante "Cabeça" inteiro (antes virava "Cabeç").
+                textSize = 8.5f
                 maxLines = 1
+                isSingleLine = true
+                includeFontPadding = false
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 3), dp(context, 7), dp(context, 3), dp(context, 7))
+                setPadding(dp(context, 1), dp(context, 8), dp(context, 1), dp(context, 8))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) }
                 setOnClickListener {
                     categoriaAtiva = id

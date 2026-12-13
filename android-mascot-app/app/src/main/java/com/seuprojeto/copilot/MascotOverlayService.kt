@@ -208,6 +208,11 @@ class MascotOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Garantia extra: se o sistema reiniciou o serviço via startForegroundService,
+        // precisamos estar em foreground imediatamente.
+        if (!notificacaoFgsAtiva) {
+            try { startImmortalNotification() } catch (_: Throwable) {}
+        }
         if (intent?.action == ACTION_STOP) {
             // "Parar" precisa valer para os autômatos, não só para a janela.
             try {
@@ -224,6 +229,10 @@ class MascotOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // CRÍTICO (API 26+/34): quando iniciado via startForegroundService(), o
+        // startForeground() PRECISA acontecer dentro de ~5s. Fazemos isso ANTES de
+        // qualquer init pesado para evitar ForegroundServiceDidNotStartInTimeException.
+        startImmortalNotification()
         try { com.seuprojeto.copilot.automation.engine.LivingEcosystem247Daemon.iniciarEcossistema247(applicationContext) } catch (_: Exception) {}
         RealTimeSelfHealing.installGlobalCrashShield(this)
         instance = this
@@ -236,7 +245,6 @@ class MascotOverlayService : Service() {
             try { setTargetFps(if (ativo) 30f else 60f) } catch (_: Exception) {}
             try { motionController?.setEconomiaAtiva(ativo) } catch (_: Exception) {}
         }
-        startImmortalNotification()
         // Pilula Dinamica flutuante removida por solicitacao: limpa qualquer residuo.
         try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
         DynamicEndpointManager.syncFromCloud(this)
@@ -2224,25 +2232,55 @@ class MascotOverlayService : Service() {
     }
 
     private fun startImmortalNotification() {
-        try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.garantirCanal(this) } catch (_: Exception) {}
+        // Garante canal de notificação (mínimo, independente do engine).
+        try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.garantirCanal(this) } catch (_: Exception) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    if (nm.getNotificationChannel("copilot_24_7") == null) {
+                        nm.createNotificationChannel(android.app.NotificationChannel(
+                            "copilot_24_7", "Copilot 24/7", android.app.NotificationManager.IMPORTANCE_LOW
+                        ))
+                    }
+                }
+            } catch (_: Exception) {}
+        }
         val notif = try { com.seuprojeto.copilot.automation.engine.RealtimeNotificationCommandCenter.construirNotificacaoMinima(this) }
             catch (_: Exception) {
-                NotificationCompat.Builder(this, "copilot_24_7").setContentTitle("Copilot Vivo").setContentText("Ativo").setSmallIcon(R.drawable.ic_launcher_custom).setOngoing(true).build()
+                try {
+                    NotificationCompat.Builder(this, "copilot_24_7")
+                        .setContentTitle("Copilot Vivo")
+                        .setContentText("Ativo")
+                        .setSmallIcon(R.drawable.ic_launcher_custom)
+                        .setOngoing(true)
+                        .build()
+                } catch (_: Exception) {
+                    // Último recurso absoluto: notificação mínima sem ícone custom.
+                    NotificationCompat.Builder(this, "copilot_24_7")
+                        .setContentTitle("Copilot")
+                        .setSmallIcon(android.R.drawable.ic_dialog_info)
+                        .setOngoing(true)
+                        .build()
+                }
             }
-        val fgsType = if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        val micGranted = androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val fgsType = if (micGranted)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, fgsType)
-            else startForeground(1001, notif)
-            notificacaoFgsAtiva = true
-        } catch (_: SecurityException) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+
+        fun doStart(type: Int): Boolean {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startForeground(1001, notif, type)
                 else startForeground(1001, notif)
-                notificacaoFgsAtiva = true
-            } catch (_: Exception) {}
-        } catch (_: Exception) {}
+                true
+            } catch (_: Throwable) { false }
+        }
+
+        val ok = doStart(fgsType) ||
+            doStart(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) ||
+            try { startForeground(1001, notif); true } catch (_: Throwable) { false }
+        if (ok) notificacaoFgsAtiva = true
+
         // Pilula Dinamica flutuante removida por solicitacao: limpa qualquer residuo.
         try { com.seuprojeto.copilot.ui.design.DynamicIslandPillHudOverlay.removerDynamicPill(this) } catch (_: Exception) {}
 

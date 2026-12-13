@@ -58,6 +58,7 @@
     </queries>
 
     <application
+        android:name=".CopilotApplication"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher_custom"
         android:roundIcon="@drawable/ic_launcher_custom"

@@ -87,7 +87,7 @@ object StandardTabScrollWrapper {
             conteudoInterno.paddingLeft,
             conteudoInterno.paddingTop,
             conteudoInterno.paddingRight + dp(context, 30),
-            conteudoInterno.paddingBottom + dp(context, 44)
+            conteudoInterno.paddingBottom + dp(context, 64)
         )
 
         frame.addView(
@@ -138,11 +138,14 @@ object StandardTabScrollWrapper {
         val btnScrollRapido = if (exibirBotaoRapido) {
             TextView(context).apply {
                 text = if (noFim) "↑ Topo" else "↓ Fim"
-                textSize = 11f
+                textSize = 10f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (tema.isLight) Color.WHITE else Color.parseColor("#04101C"))
-                setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7))
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                // Discreto: flutua sobre os cards, então fica menor e levemente translúcido
+                // para não esconder dados do terminal institucional.
+                alpha = 0.88f
                 background = GradientDrawable().apply {
                     cornerRadius = dp(context, 16).toFloat()
                     setColor(tema.accent())

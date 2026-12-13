@@ -41,6 +41,9 @@ import java.net.URL
 
 object ChartFullscreenAndLiveNewsAddon {
 
+    /** True enquanto a tela cheia do gráfico está aberta (a aba Mercado não deve escrever no gráfico). */
+    fun telaCheiaAtiva(): Boolean = dialogTelaCheiaAtivo?.isShowing == true
+
     @Volatile
     private var dialogTelaCheiaAtivo: Dialog? = null
 
@@ -394,6 +397,9 @@ object ChartFullscreenAndLiveNewsAddon {
             onAlternarTelaCheia = { dialog.dismiss() },
             onTrocarSimbolo = { novo ->
                 simboloFs = novo.trim().uppercase()
+                // Persiste JÁ: o loop da aba Mercado também escreve neste mesmo gráfico.
+                // Sem isso ele recarregava o ativo antigo e contaminava a série nova.
+                runCatching { Mt5ProfitMarketSuiteBuilder.salvarAtivoFocado(context, simboloFs) }
                 chartView.atualizarSimbolo(simboloFs)
                 forcarCandlesAgora = true
                 chartView.postInvalidate(); chartView.invalidate()

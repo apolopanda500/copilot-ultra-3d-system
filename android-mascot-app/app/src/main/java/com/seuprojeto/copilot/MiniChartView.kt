@@ -2069,6 +2069,9 @@ private fun sp(v: Float) = v * d * 0.96f
         fonteNome: String? = null,
         timeframeRotulo: String? = null
     ) {
+        // Guarda: resposta vazia/truncada do provedor não pode apagar o gráfico atual
+        // (antes a série sumia e sobravam só as EMAs, com escala de preço errada).
+        if (close.size < 2) return
         // Guarda: alinha tudo no menor tamanho comum (evita IndexOutOfBounds)
         var n = minOf(open.size, high.size, low.size, close.size)
         // Descarta velas discrepantes de outro ativo (ex.: 1 candle EURUSD 1.08 misturado no BTC 47k):
@@ -2136,6 +2139,8 @@ private fun sp(v: Float) = v * d * 0.96f
         symbol = limpo
         opens = emptyList(); highs = emptyList(); lows = emptyList()
         closes = emptyList(); volumes = emptyList(); times = emptyList()
+        // Preço vivo é do ativo anterior: não pode virar etiqueta/linha do novo.
+        ultimoPrecoVivo = 0.0
         // Limpa o cache térmico ancorado: nunca exibe picos do ativo anterior.
         perfilRealChave = ""
         perfilRealCache = emptyList()
@@ -2179,7 +2184,9 @@ private fun sp(v: Float) = v * d * 0.96f
         val refClose = closes.lastOrNull() ?: 0.0
         if (refClose > 0.0) {
             val razao = preco / refClose
-            if (razao > 3.0 || razao < 0.34) return
+            // 1,5x já é absurdo para um único tick; 3,0x deixava passar troca de
+            // ativo (EURUSD 1,07 -> NZDUSD 0,59) e criava candle-pico no gráfico.
+            if (razao > 1.5 || razao < 0.67) return
         }
         ultimoPrecoVivo = preco
         // Notifica boleta XM (VENDER/COMPRAR) a cada tick, sem recarregar a tela.
