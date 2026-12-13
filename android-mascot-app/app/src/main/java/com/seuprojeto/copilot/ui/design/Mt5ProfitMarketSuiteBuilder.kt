@@ -945,8 +945,17 @@ object Mt5ProfitMarketSuiteBuilder {
             val rowEdicao = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                visibility = View.GONE
                 setPadding(0, dp(context, 3), 0, dp(context, 2))
+            }
+            // Rolável: sem isto o último botão ("Excluir") nascia cortado na borda direita.
+            val scrollEdicao = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                isSaveEnabled = false
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                addView(rowEdicao)
             }
             fun btnEdit(rotulo: String, cor: String, acao: () -> Unit): TextView = TextView(context).apply {
                 text = rotulo; textSize = 9.5f; maxLines = 1
@@ -971,16 +980,16 @@ object Mt5ProfitMarketSuiteBuilder {
             rowEdicao.addView(btnEdit("Duplicar", "#38BDF8") { ChartInteractiveDrawingToolsEngine.clonarEstudoSelecionado(ativoSel(), 0.0) })
             rowEdicao.addView(btnEdit("Excluir", "#FF5252") {
                 ChartInteractiveDrawingToolsEngine.excluirEstudoSelecionado(ativoSel())
-                rowEdicao.visibility = View.GONE
+                scrollEdicao.visibility = View.GONE
             })
             val syncEdicao = object : Runnable {
                 override fun run() {
-                    rowEdicao.visibility = if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(ativoSel()) != null) View.VISIBLE else View.GONE
+                    scrollEdicao.visibility = if (ChartInteractiveDrawingToolsEngine.obterEstudoSelecionado(ativoSel()) != null) View.VISIBLE else View.GONE
                     chartView.postDelayed(this, 200L)
                 }
             }
             chartView.postDelayed(syncEdicao, 200L)
-            cardChart.addView(rowEdicao)
+            cardChart.addView(scrollEdicao)
         }
 
         // Host do gráfico: permite o mascote flutuar SOBRE o chart sem bloquear

@@ -880,7 +880,7 @@ object ChartInteractiveDrawingToolsEngine {
                         canvas, (l + r) * 0.5f, y1 - 8f,
                         String.format(Locale.US, "R/R 1:%.2f · TP %+.2f%% · SL %+.2f%%", rr, pctTp, pctSl),
                         if (est.tipo == FerramentaEstudoGrafico.POSICAO_LONG) Color.parseColor("#00E676") else Color.parseColor("#FF1744"),
-                        top
+                        top, right
                     )
                     val corTp = Color.parseColor("#00E676")
                     val corSl = Color.parseColor("#FF1744")
@@ -972,12 +972,15 @@ object ChartInteractiveDrawingToolsEngine {
     }
 
     /** Badge compacto (fundo arredondado + texto) para etiquetas de medida sobre objetos. */
-    private fun desenharBadge(canvas: Canvas, xCenter: Float, yBase: Float, texto: String, cor: Int, top: Float) {
+    private fun desenharBadge(canvas: Canvas, xCenter: Float, yBase: Float, texto: String, cor: Int, top: Float, limiteDir: Float = Float.POSITIVE_INFINITY) {
         paintTexto.textSize = 19f
         val tw = paintTexto.measureText(texto)
         val padH = 10f
         val h = 28f
-        val left = (xCenter - tw / 2f - padH).coerceIn(4f, 100000f)
+        // Nunca deixar o badge vazar para baixo do eixo/calor lateral direito:
+        // em caixas perto da borda viva o texto era cortado ("TP +20% · SI…").
+        val maxLeft = (limiteDir - tw - padH * 2f).coerceAtLeast(4f)
+        val left = (xCenter - tw / 2f - padH).coerceIn(4f, maxLeft)
         val right = left + tw + padH * 2
         val yT = (yBase - h).coerceAtLeast(top + 34f)
         paintFill.color = Color.argb(230, 10, 16, 29)
