@@ -113,7 +113,7 @@ dependencies {
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("org.robolectric:robolectric:4.15.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
-    testImplementation("org.json:json:20231013")
+    testImplementation("org.json:json:20260814")
 
     // --- Teste instrumentado de smoke (regressao do crash da Arena) ---
     androidTestImplementation("junit:junit:4.13.2")
