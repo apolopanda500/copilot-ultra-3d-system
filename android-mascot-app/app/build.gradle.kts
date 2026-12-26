@@ -92,7 +92,7 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("io.github.sceneview:sceneview:2.2.1")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     // Agendamento em segundo plano / auto-regeneracao (WorkManager)
