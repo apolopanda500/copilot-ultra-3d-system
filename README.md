@@ -5,8 +5,8 @@
 
 **Criado por Henrique de Carvalho (`@apolopanda500`) · Rio de Janeiro, Brasil**
 
-[![Agensi Android Skill](https://img.shields.io/badge/Agensi-Android_AI_Companion_Audit_%244.99-38bdf8?style=for-the-badge)](https://agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d)
-[![Agensi MT5 Skill](https://img.shields.io/badge/Agensi-MT5_EA_Risk_%26_Compile_Audit_%244.99-10b981?style=for-the-badge)](https://agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro)
+[![Agensi Android Skill](https://img.shields.io/badge/Agensi-Android_AI_Companion_Audit_%244.99-38bdf8?style=for-the-badge)](https://www.agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d)
+[![Agensi MT5 Skill](https://img.shields.io/badge/Agensi-MT5_EA_Risk_%26_Compile_Audit_%244.99-10b981?style=for-the-badge)](https://www.agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro)
 [![Portal Oficial](https://img.shields.io/badge/Portal-XAU_AI_PRO-f59e0b?style=for-the-badge)](https://apolopanda500.github.io/XAU_AI_PRO/)
 
 </div>
@@ -19,8 +19,8 @@
 | :--- | :--- | :--- |
 | **XAU AI PRO (Windows + Android)** | Supergrafico institucional (VWAP + Radar de Liquidez), IA calibrada por classe, Copiloto 3D com voz `pt-BR`, Terminal integrado e ponte MT5 (`< 5 ms`). | [Releases & Download Oficial](https://github.com/apolopanda500/XAU_AI_PRO/releases) |
 | **Copilot Ultra 3D System (Android)** | Assistente flutuante 3D (Google Filament), cerebro hibrido online/offline, visao de tela, cofre AES-256/GCM e Hub MCP FastAPI. | [Repositorio & APK](https://github.com/apolopanda500/copilot-ultra-3d-system) |
-| **Skill: MT5 EA Risk & Compile Audit** | Auditoria automatizada de risco de capital, Stop Loss obrigatorio, *OrderSend* e seguranca *fail-closed* para agentes (Claude, Cursor, Codex, Gemini). | [Comprar na Agensi ($4.99)](https://agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro) |
-| **Skill: Android AI Companion Audit** | Auditoria completa de privacidade `AndroidManifest`, assinatura APK v1/v2/v3, R8/ProGuard e seguranca de IA offline. | [Comprar na Agensi ($4.99)](https://agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d) |
+| **Skill: MT5 EA Risk & Compile Audit** | Auditoria automatizada de risco de capital, Stop Loss obrigatorio, *OrderSend* e seguranca *fail-closed* para agentes (Claude, Cursor, Codex, Gemini). | [Comprar na Agensi ($4.99)](https://www.agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro) |
+| **Skill: Android AI Companion Audit** | Auditoria completa de privacidade `AndroidManifest`, assinatura APK v1/v2/v3, R8/ProGuard e seguranca de IA offline. | [Comprar na Agensi ($4.99)](https://www.agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d) |
 
 ## Contato Comercial, Licenciamento & Suporte Direto
 

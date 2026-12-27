@@ -6,7 +6,7 @@
 - **E-mail:** rickjax1234@gmail.com
 - **Portal:** https://apolopanda500.github.io/XAU_AI_PRO/
 - **Repositorio:** https://github.com/apolopanda500/copilot-ultra-3d-system
-- **Skills Agensi:** https://agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro | https://agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d
+- **Skills Agensi:** https://www.agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro | https://www.agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d
 
 Todos os direitos reservados a Henrique de Carvalho.
 O codigo-fonte, a arquitetura de gatilho progressivo, o motor de articulacao 3D
