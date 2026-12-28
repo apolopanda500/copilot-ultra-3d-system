@@ -7,6 +7,7 @@
 
 [![Agensi Android Skill](https://img.shields.io/badge/Agensi-Android_AI_Companion_Audit_%244.99-38bdf8?style=for-the-badge)](https://www.agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d)
 [![Agensi MT5 Skill](https://img.shields.io/badge/Agensi-MT5_EA_Risk_%26_Compile_Audit_%244.99-10b981?style=for-the-badge)](https://www.agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro)
+[![Agensi Python FastAPI Skill](https://img.shields.io/badge/Agensi-Python_FastAPI_Security_%26_Fail--Closed_Audit_%244.99-a855f7?style=for-the-badge)](https://www.agensi.io/skills/python-fastapi-security-fail-closed-audit)
 [![Portal Oficial](https://img.shields.io/badge/Portal-XAU_AI_PRO-f59e0b?style=for-the-badge)](https://apolopanda500.github.io/XAU_AI_PRO/)
 
 </div>
@@ -21,6 +22,7 @@
 | **Copilot Ultra 3D System (Android)** | Assistente flutuante 3D (Google Filament), cerebro hibrido online/offline, visao de tela, cofre AES-256/GCM e Hub MCP FastAPI. | [Repositorio & APK](https://github.com/apolopanda500/copilot-ultra-3d-system) |
 | **Skill: MT5 EA Risk & Compile Audit** | Auditoria automatizada de risco de capital, Stop Loss obrigatorio, *OrderSend* e seguranca *fail-closed* para agentes (Claude, Cursor, Codex, Gemini). | [Comprar na Agensi ($4.99)](https://www.agensi.io/skills/mt5-ea-risk-compile-audit-xau-ai-pro) |
 | **Skill: Android AI Companion Audit** | Auditoria completa de privacidade `AndroidManifest`, assinatura APK v1/v2/v3, R8/ProGuard e seguranca de IA offline. | [Comprar na Agensi ($4.99)](https://www.agensi.io/skills/android-ai-companion-audit-copilot-ultra-3d) |
+| **Skill: Python FastAPI Security & Fail-Closed Audit** | Auditoria de autenticacao fail-closed, segredos hardcoded, CORS, rate limit, logs e caminhos de erro para APIs Python/FastAPI, com evidencias `arquivo:linha` e veredito GO/NO-GO. | [Comprar na Agensi ($4.99)](https://www.agensi.io/skills/python-fastapi-security-fail-closed-audit) |
 
 ## Contato Comercial, Licenciamento & Suporte Direto
 
