@@ -87,7 +87,7 @@ dependencies {
     // Scope limited to debug so Release/CI JetifyTransform never receives generated R.jar.
     debugRuntimeOnly(files(layout.buildDirectory.file("intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar").get().asFile))
 
-    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("io.github.sceneview:sceneview:2.2.1")
