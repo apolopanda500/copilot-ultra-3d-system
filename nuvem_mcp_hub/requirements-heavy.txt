@@ -2,5 +2,5 @@
 # Separadas para agilizar o Dependency Graph do GitHub.
 # O Dockerfile instala requirements.txt + requirements-heavy.txt.
 ccxt>=4.5.99
-numpy>=1.26.4,<2.5
+numpy>=2.6.0,<2.7
 pennylane>=0.38.0
