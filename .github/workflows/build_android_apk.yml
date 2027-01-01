@@ -77,7 +77,7 @@ jobs:
         run: gradle assembleRelease
 
       - name: Publicar APK Release para download
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
           name: Copilot-Mascot-3D-Release
